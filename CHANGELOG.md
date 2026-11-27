@@ -11,7 +11,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Mit der Tastatur: Pfeil hoch/runter geht durch die Einträge, Pfeil rechts öffnet das Untermenü, Pfeil links und
   Escape schließen es, Escape schließt auch das ganze Menü. Das Untermenü ist ein neues, wiederverwendbares Bauteil (`lm-submenu`).
 - **Umbenennen im Menü:** Der Eintrag *Umbenennen* schreibt den Titel direkt in der Seitenleiste um (Enter speichert, Escape verwirft).
-- **Ziehen auf ein Projekt funktioniert wieder:** Das Ziehen eines Chats auf ein Projekt in der Seitenleiste fand wegen der
+- **Ziehen auf ein Projekt funktioniert wieder (nur Expertenansicht):** Das Ziehen eines Chats auf ein Projekt in der Seitenleiste fand wegen der
   Shadow-DOM-Kapselung des Panels nie ein Ziel. Jetzt leuchten Projekte beim Ziehen als mögliche Ziele auf, auch der
   aufgeklappte Bereich eines Projekts gilt als Ziel, und die Liste scrollt am Rand mit. Auf dem Handy bleibt es beim langen Halten mit
   Projektauswahl, damit Scrollen und Tippen nichts verschieben.
