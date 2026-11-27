@@ -4,6 +4,25 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Globale Suche statt Seite „Chats“, Farbmarken
+- **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
+  sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,
+  mit markierten Ausschnitten. Reiter *Alles*, *Chats*, *Code* (Coworks, Expertenansicht), *Geplant*, *Projekte*;
+  Pfeil links/rechts wechselt den Reiter, Escape schließt, unten steht eine Legende der Tasten. Die Seite *Chats* entfällt,
+  die alte Adresse öffnet das Popup. Gilt in beiden Ansichten (einfach: ohne *Code*, kürzere Legende).
+- **Filter mit „/“:** `/projekt`, `/zeit`, `/modell`, `/farbe` mit Vorschlägen beim Tippen; ein Filter steht als Chip im
+  Suchfeld. Sortierung nach Relevanz, Neueste oder Farbe.
+- **Bessere Treffer:** alle Wörter statt eines zusammenhängenden Textes, ü = ue, Titel und Wortanfang zählen mehr, neue Chats
+  bekommen einen kleinen Bonus. Für Erfahrene: `"Wortfolge"`, `rech*`, `me?er`, `-wort`, `a OR b`, `titel:wort` (Hilfe
+  hinter „?“).
+- **Suchindex im Arbeitsspeicher:** Die Grenze von 400 Chats fällt weg; geänderte Chats werden beim nächsten Suchen neu
+  gelesen, und die Suche leert den Zwischenspeicher offener Chats nicht mehr. Der Admin stellt unter *Weitere Dienste →
+  Chatsuche* die Höchstzahl ein (Standard 5000, 0 = aus) und kann *Jetzt aufräumen*.
+- **Farbmarken:** zwölf Grundfarben für Chats (Menü → *Farbe*) und Projekte (Projektseite), als Punkt in Seitenleiste und
+  Suche. Grundlage für spätere Hintergründe.
+- Technik: neuer WebSocket-Befehl `search` (ersetzt `chat/search`), `admin/search_index_trim`; neues Bauteil `lm-popup`
+  (natives `<dialog>`, Escape, Fokus) für weitere Popups.
+
 ### Seitenleiste: Chat-Menü mit Untermenü, Umbenennen, Ziehen
 - **„In Projekt verschieben“ ist ein Untermenü:** Im Menü eines Chats (die drei Punkte) steht der Eintrag in einer Zeile. Fährt man
   mit der Maus darüber, klappt rechts die Liste der Projekte auf (bei Platzmangel links); liegt der Chat schon in einem

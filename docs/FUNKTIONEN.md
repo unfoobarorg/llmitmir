@@ -23,7 +23,7 @@
   *Datenschutz & Freigaben* (Lebensdauer, Freigaben, erlaubte Server), *Verbrauch*, *API-Schlüssel* (nur wenn der Admin
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
-  *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards) und *Monitoring*.
+  *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche) und *Monitoring*.
   Ungespeicherte Änderungen bleiben beim Wechsel der Bereiche erhalten; eine Leiste unten bietet Speichern und Verwerfen.
 - **Dateien ansehen statt nur herunterladen**: Erzeugte Dateien und Anhänge öffnen sich in einem eigenen Betrachter im
   Panel – Bilder, PDFs (seitenweise, als Bild gerendert), Texte, Ton, Video sowie **Word- und Excel-Dateien** (Absätze
@@ -36,10 +36,30 @@
   bleiben beide erhalten, der zweite heißt dann `image (2).png`) und **Spracheingabe**
   (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung). Stehen in der Seitenleiste mehr als
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.
-  Die Suche über der Liste findet auf Wunsch **auch in den Nachrichten** („Auch in Nachrichten suchen“) und zeigt je
-  Treffer einen Ausschnitt – so lässt sich eine Zahl oder ein Name wiederfinden, ohne sich an den Chat-Titel zu erinnern.
+- **Globale Suche** (ersetzt die frühere Seite *Chats*): *Suchen* in der Seitenleiste oder **Strg+K** (am Mac ⌘K) öffnet ein
+  Popup, auf dem Handy bildschirmfüllend. Es sucht standardmäßig in **allem** – Chats samt **Inhalt** (auch Werkzeug-Eingaben
+  und Fehlermeldungen), Projekte und geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst, je Chat bis zu drei
+  Ausschnitte mit markierten Fundstellen. Reiter *Alles*, *Chats*, *Code* (heute die Coworks, nur Expertenansicht), *Geplant*
+  (Aufgaben, ihre Läufe und Kachel-Läufe) und *Projekte*; *Artifacts* kommt dazu, sobald es sie gibt. Ohne Suchtext zeigt
+  jeder Reiter die zuletzt geänderten Einträge. Bedienung: Pfeil links/rechts (am Rand des Suchtexts) wechselt den Reiter,
+  Pfeil hoch/runter wählt, Enter öffnet, Escape schließt; unten steht eine Legende der Tasten. **„/“ setzt Filter** mit
+  Vorschlägen beim Tippen: `/projekt`, `/zeit` (heute, 7 Tage, 30 Tage, dieses Jahr), `/modell`, `/farbe`; ein Filter steht
+  dann als Chip im Suchfeld (Backspace entfernt ihn). Sortierung nach Relevanz, Neueste oder Farbe.
+  Bewertung: Alle Wörter müssen vorkommen (irgendwo im Chat), Groß-/Kleinschreibung ist egal, ü = ue, ß = ss; Treffer im
+  Titel zählen deutlich mehr als im Inhalt, am Wortanfang mehr als mitten im Wort, mehr Treffer mehr (gedämpft), neuere
+  Einträge bekommen einen kleinen Bonus. Für Erfahrene (Hilfe hinter „?“ in der Legende): `"genaue Wortfolge"`,
+  Platzhalter `rech*` und `me?er`, `-wort` schließt aus, `a OR b` (auch `ODER`), `titel:wort`. Kaputte Syntax wird einfach
+  als Text gesucht. Die alte Adresse `/llmitmir/chats` öffnet das Popup über der Startseite.
+  **Suchindex**: Damit die Suche im Inhalt schnell ist, hält LLMitMir die Chattexte (vereinfacht, nur zum Vergleichen) im
+  Arbeitsspeicher, je Person; geänderte Chats werden beim nächsten Suchen neu gelesen, wer 30 Minuten nicht gesucht hat,
+  fällt heraus. Der Admin legt unter *Admin → Weitere Dienste → Chatsuche* die Höchstzahl für alle Personen zusammen fest
+  (Standard 5000, 0 = kein Index: jede Suche liest dann die jüngsten 400 Chats) und sieht die Belegung; *Jetzt aufräumen*
+  kürzt sofort auf die Einstellung.
+- **Farbmarken**: Chats (Menü → *Farbe*) und Projekte (Projektseite → *Farbe*) bekommen eine von zwölf Grundfarben. Sie
+  erscheint als Punkt in der Seitenleiste und in der Suche, die danach filtert (`/farbe`) und sortiert. Gespeichert wird nur
+  der Name der Farbe; spätere Hintergründe hängen sich an diese Grundfarbe.
 - **Chats ordnen in der Seitenleiste**: Das Menü eines Chats (drei Punkte) bietet *Anheften*, *Umbenennen* (der Titel wird
-  direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Im Gespräch sprechen*, *In Projekt verschieben* und *Löschen*.
+  direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Im Gespräch sprechen*, *Farbe*, *In Projekt verschieben* und *Löschen*.
   *In Projekt verschieben* ist ein Untermenü mit den Projekten: Mit der Maus klappt es beim Überfahren rechts auf (links,
   wenn rechts kein Platz ist), auf dem Handy per Tippen; liegt der Chat schon in einem Projekt, gibt es dort auch *Aus Projekt
   entfernen*. Pfeiltasten, Pfeil rechts/links und Escape bedienen das Menü ohne Maus. Alternativ lässt sich ein Chat in der Expertenansicht mit der Maus

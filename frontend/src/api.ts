@@ -272,6 +272,10 @@ export const store = new Store();
 /** Simple view (Laien-Ansicht, the default): no model choice, chats show only request and answer, features explained. */
 export const isSimple = () => store.data?.view?.view !== "expert";
 
+/** Ob „Code“ (heute: Coworks) zu sehen ist – Seitenleiste und Reiter der Suche. Die eine Stelle, an der Code
+ *  später auch für die einfache Ansicht freigeschaltet wird. */
+export const codeVisible = () => !isSimple();
+
 export function navigate(path: string, replace = false) {
   const url = `/llmitmir${path.startsWith("/") ? path : "/" + path}`;
   if (replace) history.replaceState(null, "", url); else history.pushState(null, "", url);
