@@ -879,8 +879,8 @@ export class CredentialPage extends StoreElement {
         ${c.id && c.type === "bearer" && !c.connector_id && !isSimple() ?  /* nur bei vorhandenen Zugängen; neue wählen den Typ „GitLab“ */ html`<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" style="width:auto;margin-top:3px" .checked=${!!c.gitlab}
             @change=${(e: any) => this.set("gitlab", e.target.checked)}><span><b>${t("GitLab-Token")}</b><br><span class="hint">${t("Die Prüfung liest bei GitLab Gültigkeit, Ablaufdatum und Rechte des Tokens aus und übernimmt das Ablaufdatum als „Gültig bis“. Tokens mit dem Vorsatz glpat- oder einem Servernamen mit „gitlab“ erkennt LLMitMir auch ohne Haken; die Adresse deiner GitLab-Instanz steht im Feld URL.")}</span></span></label>` : nothing}
         ${c.type === "gitlab" && !c.connector_id ? (() => { const iso = (store.data?.credentials || []).find((x: any) => x.id === c.id)?.valid_until;
-          return html`<div class="f"><span>${t("Gültig bis")}</span><span class="hint">${iso ? t("{d} – aus GitLab gelesen.", { d: fmtDay(iso) })
-            : t("Wird nach dem Speichern aus GitLab gelesen.")}</span></div>`; })()
+          return html`<label class="f"><span>${t("Gültig bis")}</span><span class="hint">${iso ? t("{d} – aus GitLab gelesen.", { d: fmtDay(iso) })
+            : t("Wird nach dem Speichern aus GitLab gelesen.")}</span></label>`; })()
         : html`<label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
           <input type="date" .value=${c.valid_until || ""} @input=${(e: any) => this.set("valid_until", e.target.value)}>
           <span class="hint">${t("Viele Tokens laufen ab. LLMitMir warnt zwei Wochen vorher in der Liste und nennt den Grund, wenn ein Werkzeug deshalb scheitert.")}</span></label>`}

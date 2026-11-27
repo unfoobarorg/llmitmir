@@ -224,3 +224,26 @@ def test_gitlab_type_is_checked_like_gitlab():
     assert r["ok"] and r["scopes"] == ["read_api"] and "Rechte: read_api" in r["message"]
     # ohne Token oder Adresse geht die Prüfung gar nicht erst los
     assert not _check({"type": "gitlab", "fields": {"url": BASE}}, _Session({}))["ok"]
+
+
+class _St:
+    def __init__(self, creds):
+        self.meta = {"credentials": creds}
+
+
+def _saved(old, **new):
+    """Zugang so, wie manage.build_credential ihn nach einer Änderung speichert (ohne Home Assistant)."""
+    M = load("manage")
+    c = {"id": "k1", "name": "Test", "type": "bearer", "scope": "eigener", "fields": {"url": BASE, "token": TOKEN}, **new}
+    return M.build_credential(_St({"k1": old}), c)
+
+
+def test_toggling_the_gitlab_flag_drops_the_old_check():
+    """Wechselt der GitLab-Haken, sagt das alte Prüfergebnis nichts mehr aus (gitlab-Prüfung statt reiner Erreichbarkeit)."""
+    old = {"id": "k1", "name": "Test", "type": "bearer", "scope": "eigener", "created": 1, "fields": {"url": BASE, "token": TOKEN},
+           "gitlab": False, "check": {"ok": True, "message": "HTTP 200: erreichbar", "at": 1}}
+    assert "check" in _saved(old, gitlab=False)          # unverändert: Ergebnis bleibt (nur Notiz o. ä.)
+    assert "check" not in _saved(old, gitlab=True)       # Haken an: alt verworfen
+    old["gitlab"] = True
+    assert "check" in _saved(old, gitlab=True)
+    assert "check" not in _saved(old, gitlab=False)      # Haken aus: ebenfalls
