@@ -185,7 +185,7 @@ def test_url_and_fields_are_checked_first():
     r = _check(_cred(url="git.example.org"), s)
     assert not r["ok"] and "http://" in r["message"] and s.calls == []
     r = _check(_cred(url=""), s)
-    assert not r["ok"] and "„url“" in r["message"] and s.calls == []
+    assert not r["ok"] and "Adresse (URL) fehlt" in r["message"] and s.calls == []
 
 
 def test_other_bearer_tokens_keep_the_plain_check():

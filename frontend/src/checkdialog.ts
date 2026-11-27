@@ -4,24 +4,25 @@ import { property } from "lit/decorators.js";
 import { StoreElement, base, icon, tokens, safeElement } from "./ui";
 import { store } from "./api";
 import { t } from "./i18n";
-import { outcome } from "./credresult";
+import { outcome, type Level } from "./credresult";
 
 /**
  * Öffnet das Popup zu einem Zugang. Ohne ``result`` zeigt es „Prüfe …“, bis das neue Ergebnis da ist (Ergebnis des Servers,
  * dessen Zeit nicht ``prevAt`` ist – so zählt ein altes Ergebnis nicht); mit ``result`` zeigt es dieses sofort.
+ * Der Rückgabewert ist die Stufe (ok, warn, err, wait), die beim Schließen zu sehen war.
  */
-export function showCheckResult(credId: string, name: string, prevAt?: number | null, result?: any) {
+export function showCheckResult(credId: string, name: string, prevAt?: number | null, result?: any): Promise<Level> {
   const el = document.createElement("lm-check-result") as CheckResult;
   el.credId = credId; el.credName = name; el.prevAt = prevAt ?? null; el.result = result ?? null;
   el.dark = !!store.data?.__dark;
-  el.addEventListener("done", () => el.remove());
   document.body.appendChild(el);
+  return new Promise(resolve => el.addEventListener("done", (e: any) => { resolve(e.detail); el.remove(); }));  // Stufe beim Schließen
 }
 
 @safeElement("lm-check-result")
 export class CheckResult extends StoreElement {
   @property() credId = ""; @property() credName = ""; @property({ type: Boolean, reflect: true }) dark = false;
-  prevAt: number | null = null; result: any = null;
+  prevAt: number | null = null; result: any = null; private level: Level = "wait";
   static styles = [tokens, base, css`
     .back { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: grid; place-items: center; z-index: 9999; animation: fadeIn .15s; padding: 16px;
       padding-top: calc(16px + var(--safe-area-inset-top, 0px)); padding-bottom: calc(16px + var(--safe-area-inset-bottom, 0px)); }
@@ -34,17 +35,20 @@ export class CheckResult extends StoreElement {
     .name { font-size: 13px; opacity: .7; margin: 0 0 12px; }
     .reason { margin: 0 0 10px; line-height: 1.5; overflow-wrap: anywhere; }
     .next { margin: 0 0 14px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; background: var(--lm-accent-soft); }
-    .err .next { background: rgba(194,69,59,.10); } .warn .next { background: rgba(197,138,22,.12); }
+    .err .reason { color: var(--lm-err); font-weight: 600; }  /* rot ist die Fehlermeldung, nicht der nächste Schritt */
+    .warn .next { background: rgba(197,138,22,.12); }
   `];
   private onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); this.close(); } };
   connectedCallback() { super.connectedCallback(); window.addEventListener("keydown", this.onKey, true); }
   disconnectedCallback() { super.disconnectedCallback(); window.removeEventListener("keydown", this.onKey, true); }
   firstUpdated() { (this.renderRoot.querySelector("button.primary") as HTMLElement | null)?.focus(); }
-  private close() { this.dispatchEvent(new CustomEvent("done")); }
+  private close() { this.dispatchEvent(new CustomEvent("done", { detail: this.level })); }
+  willUpdate() { if (store.data?.__dark !== undefined) this.dark = !!store.data.__dark; }  // Hell/Dunkel folgt Home Assistant, auch nach einem Neuladen
   render() {
     const c = (store.data?.credentials || []).find((x: any) => x.id === this.credId);
     const fresh = this.result || (c?.check && c.check.at !== this.prevAt ? c.check : null);
     const o = outcome(fresh, c?.expiry);
+    this.level = o.level;
     const name = c?.name || this.credName;
     return html`<div class="back" @click=${(e: Event) => e.target === e.currentTarget && this.close()}>
       <div class="box ${o.level}" role="dialog" aria-modal="true" aria-label=${o.title}>

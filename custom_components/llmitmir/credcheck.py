@@ -507,6 +507,10 @@ async def check_credential(session: aiohttp.ClientSession, cred: dict) -> dict:
         return _result(True, "Für diesen Typ gibt es keine automatische Prüfung")
     missing = _missing(cred)
     if missing:
+        if missing == "url":
+            return _result(False, "Die Adresse (URL) fehlt – trage die Adresse des Servers ein.")
+        if missing == "token":
+            return _result(False, "Der Token fehlt – trage ihn ein.")
         return _result(False, f"Feld „{missing}“ fehlt")
     try:
         if typ == "gwdg":

@@ -114,7 +114,9 @@ export class Store extends EventTarget {
   newVersion = "";
   private firstVersion = "";
   async load() {
+    const dark = this.data?.__dark;  // kommt von Home Assistant (main.ts), nicht vom Server – ein Neuladen darf es nicht verlieren
     this.data = await this.api.ws("bootstrap");
+    if (dark !== undefined && this.data) this.data.__dark = dark;
     // Sprache: Wahl in den Einstellungen, „Automatisch“ folgt Home Assistant
     setLang(this.data?.settings?.language || "auto", this.api.hass?.language);
     // Push-Nachrichten und Sprachausgabe kommen vom Server – er erfährt so die Sprache, die hier wirklich gilt

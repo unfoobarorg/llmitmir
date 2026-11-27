@@ -764,8 +764,13 @@ export class CredentialPage extends StoreElement {
     if (!this.d.scope && !this.d.connector_id) { store.notify(t("Bitte die Art des Zugangs wählen.")); return; }
     const prevAt = (store.data?.credentials || []).find((x: any) => x.id === this.d.id)?.check?.at;
     try { const r = await store.api.ws("credential/save", { credential: this.d, ...(this.d.connector_id ? { via_connector: true } : {}) }); this.dirty = false; store.notify(t("Gespeichert")); await store.load();
-      if (r.type !== "other") showCheckResult(r.id, r.name, prevAt);  // Ergebnis der Prüfung als Popup, sobald es da ist
-      if (this.credId === "new") navigate(`/credential/${r.id}`, true); else this.reload(); } catch (e: any) { store.notify(e.message); }
+      const isNew = this.credId === "new";
+      if (isNew) navigate(`/credential/${r.id}`, true); else this.reload();
+      if (r.type !== "other") {
+        const level = await showCheckResult(r.id, r.name, prevAt);  // Ergebnis der Prüfung als Popup, sobald es da ist
+        // Neuer Zugang, der funktioniert: nach „Schließen“ zurück in die Übersicht. Bei einem Fehler bleibt die Seite offen.
+        if (isNew && (level === "ok" || level === "warn") && this.credId === r.id) navigate("/plugins/credentials");
+      } else if (isNew) navigate("/plugins/credentials"); } catch (e: any) { store.notify(e.message); }
   }
   private async check() {
     if (!this.d?.id) return;
@@ -863,9 +868,12 @@ export class CredentialPage extends StoreElement {
           <span class="hint">${(c.auto_hosts || []).length ? t("Automatisch aus den Adressen des Zugangs: {hosts}.", { hosts: c.auto_hosts.join(", ") }) + " " : ""}${t("Weitere Server, an die dieser Zugang ohne Rückfrage gehen darf – getrennt durch Komma, auch *.example.org. Für jeden anderen Server fragt LLMitMir vorher nach, geplante Aufgaben lehnen ab.")}</span></label>`}
         ${c.type === "bearer" && !c.connector_id && !isSimple() ? html`<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" style="width:auto;margin-top:3px" .checked=${!!c.gitlab}
             @change=${(e: any) => this.set("gitlab", e.target.checked)}><span><b>${t("GitLab-Token")}</b><br><span class="hint">${t("Die Prüfung liest bei GitLab Gültigkeit, Ablaufdatum und Rechte des Tokens aus und übernimmt das Ablaufdatum als „Gültig bis“. Tokens mit dem Vorsatz glpat- oder einem Servernamen mit „gitlab“ erkennt LLMitMir auch ohne Haken; die Adresse deiner GitLab-Instanz steht im Feld URL.")}</span></span></label>` : nothing}
-        <label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
+        ${c.type === "gitlab" && !c.connector_id ? (() => { const iso = (store.data?.credentials || []).find((x: any) => x.id === c.id)?.valid_until;
+          return html`<div class="f"><span>${t("Gültig bis")}</span><span class="hint">${iso ? t("{d} – aus GitLab gelesen.", { d: new Date(iso + "T12:00:00").toLocaleDateString(dateLocale()) })
+            : t("Wird nach dem Speichern aus GitLab gelesen.")}</span></div>`; })()
+        : html`<label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
           <input type="date" .value=${c.valid_until || ""} @input=${(e: any) => this.set("valid_until", e.target.value)}>
-          <span class="hint">${t("Viele Tokens laufen ab. LLMitMir warnt zwei Wochen vorher in der Liste und nennt den Grund, wenn ein Werkzeug deshalb scheitert.")}</span></label>
+          <span class="hint">${t("Viele Tokens laufen ab. LLMitMir warnt zwei Wochen vorher in der Liste und nennt den Grund, wenn ein Werkzeug deshalb scheitert.")}</span></label>`}
         <label class="f"><span>${t("Notiz")}</span><textarea rows="3" placeholder=${t("Wofür, wo erneuern …")} .value=${c.notes || ""} @input=${(e: any) => this.set("notes", e.target.value)}></textarea></label>
         ${c.id ? html`<div class="card"><b>${icon("shield", 16)} ${t("Funktionieren die Zugangsdaten?")}</b>
           <div class="checkbox ${c.check ? (c.check.ok ? "ok" : "err") : ""}" style="margin-top:8px">
