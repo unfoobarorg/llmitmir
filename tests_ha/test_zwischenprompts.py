@@ -344,3 +344,85 @@ async def test_waiting_for_subtasks_ends_as_soon_as_all_are_done(hass, llmitmir,
     assert not [x for x in saved["messages"] if x.get("role") == "sub_result"]
     await _until(lambda: _idle(m, saved["subs"][0]))
     assert m.sub_slots.busy(uid) == 0
+
+
+async def _ws(client, typ: str, **kw) -> dict:
+    await client.send_json_auto_id({"type": f"{DOMAIN}/{typ}", **kw})
+    return await client.receive_json()
+
+
+async def _ok(client, typ: str, **kw):
+    msg = await _ws(client, typ, **kw)
+    assert msg["success"], msg
+    return msg["result"]
+
+
+async def test_stop_all_over_websocket_only_for_the_own_tree(hass, llmitmir, hass_ws_client, hass_admin_user,
+                                                             hass_read_only_user, hass_read_only_access_token):
+    """chat/stop_tree über WS: eine andere Person kann weder den Baum noch eine einzelne Teilaufgabe anhalten."""
+    m = llmitmir["manager"]
+    _setup(m)
+    admin = await hass_ws_client(hass)
+    await _ok(admin, "admin/save", config={"allowed_users": [hass_admin_user.id, hass_read_only_user.id]})
+    uid = hass_admin_user.id
+    chat = await m.create_chat(uid, "chat", model=MODEL)
+    st = await m.user_store(uid)
+    never = asyncio.Event()
+
+    async def fake(key, body, **kw):
+        if _is_sub(body):
+            await never.wait()  # die Teilaufgabe arbeitet, bis sie angehalten wird
+            yield _text("nie")
+            return
+        if not any(x.get("role") == "tool" for x in body["messages"]):
+            yield _calls(("unterchat_starten", {"titel": "Lang", "auftrag": "Arbeite lange"}))
+        else:
+            yield _text("Läuft im Hintergrund.")
+
+    m.provider.chat_stream = fake
+    run_id = await m.send(hass_admin_user, chat["id"], "Los", tools=[])
+    await m.runs[run_id].task
+    sub_id = (await st.async_get_chat(chat["id"]))["subs"][0]
+    await _until(lambda: _running(m, sub_id))
+
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+    for cid in (chat["id"], sub_id):
+        msg = await _ws(other, "chat/stop_tree", chat_id=cid)
+        assert not msg["success"], msg
+        assert not (await _ok(other, "chat/stop", chat_id=cid))["stopped"]
+    await asyncio.sleep(0.1)
+    assert m.active_run(sub_id) is not None  # nichts angehalten
+
+    res = await _ok(admin, "chat/stop_tree", chat_id=chat["id"])
+    assert res["stopped"] >= 1
+    await _until(lambda: _idle(m, sub_id))
+    assert m.sub_slots.busy(uid) == 0
+
+
+async def _running(m, cid: str) -> bool:
+    return m.active_run(cid) is not None
+
+
+async def test_subtask_settings_via_admin_save(hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user,
+                                               hass_read_only_access_token):
+    """Admin → Modelle → Teilaufgaben über admin/save: geprüft gespeichert, ohne Anzeige-Felder, wirkt je Person."""
+    m = llmitmir["manager"]
+    admin = await hass_ws_client(hass)
+    await _ok(admin, "admin/save", config={"allowed_users": [hass_admin_user.id, hass_read_only_user.id]})
+    view = await _ok(admin, "admin/get")
+    ro = hass_read_only_user.id
+    # wie die Oberfläche: der ganze Bereich samt Anzeige-Feldern (code_defaults, ranges, neigung_names)
+    sub = {**view["subchats"], "neigung": 3, "small_auto": False,
+           "users": {ro: {"parallel": 5, "steps": 9999, "per_run_sub": ""}}}
+    view = await _ok(admin, "admin/save", config={"subchats": sub})
+    assert view["subchats"]["neigung"] == 3 and view["subchats"]["small_auto"] is False
+    stored = m.config.data["subchats"]
+    assert "ranges" not in stored and "code_defaults" not in stored and "neigung_names" not in stored
+    assert stored["users"][ro] == {"parallel": 5, "steps": 400}  # außerhalb des Bereichs gekappt, leer = Standard
+    assert m.sub_limits(ro)["parallel"] == 5 and m.sub_limits(ro)["steps"] == 400
+    assert m.sub_limits(hass_admin_user.id) == stored["defaults"]
+    # nur Admins dürfen das ändern
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+    msg = await _ws(other, "admin/save", config={"subchats": {**sub, "neigung": 0}})
+    assert not msg["success"]
+    assert m.config.data["subchats"]["neigung"] == 3

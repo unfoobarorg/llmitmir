@@ -156,6 +156,7 @@ class Manager:
         self.sub_holds: set[str] = set()
         self.sub_bg_cancel: dict[str, asyncio.Event] = {}
         self.sub_bg_tasks: dict[str, asyncio.Task] = {}
+        self.sub_bg_owner: dict[str, str] = {}  # Chat-ID -> Person, damit nur sie ihre wartende Teilaufgabe anhält
         self.sub_pending_start: set[str] = set()  # Teilaufgaben, deren nächster Lauf nach dem aktuellen startet
         # Nextcloud Login Flow (connectors.py): Flow-ID -> Zustand (wartet, verbunden, Fehler)
         self.flows: dict[str, dict] = {}
@@ -1394,11 +1395,11 @@ class Manager:
                 found = r
                 break
         # eine Teilaufgabe, die noch auf einen Platz wartet, hat noch keinen Lauf
-        waiting = self.sub_bg_cancel.get(run_or_chat)
-        if waiting is not None and run_or_chat in self.sub_bg_tasks and (found is None or found.chat_id == run_or_chat):
+        waiting = self._bg_cancel(user_id, run_or_chat)
+        if waiting is not None and (found is None or found.chat_id == run_or_chat):
             waiting.set()
         if found is None:
-            return waiting is not None and run_or_chat in self.sub_bg_tasks
+            return waiting is not None
         if self.queue_mode(user_id):
             # Expertenansicht: nur der eigene Lauf – Teilaufgaben arbeiten weiter („Alle anhalten“ hält den Baum an)
             targets = [found]
@@ -1411,16 +1412,24 @@ class Manager:
                     fut.set_result("deny")
         return True
 
+    def _bg_cancel(self, user_id: str, chat_id: str) -> asyncio.Event | None:
+        """Abbruch-Signal einer Teilaufgabe im Hintergrund – nur für die Person, der sie gehört."""
+        if chat_id not in self.sub_bg_tasks or self.sub_bg_owner.get(chat_id) != user_id:
+            return None
+        return self.sub_bg_cancel.get(chat_id)
+
     async def stop_tree(self, user_id: str, chat_id: str) -> int:
         """„Alle anhalten“: den Hauptchat und alle seine Teilaufgaben (beide Ebenen) anhalten, auch solche, die noch auf
         einen Platz warten. Liefert, wie viele angehalten wurden."""
         st = await self.user_store(user_id)
-        meta = st.meta["chats"].get(chat_id) or {}
+        meta = st.meta["chats"].get(chat_id)
+        if meta is None:
+            raise ValueError("Chat nicht gefunden")  # nur eigene Chats; fremde Teilaufgaben bleiben unberührt
         root = SC.root_id(dict(meta, id=chat_id))
         n = 0
         for cid in SC.tree(st.meta["chats"], root):
-            ev = self.sub_bg_cancel.get(cid)
-            if ev is not None and cid in self.sub_bg_tasks:
+            ev = self._bg_cancel(user_id, cid)
+            if ev is not None:
                 ev.set()
                 n += 0 if self.active_run(cid) else 1
             run = self.active_run(cid)
@@ -2007,6 +2016,7 @@ class Manager:
             return
         cancel = self.sub_bg_cancel.setdefault(sid, asyncio.Event())
         cancel.clear()
+        self.sub_bg_owner[sid] = user.id
 
         async def waiting() -> None:
             await self._sub_status(st, sub, SC.WARTET, "platz")
