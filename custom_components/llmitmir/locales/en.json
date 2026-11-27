@@ -2489,14 +2489,14 @@
   "Für alle Personen zusammen. Der Index macht die Suche in Chatinhalten schnell, braucht aber Arbeitsspeicher. 0 = kein Index: Jede Suche liest dann die jüngsten 400 Chats von der Platte (langsamer, ältere Chats werden nicht durchsucht).": "For all people together. The index makes searching chat contents fast but needs memory. 0 = no index: every search then reads the newest 400 chats from disk (slower, older chats are not searched).",
   "Gelb": "Yellow",
   "Genau diese Wörter in dieser Reihenfolge": "Exactly these words in this order",
-  "Grau": "Gray",
+  "Grau": "Grey",
   "Groß- und Kleinschreibung ist egal, ü und ue gelten gleich. Treffer im Titel und neuere Chats stehen weiter oben.": "Upper and lower case do not matter, ü and ue count the same. Matches in the title and newer chats rank higher.",
   "Grün": "Green",
   "Hellblau": "Light blue",
   "Indigo": "Indigo",
   "Jetzt aufräumen": "Clean up now",
   "Kachel-Lauf": "Tile run",
-  "Keine Farbe": "No color",
+  "Keine Farbe": "No colour",
   "Keine Treffer": "No matches",
   "Letzte 30 Tage": "Last 30 days",
   "Letzte 7 Tage": "Last 7 days",
@@ -2529,7 +2529,7 @@
   "nur Chats eines Projekts": "only chats of one project",
   "nur aus einem Zeitraum": "only from a time range",
   "nur mit einem Modell": "only with one model",
-  "nur mit einer Farbe": "only with one color",
+  "nur mit einer Farbe": "only with one colour",
   "projekt": "project",
   "rech*  me?er": "inv*  gr?y",
   "strom OR gas": "power OR gas",
@@ -2537,5 +2537,5 @@
   "titel:heizung": "title:heating",
   "zeit": "time",
   "{n} Chats aus dem Suchindex entfernt": "{n} chats removed from the search index",
-  "{n} Chats von {p} Personen, etwa {mb} MB": "{n} chats of {p} people, about {mb} MB"
+  "Chats im Index: {n} · Personen: {p} · etwa {mb} MB": "Chats in the index: {n} · people: {p} · about {mb} MB"
 }

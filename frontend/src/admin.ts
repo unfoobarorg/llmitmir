@@ -683,7 +683,7 @@ export class AdminPage extends StoreElement {
         html`<input class="short" type="number" min="0" max="100000" step="500" .value=${String(si.limit ?? 5000)}
           @input=${(e: any) => this.set("search_index", { ...si, limit: Number(e.target.value) })}>`)}
       ${row(t("Belegung"), t("Wer {m} Minuten nicht gesucht hat, fällt von selbst heraus. „Jetzt aufräumen“ kürzt sofort auf die gespeicherte Höchstzahl – die am längsten nicht Suchenden zuerst.", { m: si.idle_minutes ?? 30 }),
-        html`<div class="row" style="gap:10px;flex-wrap:wrap"><span class="hint">${t("{n} Chats von {p} Personen, etwa {mb} MB", { n: si.chats ?? 0, p: si.people ?? 0, mb })}</span>
+        html`<div class="row" style="gap:10px;flex-wrap:wrap"><span class="hint">${t("Chats im Index: {n} · Personen: {p} · etwa {mb} MB", { n: si.chats ?? 0, p: si.people ?? 0, mb })}</span>
           <button class="btn" @click=${() => this.trimIndex()}>${icon("trash", 16)} ${t("Jetzt aufräumen")}</button></div>`)}`);
   }
   private async trimIndex() {
