@@ -10,6 +10,7 @@ import { explainer, explainerCss, more } from "./simple";
 import { ensureConsent, ext, fmtEur, isBilled, isExternal, priceText } from "./external";
 import { openFileViewer } from "./viewer";
 import { schedulePresets, runsPerDay } from "./pages3";
+import { switchCss, switchEl } from "./switch";
 
 const LS_TILES = "llmitmir.tasks.tiles";
 const showTileTasks = () => { try { return localStorage.getItem(LS_TILES) === "1"; } catch { return false; } };
@@ -27,11 +28,7 @@ const pageCss = css`:host { display: block; height: 100%; overflow-y: auto; }
   .banner { display: flex; gap: 10px; align-items: flex-start; background: var(--lm-accent-soft); color: var(--lm-text); border-radius: 12px;
     padding: 12px 14px; font-size: 13.5px; line-height: 1.5; margin-bottom: 16px; }
   .banner .i { color: var(--lm-accent); margin-top: 1px; }
-  .switch { position: relative; width: 40px; height: 24px; flex: none; }
-  .switch input { opacity: 0; width: 0; height: 0; }
-  .switch span { position: absolute; inset: 0; background: var(--lm-line); border-radius: 999px; transition: .2s; cursor: pointer; }
-  .switch span::after { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
-  .switch input:checked + span { background: var(--lm-accent); } .switch input:checked + span::after { transform: translateX(16px); }
+  ${switchCss}
   .days { display: flex; gap: 4px; flex-wrap: wrap; } .days button { width: 40px; height: 36px; border-radius: 9px; border: 1px solid var(--lm-line); background: var(--lm-panel); cursor: pointer; }
   .days button.on { background: var(--lm-accent); color: var(--lm-on-accent); border-color: var(--lm-accent); }
   .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
@@ -62,9 +59,6 @@ const pageCss = css`:host { display: block; height: 100%; overflow-y: auto; }
   .checkbox .i { flex: none; margin-top: 1px; }
   .checkbox.ok .i { color: var(--lm-ok); } .checkbox.err .i { color: var(--lm-err); }
   @media (max-width: 640px) { .two { grid-template-columns: 1fr; } }`;
-
-const switchEl = (checked: boolean, onChange: (v: boolean) => void) =>
-  html`<label class="switch" @click=${(e: Event) => e.stopPropagation()}><input type="checkbox" .checked=${checked} @change=${(e: any) => onChange(e.target.checked)}><span></span></label>`;
 
 // ---------------------------------------------------------------- tasks
 /** Aufgaben, deren Lauf an der Hoechstzahl an Schritten gescheitert ist und die noch nicht freigegeben sind. */
@@ -98,7 +92,7 @@ export class Tasks extends StoreElement {
     const tiles = tileTasks();
     return html`<div class="page"><div class="row"><h1 class="grow">${isSimple() ? t("Geplante Aufgaben") : t("Geplant")}</h1>
       ${tiles.length ? html`<label class="row" style="gap:8px;font-size:13.5px;color:var(--lm-muted)" title=${t("Aufgaben, die Dashboard-Kacheln mit Daten füllen")}>
-        ${switchEl(showTileTasks(), v => { try { localStorage.setItem(LS_TILES, v ? "1" : "0"); } catch { /* ignore */ } this.requestUpdate(); })} ${t("Kachel-Aufgaben")} (${tiles.length})</label>` : nothing}
+        ${switchEl(showTileTasks(), v => { try { localStorage.setItem(LS_TILES, v ? "1" : "0"); } catch { /* ignore */ } this.requestUpdate(); }, { stop: true })} ${t("Kachel-Aufgaben")} (${tiles.length})</label>` : nothing}
       <button class="btn primary" @click=${() => navigate("/task/new")}>${icon("plus", 18)} ${t("Neue Aufgabe")}</button></div>
       ${isSimple() ? explainer("tasks", !tasks.length) : html`
       <div class="banner">${icon("hourglass")}<div><b>${t("Geplante Aufgaben laufen mit Open-Weight-Modellen.")}</b> ${t("Sie starten in einer gemeinsamen Warteschlange und können sich verzögern, wenn die Modelle ausgelastet sind oder ein Limit erreicht ist – dann wartet LLMitMir und versucht es weiter (bis zu 6 Stunden). Einzelne Läufe können auch selbst lange dauern. Plane deshalb nichts, das auf die Minute genau fertig sein muss.")}</div></div>`}
@@ -121,7 +115,7 @@ export class Tasks extends StoreElement {
         <span class="st-wide">${this.status(x)}</span>
         <button class="iconbtn" title=${t("Jetzt ausführen")} @click=${async (e: Event) => { e.stopPropagation(); const r = await store.api.ws("task/run_now", { task_id: x.id });
           store.notify(r.position > 0 ? t("In der Warteschlange (Platz {n})", { n: r.position }) : t("Läuft bereits oder wartet schon")); }}>${icon("play")}</button>
-        ${switchEl(!!x.enabled, async (v) => { await store.api.ws("task/save", { task: { ...x, enabled: v } }); })}
+        ${switchEl(!!x.enabled, async (v) => { await store.api.ws("task/save", { task: { ...x, enabled: v } }); }, { stop: true, label: `${x.name || ""} ${t("Aktiv")}`.trim() })}
       </div>`) : html`<div class="hint">${isSimple() ? t("Noch keine geplanten Aufgaben.") : t("Noch keine geplanten Aufgaben. Lege eine an oder importiere sie aus Claude (Einstellungen → Import aus Claude).")}</div>`}</div>
       ${tiles.length && showTileTasks() ? this.tileRows(tiles) : nothing}</div>`;
   }
@@ -152,7 +146,7 @@ export class Tasks extends StoreElement {
         <button class="iconbtn" title=${t("Jetzt ausführen")} @click=${async (e: Event) => { e.stopPropagation();
           try { const r = await store.api.ws("tile/run", { key: x.tile_key }); store.notify(r.position > 0 ? t("In der Warteschlange (Platz {n})", { n: r.position }) : t("Läuft bereits oder wartet schon")); }
           catch (er: any) { store.notify(er.message); } }}>${icon("play")}</button>
-        ${switchEl(!!x.enabled, async (v) => { try { await store.api.ws("task/save", { task: { ...x, enabled: v } }); await store.loadBoards(); } catch (er: any) { store.notify(er.message); } })}
+        ${switchEl(!!x.enabled, async (v) => { try { await store.api.ws("task/save", { task: { ...x, enabled: v } }); await store.loadBoards(); } catch (er: any) { store.notify(er.message); } }, { stop: true, label: `${x.name || ""} ${t("Aktiv")}`.trim() })}
       </div>`)}</div>`;
   }
 }
@@ -277,10 +271,9 @@ export class TaskPage extends StoreElement {
     const e = ext();
     if (!e.has_access && !x.external_fallback) return nothing;
     const simple = isSimple();
-    return html`<div class="card"><label class="row" style="gap:10px"><input type="checkbox" style="width:auto" .checked=${!!x.external_fallback}
-        @change=${async (ev: any) => { const on = ev.target.checked;
-          if (on && !(await ensureConsent())) { ev.target.checked = false; return; }
-          this.set("external_fallback", on); }}>
+    return html`<div class="card"><label class="row" style="gap:10px">${switchEl(!!x.external_fallback, async (on) => {
+          if (on && !(await ensureConsent())) return false;
+          this.set("external_fallback", on); })}
         <b>${simple ? t("Im Notfall mit einer kostenpflichtigen Ersatz-KI ausführen") : t("Im Notfall auf kostenpflichtige externe Modelle ausweichen")}</b></label>
       <div class="hint" style="margin:4px 0 0">${t("Ist der Hauptanbieter gerade nicht nutzbar (z. B. Limit erreicht), läuft diese Aufgabe dann über ein externes Modell ({ops}), statt auszufallen. Dabei gehen der Auftrag und die Ergebnisse der Werkzeuge dorthin – nie Passwörter, und nur Zugänge, die für externe Modelle freigegeben sind. Kosten zählen zu deinem Monatslimit ({used} von {limit} verbraucht). Bitte nur ankreuzen, wenn der Auftrag keine sensiblen Informationen enthält.",
         { ops: (e.providers || []).filter((p: any) => p.id !== "main").map((p: any) => p.operator).join(t(" oder ")) || "Claude", used: fmtEur(e.month_eur || 0), limit: fmtEur(e.limit_eur || 0) })}</div></div>`;
@@ -306,8 +299,7 @@ export class TaskPage extends StoreElement {
     return html`<div class="card" style=${hit ? "border-color:var(--lm-err);background:color-mix(in srgb, var(--lm-err) 7%, var(--lm-panel))" : ""}>
       ${hit ? html`<div class="checkbox err" style="margin:0 0 14px">${icon("alert", 18)}
         <div><b>${t("Diese Aufgabe hat das Limit von 60 Modellaufrufen erreicht.")}</b> ${t("Ein Lauf wurde deshalb abgebrochen, bevor er fertig war. Gib die Aufgabe hier für mehr Modellaufrufe frei – dann hat jeder Lauf bis zu 150.")}</div></div>` : nothing}
-      <label class="row" style="gap:10px"><input type="checkbox" style="width:auto" .checked=${!!x.heavy}
-        @change=${(e: any) => this.set("heavy", e.target.checked)}>
+      <label class="row" style="gap:10px">${switchEl(!!x.heavy, (on) => this.set("heavy", on))}
         <b>${simple ? t("Besonders aufwändige Aufgabe (mehr Modellaufrufe)") : t("Besonders aufwändig – bis zu 150 Modellaufrufe je Lauf")}</b></label>
       <div class="hint" style="margin:4px 0 0">${t("Normal sind es 60 Modellaufrufe je Lauf. Reicht das für eine Aufgabe nicht (viele Dateien, viele Abfragen, lange Prüfungen), bekommt sie mit dieser Markierung bis zu 150. Ein Lauf dauert dann entsprechend länger und verbraucht mehr Kontingent.")}</div>
       ${hit ? html`<div class="row" style="margin-top:12px"><button class="btn primary" @click=${async () => {
@@ -447,8 +439,7 @@ export class TaskPage extends StoreElement {
             return html`<label title=${viaWb ? t("Freigegeben durch „Braucht die Werkbank“") : ""}><input type="checkbox" ?disabled=${viaWb} .checked=${viaWb || (x.allow_write || []).includes(n)}
             @change=${(e: any) => { const set = new Set(x.allow_write || []); e.target.checked ? set.add(n) : set.delete(n); this.set("allow_write", [...set]); }}>${icon(v.icon, 16)} ${tb(v.label)}</label>`; })}</div></div>
         ${!x.shared ? this.credCard(x) : nothing}
-        <div class="card"><label class="row" style="gap:10px"><input type="checkbox" style="width:auto" .checked=${(x.requires || []).includes("werkbank")}
-            @change=${(e: any) => this.set("requires", e.target.checked ? ["werkbank"] : [])}><b>${t("Braucht die Werkbank")}</b></label>
+        <div class="card"><label class="row" style="gap:10px">${switchEl((x.requires || []).includes("werkbank"), (on) => this.set("requires", on ? ["werkbank"] : []))}<b>${t("Braucht die Werkbank")}</b></label>
           <div class="hint" style="margin:4px 0 8px">${t("Für Schritte mit Befehlen, Python-Skripten, Office-Dateien oder Whisper. Gibt „Befehl ausführen“ frei. Ohne Werkbank läuft die Aufgabe nur teilweise.")}</div>
           ${(x.requires || []).includes("werkbank") ? html`<textarea rows="2" placeholder=${t("Was geht ohne Werkbank nicht? (z. B. Sprachnachrichten abschreiben)")} .value=${x.requires_note || ""}
             @input=${(e: any) => this.set("requires_note", e.target.value)}></textarea>` : nothing}</div>`)}
@@ -548,8 +539,7 @@ export class SkillPage extends StoreElement {
     const back = conn ? "/plugins/connectors" : "/plugins/skills";
     const simple = isSimple();
     const intern = ext().configured || ext().any_access || s.internal_only ? html`<div class="card">
-          <label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" style="width:auto;margin-top:3px" .checked=${!!s.internal_only}
-            @change=${(e: any) => this.set("internal_only", e.target.checked)}><span><b>${icon("lock", 15)} ${t("Nur für interne Modelle")}</b><br><span class="hint">${t("Externe Modelle sehen diesen Skill nicht und können ihn nicht laden. Wird er in einem Chat geladen, nimmt dieser Chat danach kein externes Modell mehr an. Für Anleitungen mit internen Inhalten (Namen, Abläufe, Zahlen).")}</span></span></label></div>` : nothing;
+          <label class="row" style="gap:10px;align-items:flex-start">${switchEl(!!s.internal_only, (on) => this.set("internal_only", on))}<span><b>${icon("lock", 15)} ${t("Nur für interne Modelle")}</b><br><span class="hint">${t("Externe Modelle sehen diesen Skill nicht und können ihn nicht laden. Wird er in einem Chat geladen, nimmt dieser Chat danach kein externes Modell mehr an. Für Anleitungen mit internen Inhalten (Namen, Abläufe, Zahlen).")}</span></span></label></div>` : nothing;
     const connCred = conn ? (store.data?.credentials || []).find((c: any) => c.id === conn) : null;
     const extra = html`${intern}${conn ? html`<div class="card"><b>${t("Zugang")}</b><div class="hint" style="margin-top:6px">${icon("share", 13)}
           ${t("Dieser Skill gehört fest zur Verbindung {name} und nutzt genau diesen Zugang.", { name: `„${connCred?.name || "?"}“` })}</div></div>` : html`<div class="card"><b>${t("Zugänge, die dieser Skill nutzt")}</b><div class="chips" style="margin-top:8px">
@@ -566,7 +556,7 @@ export class SkillPage extends StoreElement {
           <div class="hint" style="margin-top:6px">${t("Skripte werden erst mit der Werkbank ausführbar; bis dahin kann das Modell sie lesen.")}</div></div>` : nothing}`;
     return html`<div class="page">
       <div class="row"><button class="iconbtn" @click=${() => navigate(back)}>${icon("left")}</button><h1 class="grow">${s.id ? s.name : t("Neuer Skill")}</h1>
-        ${switchEl(s.enabled !== false, v => this.set("enabled", v))}</div>
+        ${switchEl(s.enabled !== false, v => this.set("enabled", v), { label: t("Aktiv") })}</div>
       ${checkBanner(s)}
       <div class="form">
         <label class="f"><span>${t("Name")}</span><input .value=${s.name} @input=${(e: any) => this.set("name", e.target.value)}></label>
