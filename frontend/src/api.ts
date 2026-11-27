@@ -254,7 +254,7 @@ export class Store extends EventTarget {
         if (this.inbox.some((x: any) => !before.has(x.id))) this.inboxPing++;
         break;
       }
-      case "models": d.models = e.models; d.defaults = e.defaults; if (e.external) d.external = e.external; break;
+      case "models": d.models = e.models; d.defaults = e.defaults; if (e.external) d.external = e.external; if (e.model_groups) d.model_groups = e.model_groups; break;
       case "meta": this.load(); return;
       case "boards": this.loadBoards(); return;
       case "tile_data": this.tileData.set(e.key, e.record); break;
