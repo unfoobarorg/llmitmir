@@ -18,6 +18,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   einzelne Dateien), neuen Passwörtern und Schlüsseln, kürzerer Aufbewahrung und gelockertem Schutz (Schreibrechte,
   externe Modelle). Zwei Geräte oder zwei Personen überschreiben sich nicht mehr (Versionsnummer je Objekt).
 
+### Modellgruppen
+- **Admin → Modelle** ordnet alle Modelle aller Anbieter in Gruppen. Beim Update entstehen „{Hauptanbieter} lokal“ (bei SAIA
+  „GWDG lokal“) und „Extern“; neue Modelle stehen unter „Nicht zugeordnet“ (mit „!“ am Menüpunkt). Gruppen anlegen, umbenennen,
+  umsortieren, mit Hinweistext versehen, eingeklappt starten lassen, löschen (mit Rückfrage); Modelle per Ziehen verschieben.
+- **Modell-Popup** statt der Tabelle „Verfügbare Modelle“: freigegeben, Gruppe, Kontext bzw. Preise, wer es nutzen darf, Eignung
+  und Auslastung an einer Stelle. „Wer darf?“ schaltet eine ganze Gruppe für eine Person.
+- **Modellmenü im Chat:** oben das aktive Modell, darunter die Gruppen in der Reihenfolge des Admins, Modelle ohne Gruppe unter
+  „Weitere“. Sicherheitshinweise bleiben automatisch. Freigaben, Automatik, Notfall und Limits ändern sich nicht.
+
 ### Schalter, Herkunft der Modelle, Versionsanzeige
 - **Schalter statt Häkchen:** Alle Ein/Aus-Einstellungen im Admin-Portal (Freigaben je Person und Modell, Dienste eines Konnektors,
   Werkzeug-Freigaben) und in den Einstellungen der Personen (Projekte, Aufgaben, Skills, Sprache, Protokoll) sind jetzt Schalter. Eine
