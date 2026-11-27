@@ -662,6 +662,9 @@ class Manager:
         if self._provider is None or url != self._provider_url:
             self._provider = Provider(self.session, url)
             self._provider_url = url
+            # abgelehnte Parameter je Modell (params.py) überdauern Neustarts, wie die gelernte Kontextgrenze
+            self._provider.params_store = lambda: self.config.data.setdefault("models", {}).setdefault("params_unsupported", {})
+            self._provider.on_params_learned = self.config.async_save
         return self._provider
 
     @property
@@ -1666,34 +1669,46 @@ class Manager:
             if isinstance(e, (QuotaExhausted, ProviderError)):
                 self.emit_models()  # a blocked key may unlock emergency models
             if interactive and not PV.is_external(chat.get("model") or ""):
-                offer = self._offer(user.id, st, chat)
+                try:
+                    offer = self._offer(user.id, st, chat)
+                except Exception:  # noqa: BLE001 - nur ein Angebot; die Fehlermeldung muss trotzdem ankommen
+                    _LOGGER.debug("Run %s: Angebot externer Modelle nicht ermittelt", run.id, exc_info=True)
         except Exception as e:  # noqa: BLE001
             _LOGGER.exception("run failed")
             final_status, error = "error", f"{type(e).__name__}: {e}"
         finally:
-            if error:
-                chat["messages"].append({"id": new_id("m"), "role": "assistant", "created": now(), "content": "",
-                                         "error": error, **({"offer": offer} if offer else {})})
-            # drop a dangling empty streaming message
-            chat["messages"] = [m for m in chat["messages"] if not (m.get("streaming") and not m.get("content"))]
-            # Nachträge von Teilaufgaben, die während des Laufs kamen, gehören jetzt in den Verlauf
-            for pend in chat.pop("sub_results_pending", None) or []:
-                chat["messages"].append(pend)
-                self.emit(user.id, {"type": "message", "chat_id": chat["id"], "message": pend})
-            if chat.get("progress"):
-                # the run is over: nothing may keep spinning. Normally the list is closed (open steps count as done,
-                # failed ones stay failed); after a stop or an error the running step goes back to open.
-                chat["progress"] = (finish_progress(chat["progress"]) if final_status == "done" else
-                                    [dict(p, status="offen") if p.get("status") == "laeuft" else p for p in chat["progress"]])
-                self.emit(user.id, {"type": "progress", "chat_id": chat["id"], "items": chat["progress"]})
-            chat["status"] = final_status if final_status != "done" else "idle"
-            chat["last_run"] = {"status": final_status, "error": error, "finished": now(), "started": run.started,
-                                "steps": steps, "limit_hit": limit_hit}
-            await st.async_save_chat(chat)
-            await self._status(run, final_status, {"error": error} if error else {})
-            self.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
-            self.runs.pop(run.id, None)
-            self._runs_changed()
+            try:
+                if error:
+                    emsg = {"id": new_id("m"), "role": "assistant", "created": now(), "content": "",
+                            "error": error, **({"offer": offer} if offer else {})}
+                    chat["messages"].append(emsg)
+                    # Die offene Ansicht muss die Meldung sehen: Vorher kam nur „Lauf beendet“ an, die leere Antwort
+                    # verschwand, und der Chat sah aus, als nähme er keine Nachricht mehr an.
+                    self.emit(user.id, {"type": "message", "chat_id": chat["id"], "message": emsg})
+                # drop a dangling empty streaming message
+                chat["messages"] = [m for m in chat["messages"] if not (m.get("streaming") and not m.get("content"))]
+                # Nachträge von Teilaufgaben, die während des Laufs kamen, gehören jetzt in den Verlauf
+                for pend in chat.pop("sub_results_pending", None) or []:
+                    chat["messages"].append(pend)
+                    self.emit(user.id, {"type": "message", "chat_id": chat["id"], "message": pend})
+                if chat.get("progress"):
+                    # the run is over: nothing may keep spinning. Normally the list is closed (open steps count as done,
+                    # failed ones stay failed); after a stop or an error the running step goes back to open.
+                    chat["progress"] = (finish_progress(chat["progress"]) if final_status == "done" else
+                                        [dict(p, status="offen") if p.get("status") == "laeuft" else p for p in chat["progress"]])
+                    self.emit(user.id, {"type": "progress", "chat_id": chat["id"], "items": chat["progress"]})
+                chat["status"] = final_status if final_status != "done" else "idle"
+                chat["last_run"] = {"status": final_status, "error": error, "finished": now(), "started": run.started,
+                                    "steps": steps, "limit_hit": limit_hit}
+                await st.async_save_chat(chat)
+            except Exception:  # noqa: BLE001 - was immer hier scheitert: der Lauf muss trotzdem enden
+                _LOGGER.exception("Run %s: Abschluss nicht vollständig gespeichert", run.id)
+            finally:
+                # Lauf freigeben – sonst zeigt die Ansicht ihn weiter als laufend und die Eingabe bleibt besetzt
+                self.runs.pop(run.id, None)
+                self._runs_changed()
+                await self._status(run, final_status, {"error": error} if error else {})
+                self.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
             if is_sub:
                 try:
                     await self._sub_finished(user, st, chat, final_status, error, limit_hit or wrapped, limit_error, steps)

@@ -11,6 +11,16 @@ from typing import Any, AsyncIterator, Awaitable, Callable
 
 import aiohttp
 
+try:
+    from . import params as PM
+except ImportError:  # einzeln geladen wie in tests/test_pure.py: params.py liegt daneben
+    import importlib.util as _ilu
+    import os as _os
+
+    _spec = _ilu.spec_from_file_location("lm_params", _os.path.join(_os.path.dirname(__file__), "params.py"))
+    PM = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(PM)
+
 _LOGGER = logging.getLogger(__name__)
 
 RETRY_STATUS = {408, 409, 425, 429, 500, 502, 503, 504}
@@ -152,6 +162,11 @@ class Provider:
         # Sprachgespräch: Modelle mit Denkphase sollen sofort antworten (chat_template_kwargs.enable_thinking).
         # Lehnt der Anbieter den Schalter ab, wird er für den Rest der Laufzeit nicht mehr gesendet.
         self.template_kwargs_ok = True
+        # Parameter, die ein Modell abgelehnt hat (params.py): {Modell: {Parameter: Zeitpunkt}}. Der Manager hängt
+        # hier den gespeicherten Stand ein und speichert über on_params_learned.
+        self.params_store: Callable[[], dict] = lambda: self._params
+        self._params: dict = {}
+        self.on_params_learned: Callable[[], Awaitable[None]] | None = None
 
     def key_state(self, key: str) -> KeyState:
         return self.keys.setdefault(key, KeyState())
@@ -191,6 +206,15 @@ class Provider:
                 reset = float(snap.get(f"reset_requests_{per}") or 60)
                 if reset > 0:
                     raise QuotaExhausted(f"Limit des API-Schlüssels erreicht ({per})", reset)
+
+    async def _learn_param(self, model: str, param: str) -> None:
+        """Ein Modell hat einen Parameter abgelehnt: für dieses Modell merken (params.py) und speichern lassen."""
+        _LOGGER.info("Model %s rejects the parameter %s: sending it no longer", model or "?", param)
+        if PM.learn(self.params_store(), model, param, time.time()) and self.on_params_learned:
+            try:
+                await self.on_params_learned()
+            except Exception:  # noqa: BLE001 - nur das Merken; die Anfrage geht ohne den Parameter trotzdem weiter
+                _LOGGER.warning("LLMitMir: abgelehnten Parameter nicht gespeichert", exc_info=True)
 
     def _quota_hit(self, key: str) -> bool:
         try:
@@ -238,6 +262,9 @@ class Provider:
         body = dict(body, stream=True, stream_options={"include_usage": True})
         if not self.template_kwargs_ok:
             body.pop("chat_template_kwargs", None)
+        model = str(body.get("model") or "")
+        body = PM.apply(body, PM.learned(self.params_store(), model, time.time()))
+        drops = 0
         started = time.time()
         attempt = 0
         while True:
@@ -255,6 +282,14 @@ class Provider:
                         st.updated = time.time()
                     if r.status != 200:
                         text = (await r.text())[:400]
+                        if (r.status in (400, 422) and drops < PM.MAX_DROPS and context_limit(text) is None
+                                and (bad := PM.parse(text, body))):
+                            # das Modell lehnt einen Parameter ab (z. B. temperature bei GPT mit Denkphase):
+                            # ohne ihn noch einmal und für dieses Modell merken
+                            drops += 1
+                            await self._learn_param(model, bad)
+                            body = PM.apply(body, {bad})
+                            continue
                         if (r.status in (400, 422) and "chat_template_kwargs" in body
                                 and context_limit(text) is None):  # „zu lang“ liegt nicht am Schalter
                             # der Anbieter kennt den Schalter „ohne Denkphase“ nicht: ohne ihn weiter, nicht mehr senden
@@ -286,12 +321,25 @@ class Provider:
                             except json.JSONDecodeError:
                                 continue
                             if "error" in chunk and not chunk.get("choices"):
-                                raise _Retry(f"Stream-Fehler: {str(chunk['error'])[:300]}", 10)
+                                err = f"Stream-Fehler: {str(chunk['error'])[:300]}"
+                                if not got_any and stream_refused(chunk["error"]):
+                                    # eine Ablehnung (400, 422 …), nur eben im Stream statt als HTTP-Status:
+                                    # Wiederholen ändert nichts, sonst hinge der Lauf bis max_wait
+                                    bad = PM.parse(json.dumps(chunk["error"]), body) if drops < PM.MAX_DROPS else None
+                                    if bad:
+                                        drops += 1
+                                        await self._learn_param(model, bad)
+                                        body = PM.apply(body, {bad})
+                                        raise _Again
+                                    raise ProviderError(err)
+                                raise _Retry(err, 10)
                             got_any = True
                             yield chunk
                     if not got_any:
                         raise _Retry("Leere Antwort", 10)
                     return
+            except _Again:
+                continue
             except QuotaExhausted as e:
                 waited = time.time() - started
                 if waited + e.reset_in > max_wait:
@@ -393,6 +441,27 @@ class _Retry(Exception):
     def __init__(self, message: str, wait: float) -> None:
         super().__init__(message)
         self.wait = wait
+
+
+class _Again(Exception):
+    """Sofort noch einmal fragen (ein abgelehnter Parameter wurde weggelassen), ohne Wartezeit und ohne Versuchszähler."""
+
+
+def stream_refused(err: Any) -> bool:
+    """Meldet ein Fehler mitten im Stream, dass der Server die Anfrage ablehnt (400, 422 …)? Dann bringt Wiederholen
+    nichts. Vorübergehende Fehler (429, 5xx, ohne Angabe) bleiben ein Fall für den nächsten Versuch."""
+    kind, text = "", str(err or "")
+    if isinstance(err, dict):
+        for k in ("code", "status", "status_code"):
+            try:
+                n = int(err.get(k))
+            except (TypeError, ValueError):
+                continue
+            return 400 <= n < 500 and n not in RETRY_STATUS
+        kind, text = str(err.get("type") or err.get("code") or ""), str(err.get("message") or "")
+    if re.search(r"invalid_request|bad_?request|unsupported|unprocessable", kind, re.I):
+        return True
+    return context_limit(text) is not None or bool(re.search(r"\bHTTP (?:400|422)\b|\bunsupported (?:value|parameter)", text, re.I))
 
 
 def _retry_after(headers: Any, status: int) -> float:

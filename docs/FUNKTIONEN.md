@@ -190,6 +190,13 @@
   als zu lang ab, liest LLMitMir die echte Grenze aus der Fehlermeldung (vLLM, SGLang, OpenAI), merkt sie sich 30 Tage
   (auch unter einem Admin-Wert), kürzt und fragt bis zu dreimal je Lauf neu (`ctxlimit.py`). Nennt der Server keine Zahl,
   kürzt LLMitMir bei jedem Versuch stärker.
+- **Abgelehnte Parameter je Modell**: Lehnt ein Modell einen Parameter ab (etwa `temperature` bei GPT-Modellen mit
+  Denkphase, HTTP 400 „Unsupported value“), liest LLMitMir aus der Fehlermeldung, welcher gemeint ist, fragt sofort ohne
+  ihn noch einmal und lässt ihn für dieses Modell 30 Tage weg (`params.py`; `max_tokens` zieht zu
+  `max_completion_tokens` um). Nachrichten, Werkzeuge und Modell fasst LLMitMir dabei nie an. Kommt eine Ablehnung
+  mitten im Stream statt als HTTP-Status, endet der Lauf gleich, statt minutenlang neu zu versuchen.
+- **Fehler enden sauber**: Scheitert eine Anfrage endgültig, steht die Meldung sofort im Chat („Das hat nicht
+  geklappt.“), der Lauf ist beendet und die nächste Nachricht wird ganz normal beantwortet.
 - **Dashboards**: farbige Übersichten aus Kacheln auf einem Raster wie ein Handy-Startbildschirm (12 Spalten, auf dem
   Tablet 6, auf dem Handy 4 – das rechnet die Oberfläche selbst um). Kacheltypen: Kennzahl mit Verlauf, Diagramm (Linie,
   Fläche, Balken, Donut), Warnungen, Tabelle, Liste mit Status, Fortschritt, 5×5-Risikomatrix, Messuhr, 3D-Szene aus

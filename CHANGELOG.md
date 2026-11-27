@@ -2,6 +2,17 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Chat hängt nicht mehr nach einem Fehler des Anbieters
+- **Fehlermeldung kommt an:** Lehnte der Anbieter eine Anfrage ab, stand die Meldung nur im gespeicherten Verlauf. Die
+  offene Ansicht zeigte kurz „Denkt nach …“ und dann nichts, als nähme der Chat keine Nachricht mehr an. Jetzt erscheint
+  die Meldung sofort, und der Lauf wird auch dann freigegeben, wenn beim Abschluss etwas schiefgeht.
+- **Abgelehnte Parameter:** GPT-Modelle mit Denkphase lehnen `temperature` ab (HTTP 400). LLMitMir erkennt solche
+  Parameter in der Fehlermeldung, fragt ohne sie neu und merkt sich das je Modell 30 Tage (`params.py`).
+- **Ablehnung im Stream:** Meldet der Server einen Fehler wie 400 oder 422 mitten im Stream, wiederholt LLMitMir die
+  Anfrage nicht mehr bis zum Ende der Wartezeit (bisher bis zu 4 Minuten im Chat, 6 Stunden in Aufgaben).
+
 ## 2.2.0 – Sprachauswahl, Limits in Prozent, neue Meldung zu Modellaufrufen
 
 LLMitMir spricht jetzt durchgängig Englisch oder Deutsch, je nach Wahl in den Einstellungen. Die Limits zeigt es wie die
