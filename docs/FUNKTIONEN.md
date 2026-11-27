@@ -24,7 +24,34 @@
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
   *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche) und *Monitoring*.
-  Ungespeicherte Änderungen bleiben beim Wechsel der Bereiche erhalten; eine Leiste unten bietet Speichern und Verwerfen.
+  Jede Änderung speichert automatisch (siehe *Auto-Save*).
+- **Auto-Save mit „Rückgängig“** (`frontend/src/autosave.ts`, `configrev.py`): Im Admin-Portal, in den persönlichen
+  Einstellungen und bei vorhandenen Projekten, Aufgaben, Skills, Zugängen, Dashboards und Kacheln gibt es keinen
+  Speichern-Knopf mehr (`frontend/src/objsave.ts`); **neu angelegt** wird weiter ausdrücklich („Projekt anlegen“,
+  „Aufgabe anlegen“ …), danach speichert alles von selbst. Schalter und Auswahllisten speichern sofort, Text- und Zahlenfelder nach einer Sekunde Tipp-Pause oder beim Verlassen
+  des Feldes. Unten erscheint acht Sekunden lang „Gespeichert · Bereich [Rückgängig]“; mehrere Änderungen zählt die Leiste mit
+  („Rückgängig (3)“), jeder Klick nimmt eine weitere zurück. Tippen im selben Feld zählt als eine Änderung. Die Leiste liegt im
+  Top-Layer des Browsers und ist auch über einem geöffneten Dialog bedienbar. **Schlüssel, Passwörter und Tokens** werden erst
+  mit „Übernehmen“ am Feld gespeichert. **Heikle Änderungen** fragen nach und haben kein Rückgängig: Schlüssel ändern oder
+  entfernen, die Art der Schlüssel wechseln, die Basis-URL des Hauptanbieters ändern, einen Konnektor oder die Werkbank
+  entfernen, „Chats mit internen Daten sperren“ ausschalten, zentrale Systemzugänge erlauben und sich selbst den Zugriff
+  entziehen. Die Liste steht nur im Server (`configrev.admin_sensitive`), er nimmt solche Änderungen nur mit Bestätigung an.
+  Jeder Bereich hat eine **Versionsnummer**: Hat ein anderer Admin ihn inzwischen geändert, wird nicht überschrieben, sondern
+  neu geladen („Anna hat das gerade geändert – neu geladen“). Gespeichert wird immer nur der geänderte Bereich. Ungültige
+  Eingaben (z. B. ein halber Umrechnungskurs) werden rot markiert und nicht gespeichert. Im **Zugriffsprotokoll** steht wie
+  bisher, wer wann welchen Bereich geändert hat (nie Werte); viele Speichervorgänge desselben Admins im selben Bereich
+  innerhalb einer Minute ergeben einen Eintrag mit Zähler, „Rückgängig“ steht als eigener Eintrag (`admin_undo`). Ändern sich
+  zentrale Skills oder Richtlinien, prüft LLMitMir die Skills erst 30 Sekunden nach der letzten Änderung neu.
+  **Auf den Seiten der Personen** fragen nach: Löschen (auch einzelner Dateien), ein neues Passwort oder Token eines Zugangs,
+  ein neuer eigener API- oder Aufgaben-Schlüssel (beide nur mit „Übernehmen“), eine kürzere Aufbewahrung, „Nie an externe
+  Modelle senden“ ausschalten, eine schreibende Aktion im Projekt ohne Nachfrage erlauben, einer Aufgabe Schreibrechte
+  geben, eine Aufgabe im Notfall extern laufen lassen und einen Zugang für externe Modelle freigeben
+  (`configrev.settings_sensitive`, `project_sensitive`, `task_sensitive`, `credential_sensitive`). Jedes Objekt hat eine
+  Versionsnummer (`rev`, bei Dashboards und Kacheln `version`), die persönlichen Einstellungen eine je Person – so
+  überschreiben sich auch zwei Geräte derselben Person oder zwei Personen bei geteilten Aufgaben nicht. Ein eigener Skill
+  wird erst 30 Sekunden nach der letzten Änderung geprüft, ein Zugang fünf Sekunden danach und nur, wenn sich Adresse,
+  Anmeldung oder Geheimnis geändert haben. Persönliche Änderungen stehen nicht im Zugriffsprotokoll. In der einfachen
+  Ansicht zeigt die Leiste nur „Gespeichert · Rückgängig“ ohne Zähler.
 - **Einstellungen und Admin als Popup**: Beide öffnen sich wie in der Claude-Desktop-App als Fenster über dem Chat (in jeder
   Ansicht). Die Seite dahinter bleibt stehen. Schließen über das X oben rechts, mit Escape, mit einem Klick daneben oder mit der
   Zurück-Taste im Browser bzw. in der Home-Assistant-App; ein Wechsel der Bereiche ist kein eigener Schritt im Verlauf. Gibt es

@@ -11,6 +11,7 @@ import { explainer, explainerCss, more } from "./simple";
 import "./inbox";
 import { openFileViewer } from "./viewer";
 import { COLORS, colorDot, colorLabel } from "./colors";
+import { ObjectSaver } from "./objsave";
 
 export async function startChat(d: SendDetail) {
   const kind = d.mode === "cowork" ? "cowork" : "chat";
@@ -160,8 +161,17 @@ export class ProjectPage extends StoreElement {
     .sw button.on { border-color: var(--lm-text); box-shadow: inset 0 0 0 2px var(--lm-panel); }
     .savebar { position: sticky; bottom: 12px; display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
     @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } }`];
+  /** Auto-Save für ein vorhandenes Projekt (objsave.ts); ein neues legt erst „Projekt anlegen“ an. */
+  private os = new ObjectSaver(this, {
+    get: () => this.draft, put: (d) => { this.draft = d; },
+    save: (d, o) => store.api.ws("project/save", { project: d, ...o }),
+    reload: () => { void store.load().then(() => this.reload()); },
+    label: () => this.draft?.name || t("Projekt"),
+    validate: (d) => (String(d.name || "").trim() ? null : t("Bitte gib dem Projekt einen Namen.")),
+  });
+  disconnectedCallback() { super.disconnectedCallback(); this.os.dispose(); }
   updated(ch: Map<string, any>) {
-    if (ch.has("projectId")) this.reload();
+    if (ch.has("projectId")) void this.os.switching().then(() => this.reload());
   }
   private async reload() {
     if (this.projectId === "new") {
@@ -174,7 +184,10 @@ export class ProjectPage extends StoreElement {
     this.draft = p ? JSON.parse(JSON.stringify(p)) : null; this.dirty = false;
     if (p) this.files = await store.api.ws("files", { scope: "project", owner: p.id });
   }
-  private set(k: string, v: any) { this.draft = { ...this.draft, [k]: v }; this.dirty = true; }
+  private set(k: string, v: any) {
+    if (this.draft?.id) { this.os.set(k, v); return; }
+    this.draft = { ...this.draft, [k]: v }; this.dirty = true;
+  }
   private toggle(k: string, id: string) {
     const s = new Set(this.draft[k] || []); s.has(id) ? s.delete(id) : s.add(id); this.set(k, [...s]);
   }
@@ -237,7 +250,8 @@ export class ProjectPage extends StoreElement {
           ${this.files.map(f => html`<div class="row" style="padding:4px 0"><span class="grow ellipsis" style="font-size:13px">${f.name}</span>
             <button class="iconbtn" title=${t("Ansehen")} @click=${() => openFileViewer("project", p.id, f.name)}>${icon("eye", 16)}</button>
             <button class="iconbtn" title=${t("Herunterladen")} @click=${async () => { const a = document.createElement("a"); a.href = await store.api.fileUrl("project", p.id, f.name); a.download = f.name.split("/").pop() || "file"; document.body.appendChild(a); a.click(); a.remove(); }}>${icon("download", 16)}</button>
-            <button class="iconbtn" @click=${async () => { this.files = await store.api.ws("file/delete", { scope: "project", owner: p.id, name: f.name }); }}>${icon("trash", 16)}</button></div>`)}
+            <button class="iconbtn" title=${t("Entfernen")} @click=${async () => { if (!(await confirmDialog(t("Datei „{name}“ löschen?", { name: f.name })))) return;
+              this.files = await store.api.ws("file/delete", { scope: "project", owner: p.id, name: f.name }); }}>${icon("trash", 16)}</button></div>`)}
           <label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${this.upload}></label>
           <div class="hint" style="margin-top:6px">${simple ? t("LLMitMir schaut in diese Dateien, wenn sie für eine Frage wichtig sind.") : t("Das Modell liest sie bei Bedarf mit „Datei lesen“ (Bereich Projekt).")}</div></div>
         <div class="card"><h3>${icon("hourglass", 18)} ${t("Lebensdauer")}</h3>
@@ -280,8 +294,6 @@ export class ProjectPage extends StoreElement {
         <button class="btn danger" @click=${async () => { if (await confirmDialog(t("Projekt „{name}“ löschen? Chats bleiben erhalten (ohne Projekt).", { name: p.name }))) {
           try { await store.api.ws("project/delete", { project_id: p.id }); await store.load(); navigate("/projects"); } catch (e: any) { store.notify(e.message); } } }}>${icon("trash", 16)} ${t("Projekt löschen")}</button>
       </div></div>`}
-      ${this.dirty && p.id ? html`<div class="savebar fade-in"><button class="btn" @click=${() => this.reload()}>${t("Abbrechen")}</button>
-        <button class="btn primary" @click=${this.save}>${icon("check", 16)} ${t("Speichern")}</button></div>` : nothing}
     </div>`;
   }
 }

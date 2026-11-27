@@ -251,6 +251,8 @@ export const base = css`
   input, textarea, select { font: inherit; color: var(--lm-text); background: var(--lm-panel); border: 1px solid var(--lm-line);
     border-radius: 10px; padding: 9px 11px; width: 100%; outline: none; transition: border-color .15s, box-shadow .15s; }
   input:focus, textarea:focus, select:focus { border-color: var(--lm-accent); box-shadow: 0 0 0 3px var(--lm-accent-soft); }
+  /* Auto-Save (autosave.ts): Wert ist (noch) nicht gespeichert */
+  input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--lm-err); box-shadow: 0 0 0 3px rgba(192, 67, 58, .15); }
   textarea { resize: vertical; line-height: 1.5; }
   textarea.code { font-family: var(--lm-mono); font-size: 13px; }
   label.f { display: grid; gap: 6px; font-size: 13px; color: var(--lm-muted); }

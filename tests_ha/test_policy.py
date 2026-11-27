@@ -118,7 +118,7 @@ async def test_central_credentials_only_with_the_admins_permission(setup):
     bad = await _ws(admin, "credential/save", credential={"name": "System", "type": "bearer", "scope": "central",
                                                           "fields": {"url": "https://x.example", "token": "s" * 24}})
     assert not bad["success"] and "nicht erlaubt" in bad["error"]["message"]
-    await _ok(admin, "admin/save", config={"credentials_policy": {"allow_central": True}})
+    await _ok(admin, "admin/save", config={"credentials_policy": {"allow_central": True}}, confirmed=True)
     central = await _ok(admin, "credential/save", credential={"name": "System", "type": "bearer", "scope": "central",
                                                               "fields": {"url": "https://x.example", "token": "s" * 24}})
     assert central["id"] in ctx({"id": "pc9", "kind": "cowork"}).creds
