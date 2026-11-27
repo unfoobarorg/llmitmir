@@ -820,7 +820,7 @@ export class Credentials extends StoreElement {
     const refs = (id: string) => [...(store.data?.skills || []).filter((s: any) => (s.credentials || []).includes(id)).map((s: any) => s.name),
       ...(store.data?.projects || []).filter((p: any) => (p.credentials || []).includes(id)).map((p: any) => p.name)];
     const broken = allc.filter((c: any) => c.check && !c.check.ok);
-    return html`<div class=${this.embedded ? "" : "page"}><div class="row">${this.embedded ? html`<span class="grow"></span>` : html`<h1 class="grow">${t("Zugänge")}</h1>`}
+    return html`<div class=${this.embedded ? "" : "page"}><div class="row" style="margin-bottom:14px">${this.embedded ? html`<span class="grow"></span>` : html`<h1 class="grow">${t("Zugänge")}</h1>`}
       ${allc.length ? html`<button class="btn" ?disabled=${this.checking} @click=${this.checkAll}>
         ${icon("shield", 18)} ${this.checking ? t("Prüfe …") : t("Alle prüfen")}</button>` : nothing}
       ${store.data?.cred_policy?.free_credentials !== false ? html`<button class="btn primary" @click=${() => navigate("/credential/new")}>${icon("plus", 18)} ${t("Neuer Zugang")}</button>` : nothing}</div>

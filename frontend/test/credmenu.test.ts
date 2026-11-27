@@ -40,3 +40,11 @@ test("Zugangsliste: Menü an jeder eigenen Kachel, nicht an Konnektor-Zugängen"
   for (const k of ["credential/rename", "credential/duplicate", "credential/delete"]) assert.ok(list.includes(k), k);
   assert.ok(!/deaktiv/i.test(list), "Deaktivieren ist (noch) nicht Teil des Menüs");
 });
+
+test("Plugins-Reiterleiste: waagerecht scrollbar, senkrecht nie (kein Reiter ragt per negativem Außenabstand heraus)", () => {
+  const src = readFileSync(join(process.cwd(), "frontend", "src", "plugins.ts"), "utf8");
+  const css = src.slice(src.indexOf(".ptabs {"), src.indexOf(".ptabs button:hover"));
+  assert.match(css, /overflow-x:\s*auto/);
+  assert.match(css, /overflow-y:\s*hidden/);
+  assert.ok(!/margin-bottom:\s*-1px/.test(css), "kein negativer Außenabstand an den Reitern");
+});
