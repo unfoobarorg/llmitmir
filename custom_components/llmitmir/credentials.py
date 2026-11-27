@@ -117,6 +117,32 @@ def is_ews(cred: dict) -> bool:
     return not str(f.get("url") or "").startswith("http") or "davmail.gwdg.de" not in str(f.get("url") or "")
 
 
+GITLAB_TOKEN_PREFIX = "glpat-"  # Vorgabe von GitLab für Personal-, Project- und Group-Access-Tokens
+
+
+def is_gitlab(cred: dict) -> bool:
+    """Ist das ein GitLab-Token, dessen Ablauf und Rechte LLMitMir selbst auslesen darf?
+
+    Ja bei einem Bearer-Token, den die Person als GitLab-Token markiert hat (``gitlab``), oder dessen Token mit dem
+    Vorsatz ``glpat-`` beginnt. Die Adresse der GitLab-Instanz ist frei (``fields.url``) – fest eingetragen ist nichts.
+    """
+    if cred.get("type") != "bearer":
+        return False
+    if cred.get("gitlab"):
+        return True
+    return str((cred.get("fields") or {}).get("token") or "").strip().startswith(GITLAB_TOKEN_PREFIX)
+
+
+def gitlab_base(url: str) -> str:
+    """Stamm der GitLab-Instanz aus der eingetragenen Adresse – auch mit Unterpfad (``https://host/gitlab``).
+
+    Eine Adresse, die schon auf ``/api/v4`` oder eine Seite der Instanz zeigt, wird auf den Stamm gekürzt.
+    """
+    v = str(url or "").strip().split("?")[0].split("#")[0].rstrip("/")
+    i = v.find("/api/")
+    return v[:i] if i > 0 else v
+
+
 def ews_endpoint(cred: dict) -> str:
     """EWS-Adresse (…/EWS/Exchange.asmx): beim GWDG-Zugang fest gesetzt, beim Typ ``ews`` selbst eingetragen."""
     f = cred.get("fields") or {}

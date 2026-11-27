@@ -2,6 +2,18 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### GitLab-Zugänge werden geprüft
+- **Ablaufdatum und Rechte aus GitLab:** Die Prüfung eines Bearer-Tokens, der mit `glpat-` beginnt (oder in der
+  Expertenansicht als *GitLab-Token* markiert ist), fragt bei der GitLab-Instanz nach Gültigkeit, Ablaufdatum und Rechten
+  (`/api/v4/personal_access_tokens/self`; ältere Instanzen: `/api/v4/user`). Das Ablaufdatum wird als *Gültig bis*
+  übernommen, sodass die Liste zwei Wochen vorher warnt. Fehlt dem Token *read_api* (oder *api*), ist er abgelaufen oder
+  zurückgezogen, steht das verständlich in der Meldung.
+- Die Prüfung läuft wie bei den anderen Zugängen nach dem Speichern, auf Knopfdruck und wenn ein Werkzeug abgelehnt wird.
+  Die GitLab-Adresse ist frei einstellbar (auch mit Unterpfad); Weiterleitungen folgt die Prüfung nicht, jede Anfrage hat
+  eine Zeitgrenze.
+
 ## 2.2.0 – Sprachauswahl, Limits in Prozent, neue Meldung zu Modellaufrufen
 
 LLMitMir spricht jetzt durchgängig Englisch oder Deutsch, je nach Wahl in den Einstellungen. Die Limits zeigt es wie die

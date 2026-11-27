@@ -116,6 +116,9 @@ def build_credential(st, c: dict, allow_central: bool = False, require_scope: bo
                 hosts=C.clean_hosts(c["hosts"]) if "hosts" in c else list(old.get("hosts") or []),
                 # „nur lesen“ für Zugänge ohne Dienste (credentials.read_only): schreibende Aufrufe werden abgelehnt
                 readonly=bool(c["readonly"]) if "readonly" in c else bool(old.get("readonly")),
+                # Bearer-Token einer GitLab-Instanz: Ablauf und Rechte werden bei der Prüfung ausgelesen (credcheck.py);
+                # ohne Haken erkennt LLMitMir sie am Vorsatz „glpat-“
+                gitlab=bool(c["gitlab"]) if "gitlab" in c else bool(old.get("gitlab")),
                 updated=now())
     if scope:
         cred["scope"] = scope  # eigener Zugang, persönliche Zugangsdaten oder zentraler Systemzugang

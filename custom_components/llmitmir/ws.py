@@ -646,9 +646,11 @@ async def _check_one(m, st, user_id: str, cid: str) -> dict | None:
     c = st.meta["credentials"].get(cid)  # waehrend der Pruefung geloescht oder ersetzt?
     if not c:
         return None
-    c["check"] = res
+    until_changed = CK.apply_result(c, res)  # GitLab nennt das Ablaufdatum: als „Gültig bis“ übernehmen
     st.schedule_save(1.0)
     m.emit(user_id, {"type": "cred_check", "id": cid, "check": res})
+    if until_changed:
+        m.emit(user_id, {"type": "meta", "section": "credentials"})
     return res
 
 
