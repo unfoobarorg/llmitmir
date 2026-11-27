@@ -1,7 +1,7 @@
 // Scheduled tasks, skills and credentials.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { StoreElement, base, icon, md, fmtTime, fmtDuration, confirmDialog, copyText, safeElement } from "./ui";
+import { StoreElement, base, icon, md, fmtTime, fmtDuration, confirmDialog, copyText, safeElement, menuItemStyles } from "./ui";
 import { store, navigate, isSimple } from "./api";
 import { t, tb, dateLocale } from "./i18n";
 import { defaultLabel } from "./modelpick";
@@ -12,6 +12,7 @@ import { openFileViewer } from "./viewer";
 import { schedulePresets, runsPerDay } from "./pages3";
 import { switchCss, switchEl } from "./switch";
 import { ObjectSaver } from "./objsave";
+import { credUsers, nextName, userCount, userLine } from "./credmenu";
 
 const LS_TILES = "llmitmir.tasks.tiles";
 const showTileTasks = () => { try { return localStorage.getItem(LS_TILES) === "1"; } catch { return false; } };
@@ -762,8 +763,46 @@ function extUseText(c: any) {
 export class Credentials extends StoreElement {
   /** In der Plugins-Seite eingebettet: ohne eigene Überschrift. */
   @property({ type: Boolean }) embedded = false;
-  static styles = [base, pageCss];
+  static styles = [base, pageCss, menuItemStyles, css`
+    /* Menü ⋯ ganz rechts in der Kachel; schmal bleibt es in der ersten Zeile, die Chips rutschen darunter */
+    .item.cred > .credmenu { order: 2; flex: none; margin: -4px -6px -4px 0; }
+    .item.cred > .tags { order: 1; }
+    @media (max-width: 640px) { .item.cred > .tags { order: 3; } }
+    .rn { width: 100%; font: inherit; color: var(--lm-text); background: var(--lm-bg); border: 1.5px solid var(--lm-accent);
+      border-radius: 7px; padding: 3px 7px; margin: -4px 0; outline: none; box-sizing: border-box; }`];
   @state() private checking = false;
+  /** Id des Zugangs, dessen Name gerade in der Kachel geändert wird. */
+  @state() private renaming: string | null = null;
+  private startRename(c: any) {
+    this.renaming = c.id;
+    this.updateComplete.then(() => { const i = this.shadowRoot?.querySelector("input.rn") as HTMLInputElement | null; i?.focus(); i?.select(); });
+  }
+  private async finishRename(c: any, value: string, save: boolean) {
+    if (this.renaming !== c.id) return;   // Enter und der folgende Fokusverlust speichern nur einmal
+    this.renaming = null;
+    const name = nextName(c.name || "", value);
+    if (!save || name === null) return;
+    try { await store.api.ws("credential/rename", { credential_id: c.id, name }); await store.load(); store.notify(t("Umbenannt")); }
+    catch (e: any) { store.notify(String(e?.message || e)); }
+  }
+  /** Kopie ohne Passwort und Token; sie öffnet sich gleich, damit die Person die neuen Geheimnisse einträgt. */
+  private async duplicate(c: any) {
+    try {
+      const r = await store.api.ws("credential/duplicate", { credential_id: c.id }); await store.load();
+      store.notify(t("Kopie angelegt – Passwort bzw. Token trägst du neu ein."));
+      navigate(`/credential/${r.id}`);
+    } catch (e: any) { store.notify(String(e?.message || e)); }
+  }
+  /** Löschen mit Rückfrage; wird der Zugang noch benutzt, nennt sie die Nutzer. */
+  private async deleteCred(c: any) {
+    const u = credUsers(c.id, store.data?.skills, store.data?.projects, store.data?.tasks);
+    const used = userCount(u) ? userLine(u, { skills: t("Skills"), projects: t("Projekte"), tasks: t("Aufgaben") }) : "";
+    const q = used ? t("Zugang „{name}“ löschen? Er wird noch verwendet von: {used}. Diese Verweise gehen verloren.", { name: c.name, used })
+      : t("Zugang „{name}“ löschen? Das gespeicherte Passwort bzw. der Token geht verloren.", { name: c.name });
+    if (!(await confirmDialog(q))) return;
+    try { await store.api.ws("credential/delete", { credential_id: c.id }); await store.load(); }
+    catch (e: any) { store.notify(String(e?.message || e)); }
+  }
   private async checkAll() {
     this.checking = true;
     try { await store.api.ws("credential/check_all"); await store.load(); }
@@ -792,7 +831,12 @@ export class Credentials extends StoreElement {
       ${isSimple() ? explainer("credentials", !cs.length) : html`
       <div class="banner">${icon("lock")}<div>${t("Zugangsdaten liegen getrennt von Skills und Projekten.")} <b>${t("Das Modell sieht nie ein Passwort oder Token")}</b> – ${t("es nennt nur den Namen des Zugangs, und die Werkzeuge setzen die Geheimnisse auf dem Server ein. Ergebnisse werden zusätzlich nach Geheimnissen durchsucht und geschwärzt.")}</div></div>`}
       <div class="list">${cs.length ? cs.map((c: any) => html`<div class="item cred ${c.check && !c.check.ok ? "bad" : ""}" @click=${() => navigate(`/credential/${c.id}`)}>
-        ${icon(c.check && !c.check.ok ? "alert" : "key")}<div class="grow"><div class="ellipsis">${c.name}</div><div class="hint ellipsis">${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}${c.fields?.username ? ` · ${c.fields.username}` : ""}</div>
+        ${icon(c.check && !c.check.ok ? "alert" : "key")}<div class="grow">${this.renaming === c.id ? html`<input class="rn" .value=${c.name || ""} maxlength="80" aria-label=${t("Umbenennen")}
+            @click=${(e: Event) => e.stopPropagation()}
+            @keydown=${(e: KeyboardEvent) => { e.stopPropagation();
+              if (e.key === "Enter") this.finishRename(c, (e.target as HTMLInputElement).value, true);
+              else if (e.key === "Escape") this.finishRename(c, "", false); }}
+            @blur=${(e: Event) => this.finishRename(c, (e.target as HTMLInputElement).value, true)}>` : html`<div class="ellipsis">${c.name}</div>`}<div class="hint ellipsis">${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}${c.fields?.username ? ` · ${c.fields.username}` : ""}</div>
         ${c.check && !c.check.ok ? html`<div class="cred-err">${tb(c.check.message)}</div>` : nothing}</div>
         <div class="tags">
         ${checkChip(c)}
@@ -802,7 +846,13 @@ export class Credentials extends StoreElement {
         ${useChip(c)}
         ${extUseChip(c)}
         ${expiryChip(c)}
-        ${refs(c.id).length ? html`<span class="chip" title=${t("Wird verwendet von: {x}", { x: refs(c.id).join(", ") })}>${t("{n}× verknüpft", { n: refs(c.id).length })}</span>` : nothing}</div></div>`) : html`<div class="hint">${t("Noch keine eigenen Zugänge.")}</div>`}</div>
+        ${refs(c.id).length ? html`<span class="chip" title=${t("Wird verwendet von: {x}", { x: refs(c.id).join(", ") })}>${t("{n}× verknüpft", { n: refs(c.id).length })}</span>` : nothing}</div>
+        <lm-menu class="credmenu" direction="down" align="right" @click=${(e: Event) => e.stopPropagation()}><button slot="trigger" class="iconbtn" title=${t("Mehr")} aria-label=${t("Mehr")}>${icon("dots", 18)}</button>
+          <button class="mi" data-close @click=${() => this.startRename(c)}>${icon("edit", 18)} ${t("Umbenennen")}</button>
+          ${store.data?.cred_policy?.free_credentials !== false ? html`<button class="mi" data-close @click=${() => this.duplicate(c)}>${icon("copy", 18)} ${t("Duplizieren")}</button>` : nothing}
+          <div class="msep"></div>
+          <button class="mi" style="color:var(--lm-err)" data-close @click=${() => this.deleteCred(c)}>${icon("trash", 18)} ${t("Löschen")}</button>
+        </lm-menu></div>`) : html`<div class="hint">${t("Noch keine eigenen Zugänge.")}</div>`}</div>
       ${kn.length ? html`<h3 class="sub">${icon("share", 16)} ${t("Zugänge von Konnektoren")}</h3>
         <p class="hint">${t("Diese Zugänge sind beim Verbinden eines Konnektors entstanden. Du änderst oder trennst sie über den Konnektor – sonst funktioniert er nicht mehr.")}</p>
         <div class="list">${kn.map((c: any) => ownedItem(c.check && !c.check.ok ? "alert" : "key", c.name, `${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}`, c.id))}</div>` : nothing}</div>`;

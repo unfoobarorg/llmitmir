@@ -2558,5 +2558,13 @@
   "ein Vorschlag läuft wiederkehrend, nicht einmalig": "a suggestion runs repeatedly, not once",
   "„{name}“: Der Zeitplan des Vorschlags ist ungültig ({error}).": "“{name}”: the suggestion's schedule is invalid ({error}).",
   "Ich möchte die vorgeschlagene Aufgabe „{title}“ einrichten.": "I'd like to set up the suggested task “{title}”.",
-  "nicht mehr vorhanden": "no longer available"
+  "nicht mehr vorhanden": "no longer available",
+  "Mehr": "More",
+  "Duplizieren": "Duplicate",
+  "Umbenannt": "Renamed",
+  "Kopie angelegt – Passwort bzw. Token trägst du neu ein.": "Copy created – you enter the password or token again.",
+  "Zugang „{name}“ löschen? Er wird noch verwendet von: {used}. Diese Verweise gehen verloren.": "Delete the credential “{name}”? It is still used by: {used}. These links will be lost.",
+  "Zugang „{name}“ löschen? Das gespeicherte Passwort bzw. der Token geht verloren.": "Delete the credential “{name}”? The stored password or token will be lost.",
+  "Der Zugang gehört zu einem Konnektor und lässt sich nicht kopieren.": "The credential belongs to a connector and cannot be copied.",
+  "Zu viele Kopien dieses Zugangs": "Too many copies of this credential"
 }
