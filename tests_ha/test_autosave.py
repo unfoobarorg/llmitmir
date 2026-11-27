@@ -87,3 +87,40 @@ async def test_many_autosaves_become_one_entry_with_a_count(hass, llmitmir, hass
         ev = (await _ok(admin, "admin/audit", filters={"kind": "admin_action"}))["events"]
         counted = [e for e in ev if e.get("tool") == "admin_save" and e.get("count")]
         assert len(counted) == 1 and counted[0]["count"] == 3
+
+
+# ----------------------------------------------------------------- Paket 7b: Seiten der Personen
+
+async def test_project_versions_conflicts_and_confirmations(hass, llmitmir, hass_ws_client):
+    one, two = await hass_ws_client(hass), await hass_ws_client(hass)
+    p = await _ok(one, "project/save", project={"name": "P", "no_external": True})
+    assert p["rev"] == 1
+    p = await _ok(one, "project/save", project=dict(p, name="P2"), base=1)
+    assert p["rev"] == 2
+    msg = await _ws(two, "project/save", project=dict(p, name="P3"), base=1)
+    assert msg["error"]["code"] == "conflict" and "anderen Fenster" in msg["error"]["message"]
+    msg = await _ws(one, "project/save", project=dict(p, no_external=False), base=2)
+    assert msg["error"]["code"] == "confirm" and "externe Modelle" in msg["error"]["message"]
+    p = await _ok(one, "project/save", project=dict(p, no_external=False), base=2, confirmed=True)
+    assert p["no_external"] is False and p["rev"] == 3
+
+
+async def test_settings_version_ignores_the_panel_language(hass, llmitmir, hass_ws_client):
+    admin = await hass_ws_client(hass)
+    r = await _ok(admin, "settings/save", settings={"show_reasoning": True})
+    rev = r["rev"]
+    assert (await _ok(admin, "settings/save", settings={"ui_lang": "de"}))["rev"] == rev
+    msg = await _ws(admin, "settings/save", settings={"retention_days": 3}, base=rev)
+    assert msg["error"]["code"] == "confirm"
+    msg = await _ws(admin, "settings/save", settings={"show_reasoning": False}, base=rev - 1)
+    assert msg["error"]["code"] == "conflict"
+
+
+async def test_credential_secret_needs_confirmation(hass, llmitmir, hass_ws_client):
+    admin = await hass_ws_client(hass)
+    cred = await _ok(admin, "credential/save", credential={"name": "Konto", "type": "other", "fields": {"token": SECRET},
+                                                           "secret_fields": ["token"]})
+    msg = await _ws(admin, "credential/save", credential={"id": cred["id"], "fields": {"token": "anders"}}, base=cred["rev"])
+    assert msg["error"]["code"] == "confirm" and SECRET not in json.dumps(msg)
+    cred = await _ok(admin, "credential/save", credential={"id": cred["id"], "name": "Konto neu"}, base=cred["rev"])
+    assert cred["name"] == "Konto neu" and cred["rev"] == 2

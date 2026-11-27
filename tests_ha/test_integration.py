@@ -150,7 +150,7 @@ async def test_secrets_never_reach_the_panel(hass, llmitmir, hass_ws_client):
 
 async def test_own_key_is_never_sent_back(hass, llmitmir, hass_ws_client):
     admin = await hass_ws_client(hass)
-    await _ok(admin, "settings/save", settings={"own_key": KEY})
+    await _ok(admin, "settings/save", settings={"own_key": KEY}, confirmed=True)
     boot = await _ok(admin, "bootstrap")
     assert boot["settings"]["has_own_key"] is True and KEY not in json.dumps(boot)
 

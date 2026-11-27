@@ -20,11 +20,19 @@ MASK = "•••"
 class Conflict(ValueError):
     """Ein anderer Admin (oder ein anderes Gerät) hat den Stand inzwischen geändert."""
 
-    def __init__(self, section: str, by: str = "") -> None:
+    def __init__(self, section: str, by: str = "", message: str = "", me: bool = False) -> None:
         self.section = section
         self.by = by
-        super().__init__(f"{by} hat das gerade geändert – neu geladen. Deine letzte Änderung ist nicht gespeichert." if by
-                         else "Jemand hat das gerade geändert – neu geladen. Deine letzte Änderung ist nicht gespeichert.")
+        if message:
+            super().__init__(message)
+            return
+        if me:  # dieselbe Person in einem anderen Fenster oder auf einem anderen Gerät
+            message = "Das wurde gerade in einem anderen Fenster geändert – neu geladen. Deine letzte Änderung ist nicht gespeichert."
+        elif by:
+            message = f"{by} hat das gerade geändert – neu geladen. Deine letzte Änderung ist nicht gespeichert."
+        else:
+            message = "Jemand hat das gerade geändert – neu geladen. Deine letzte Änderung ist nicht gespeichert."
+        super().__init__(message)
 
 
 class NeedsConfirm(ValueError):
@@ -175,4 +183,76 @@ def admin_sensitive(cfg: dict, c: dict, user_id: str) -> list[str]:
         new = [str(u) for u in c["allowed_users"] or []]
         if new and user_id not in new and (not cfg.get("allowed_users") or user_id in cfg.get("allowed_users")):
             out.append("dir selbst den Zugriff auf LLMitMir entziehen")
+    return out
+
+
+# ----------------------------------------------------------------- heikle Änderungen der Personen (Paket 7b)
+
+def _days(v) -> int:
+    try:
+        return max(0, int(v or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def shorter_retention(new, old) -> bool:
+    """Aufbewahrung verkürzt (0 = unbegrenzt): ältere Chats würden dann gelöscht."""
+    n, o = _days(new), _days(old)
+    return n > 0 and (o == 0 or n < o)
+
+
+RETENTION = "Chats früher löschen (kürzere Aufbewahrung)"
+
+
+def settings_sensitive(cur: dict, s: dict) -> list[str]:
+    """Persönliche Einstellungen: eigene Schlüssel ersetzen, Aufbewahrung verkürzen."""
+    out = []
+    if "own_key" in s and _secret_changed(s["own_key"], cur.get("own_key")):
+        out.append("deinen API-Schlüssel ändern")
+    if "own_task_key" in s and _secret_changed(s["own_task_key"], cur.get("own_task_key")):
+        out.append("deinen Schlüssel für geplante Aufgaben ändern")
+    if "retention_days" in s and shorter_retention(s["retention_days"], cur.get("retention_days")):
+        out.append(RETENTION)
+    return out
+
+
+def project_sensitive(old: dict | None, p: dict) -> list[str]:
+    """Projekt: Schutz lockern (externe Modelle, schreibende Aktionen ohne Nachfrage), Aufbewahrung verkürzen.
+    Ein neues Projekt legt die Person ausdrücklich an – dafür keine Rückfrage."""
+    if not old:
+        return []
+    out = []
+    if old.get("no_external") and "no_external" in p and not p["no_external"]:
+        out.append("„Nie an externe Modelle senden“ ausschalten")
+    before = old.get("permissions") or {}
+    if any(v == "allow" and before.get(k) != "allow" for k, v in (p.get("permissions") or {}).items()):
+        out.append("eine schreibende Aktion ohne Nachfrage erlauben")
+    if "retention_days" in p and shorter_retention(p["retention_days"], old.get("retention_days")):
+        out.append(RETENTION)
+    return out
+
+
+def task_sensitive(old: dict | None, t: dict) -> list[str]:
+    """Geplante Aufgabe: mehr Schreibrechte, im Notfall extern laufen. Neue Aufgaben nicht (ausdrücklich angelegt)."""
+    if not old:
+        return []
+    out = []
+    if "allow_write" in t and set(t.get("allow_write") or []) - set(old.get("allow_write") or []):
+        out.append("der Aufgabe Schreibrechte geben")
+    if t.get("external_fallback") and not old.get("external_fallback"):
+        out.append("die Aufgabe im Notfall extern laufen lassen")
+    return out
+
+
+def credential_sensitive(old: dict | None, c: dict, secret_fields) -> list[str]:
+    """Zugang: Passwort oder Token ersetzen, für externe Modelle freigeben. Neue Zugänge nicht (ausdrücklich angelegt)."""
+    if not old:
+        return []
+    out = []
+    secret = set(secret_fields or [])
+    before = old.get("fields") or {}
+    if any(k in secret and _secret_changed(v, before.get(k)) for k, v in (c.get("fields") or {}).items()):
+        out.append("Passwort oder Token des Zugangs ersetzen")
+    if c.get("external") and not old.get("external"):
+        out.append("den Zugang für externe Modelle freigeben")
     return out

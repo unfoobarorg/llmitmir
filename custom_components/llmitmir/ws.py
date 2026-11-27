@@ -102,6 +102,19 @@ def _t(s: str) -> dict:
     return {vol.Required("type"): f"{DOMAIN}/{s}"}
 
 
+async def _autosave_guard(hass, user, old: dict | None, msg: dict, what: str, sensitive: list[str]) -> None:
+    """Auto-Save eines Objekts (Projekt, Aufgabe, Skill, Zugang, Einstellungen): Version prüfen (``base`` = die Version,
+    die die Oberfläche kennt), dann heikle Änderungen nur mit ``confirmed`` (configrev.py)."""
+    if CR.obj_stale(old, msg.get("base")):
+        by = (old or {}).get("changed_by") or ""
+        if by == user.id:
+            raise CR.Conflict(what, me=True)
+        u = await hass.auth.async_get_user(by) if by else None
+        raise CR.Conflict(what, u.name if u else "")
+    if sensitive and not msg.get("confirmed"):
+        raise CR.NeedsConfirm(sensitive)
+
+
 def _models_for_users(m, user_id: str) -> list[dict]:
     return m.models_for_user(user_id)
 
@@ -565,10 +578,12 @@ async def ws_file_save_text(hass, conn, msg, m, user, st):
 
 
 # ---------------------------------------------------------------- projects
-@command(_t("project/save") | {vol.Required("project"): dict})
+@command(_t("project/save") | {vol.Required("project"): dict, vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_project_save(hass, conn, msg, m, user, st):
     p = msg["project"]
     pid = p.get("id") or new_id("p")
+    await _autosave_guard(hass, user, st.meta["projects"].get(pid), msg, "project",
+                          CR.project_sensitive(st.meta["projects"].get(pid), p))
     old = st.meta["projects"].get(pid, {"created": now()})
     keep = ("name", "description", "instructions", "icon", "color", "credentials", "skills", "credentials_only",
             "skills_only", "model_chat", "model_agent", "tool_groups", "permissions", "no_external", "retention_days")
@@ -584,6 +599,7 @@ async def ws_project_save(hass, conn, msg, m, user, st):
         raise ValueError("Name fehlt")
     # Lebensdauer der Chats und Coworks dieses Projekts (0 = unbegrenzt, ohne Angabe 7 Tage)
     proj["retention_days"] = RT.clean_days(proj.get("retention_days"))
+    CR.obj_bump(proj, old, user.id)
     st.meta["projects"][pid] = proj
     await st.async_save_meta()
     m.emit(user.id, {"type": "meta", "section": "projects"})
@@ -620,9 +636,10 @@ def _guard_connector_item(m, item: dict | None, what: str, via_connector: bool) 
 
 
 @command(_t("skill/save") | {vol.Required("skill"): dict, vol.Optional("via_connector", default=False): bool,
-                             vol.Optional("connection_id"): vol.Any(str, None)})
+                             vol.Optional("connection_id"): vol.Any(str, None), vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_skill_save(hass, conn, msg, m, user, st):
     old = st.meta["skills"].get(msg["skill"].get("id") or "")
+    await _autosave_guard(hass, user, old, msg, "skill", [])
     _guard_connector_item(m, old if old and old.get("connection_id") else None, "Der Skill", msg["via_connector"])
     connection = None
     if msg.get("connection_id") and not (old or {}).get("connection_id"):
@@ -632,7 +649,15 @@ async def ws_skill_save(hass, conn, msg, m, user, st):
             raise ValueError("Diese Verbindung gibt es nicht (mehr).")
         if CN.skill_of(st.meta["skills"], connection["id"]):
             raise ValueError("Zu dieser Verbindung gibt es schon einen Skill.")
-    return await M.save_skill(m, user.id, st, msg["skill"], connection=connection)
+    # Auto-Save: geprüft wird erst, wenn eine Weile nichts mehr geändert wurde (sonst bei jeder Tipp-Pause)
+    skill = await M.save_skill(m, user.id, st, msg["skill"], connection=connection, check_delay=SKILL_CHECK_DELAY)
+    CR.obj_bump(skill, old, user.id)
+    await st.async_save_meta()
+    return skill
+
+
+SKILL_CHECK_DELAY = 30.0   # Skill-Prüfung nach dem Speichern im Panel (Auto-Save)
+CRED_CHECK_DELAY = 5.0     # Zugang erst prüfen, wenn eine Weile nichts mehr geändert wurde
 
 
 @command(_t("skill/delete") | {vol.Required("skill_id"): str, vol.Optional("via_connector", default=False): bool})
@@ -659,15 +684,34 @@ async def _check_one(m, st, user_id: str, cid: str) -> dict | None:
     return res
 
 
-@command(_t("credential/save") | {vol.Required("credential"): dict, vol.Optional("via_connector", default=False): bool})
+@command(_t("credential/save") | {vol.Required("credential"): dict, vol.Optional("via_connector", default=False): bool,
+                                  vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_cred_save(hass, conn, msg, m, user, st):
-    _guard_connector_item(m, st.meta["credentials"].get(msg["credential"].get("id") or ""), "Der Zugang", msg["via_connector"])
+    old = st.meta["credentials"].get(msg["credential"].get("id") or "")
+    _guard_connector_item(m, old, "Der Zugang", msg["via_connector"])
+    await _autosave_guard(hass, user, old, msg, "credential", CR.credential_sensitive(
+        old, msg["credential"], C.secret_fields(old) if old else set()))
     cred = await M.save_credential(m, user.id, st, msg["credential"])
-    # Nach dem Speichern im Hintergrund pruefen: ein falsch eingetragenes Passwort faellt so sofort auf,
-    # ohne dass das Speichern auf eine Zeitueberschreitung warten muss.
-    if cred.get("type") != "other":
-        hass.async_create_task(_check_one(m, st, user.id, cred["id"]))
+    CR.obj_bump(cred, old, user.id)
+    await st.async_save_meta()
+    # Nach dem Speichern im Hintergrund pruefen: ein falsch eingetragenes Passwort faellt so sofort auf, ohne dass das
+    # Speichern auf eine Zeitueberschreitung warten muss. Nur wenn sich Adresse, Anmeldung oder Geheimnis geaendert
+    # haben (build_credential verwirft dann die alte Pruefung) – und erst nach einer kurzen Ruhe (Auto-Save).
+    if cred.get("type") != "other" and (old is None or "check" not in cred):
+        _check_later(hass, m, st, user.id, cred["id"])
     return mask_credential(cred, C.secret_fields(cred))
+
+
+def _check_later(hass, m, st, user_id: str, cid: str) -> None:
+    timers = m.__dict__.setdefault("_cred_check_timers", {})
+    old = timers.pop(cid, None)
+    if old is not None:
+        old.cancel()
+    if CRED_CHECK_DELAY <= 0:  # Tests
+        hass.async_create_task(_check_one(m, st, user_id, cid))
+        return
+    timers[cid] = hass.loop.call_later(CRED_CHECK_DELAY, lambda: (timers.pop(cid, None),
+                                                                  hass.async_create_task(_check_one(m, st, user_id, cid))))
 
 
 # ---------------------------------------------------------------- Konnektoren (connectors.py)
@@ -917,12 +961,13 @@ async def _task_for(m, user, task_id: str, need_edit: bool = False) -> tuple[str
     return owner_id, owner_st, task
 
 
-@command(_t("task/save") | {vol.Required("task"): dict})
+@command(_t("task/save") | {vol.Required("task"): dict, vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_task_save(hass, conn, msg, m, user, st):
     t = msg["task"]
     owner_id, owner_st, old = user.id, st, None
     if t.get("id"):
         owner_id, owner_st, old = await _task_for(m, user, t["id"], need_edit=True)
+    await _autosave_guard(hass, user, old, msg, "task", [])  # Version; heikle Änderungen erst nach den Rechten (unten)
     editor = old is not None and owner_id != user.id
     if not editor:
         ext = m.external_view(user.id)
@@ -951,7 +996,10 @@ async def ws_task_save(hass, conn, msg, m, user, st):
         DB.check_interval(t.get("schedule") or old.get("schedule") or {}, dt_util.now())
         if t.get("enabled") and old.get("paused") == "unplaced":
             raise ValueError("Die Kachel liegt auf keinem Dashboard – platziere sie, dann läuft die Aufgabe wieder.")
+    await _autosave_guard(hass, user, None, msg, "task", CR.task_sensitive(old, t))
     task = await M.save_task(m, owner_id, owner_st, t)
+    CR.obj_bump(task, old, user.id)
+    await owner_st.async_save_meta()
     if new_prompt:
         task["pending_approval"] = TE.pending(old, user.id, now())
         await owner_st.async_save_meta()
@@ -1168,10 +1216,12 @@ async def ws_task_preview(hass, conn, msg, m, user, st):
 
 
 # ---------------------------------------------------------------- settings / usage / misc
-@command(_t("settings/save") | {vol.Required("settings"): dict})
+@command(_t("settings/save") | {vol.Required("settings"): dict, vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_settings_save(hass, conn, msg, m, user, st):
     s = msg["settings"]
     cur = st.meta["settings"]
+    await _autosave_guard(hass, user, cur, msg, "settings", CR.settings_sensitive(cur, s))
+    before = _settings_snapshot(st)
     for k in ("model_chat", "model_agent", "model_sub"):
         if m.is_external(s.get(k) or ""):
             raise ValueError("Externe Modelle lassen sich nicht als Standard festlegen – nur im Chat oder bei einer Aufgabe auswählen.")
@@ -1254,9 +1304,18 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
         ui = I18N.clean_ui(s["ui_lang"])
         if ui:
             cur["ui_lang"] = ui
+    if _settings_snapshot(st) != before:  # nur echte Änderungen zählen (nicht die Sprache, die das Panel meldet)
+        CR.obj_bump(cur, cur, user.id)
     await st.async_save_meta()
     m.emit(user.id, {"type": "usage", "usage": m.usage_snapshot(user.id)})
-    return {"ok": True}
+    return {"ok": True, "rev": int(cur.get("rev") or 0)}
+
+
+def _settings_snapshot(st) -> str:
+    import json
+
+    s = {k: v for k, v in st.meta["settings"].items() if k not in ("rev", "changed_by", "ui_lang")}
+    return json.dumps([s, st.meta.get("memory") or ""], sort_keys=True, default=str)
 
 
 @command(_t("usage/history"))

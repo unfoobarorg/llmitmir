@@ -104,3 +104,45 @@ def test_self_lockout_only_counts_when_access_is_actually_lost():
     assert CR.admin_sensitive(dict(CFG, allowed_users=[]), {"allowed_users": ["u2"]}, "admin")
     # schon vorher nicht in der Liste: nichts Neues
     assert CR.admin_sensitive(dict(CFG, allowed_users=["u2"]), {"allowed_users": ["u3"]}, "admin") == []
+
+
+# ----------------------------------------------------------------- Paket 7b: Seiten der Personen
+
+def test_retention_counts_as_shorter_only_when_chats_would_go_earlier():
+    assert CR.shorter_retention(30, 0) and CR.shorter_retention(7, 30)
+    assert not CR.shorter_retention(0, 30) and not CR.shorter_retention(60, 30) and not CR.shorter_retention(30, 30)
+
+
+def test_personal_settings():
+    cur = {"own_key": "alt", "retention_days": 30}
+    assert CR.settings_sensitive(cur, {"own_key": MASK, "retention_days": 60, "show_reasoning": True}) == []
+    assert CR.settings_sensitive(cur, {"own_key": "neu"}) == ["deinen API-Schlüssel ändern"]
+    assert CR.settings_sensitive(cur, {"own_task_key": "neu"}) == ["deinen Schlüssel für geplante Aufgaben ändern"]
+    assert CR.settings_sensitive(cur, {"retention_days": 7}) == [CR.RETENTION]
+
+
+def test_project_task_credential():
+    old_p = {"id": "p1", "no_external": True, "permissions": {"mail_send": "ask"}, "retention_days": 0}
+    assert CR.project_sensitive(None, {"name": "Neu", "permissions": {"mail_send": "allow"}}) == []
+    assert CR.project_sensitive(old_p, {"name": "Anders", "no_external": True, "permissions": {"mail_send": "deny"}}) == []
+    assert CR.project_sensitive(old_p, {"no_external": False}) == ["„Nie an externe Modelle senden“ ausschalten"]
+    assert CR.project_sensitive(old_p, {"permissions": {"mail_send": "allow"}}) == ["eine schreibende Aktion ohne Nachfrage erlauben"]
+    assert CR.project_sensitive(old_p, {"retention_days": 7}) == [CR.RETENTION]
+
+    old_t = {"id": "t1", "allow_write": ["notify"]}
+    assert CR.task_sensitive(None, {"allow_write": ["mail_send"], "external_fallback": True}) == []
+    assert CR.task_sensitive(old_t, {"allow_write": ["notify"], "name": "x"}) == []
+    assert CR.task_sensitive(old_t, {"allow_write": []}) == []
+    assert CR.task_sensitive(old_t, {"allow_write": ["notify", "mail_send"]}) == ["der Aufgabe Schreibrechte geben"]
+    assert CR.task_sensitive(old_t, {"external_fallback": True}) == ["die Aufgabe im Notfall extern laufen lassen"]
+
+    old_c = {"id": "k1", "fields": {"url": "https://a", "token": "t"}, "external": False}
+    assert CR.credential_sensitive(None, {"fields": {"token": "x"}, "external": True}, {"token"}) == []
+    assert CR.credential_sensitive(old_c, {"fields": {"url": "https://b", "token": MASK}}, {"token"}) == []
+    assert CR.credential_sensitive(old_c, {"fields": {"token": "neu"}}, {"token"}) == ["Passwort oder Token des Zugangs ersetzen"]
+    assert CR.credential_sensitive(old_c, {"external": True}, {"token"}) == ["den Zugang für externe Modelle freigeben"]
+
+
+def test_conflict_for_the_same_person_on_another_device():
+    assert "anderen Fenster" in str(CR.Conflict("settings", me=True))
+    assert str(CR.Conflict("x", message="eigener Text")) == "eigener Text"
