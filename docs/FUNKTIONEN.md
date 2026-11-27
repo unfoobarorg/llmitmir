@@ -38,6 +38,14 @@
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.
   Die Suche über der Liste findet auf Wunsch **auch in den Nachrichten** („Auch in Nachrichten suchen“) und zeigt je
   Treffer einen Ausschnitt – so lässt sich eine Zahl oder ein Name wiederfinden, ohne sich an den Chat-Titel zu erinnern.
+- **Chats ordnen in der Seitenleiste**: Das Menü eines Chats (drei Punkte) bietet *Anheften*, *Umbenennen* (der Titel wird
+  direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Im Gespräch sprechen*, *In Projekt verschieben* und *Löschen*.
+  *In Projekt verschieben* ist ein Untermenü mit den Projekten: Mit der Maus klappt es beim Überfahren rechts auf (links,
+  wenn rechts kein Platz ist), auf dem Handy per Tippen; liegt der Chat schon in einem Projekt, gibt es dort auch *Aus Projekt
+  entfernen*. Pfeiltasten, Pfeil rechts/links und Escape bedienen das Menü ohne Maus. Alternativ lässt sich ein Chat mit der Maus
+  auf ein Projekt (oder den aufgeklappten Bereich eines Projekts) ziehen; beim Ziehen leuchtet das Ziel auf, und ein Chat
+  lässt sich so auch in „Ohne Projekt“ zurückholen. Auf dem Handy öffnet langes Halten auf einem Chat die Projektauswahl –
+  Scrollen und Tippen verschieben nie etwas.
 - **Teilaufgaben (Unterchats)**: Ein Chat oder Cowork kann Teilaufgaben haben – eigene Chats mit eigenem Verlauf, die in
   der Seitenleiste leicht eingerückt unter ihrem Hauptchat stehen, mit Symbol und Status-Punkt (läuft, wartet, fertig,
   Fehler); ein Pfeil am Hauptchat klappt sie ein und aus. Unter jeder Antwort legt *Als Teilaufgabe weiterarbeiten* eine
