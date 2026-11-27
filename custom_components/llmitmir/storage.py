@@ -86,6 +86,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "quota_users": {},        # user_id -> {"requests_day", "tokens_day"}
     "models": {"enabled": [], "defaults": {}, "context": {}, "known": [], "auto_enable_new": True},
     "search": {"provider": "duckduckgo", "searxng_url": ""},
+    # Suchindex der globalen Suche im Arbeitsspeicher (search.py): höchstens so viele Chats, alle Personen zusammen
+    "search_index": {"limit": 5000},
     # Eigene Stimme des Roboters (speech.py, Microsoft-Edge-Vorlesedienst): ausgeschaltet nimmt das Panel die
     # Sprachausgabe von Home Assistant oder des Browsers – dann geht kein Antworttext an Microsoft
     "speech": {"enabled": True},
@@ -270,6 +272,30 @@ class UserStore:
                 self._chat_cache.pop(next(iter(self._chat_cache)))
         return chat
 
+    async def async_read_chats(self, chat_ids, transform=None) -> list:
+        """Mehrere Chats in einem Rutsch von der Platte lesen – für die Suche, ohne den Zwischenspeicher zu berühren.
+
+        Über ``async_get_chat`` würden 400 Chats den Zwischenspeicher (30 Chats) jedes Mal komplett durchwerfen.
+        ``transform(chat)`` läuft mit im Thread (z. B. Text für den Suchindex falten), fehlende Dateien fallen weg.
+        """
+        ids = [c for c in chat_ids if c in self.meta["chats"]]
+        for cid in ids:
+            _check_id(cid)
+        folder = os.path.join(self.base, "chats")
+
+        def _load_all() -> list:
+            out = []
+            for cid in ids:
+                try:
+                    with open(os.path.join(folder, f"{cid}.json"), encoding="utf-8") as fh:
+                        chat = json.load(fh)
+                except (OSError, ValueError):
+                    continue
+                out.append(transform(chat) if transform else chat)
+            return out
+
+        return await self.hass.async_add_executor_job(_load_all)
+
     def cached_chat(self, chat_id: str | None) -> dict | None:
         """Ein Chat, der gerade im Speicher ist (z. B. der laufende Hauptchat einer Teilaufgabe) – ohne Laden."""
         return self._chat_cache.get(chat_id or "")
@@ -277,7 +303,7 @@ class UserStore:
     def chat_summary(self, chat: dict) -> dict:
         return {k: chat.get(k) for k in ("id", "kind", "title", "project_id", "task_id", "model", "model_auto", "created",
                                         "updated", "pinned", "status", "usage", "tools", "last_seen", "voice",
-                                        "no_thinking", "tile_id", "connector_setup")} | SC.summary_fields(chat) | {
+                                        "no_thinking", "tile_id", "connector_setup", "color")} | SC.summary_fields(chat) | {
             "messages": len(chat.get("messages") or []), "queued": len(chat.get("queued") or []),
             # interne Daten im Verlauf: externe Modelle gesperrt (datalock.py)
             DL.KEY: DL.summary(chat)}
