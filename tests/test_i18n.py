@@ -132,3 +132,15 @@ def test_push_message_for_an_approval_in_english():
     assert text == "I need your permission: Read file. It's about: a.txt"
     title, text = pn.message({"label": "Datei lesen", "args": {"pfad": "a.txt"}}, "", simple=True)
     assert title == "LLMitMir: Freigabe nötig" and text.startswith("Ich brauche deine Erlaubnis: Datei lesen.")
+
+
+def test_credential_hints_shown_in_the_panel_have_an_english_version():
+    """Die Texte der Zugangsart (policy.py) schickt der Server als Konstanten an die Oberfläche (cred_policy); das Panel übersetzt
+    sie mit tb(). Sie stehen nicht in raise-Anweisungen, der Test oben findet sie also nicht."""
+    from _lm import load
+
+    P = load("policy")
+    texts = {"GENERAL_HINT": P.GENERAL_HINT, **{f"TYPE_TIPS[{k}]": v for k, v in P.TYPE_TIPS.items()},
+             **{f"SCOPE_LABELS[{k}]": v for k, v in P.SCOPE_LABELS.items()}}
+    missing = [name for name, text in texts.items() if text not in EN]
+    assert not missing, f"Ohne Übersetzung in locales/en.json: {missing}"

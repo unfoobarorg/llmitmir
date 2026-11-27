@@ -2566,5 +2566,6 @@
   "Zugang „{name}“ löschen? Er wird noch verwendet von: {used}. Diese Verweise gehen verloren.": "Delete the credential “{name}”? It is still used by: {used}. These links will be lost.",
   "Zugang „{name}“ löschen? Das gespeicherte Passwort bzw. der Token geht verloren.": "Delete the credential “{name}”? The stored password or token will be lost.",
   "Der Zugang gehört zu einem Konnektor und lässt sich nicht kopieren.": "The credential belongs to a connector and cannot be copied.",
-  "Zu viele Kopien dieses Zugangs": "Too many copies of this credential"
+  "Zu viele Kopien dieses Zugangs": "Too many copies of this credential",
+  "Für LLMitMir bitte einen **eigenen Zugang** verwenden, der im Zielsystem in deinem Nutzerkontext läuft (z. B. ein App-Passwort oder ein eigener Token mit minimalen Rechten). Nicht deine persönlichen Anmeldedaten und keine zentralen Systemzugänge – die nur im Notfall und nur, wenn der Admin es erlaubt.": "Please use a **separate credential** for LLMitMir that runs in your user context on the target system (e.g. an app password or a dedicated token with minimal rights). Not your personal sign-in data and no central system credentials – those only in an emergency and only if the admin allows it."
 }
