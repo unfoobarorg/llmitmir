@@ -115,6 +115,9 @@ export class Store extends EventTarget {
   private firstVersion = "";
   async load() {
     this.data = await this.api.ws("bootstrap");
+    // Der Hell/Dunkel-Zustand gehört nicht zum Bootstrap, aber Dialoge (confirmDialog u. a.) lesen ihn hier: nach jedem Neuladen
+    // neu setzen, sonst erscheinen sie im Dunkelmodus hell (sonst käme er nur mit einer Änderung von `hass` zurück).
+    this.data.__dark = !!this.api.hass?.themes?.darkMode;
     // Sprache: Wahl in den Einstellungen, „Automatisch“ folgt Home Assistant
     setLang(this.data?.settings?.language || "auto", this.api.hass?.language);
     // Push-Nachrichten und Sprachausgabe kommen vom Server – er erfährt so die Sprache, die hier wirklich gilt
