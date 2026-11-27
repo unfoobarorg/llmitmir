@@ -2336,292 +2336,292 @@ Note: you can't read chat histories \u2013 I'll take those over separately via t
   .ptabs .n { font-size: 11.5px; min-width: 18px; padding: 1px 6px; border-radius: 999px; background: var(--lm-side); text-align: center; }
   .ptabs button.on .n { background: var(--lm-accent-soft); color: var(--lm-accent); }`,b5=class extends t1{constructor(){super(...arguments);this.tab="";this.embedded=!1}pick(e){T(this.embedded?`/settings/plugins/${e}`:`/plugins/${e}`)}render(){let e=EC(),t=e.find(H=>H.id===this.tab)?.id||DC(),i=t==="connectors"?V`<lm-connectors embedded></lm-connectors>`:t==="skills"?V`<lm-skills embedded></lm-skills>`:V`<lm-credentials embedded></lm-credentials>`,a=V`<nav class="ptabs" role="tablist">${e.map(H=>V`<button role="tab" class=${H.id===t?"on":""} aria-selected=${H.id===t}
         @click=${()=>this.pick(H.id)}>${c(H.icon,17)} ${H.label}${H.count?V`<span class="n">${H.count}</span>`:""}</button>`)}</nav>${i}`;return this.embedded?a:V`<div class="page"><h1>${r("Plugins")}</h1>
-      <p class="hint">${r("Konnektoren verbinden LLMitMir mit anderen Systemen, Skills sind Anleitungen f\xFCr wiederkehrende Themen, Zug\xE4nge enthalten die Anmeldedaten. Was zu einem Konnektor geh\xF6rt, bearbeitest du \xFCber den Konnektor.")}</p>${a}</div>`}};b5.styles=[K,zC],A([y()],b5.prototype,"tab",2),A([y({type:Boolean,reflect:!0})],b5.prototype,"embedded",2),b5=A([B("lm-plugins")],b5);var fr=`# Die Werkbank einrichten\r
-\r
-Die **Werkbank** ist eine optionale Erg\xE4nzung f\xFCr LLMitMir: ein kleiner Rechner (meist eine virtuelle Maschine), auf dem die\r
-Modelle **Programme ausf\xFChren** d\xFCrfen \u2013 abgeschottet von Home Assistant. LLMitMir funktioniert auch ohne Werkbank.\r
-\r
-## Was bringt die Werkbank?\r
-\r
-| | Ohne Werkbank | Mit Werkbank |\r
-|---|---|---|\r
-| Chatten, Coworks, geplante Aufgaben | \u2713 | \u2713 |\r
-| Web durchsuchen, Seiten abrufen | \u2713 | \u2713 |\r
-| Home Assistant lesen und steuern | \u2713 | \u2713 |\r
-| Nextcloud-Dateien, -Kalender, -Kontakte | \u2713 | \u2713 |\r
-| PDFs, Scans und Fotos lesen (Bildmodell) | \u2713 | \u2713 |\r
-| **Python-Skripte und Befehle ausf\xFChren** (z. B. Skripte aus Skills) | \u2013 | \u2713 |\r
-| **Rechnen und Auswerten** mit pandas, Tabellen und Diagramme erzeugen | \u2013 | \u2713 |\r
-| **Excel, Word, PowerPoint, PDF** erstellen oder umbauen | \u2013 | \u2713 |\r
-| **Sprachnachrichten abschreiben** (Whisper), Audio/Video umwandeln (ffmpeg) | \u2013 | \u2713 |\r
-| **Texterkennung** (Tesseract) als Erg\xE4nzung zum Bildmodell | \u2013 | \u2713 |\r
-| Beliebige Kommandozeilen-Werkzeuge (curl, git, jq, sqlite \u2026) | \u2013 | \u2713 |\r
-\r
-Jeder Chat und jede Aufgabe bekommt auf der Werkbank eine **eigene Sandbox** (einen abgeschotteten Container) mit eigenem\r
-Arbeitsordner. Anh\xE4nge und Skill-Dateien werden dort hineinkopiert, Ergebnisse holt das Modell zur\xFCck in den Chat. Ungenutzte\r
-Sandboxen r\xE4umt die Werkbank nach zwei Stunden auf. Befehle laufen wie andere schreibende Aktionen nur mit deiner Freigabe.\r
-\r
-## Was du brauchst\r
-\r
-- **Einen Rechner oder eine VM**, die dauerhaft l\xE4uft, mit **Debian 12/13** oder **Ubuntu 22.04/24.04** (64 Bit, x86 oder ARM).\r
-  Am einfachsten ist eine neue VM auf demselben Server wie Home Assistant (z. B. Proxmox). Ein Raspberry Pi 5 mit 8 GB geht auch, ist aber langsamer.\r
-- **Leistung:**\r
-\r
-  | | Mindestens | Empfohlen |\r
-  |---|---|---|\r
-  | Prozessor | 2 Kerne | 4 Kerne |\r
-  | Arbeitsspeicher | 4 GB | 8 GB (Whisper braucht beim Abschreiben ~3 GB) |\r
-  | Festplatte | 25 GB | 50 GB (Programme ~8 GB, Sprachmodelle, Arbeitsordner) |\r
-\r
-- **Netzwerk:** Home Assistant muss die Werkbank erreichen (Port **8787**), und die Werkbank braucht Internet\r
-  (f\xFCr Webseiten, Python-Pakete und das Herunterladen des Sprachmodells). Gib ihr im Router eine **feste IP-Adresse**.\r
-- **Nicht n\xF6tig:** Freigabe ins Internet, Portweiterleitung, eigene Domain. Die Werkbank bleibt im Heimnetz.\r
-\r
-## Einrichten in 4 Schritten\r
-\r
-### 1. VM anlegen\r
-\r
-Beispiel Proxmox: *VM erstellen* \u2192 Name z. B. \`werkbank\` \u2192 ISO von Debian 13 (netinst) \u2192 Festplatte 50 GB \u2192 4 Kerne \u2192\r
-8192 MB RAM \u2192 Netzwerk wie Home Assistant (Bridge \`vmbr0\`). Debian installieren und dabei **\u201ESSH-Server\u201C** anhaken;\r
-eine Desktop-Umgebung ist nicht n\xF6tig. Bei anderen Systemen (VirtualBox, Synology VMM, Unraid \u2026) entsprechend.\r
-\r
-### 2. Werkbank installieren\r
-\r
-Melde dich auf der VM an (Konsole in Proxmox oder per SSH), werde root und f\xFChre **einen** Befehl aus:\r
-\r
-\`\`\`bash\r
-sudo -i\r
-curl -fsSL https://git.unfoobar.org/ha-integrations/llmitmir/-/raw/main/werkbank/install.sh | bash\r
-\`\`\`\r
-\r
-Das Skript installiert Docker, l\xE4dt die Werkbank, erzeugt einen geheimen Schl\xFCssel (Token), baut die Sandbox\r
-(beim ersten Mal 5\u201315 Minuten) und startet alles. Am Ende stehen **URL** und **Token** auf dem Bildschirm, z. B.:\r
-\r
-\`\`\`\r
-URL:    http://192.168.1.50:8787\r
-Token:  3f9c\u2026e21a\r
-\`\`\`\r
-\r
-### 3. In Home Assistant eintragen\r
-\r
-\xD6ffne in Home Assistant **LLMitMir \u2192 Admin \u2192 Werkbank**, trage URL und Token ein, klicke **Verbindung testen** und dann\r
-**Speichern**. Steht dort \u201Everbunden\u201C, ist alles fertig.\r
-\r
-### 4. Ausprobieren\r
-\r
-Starte ein **Cowork** und schreibe z. B.: *\u201EErzeuge mit Python ein Diagramm der Zahlen 3, 7, 4, 9 und speichere es als\r
-diagramm.png.\u201C* Das Modell fragt vor dem ersten Befehl nach deiner Freigabe.\r
-\r
-## Sicherheit\r
-\r
-- Nutze f\xFCr die Werkbank eine **eigene VM**, auf der sonst nichts l\xE4uft: Der Werkbank-Dienst steuert Docker und hat damit\r
-  volle Rechte auf dieser VM.\r
-- Die Sandboxen laufen ohne Sonderrechte, mit begrenztem Speicher (3 GB), Prozessor (2 Kerne) und Prozessanzahl.\r
-- **Netz: nur Internet.** Die Sandboxen h\xE4ngen an einem eigenen Docker-Netz (\`llmitmir-sandbox\`, Br\xFCcke \`lmwb0\`, ohne\r
-  Verkehr untereinander). Die Firewall-Regeln aus \`firewall.sh\` (von \`install.sh\` als Dienst\r
-  \`llmitmir-werkbank-firewall\` eingerichtet) sperren alles Private und Lokale \u2013 das LAN, den Router, Home Assistant, die\r
-  VM selbst. \`install.sh\` pr\xFCft das am Ende. Mit \`SANDBOX_NETWORK=none\` laufen die Sandboxen ganz offline.\r
-- **Jede Sandbox hat ihren eigenen Cache** (pip, Sprachmodelle); er verschwindet mit ihr. Keine Sandbox kann einer anderen\r
-  \u2013 etwa der einer anderen Person \u2013 etwas unterschieben.\r
-- Der **Token** ist das einzige Passwort \u2013 nicht weitergeben. Die Verbindung ist unverschl\xFCsseltes HTTP: Erlaube Port 8787\r
-  nur f\xFCr die IP von Home Assistant (Firewall der VM oder des Routers) und lass sie nicht durch fremde Netze laufen.\r
-- Gib die Werkbank **nicht ins Internet frei**.\r
-- Zugangsdaten aus LLMitMir landen nur dann in einer Sandbox, wenn ein Befehl sie \xFCber \`{{cred:Name:feld}}\` anfordert;\r
-  Ausgaben werden wie \xFCberall nach Geheimnissen durchsucht und geschw\xE4rzt.\r
-\r
-## Betrieb\r
-\r
-| Was | Befehl (auf der VM als root) |\r
-|---|---|\r
-| Aktualisieren | den Installationsbefehl aus Schritt 2 noch einmal ausf\xFChren |\r
-| Token anzeigen | \`grep WERKBANK_TOKEN /opt/llmitmir-werkbank/werkbank/.env\` |\r
-| Log ansehen | \`cd /opt/llmitmir-werkbank/werkbank && docker compose logs --tail 100\` |\r
-| Neu starten | \`cd /opt/llmitmir-werkbank/werkbank && docker compose restart\` |\r
-| Laufende Sandboxen | \`docker ps --filter label=llmitmir.werkbank=1\` |\r
-| Einstellungen \xE4ndern | \`/opt/llmitmir-werkbank/werkbank/.env\` bearbeiten, dann \`docker compose up -d\` |\r
-| Entfernen | \`cd /opt/llmitmir-werkbank/werkbank && docker compose down && docker rm -f $(docker ps -aq --filter label=llmitmir.werkbank=1); rm -rf /opt/llmitmir-werkbank\` |\r
-\r
-## Wenn etwas nicht klappt\r
-\r
-- **\u201EVerbindung testen\u201C schl\xE4gt fehl:** L\xE4uft die VM? Stimmt die IP (\`hostname -I\` auf der VM)? L\xE4sst eine Firewall Port 8787\r
-  durch? Von einem anderen Rechner im Netz testen: \`curl -H "Authorization: Bearer <Token>" http://<IP>:8787/v1/health\`.\r
-- **\u201E401 Token fehlt oder falsch\u201C:** Token in Home Assistant neu einf\xFCgen (ohne Leerzeichen am Anfang/Ende).\r
-- **\u201Esandbox_image_ready: false\u201C:** Das Sandbox-Image fehlt \u2013 Installationsbefehl erneut ausf\xFChren.\r
-- **Befehle brechen ab:** Speicher knapp? \`SANDBOX_MEMORY\` in \`.env\` erh\xF6hen (und der VM mehr RAM geben).\r
-\r
----\r
-\r
-## F\xFCr Fortgeschrittene\r
-\r
-**Aufbau:** \`werkbank/server.py\` ist ein kleiner aiohttp-Dienst im Container \`llmitmir-werkbank\`. Er spricht \xFCber\r
-\`/var/run/docker.sock\` mit Docker und startet je Sitzung (LLMitMir nutzt die Chat-ID) einen Container \`lmwb-<id>\` aus dem\r
-Image \`llmitmir-werkbank-sandbox\` (Python 3.13, ffmpeg, Tesseract, Poppler, ImageMagick, Node.js, pandas, faster-whisper \u2026),\r
-Benutzer \`agent\` (UID 1000), Arbeitsordner \`/workspace\`, Cache \`/cache\` im Container selbst (je Sandbox, ohne Volume).\r
-\r
-**Einstellungen** (\`werkbank/.env\`): \`WERKBANK_TOKEN\`, \`WERKBANK_PORT\` (8787), \`SANDBOX_MEMORY\` (3g), \`SANDBOX_CPUS\` (2),\r
-\`SANDBOX_PIDS\` (512), \`SANDBOX_NETWORK\` (llmitmir-sandbox|none; das fr\xFChere \`bridge\` gilt als llmitmir-sandbox),\r
-\`SANDBOX_BRIDGE\` (lmwb0), \`MAX_SESSIONS\` (6), \`IDLE_TIMEOUT\` (7200 s), \`MAX_EXEC_TIMEOUT\`\r
-(3600 s), \`SANDBOX_IMAGE\`, \`TZ\`.\r
-\r
-**API** (alle mit \`Authorization: Bearer <Token>\`):\r
-\r
-| Methode | Pfad | Zweck |\r
-|---|---|---|\r
-| GET | \`/v1/health\` | Version, Grenzen, Sandbox-Image bereit, laufende Sitzungen |\r
-| POST | \`/v1/sessions/{id}\` | Sandbox anlegen bzw. fortsetzen |\r
-| POST | \`/v1/sessions/{id}/exec\` | \`{"cmd": "...", "timeout": 120, "workdir": "/workspace"}\` \u2192 Exit-Code, stdout, stderr |\r
-| GET / PUT | \`/v1/sessions/{id}/files?path=\u2026\` | Datei holen / ablegen (unter \`/workspace\` oder \`/tmp\`) |\r
-| GET | \`/v1/sessions/{id}/list?path=\u2026\` | Ordner auflisten |\r
-| DELETE | \`/v1/sessions/{id}\` | Sandbox entfernen |\r
-\r
-**Mit Ansible/Compose verwalten:** Repository in einer festen Version auschecken, \`werkbank/.env\` aus einer Vorlage\r
-erzeugen (Token aus dem Vault), \`werkbank/firewall.sh\` als Dienst nach Docker einrichten (wie in \`install.sh\`),\r
-\`docker build -t llmitmir-werkbank-sandbox:latest werkbank/sandbox\` und \`docker compose up -d --build\` im Ordner\r
-\`werkbank/\` ausf\xFChren \u2013 genau das, was \`install.sh\` macht. **Ohne die Firewall erreichen die Sandboxen das LAN.**\r
-`;var br=`# Setting up the workbench\r
-\r
-The **workbench** is an optional add-on for LLMitMir: a small computer (usually a virtual machine) on which the models may\r
-**run programs** \u2013 isolated from Home Assistant. LLMitMir also works without a workbench.\r
-\r
-This is the English version of [WERKBANK.md](WERKBANK.md); the panel shows it when the interface is set to English.\r
-\r
-## What does the workbench add?\r
-\r
-| | Without workbench | With workbench |\r
-|---|---|---|\r
-| Chats, coworks, scheduled tasks | \u2713 | \u2713 |\r
-| Searching the web, fetching pages | \u2713 | \u2713 |\r
-| Reading and controlling Home Assistant | \u2713 | \u2713 |\r
-| Nextcloud files, calendars, contacts | \u2713 | \u2713 |\r
-| Reading PDFs, scans and photos (vision model) | \u2713 | \u2713 |\r
-| **Running Python scripts and commands** (e.g. scripts from skills) | \u2013 | \u2713 |\r
-| **Calculating and analysing** with pandas, creating tables and charts | \u2013 | \u2713 |\r
-| Creating or reworking **Excel, Word, PowerPoint, PDF** | \u2013 | \u2713 |\r
-| **Transcribing voice messages** (Whisper), converting audio/video (ffmpeg) | \u2013 | \u2713 |\r
-| **Text recognition** (Tesseract) in addition to the vision model | \u2013 | \u2713 |\r
-| Any command-line tools (curl, git, jq, sqlite \u2026) | \u2013 | \u2713 |\r
-\r
-Every chat and every task gets its **own sandbox** (an isolated container) with its own working folder on the workbench.\r
-Attachments and skill files are copied into it; the model brings results back into the chat. The workbench cleans up unused\r
-sandboxes after two hours. Like other write actions, commands only run with your approval.\r
-\r
-## What you need\r
-\r
-- **A computer or VM** that runs permanently, with **Debian 12/13** or **Ubuntu 22.04/24.04** (64 bit, x86 or ARM).\r
-  The easiest option is a new VM on the same server as Home Assistant (e.g. Proxmox). A Raspberry Pi 5 with 8 GB also works but is slower.\r
-- **Resources:**\r
-\r
-  | | Minimum | Recommended |\r
-  |---|---|---|\r
-  | CPU | 2 cores | 4 cores |\r
-  | Memory | 4 GB | 8 GB (Whisper needs ~3 GB while transcribing) |\r
-  | Disk | 25 GB | 50 GB (programs ~8 GB, speech models, working folders) |\r
-\r
-- **Network:** Home Assistant must reach the workbench (port **8787**), and the workbench needs internet access\r
-  (for web pages, Python packages and downloading the speech model). Give it a **fixed IP address** in your router.\r
-- **Not needed:** exposure to the internet, port forwarding, your own domain. The workbench stays in your home network.\r
-\r
-## Setup in 4 steps\r
-\r
-### 1. Create the VM\r
-\r
-Example Proxmox: *Create VM* \u2192 name e.g. \`werkbank\` \u2192 Debian 13 ISO (netinst) \u2192 50 GB disk \u2192 4 cores \u2192\r
-8192 MB RAM \u2192 same network as Home Assistant (bridge \`vmbr0\`). Install Debian and tick **\u201CSSH server\u201D**;\r
-a desktop environment is not needed. Other systems (VirtualBox, Synology VMM, Unraid \u2026) work the same way.\r
-\r
-### 2. Install the workbench\r
-\r
-Sign in on the VM (Proxmox console or SSH), become root and run **one** command:\r
-\r
-\`\`\`bash\r
-sudo -i\r
-curl -fsSL https://git.unfoobar.org/ha-integrations/llmitmir/-/raw/main/werkbank/install.sh | bash\r
-\`\`\`\r
-\r
-The script installs Docker, downloads the workbench, creates a secret key (token), builds the sandbox\r
-(5\u201315 minutes the first time) and starts everything. At the end, **URL** and **token** are shown on screen, e.g.:\r
-\r
-\`\`\`\r
-URL:    http://192.168.1.50:8787\r
-Token:  3f9c\u2026e21a\r
-\`\`\`\r
-\r
-### 3. Enter it in Home Assistant\r
-\r
-In Home Assistant open **LLMitMir \u2192 Admin \u2192 Workbench**, enter URL and token, click **Test connection** and then\r
-**Save**. When it says \u201Cconnected\u201D, you're done.\r
-\r
-### 4. Try it out\r
-\r
-Start a **cowork** and write, for example: *\u201CUse Python to create a chart of the numbers 3, 7, 4, 9 and save it as\r
-chart.png.\u201D* The model asks for your approval before the first command.\r
-\r
-## Security\r
-\r
-- Use a **separate VM** for the workbench with nothing else on it: the workbench service controls Docker and therefore has\r
-  full rights on this VM.\r
-- The sandboxes run without special privileges, with limited memory (3 GB), CPU (2 cores) and number of processes.\r
-- **Network: internet only.** The sandboxes are attached to their own Docker network (\`llmitmir-sandbox\`, bridge \`lmwb0\`, no\r
-  traffic between them). The firewall rules from \`firewall.sh\` (set up by \`install.sh\` as the service\r
-  \`llmitmir-werkbank-firewall\`) block everything private and local \u2013 the LAN, the router, Home Assistant, the\r
-  VM itself. \`install.sh\` checks this at the end. With \`SANDBOX_NETWORK=none\` the sandboxes run completely offline.\r
-- **Every sandbox has its own cache** (pip, speech models); it disappears with it. No sandbox can slip anything into\r
-  another one \u2013 for example one of another person.\r
-- The **token** is the only password \u2013 don't share it. The connection is unencrypted HTTP: only allow port 8787\r
-  for the IP of Home Assistant (firewall of the VM or the router) and don't route it through foreign networks.\r
-- **Do not expose** the workbench to the internet.\r
-- Credentials from LLMitMir only end up in a sandbox if a command requests them via \`{{cred:Name:field}}\`;\r
-  as everywhere, output is searched for secrets and blacked out.\r
-\r
-## Operation\r
-\r
-| What | Command (on the VM as root) |\r
-|---|---|\r
-| Update | run the install command from step 2 again |\r
-| Show token | \`grep WERKBANK_TOKEN /opt/llmitmir-werkbank/werkbank/.env\` |\r
-| View log | \`cd /opt/llmitmir-werkbank/werkbank && docker compose logs --tail 100\` |\r
-| Restart | \`cd /opt/llmitmir-werkbank/werkbank && docker compose restart\` |\r
-| Running sandboxes | \`docker ps --filter label=llmitmir.werkbank=1\` |\r
-| Change settings | edit \`/opt/llmitmir-werkbank/werkbank/.env\`, then \`docker compose up -d\` |\r
-| Remove | \`cd /opt/llmitmir-werkbank/werkbank && docker compose down && docker rm -f $(docker ps -aq --filter label=llmitmir.werkbank=1); rm -rf /opt/llmitmir-werkbank\` |\r
-\r
-## If something doesn't work\r
-\r
-- **\u201CTest connection\u201D fails:** is the VM running? Is the IP right (\`hostname -I\` on the VM)? Does a firewall let port 8787\r
-  through? Test from another computer in the network: \`curl -H "Authorization: Bearer <Token>" http://<IP>:8787/v1/health\`.\r
-- **\u201C401 token missing or wrong\u201D:** paste the token into Home Assistant again (without spaces at the start/end).\r
-- **\u201Csandbox_image_ready: false\u201D:** the sandbox image is missing \u2013 run the install command again.\r
-- **Commands abort:** low on memory? Increase \`SANDBOX_MEMORY\` in \`.env\` (and give the VM more RAM).\r
-\r
----\r
-\r
-## For advanced users\r
-\r
-**Structure:** \`werkbank/server.py\` is a small aiohttp service in the container \`llmitmir-werkbank\`. It talks to Docker via\r
-\`/var/run/docker.sock\` and starts one container \`lmwb-<id>\` per session (LLMitMir uses the chat ID) from the\r
-image \`llmitmir-werkbank-sandbox\` (Python 3.13, ffmpeg, Tesseract, Poppler, ImageMagick, Node.js, pandas, faster-whisper \u2026),\r
-user \`agent\` (UID 1000), working folder \`/workspace\`, cache \`/cache\` inside the container itself (per sandbox, no volume).\r
-\r
-**Settings** (\`werkbank/.env\`): \`WERKBANK_TOKEN\`, \`WERKBANK_PORT\` (8787), \`SANDBOX_MEMORY\` (3g), \`SANDBOX_CPUS\` (2),\r
-\`SANDBOX_PIDS\` (512), \`SANDBOX_NETWORK\` (llmitmir-sandbox|none; the former \`bridge\` counts as llmitmir-sandbox),\r
-\`SANDBOX_BRIDGE\` (lmwb0), \`MAX_SESSIONS\` (6), \`IDLE_TIMEOUT\` (7200 s), \`MAX_EXEC_TIMEOUT\`\r
-(3600 s), \`SANDBOX_IMAGE\`, \`TZ\`.\r
-\r
-**API** (all with \`Authorization: Bearer <Token>\`):\r
-\r
-| Method | Path | Purpose |\r
-|---|---|---|\r
-| GET | \`/v1/health\` | version, limits, sandbox image ready, running sessions |\r
-| POST | \`/v1/sessions/{id}\` | create or resume a sandbox |\r
-| POST | \`/v1/sessions/{id}/exec\` | \`{"cmd": "...", "timeout": 120, "workdir": "/workspace"}\` \u2192 exit code, stdout, stderr |\r
-| GET / PUT | \`/v1/sessions/{id}/files?path=\u2026\` | fetch / store a file (under \`/workspace\` or \`/tmp\`) |\r
-| GET | \`/v1/sessions/{id}/list?path=\u2026\` | list a folder |\r
-| DELETE | \`/v1/sessions/{id}\` | remove a sandbox |\r
-\r
-**Managing with Ansible/Compose:** check out the repository at a fixed version, generate \`werkbank/.env\` from a template\r
-(token from the vault), set up \`werkbank/firewall.sh\` as a service after Docker (as in \`install.sh\`),\r
-run \`docker build -t llmitmir-werkbank-sandbox:latest werkbank/sandbox\` and \`docker compose up -d --build\` in the folder\r
-\`werkbank/\` \u2013 exactly what \`install.sh\` does. **Without the firewall the sandboxes can reach the LAN.**\r
+      <p class="hint">${r("Konnektoren verbinden LLMitMir mit anderen Systemen, Skills sind Anleitungen f\xFCr wiederkehrende Themen, Zug\xE4nge enthalten die Anmeldedaten. Was zu einem Konnektor geh\xF6rt, bearbeitest du \xFCber den Konnektor.")}</p>${a}</div>`}};b5.styles=[K,zC],A([y()],b5.prototype,"tab",2),A([y({type:Boolean,reflect:!0})],b5.prototype,"embedded",2),b5=A([B("lm-plugins")],b5);var fr=`# Die Werkbank einrichten
+
+Die **Werkbank** ist eine optionale Erg\xE4nzung f\xFCr LLMitMir: ein kleiner Rechner (meist eine virtuelle Maschine), auf dem die
+Modelle **Programme ausf\xFChren** d\xFCrfen \u2013 abgeschottet von Home Assistant. LLMitMir funktioniert auch ohne Werkbank.
+
+## Was bringt die Werkbank?
+
+| | Ohne Werkbank | Mit Werkbank |
+|---|---|---|
+| Chatten, Coworks, geplante Aufgaben | \u2713 | \u2713 |
+| Web durchsuchen, Seiten abrufen | \u2713 | \u2713 |
+| Home Assistant lesen und steuern | \u2713 | \u2713 |
+| Nextcloud-Dateien, -Kalender, -Kontakte | \u2713 | \u2713 |
+| PDFs, Scans und Fotos lesen (Bildmodell) | \u2713 | \u2713 |
+| **Python-Skripte und Befehle ausf\xFChren** (z. B. Skripte aus Skills) | \u2013 | \u2713 |
+| **Rechnen und Auswerten** mit pandas, Tabellen und Diagramme erzeugen | \u2013 | \u2713 |
+| **Excel, Word, PowerPoint, PDF** erstellen oder umbauen | \u2013 | \u2713 |
+| **Sprachnachrichten abschreiben** (Whisper), Audio/Video umwandeln (ffmpeg) | \u2013 | \u2713 |
+| **Texterkennung** (Tesseract) als Erg\xE4nzung zum Bildmodell | \u2013 | \u2713 |
+| Beliebige Kommandozeilen-Werkzeuge (curl, git, jq, sqlite \u2026) | \u2013 | \u2713 |
+
+Jeder Chat und jede Aufgabe bekommt auf der Werkbank eine **eigene Sandbox** (einen abgeschotteten Container) mit eigenem
+Arbeitsordner. Anh\xE4nge und Skill-Dateien werden dort hineinkopiert, Ergebnisse holt das Modell zur\xFCck in den Chat. Ungenutzte
+Sandboxen r\xE4umt die Werkbank nach zwei Stunden auf. Befehle laufen wie andere schreibende Aktionen nur mit deiner Freigabe.
+
+## Was du brauchst
+
+- **Einen Rechner oder eine VM**, die dauerhaft l\xE4uft, mit **Debian 12/13** oder **Ubuntu 22.04/24.04** (64 Bit, x86 oder ARM).
+  Am einfachsten ist eine neue VM auf demselben Server wie Home Assistant (z. B. Proxmox). Ein Raspberry Pi 5 mit 8 GB geht auch, ist aber langsamer.
+- **Leistung:**
+
+  | | Mindestens | Empfohlen |
+  |---|---|---|
+  | Prozessor | 2 Kerne | 4 Kerne |
+  | Arbeitsspeicher | 4 GB | 8 GB (Whisper braucht beim Abschreiben ~3 GB) |
+  | Festplatte | 25 GB | 50 GB (Programme ~8 GB, Sprachmodelle, Arbeitsordner) |
+
+- **Netzwerk:** Home Assistant muss die Werkbank erreichen (Port **8787**), und die Werkbank braucht Internet
+  (f\xFCr Webseiten, Python-Pakete und das Herunterladen des Sprachmodells). Gib ihr im Router eine **feste IP-Adresse**.
+- **Nicht n\xF6tig:** Freigabe ins Internet, Portweiterleitung, eigene Domain. Die Werkbank bleibt im Heimnetz.
+
+## Einrichten in 4 Schritten
+
+### 1. VM anlegen
+
+Beispiel Proxmox: *VM erstellen* \u2192 Name z. B. \`werkbank\` \u2192 ISO von Debian 13 (netinst) \u2192 Festplatte 50 GB \u2192 4 Kerne \u2192
+8192 MB RAM \u2192 Netzwerk wie Home Assistant (Bridge \`vmbr0\`). Debian installieren und dabei **\u201ESSH-Server\u201C** anhaken;
+eine Desktop-Umgebung ist nicht n\xF6tig. Bei anderen Systemen (VirtualBox, Synology VMM, Unraid \u2026) entsprechend.
+
+### 2. Werkbank installieren
+
+Melde dich auf der VM an (Konsole in Proxmox oder per SSH), werde root und f\xFChre **einen** Befehl aus:
+
+\`\`\`bash
+sudo -i
+curl -fsSL https://git.unfoobar.org/ha-integrations/llmitmir/-/raw/main/werkbank/install.sh | bash
+\`\`\`
+
+Das Skript installiert Docker, l\xE4dt die Werkbank, erzeugt einen geheimen Schl\xFCssel (Token), baut die Sandbox
+(beim ersten Mal 5\u201315 Minuten) und startet alles. Am Ende stehen **URL** und **Token** auf dem Bildschirm, z. B.:
+
+\`\`\`
+URL:    http://192.168.1.50:8787
+Token:  3f9c\u2026e21a
+\`\`\`
+
+### 3. In Home Assistant eintragen
+
+\xD6ffne in Home Assistant **LLMitMir \u2192 Admin \u2192 Werkbank**, trage URL und Token ein, klicke **Verbindung testen** und dann
+**Speichern**. Steht dort \u201Everbunden\u201C, ist alles fertig.
+
+### 4. Ausprobieren
+
+Starte ein **Cowork** und schreibe z. B.: *\u201EErzeuge mit Python ein Diagramm der Zahlen 3, 7, 4, 9 und speichere es als
+diagramm.png.\u201C* Das Modell fragt vor dem ersten Befehl nach deiner Freigabe.
+
+## Sicherheit
+
+- Nutze f\xFCr die Werkbank eine **eigene VM**, auf der sonst nichts l\xE4uft: Der Werkbank-Dienst steuert Docker und hat damit
+  volle Rechte auf dieser VM.
+- Die Sandboxen laufen ohne Sonderrechte, mit begrenztem Speicher (3 GB), Prozessor (2 Kerne) und Prozessanzahl.
+- **Netz: nur Internet.** Die Sandboxen h\xE4ngen an einem eigenen Docker-Netz (\`llmitmir-sandbox\`, Br\xFCcke \`lmwb0\`, ohne
+  Verkehr untereinander). Die Firewall-Regeln aus \`firewall.sh\` (von \`install.sh\` als Dienst
+  \`llmitmir-werkbank-firewall\` eingerichtet) sperren alles Private und Lokale \u2013 das LAN, den Router, Home Assistant, die
+  VM selbst. \`install.sh\` pr\xFCft das am Ende. Mit \`SANDBOX_NETWORK=none\` laufen die Sandboxen ganz offline.
+- **Jede Sandbox hat ihren eigenen Cache** (pip, Sprachmodelle); er verschwindet mit ihr. Keine Sandbox kann einer anderen
+  \u2013 etwa der einer anderen Person \u2013 etwas unterschieben.
+- Der **Token** ist das einzige Passwort \u2013 nicht weitergeben. Die Verbindung ist unverschl\xFCsseltes HTTP: Erlaube Port 8787
+  nur f\xFCr die IP von Home Assistant (Firewall der VM oder des Routers) und lass sie nicht durch fremde Netze laufen.
+- Gib die Werkbank **nicht ins Internet frei**.
+- Zugangsdaten aus LLMitMir landen nur dann in einer Sandbox, wenn ein Befehl sie \xFCber \`{{cred:Name:feld}}\` anfordert;
+  Ausgaben werden wie \xFCberall nach Geheimnissen durchsucht und geschw\xE4rzt.
+
+## Betrieb
+
+| Was | Befehl (auf der VM als root) |
+|---|---|
+| Aktualisieren | den Installationsbefehl aus Schritt 2 noch einmal ausf\xFChren |
+| Token anzeigen | \`grep WERKBANK_TOKEN /opt/llmitmir-werkbank/werkbank/.env\` |
+| Log ansehen | \`cd /opt/llmitmir-werkbank/werkbank && docker compose logs --tail 100\` |
+| Neu starten | \`cd /opt/llmitmir-werkbank/werkbank && docker compose restart\` |
+| Laufende Sandboxen | \`docker ps --filter label=llmitmir.werkbank=1\` |
+| Einstellungen \xE4ndern | \`/opt/llmitmir-werkbank/werkbank/.env\` bearbeiten, dann \`docker compose up -d\` |
+| Entfernen | \`cd /opt/llmitmir-werkbank/werkbank && docker compose down && docker rm -f $(docker ps -aq --filter label=llmitmir.werkbank=1); rm -rf /opt/llmitmir-werkbank\` |
+
+## Wenn etwas nicht klappt
+
+- **\u201EVerbindung testen\u201C schl\xE4gt fehl:** L\xE4uft die VM? Stimmt die IP (\`hostname -I\` auf der VM)? L\xE4sst eine Firewall Port 8787
+  durch? Von einem anderen Rechner im Netz testen: \`curl -H "Authorization: Bearer <Token>" http://<IP>:8787/v1/health\`.
+- **\u201E401 Token fehlt oder falsch\u201C:** Token in Home Assistant neu einf\xFCgen (ohne Leerzeichen am Anfang/Ende).
+- **\u201Esandbox_image_ready: false\u201C:** Das Sandbox-Image fehlt \u2013 Installationsbefehl erneut ausf\xFChren.
+- **Befehle brechen ab:** Speicher knapp? \`SANDBOX_MEMORY\` in \`.env\` erh\xF6hen (und der VM mehr RAM geben).
+
+---
+
+## F\xFCr Fortgeschrittene
+
+**Aufbau:** \`werkbank/server.py\` ist ein kleiner aiohttp-Dienst im Container \`llmitmir-werkbank\`. Er spricht \xFCber
+\`/var/run/docker.sock\` mit Docker und startet je Sitzung (LLMitMir nutzt die Chat-ID) einen Container \`lmwb-<id>\` aus dem
+Image \`llmitmir-werkbank-sandbox\` (Python 3.13, ffmpeg, Tesseract, Poppler, ImageMagick, Node.js, pandas, faster-whisper \u2026),
+Benutzer \`agent\` (UID 1000), Arbeitsordner \`/workspace\`, Cache \`/cache\` im Container selbst (je Sandbox, ohne Volume).
+
+**Einstellungen** (\`werkbank/.env\`): \`WERKBANK_TOKEN\`, \`WERKBANK_PORT\` (8787), \`SANDBOX_MEMORY\` (3g), \`SANDBOX_CPUS\` (2),
+\`SANDBOX_PIDS\` (512), \`SANDBOX_NETWORK\` (llmitmir-sandbox|none; das fr\xFChere \`bridge\` gilt als llmitmir-sandbox),
+\`SANDBOX_BRIDGE\` (lmwb0), \`MAX_SESSIONS\` (6), \`IDLE_TIMEOUT\` (7200 s), \`MAX_EXEC_TIMEOUT\`
+(3600 s), \`SANDBOX_IMAGE\`, \`TZ\`.
+
+**API** (alle mit \`Authorization: Bearer <Token>\`):
+
+| Methode | Pfad | Zweck |
+|---|---|---|
+| GET | \`/v1/health\` | Version, Grenzen, Sandbox-Image bereit, laufende Sitzungen |
+| POST | \`/v1/sessions/{id}\` | Sandbox anlegen bzw. fortsetzen |
+| POST | \`/v1/sessions/{id}/exec\` | \`{"cmd": "...", "timeout": 120, "workdir": "/workspace"}\` \u2192 Exit-Code, stdout, stderr |
+| GET / PUT | \`/v1/sessions/{id}/files?path=\u2026\` | Datei holen / ablegen (unter \`/workspace\` oder \`/tmp\`) |
+| GET | \`/v1/sessions/{id}/list?path=\u2026\` | Ordner auflisten |
+| DELETE | \`/v1/sessions/{id}\` | Sandbox entfernen |
+
+**Mit Ansible/Compose verwalten:** Repository in einer festen Version auschecken, \`werkbank/.env\` aus einer Vorlage
+erzeugen (Token aus dem Vault), \`werkbank/firewall.sh\` als Dienst nach Docker einrichten (wie in \`install.sh\`),
+\`docker build -t llmitmir-werkbank-sandbox:latest werkbank/sandbox\` und \`docker compose up -d --build\` im Ordner
+\`werkbank/\` ausf\xFChren \u2013 genau das, was \`install.sh\` macht. **Ohne die Firewall erreichen die Sandboxen das LAN.**
+`;var br=`# Setting up the workbench
+
+The **workbench** is an optional add-on for LLMitMir: a small computer (usually a virtual machine) on which the models may
+**run programs** \u2013 isolated from Home Assistant. LLMitMir also works without a workbench.
+
+This is the English version of [WERKBANK.md](WERKBANK.md); the panel shows it when the interface is set to English.
+
+## What does the workbench add?
+
+| | Without workbench | With workbench |
+|---|---|---|
+| Chats, coworks, scheduled tasks | \u2713 | \u2713 |
+| Searching the web, fetching pages | \u2713 | \u2713 |
+| Reading and controlling Home Assistant | \u2713 | \u2713 |
+| Nextcloud files, calendars, contacts | \u2713 | \u2713 |
+| Reading PDFs, scans and photos (vision model) | \u2713 | \u2713 |
+| **Running Python scripts and commands** (e.g. scripts from skills) | \u2013 | \u2713 |
+| **Calculating and analysing** with pandas, creating tables and charts | \u2013 | \u2713 |
+| Creating or reworking **Excel, Word, PowerPoint, PDF** | \u2013 | \u2713 |
+| **Transcribing voice messages** (Whisper), converting audio/video (ffmpeg) | \u2013 | \u2713 |
+| **Text recognition** (Tesseract) in addition to the vision model | \u2013 | \u2713 |
+| Any command-line tools (curl, git, jq, sqlite \u2026) | \u2013 | \u2713 |
+
+Every chat and every task gets its **own sandbox** (an isolated container) with its own working folder on the workbench.
+Attachments and skill files are copied into it; the model brings results back into the chat. The workbench cleans up unused
+sandboxes after two hours. Like other write actions, commands only run with your approval.
+
+## What you need
+
+- **A computer or VM** that runs permanently, with **Debian 12/13** or **Ubuntu 22.04/24.04** (64 bit, x86 or ARM).
+  The easiest option is a new VM on the same server as Home Assistant (e.g. Proxmox). A Raspberry Pi 5 with 8 GB also works but is slower.
+- **Resources:**
+
+  | | Minimum | Recommended |
+  |---|---|---|
+  | CPU | 2 cores | 4 cores |
+  | Memory | 4 GB | 8 GB (Whisper needs ~3 GB while transcribing) |
+  | Disk | 25 GB | 50 GB (programs ~8 GB, speech models, working folders) |
+
+- **Network:** Home Assistant must reach the workbench (port **8787**), and the workbench needs internet access
+  (for web pages, Python packages and downloading the speech model). Give it a **fixed IP address** in your router.
+- **Not needed:** exposure to the internet, port forwarding, your own domain. The workbench stays in your home network.
+
+## Setup in 4 steps
+
+### 1. Create the VM
+
+Example Proxmox: *Create VM* \u2192 name e.g. \`werkbank\` \u2192 Debian 13 ISO (netinst) \u2192 50 GB disk \u2192 4 cores \u2192
+8192 MB RAM \u2192 same network as Home Assistant (bridge \`vmbr0\`). Install Debian and tick **\u201CSSH server\u201D**;
+a desktop environment is not needed. Other systems (VirtualBox, Synology VMM, Unraid \u2026) work the same way.
+
+### 2. Install the workbench
+
+Sign in on the VM (Proxmox console or SSH), become root and run **one** command:
+
+\`\`\`bash
+sudo -i
+curl -fsSL https://git.unfoobar.org/ha-integrations/llmitmir/-/raw/main/werkbank/install.sh | bash
+\`\`\`
+
+The script installs Docker, downloads the workbench, creates a secret key (token), builds the sandbox
+(5\u201315 minutes the first time) and starts everything. At the end, **URL** and **token** are shown on screen, e.g.:
+
+\`\`\`
+URL:    http://192.168.1.50:8787
+Token:  3f9c\u2026e21a
+\`\`\`
+
+### 3. Enter it in Home Assistant
+
+In Home Assistant open **LLMitMir \u2192 Admin \u2192 Workbench**, enter URL and token, click **Test connection** and then
+**Save**. When it says \u201Cconnected\u201D, you're done.
+
+### 4. Try it out
+
+Start a **cowork** and write, for example: *\u201CUse Python to create a chart of the numbers 3, 7, 4, 9 and save it as
+chart.png.\u201D* The model asks for your approval before the first command.
+
+## Security
+
+- Use a **separate VM** for the workbench with nothing else on it: the workbench service controls Docker and therefore has
+  full rights on this VM.
+- The sandboxes run without special privileges, with limited memory (3 GB), CPU (2 cores) and number of processes.
+- **Network: internet only.** The sandboxes are attached to their own Docker network (\`llmitmir-sandbox\`, bridge \`lmwb0\`, no
+  traffic between them). The firewall rules from \`firewall.sh\` (set up by \`install.sh\` as the service
+  \`llmitmir-werkbank-firewall\`) block everything private and local \u2013 the LAN, the router, Home Assistant, the
+  VM itself. \`install.sh\` checks this at the end. With \`SANDBOX_NETWORK=none\` the sandboxes run completely offline.
+- **Every sandbox has its own cache** (pip, speech models); it disappears with it. No sandbox can slip anything into
+  another one \u2013 for example one of another person.
+- The **token** is the only password \u2013 don't share it. The connection is unencrypted HTTP: only allow port 8787
+  for the IP of Home Assistant (firewall of the VM or the router) and don't route it through foreign networks.
+- **Do not expose** the workbench to the internet.
+- Credentials from LLMitMir only end up in a sandbox if a command requests them via \`{{cred:Name:field}}\`;
+  as everywhere, output is searched for secrets and blacked out.
+
+## Operation
+
+| What | Command (on the VM as root) |
+|---|---|
+| Update | run the install command from step 2 again |
+| Show token | \`grep WERKBANK_TOKEN /opt/llmitmir-werkbank/werkbank/.env\` |
+| View log | \`cd /opt/llmitmir-werkbank/werkbank && docker compose logs --tail 100\` |
+| Restart | \`cd /opt/llmitmir-werkbank/werkbank && docker compose restart\` |
+| Running sandboxes | \`docker ps --filter label=llmitmir.werkbank=1\` |
+| Change settings | edit \`/opt/llmitmir-werkbank/werkbank/.env\`, then \`docker compose up -d\` |
+| Remove | \`cd /opt/llmitmir-werkbank/werkbank && docker compose down && docker rm -f $(docker ps -aq --filter label=llmitmir.werkbank=1); rm -rf /opt/llmitmir-werkbank\` |
+
+## If something doesn't work
+
+- **\u201CTest connection\u201D fails:** is the VM running? Is the IP right (\`hostname -I\` on the VM)? Does a firewall let port 8787
+  through? Test from another computer in the network: \`curl -H "Authorization: Bearer <Token>" http://<IP>:8787/v1/health\`.
+- **\u201C401 token missing or wrong\u201D:** paste the token into Home Assistant again (without spaces at the start/end).
+- **\u201Csandbox_image_ready: false\u201D:** the sandbox image is missing \u2013 run the install command again.
+- **Commands abort:** low on memory? Increase \`SANDBOX_MEMORY\` in \`.env\` (and give the VM more RAM).
+
+---
+
+## For advanced users
+
+**Structure:** \`werkbank/server.py\` is a small aiohttp service in the container \`llmitmir-werkbank\`. It talks to Docker via
+\`/var/run/docker.sock\` and starts one container \`lmwb-<id>\` per session (LLMitMir uses the chat ID) from the
+image \`llmitmir-werkbank-sandbox\` (Python 3.13, ffmpeg, Tesseract, Poppler, ImageMagick, Node.js, pandas, faster-whisper \u2026),
+user \`agent\` (UID 1000), working folder \`/workspace\`, cache \`/cache\` inside the container itself (per sandbox, no volume).
+
+**Settings** (\`werkbank/.env\`): \`WERKBANK_TOKEN\`, \`WERKBANK_PORT\` (8787), \`SANDBOX_MEMORY\` (3g), \`SANDBOX_CPUS\` (2),
+\`SANDBOX_PIDS\` (512), \`SANDBOX_NETWORK\` (llmitmir-sandbox|none; the former \`bridge\` counts as llmitmir-sandbox),
+\`SANDBOX_BRIDGE\` (lmwb0), \`MAX_SESSIONS\` (6), \`IDLE_TIMEOUT\` (7200 s), \`MAX_EXEC_TIMEOUT\`
+(3600 s), \`SANDBOX_IMAGE\`, \`TZ\`.
+
+**API** (all with \`Authorization: Bearer <Token>\`):
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | \`/v1/health\` | version, limits, sandbox image ready, running sessions |
+| POST | \`/v1/sessions/{id}\` | create or resume a sandbox |
+| POST | \`/v1/sessions/{id}/exec\` | \`{"cmd": "...", "timeout": 120, "workdir": "/workspace"}\` \u2192 exit code, stdout, stderr |
+| GET / PUT | \`/v1/sessions/{id}/files?path=\u2026\` | fetch / store a file (under \`/workspace\` or \`/tmp\`) |
+| GET | \`/v1/sessions/{id}/list?path=\u2026\` | list a folder |
+| DELETE | \`/v1/sessions/{id}\` | remove a sandbox |
+
+**Managing with Ansible/Compose:** check out the repository at a fixed version, generate \`werkbank/.env\` from a template
+(token from the vault), set up \`werkbank/firewall.sh\` as a service after Docker (as in \`install.sh\`),
+run \`docker build -t llmitmir-werkbank-sandbox:latest werkbank/sandbox\` and \`docker compose up -d --build\` in the folder
+\`werkbank/\` \u2013 exactly what \`install.sh\` does. **Without the firewall the sandboxes can reach the LAN.**
 `;function S4(C){return V`<div class="sp"><h1>${C.title}</h1>
     <div class="sl">
       <nav class="snav" aria-label=${C.title}>${C.items.map(n=>V`${n.sep?V`<div class="sep"></div>`:l}
