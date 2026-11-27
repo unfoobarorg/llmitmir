@@ -133,7 +133,7 @@ async def test_chats_and_credentials_are_private(hass, llmitmir, hass_ws_client,
 
 async def test_secrets_never_reach_the_panel(hass, llmitmir, hass_ws_client):
     admin = await hass_ws_client(hass)
-    view = await _ok(admin, "admin/save", config={"shared_key": KEY, "werkbank": {"url": "http://wb.example:8787",
+    view = await _ok(admin, "admin/save", confirmed=True, config={"shared_key": KEY, "werkbank": {"url": "http://wb.example:8787",
                                                                                    "token": KEY + "wb"}})
     assert view["shared_key"] == MASK and view["werkbank"]["token"] == MASK
     assert KEY not in json.dumps(view)

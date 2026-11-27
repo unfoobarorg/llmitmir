@@ -17,6 +17,7 @@ from . import audit as AU
 from . import policy as P
 from . import datalock as DL
 from . import skillcheck as SK
+from . import configrev as CR
 from . import connectors as CN
 from . import mcp as MCP
 from . import auditexport as AX
@@ -75,6 +76,12 @@ def command(schema: dict, admin: bool = False):
             st = await m.user_store(user.id)
             try:
                 res = await func(hass, connection, msg, m, user, st)
+            except CR.Conflict as e:  # Auto-Save: jemand hat inzwischen gespeichert (configrev.py)
+                connection.send_error(msg["id"], "conflict", str(e))
+                return
+            except CR.NeedsConfirm as e:  # heikle Änderung: die Oberfläche fragt nach und schickt confirmed mit
+                connection.send_error(msg["id"], "confirm", str(e))
+                return
             except (ValueError, KeyError, PermissionError) as e:
                 connection.send_error(msg["id"], "invalid", str(e))
                 return
@@ -1351,6 +1358,8 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "credentials_policy": {"allow_central": M.allow_central(m), "free_credentials": CN.free_allowed(cfg),
                                "lock_chats": DL.enabled(cfg)},
         "idm": IDM.view(cfg.get("idm") or {}),
+        # Auto-Save: Stand je Bereich, den die Oberfläche beim Speichern als „base“ zurückschickt (configrev.py)
+        "revisions": {k: CR.rev(cfg.get(CR.REVISIONS), k) for k in (cfg.get(CR.REVISIONS) or {})},
         "auth_providers": sorted({p.type for p in m.hass.auth.auth_providers}),
         "connectors": cfg.get("connectors") or [],
         # zentrale Skills und Skill-Richtlinien (skillcheck.py) – nur in dieser Admin-Ansicht sichtbar
@@ -1402,10 +1411,18 @@ async def ws_admin_get(hass, conn, msg, m, user, st):
     return _admin_view(m, await _users(hass), await _devices(hass, m))
 
 
-@command(_t("admin/save") | {vol.Required("config"): dict}, admin=True)
+@command(_t("admin/save") | {vol.Required("config"): dict, vol.Optional("base"): dict, vol.Optional("confirmed"): bool,
+                              vol.Optional("undo"): bool}, admin=True)
 async def ws_admin_save(hass, conn, msg, m, user, st):
     c = msg["config"]
     cfg = m.config.data
+    # Auto-Save (configrev.py): erst prüfen, dann ändern – ein Konflikt oder eine fehlende Bestätigung ändert nichts
+    if old := CR.stale(cfg.get(CR.REVISIONS), msg.get("base"), list(c)):
+        by = (cfg.get(CR.REVISIONS) or {}).get(old[0], {}).get("by") or ""
+        u = await hass.auth.async_get_user(by) if by else None
+        raise CR.Conflict(old[0], u.name if u and by != user.id else "")
+    if not msg.get("confirmed") and (what := CR.admin_sensitive(cfg, c, user.id)):
+        raise CR.NeedsConfirm(what)
     cfg_before = AU.config_snapshot(cfg)  # welche Bereiche sich ändern, kommt ins Zugriffsprotokoll (nur die Namen)
     if "provider" in c:
         p = c["provider"]
@@ -1537,17 +1554,60 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
             if k in c["models"]:
                 mm[k] = c["models"][k]
         cfg["models"] = mm
+    changed = [k for k in AU.changed_sections(cfg_before, cfg) if k != CR.REVISIONS]
+    if changed:
+        cfg[CR.REVISIONS] = CR.bump(cfg.get(CR.REVISIONS), changed, user.id)
     await m.config.async_save()
-    if changed := AU.changed_sections(cfg_before, cfg):
+    if changed:
         # Admin-Einstellungen (Sperren, Aufbewahrung, Export, Konnektoren, Richtlinien …): wer wann welchen Bereich
-        m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="admin_save",
-                       target={"object": AU.clip(", ".join(changed), 120)}, outcome="ok", decision="rule")
+        _audit_admin(hass, m, user, "admin_undo" if msg.get("undo") else "admin_save", changed)
     for uid in list(m.subscribers):
         m.emit(uid, {"type": "meta", "section": "all"})
     m.emit_models()
-    if recheck:  # Richtlinien oder zentrale Skills geändert: alle Skills neu prüfen (im Hintergrund)
-        SK.start(m, SK.recheck_all(m), "llmitmir skill recheck")
+    if recheck:  # Richtlinien oder zentrale Skills geändert: alle Skills neu prüfen – erst 30 s nach der letzten Änderung
+        _recheck_later(hass, m)
     return _admin_view(m, await _users(hass), await _devices(hass, m))
+
+
+ADMIN_AUDIT_WINDOW = 60.0   # so lange zählen weitere Auto-Saves desselben Admins im selben Bereich als ein Eintrag
+RECHECK_DELAY = 30.0        # Skill-Neuprüfung erst, wenn eine Weile nichts mehr geändert wurde
+
+
+def _audit_admin(hass, m, user, tool: str, changed: list[str]) -> None:
+    """Admin-Änderung protokollieren (nur Bereichsnamen). Rückgängig immer einzeln, Auto-Saves zusammengefasst."""
+    target = {"object": AU.clip(", ".join(changed), 120)}
+    if tool == "admin_undo" or ADMIN_AUDIT_WINDOW <= 0:  # Rückgängig immer einzeln; 0 = nicht zusammenfassen (Tests)
+        m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool=tool, target=target, outcome="ok", decision="rule")
+        return
+    co = m.__dict__.setdefault("_admin_audit", CR.Coalescer(ADMIN_AUDIT_WINDOW))
+    key = (user.id, ", ".join(changed))
+    if not co.hit(key, time.time()):
+        return
+    m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool=tool, target=target, outcome="ok", decision="rule")
+
+    hass.loop.call_later(ADMIN_AUDIT_WINDOW, _audit_flush, m, tool)
+
+
+def _audit_flush(m, tool: str, now: float | None = None) -> None:
+    """Abgelaufene Fenster: ein Eintrag mit Zähler für die nur gezählten Auto-Saves."""
+    co = m.__dict__.get("_admin_audit")
+    if co is None:
+        return
+    for (uid, objs), n in co.due((now or time.time()) + 0.01):
+        m.audit.record(AU.EV_ADMIN, {"id": f"admin-{uid}", "kind": "admin", "owner": uid}, "", tool=tool,
+                       target={"object": AU.clip(objs, 120)}, outcome="ok", decision="rule", count=n)
+
+
+def _recheck_later(hass, m) -> None:
+    old = m.__dict__.get("_recheck_timer")
+    if old is not None:
+        old.cancel()
+    if RECHECK_DELAY <= 0:  # Tests
+        m.__dict__["_recheck_timer"] = None
+        SK.start(m, SK.recheck_all(m), "llmitmir skill recheck")
+        return
+    m.__dict__["_recheck_timer"] = hass.loop.call_later(
+        RECHECK_DELAY, lambda: SK.start(m, SK.recheck_all(m), "llmitmir skill recheck"))
 
 
 @command(_t("admin/provider_refresh") | {vol.Required("provider_id"): vol.In(list(PV.EXTERNAL))}, admin=True)
