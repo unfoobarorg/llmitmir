@@ -770,7 +770,8 @@ export class CredentialPage extends StoreElement {
     try { const r = await store.api.ws("credential/save", { credential: this.d, ...(this.d.connector_id ? { via_connector: true } : {}) }); this.dirty = false; store.notify(t("Gespeichert")); await store.load();
       const isNew = this.credId === "new";
       if (isNew) navigate(`/credential/${r.id}`, true); else this.reload();
-      if (r.type !== "other") {
+      // Das Fenster nur, wenn der Server den Zugang neu prüft (neu oder Adresse/Anmeldung geändert, dann fehlt das alte Ergebnis) – nicht bei Notiz oder Name
+      if (r.type !== "other" && (isNew || !r.check)) {
         const level = await showCheckResult(r.id, r.name, prevAt);  // Ergebnis der Prüfung als Popup, sobald es da ist
         // Neuer Zugang, der funktioniert: nach „Schließen“ zurück in die Übersicht. Bei einem Fehler bleibt die Seite offen.
         if (isNew && (level === "ok" || level === "warn") && this.credId === r.id) navigate("/plugins/credentials");

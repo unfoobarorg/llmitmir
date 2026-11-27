@@ -34,7 +34,7 @@ export class CheckResult extends StoreElement {
     .ok .head .i { color: var(--lm-ok); } .warn .head .i { color: var(--lm-warn); } .err .head .i { color: var(--lm-err); }
     .name { font-size: 13px; opacity: .7; margin: 0 0 12px; }
     .reason { margin: 0 0 10px; line-height: 1.5; overflow-wrap: anywhere; }
-    .next { margin: 0 0 14px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; background: var(--lm-accent-soft); }
+    .next { margin: 0 0 14px; line-height: 1.5; padding: 10px 12px; border-radius: 10px; background: var(--lm-hover); }  /* neutral: weder grün noch rot */
     .err .reason { color: var(--lm-err); font-weight: 600; }  /* rot ist die Fehlermeldung, nicht der nächste Schritt */
     .warn .next { background: rgba(197,138,22,.12); }
   `];

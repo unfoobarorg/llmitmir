@@ -130,7 +130,8 @@ def build_credential(st, c: dict, allow_central: bool = False, require_scope: bo
     else:
         cred.pop("services", None)
         cred.pop("access", None)
-    if rotated or (old.get("fields") or {}) != fields or old.get("services") != cred.get("services"):
+    if rotated or (old.get("fields") or {}) != fields or old.get("services") != cred.get("services") \
+            or bool(old.get("gitlab")) != bool(cred.get("gitlab")):
         # andere Adresse, anderer Benutzer oder neues Geheimnis: die alte Pruefung sagt nichts mehr aus
         cred.pop("check", None)
     return cred

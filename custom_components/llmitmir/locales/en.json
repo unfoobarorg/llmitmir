@@ -2030,6 +2030,7 @@
   "Die Adresse (URL) fehlt – trage die Adresse des Servers ein.": "The address (URL) is missing – enter the address of the server.",
   "Der Token fehlt – trage ihn ein.": "The token is missing – enter it.",
   "Feld „{missing}“ fehlt": "Field “{missing}” is missing",
+  "Keine Verbindung: {e}": "No connection: {e}",
   "Zeitüberschreitung – der Dienst antwortet nicht": "Timeout – the service is not answering",
   "Prüfung fehlgeschlagen: {__name__}: {e}": "Check failed: {__name__}: {e}",
   "keine Antwort": "no response",
