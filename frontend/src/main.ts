@@ -298,7 +298,6 @@ export class LLMitMirPanel extends LitElement {
       window.addEventListener("pointercancel", cancel);
       return;
     }
-    if (isSimple()) return;   // Ziehen mit der Maus gibt es vorerst nur in der Expertenansicht (Handy: langes Halten wie bisher)
     this.dragFrom = { x: e.clientX, y: e.clientY, chat: c };
     window.addEventListener("pointermove", this.onDragMove);
     window.addEventListener("pointerup", this.onDragEnd);
