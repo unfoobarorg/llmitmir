@@ -148,3 +148,34 @@ async def test_a_new_message_answers_open_cards_with_skip(hass, llmitmir, hass_a
     assert await asyncio.wait_for(run_other.task, 2) == "deny"
     m.runs.clear()
     unsub()
+
+
+async def test_an_answer_with_only_thoughts_ends_with_a_visible_message(hass, llmitmir, hass_admin_user):
+    """Screenshot: Nach der Frage stand nur „Gedanken“, dann nichts – der Lauf war still als „fertig“ beendet."""
+    from custom_components.llmitmir import i18n as I18N
+    from custom_components.llmitmir import provider as PRV
+
+    m = llmitmir["manager"]
+    _with_models(m)
+    uid = hass_admin_user.id
+    st = await m.user_store(uid)
+    events: list[dict] = []
+    unsub = m.subscribe(uid, events.append)
+    for finish, expected in (("stop", PRV.EMPTY_THOUGHT), ("length", PRV.EMPTY_LENGTH)):
+        chat = await m.create_chat(uid, "chat", model=MODEL)
+
+        async def fake_stream(key, body, _f=finish, **kw):
+            yield {"choices": [{"delta": {"reasoning_content": "Welche Version …"}}]}
+            yield {"choices": [{"delta": {}, "finish_reason": _f}], "usage": {"prompt_tokens": 5, "completion_tokens": 9}}
+
+        m.provider.chat_stream = fake_stream
+        run_id = await m.send(hass_admin_user, chat["id"], "Welche Version ist installiert?")
+        await m.runs[run_id].task
+        saved = await st.async_get_chat(chat["id"])
+        last = saved["messages"][-1]
+        assert last["role"] == "assistant" and last["error"] == I18N.t(expected, m.lang(uid)) and last["reasoning"] == "Welche Version …"
+        assert saved["status"] == "idle" and not m.runs
+        # die offene Ansicht bekommt die Nachricht mit Meldung
+        assert any(e.get("type") == "message" and e["message"]["id"] == last["id"] and e["message"].get("error")
+                   for e in events)
+    unsub()

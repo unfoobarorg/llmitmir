@@ -2469,5 +2469,11 @@
   "Ziehen zum Umsortieren": "Drag to reorder",
   "Nach vorn": "Move forward",
   "Nach hinten": "Move back",
-  "Reihenfolge ändern": "Change order"
+  "Reihenfolge ändern": "Change order",
+  "Das Modell hat nur nachgedacht und keine Antwort geschrieben. Bitte noch einmal versuchen.": "The model only thought and wrote no answer. Please try again.",
+  "Das Modell hat sein Token-Limit schon beim Nachdenken aufgebraucht und keine Antwort geschrieben. Bitte noch einmal versuchen oder ein anderes Modell wählen.": "The model used up its token limit while thinking and wrote no answer. Please try again or choose another model.",
+  "Das Modell hat keine Antwort geschrieben. Bitte noch einmal versuchen.": "The model wrote no answer. Please try again.",
+  "Das Modell sendet seit {n} Sekunden nichts mehr – die Antwort wurde abgebrochen.": "The model has sent nothing for {n} seconds – the answer was stopped.",
+  "Die Verbindung zum Modell ist mitten in der Antwort abgebrochen: {e}": "The connection to the model broke off in the middle of the answer: {e}",
+  "Stream-Fehler: {e}": "Stream error: {e}"
 }

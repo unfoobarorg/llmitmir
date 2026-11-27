@@ -99,7 +99,8 @@ MODEL_POLL_SECONDS = 180       # reload /models (status, demand, new releases); 
 SLOW_AFTER_INTERACTIVE = 20    # no output yet after this long in a chat/cowork: recommend a less loaded model
 SLOW_AFTER_VOICE = 7           # Gespräch: nach so vielen Sekunden ohne Ausgabe übernimmt das nächste schnelle Modell
 SLOW_AFTER_TASK = 180          # … in a scheduled task with an automatic model: switch to the alternative by itself
-SLOW_MEMORY = 600              # a model that hung counts as overloaded for this long (unless it answers quickly again)
+STALL_AFTER = 300              # schon begonnene Antwort: so lange ohne neues Token gilt sie als abgebrochen (Fehler im Chat)
+SLOW_MEMORY = 600             # a model that hung counts as overloaded for this long (unless it answers quickly again)
 FAST_FIRST_TOKEN = 10          # first output within this many seconds clears that mark
 NEW_MODEL_DAYS = 14            # models first seen within this many days are marked "neu"
 

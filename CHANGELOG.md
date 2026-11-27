@@ -12,6 +12,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Parameter in der Fehlermeldung, fragt ohne sie neu und merkt sich das je Modell 30 Tage (`params.py`).
 - **Ablehnung im Stream:** Meldet der Server einen Fehler wie 400 oder 422 mitten im Stream, wiederholt LLMitMir die
   Anfrage nicht mehr bis zum Ende der Wartezeit (bisher bis zu 4 Minuten im Chat, 6 Stunden in Aufgaben).
+- **Nur Gedanken, keine Antwort:** Lieferte ein Modell nur seine Denkphase (oder war sein Token-Limit dabei schon
+  voll), endete der Lauf still, und im Chat stand nur „Gedanken“. Jetzt steht eine Meldung mit „Erneut versuchen“ da.
+- **Stillstand mitten in der Antwort:** Sendet ein Modell nach den ersten Tokens 5 Minuten lang nichts mehr, endet der
+  Lauf mit einer Meldung (bisher erst nach 15 Minuten oder gar nicht). Reißt die Verbindung mitten in der Antwort ab,
+  fragt LLMitMir nicht mehr still von vorn – vorher standen Text und Gedanken dann doppelt da.
 
 ### Freigaben
 - **Weiterschreiben beantwortet offene Karten:** Schreibt die Person eine neue Nachricht, während Freigaben oder

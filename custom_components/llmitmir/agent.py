@@ -46,14 +46,14 @@ from . import voice as VO
 from .claude_client import ClaudeClient
 from .claude_client import available as claude_available
 from .const import (AUTO, DEFAULT_CONTEXT, EFFORT_AGENT, EFFORT_CHAT, EXT_MODELS_REFRESH, FALLBACK_AFTER, MODEL_POLL_SECONDS, NEW_MODEL_DAYS, SLOW_AFTER_INTERACTIVE, SLOW_AFTER_TASK, SLOW_AFTER_VOICE,
-                    SLOW_MEMORY, FAST_FIRST_TOKEN, KEY_PER_USER_ADMIN, KEY_PER_USER_OWN, KEY_SHARED, KIND_CHAT, KIND_COWORK,
+                    SLOW_MEMORY, STALL_AFTER, FAST_FIRST_TOKEN, KEY_PER_USER_ADMIN, KEY_PER_USER_OWN, KEY_SHARED, KIND_CHAT, KIND_COWORK,
                     KIND_TASK_RUN, KNOWN_CONTEXT, MAX_STEPS_CHAT, MAX_STEPS_CHAT_SIMPLE, MAX_STEPS_COWORK,
                     MAX_STEPS_TASK_HEAVY, MAX_STEPS_SUB, SUB_PARALLEL, SUB_PER_RUN, MAX_STEPS_TILE, MAX_STEPS_TILE_HEAVY,
                     ORIGIN_DASHBOARD,
                     MAX_STEPS_MORE, MAX_STEPS_MORE_LOTS, MORE_STEPS, STEPS_LEFT, PERM_ALLOW, PERM_ASK, PERM_DENY,
                     PRESETS, RETRY_INTERACTIVE_MAX_WAIT, RETRY_TASK_MAX_WAIT, TASK_KEY_SAME, TASK_USAGE_DAYS,
                     PROGRESS_NUDGE_STEPS, TOOL_RESULT_MAX_CHARS, WRAPUP_STEPS)
-from .provider import ModelSwitch, Provider, ProviderError, QuotaExhausted, StreamAccumulator, guard_stream
+from .provider import ModelSwitch, Provider, ProviderError, QuotaExhausted, StreamAccumulator, empty_answer, guard_stream
 from .storage import BillingStore, ConfigStore, EwsStore, UserStore, new_id, now
 from .tools import GROUPS, REGISTRY, Tool, as_text, finish_progress, load_all
 
@@ -1563,6 +1563,7 @@ class Manager:
                     last_emit, pend_c, pend_r = 0.0, "", ""
                     try:
                         async for chunk in guard_stream(stream, run.cancel, run.switch, on_slow=on_slow, on_first=on_first,
+                                                         stall_timeout=STALL_AFTER,
                                                          first_timeout=(SLOW_AFTER_VOICE if spoken else SLOW_AFTER_INTERACTIVE) if interactive else SLOW_AFTER_TASK):
                             c_d, r_d = acc.feed(chunk)
                             pend_c += c_d
@@ -1620,6 +1621,10 @@ class Manager:
                     if (acc.claude or {}).get("stop_reason") == "refusal" and not content:
                         amsg["content"] = content = I18N.t("_Das Modell hat diese Anfrage aus Sicherheitsgründen abgelehnt._", ctx.lang)
                 calls = [] if final else acc.calls()  # tool calls on the last step are ignored
+                if not content and not calls and not final and not run.cancel.is_set():
+                    # Nur Gedanken, keine Antwort (oder das Token-Limit war schon beim Nachdenken voll): Vorher endete
+                    # der Lauf still als „fertig“, im Chat stand nur „Gedanken“. Jetzt mit Meldung und „Erneut versuchen“.
+                    amsg["error"] = I18N.t(empty_answer(think, acc.finish_reason), ctx.lang)
                 if final:
                     wrapped = True
                     if wrap_note:

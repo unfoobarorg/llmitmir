@@ -269,6 +269,7 @@ class Provider:
         attempt = 0
         while True:
             attempt += 1
+            got_any = False  # schon etwas weitergegeben: dann kein stiller Neuversuch (sonst stünde alles doppelt da)
             try:
                 self._check_daily(key)
                 await self._throttle(key, interactive)
@@ -349,6 +350,10 @@ class Provider:
                     await on_status("quota_wait", {"seconds": round(e.reset_in), "reason": str(e)})
                 await _sleep(min(e.reset_in + 5, 3600), cancel)
             except (_Retry, aiohttp.ClientError, asyncio.TimeoutError) as e:
+                if got_any:
+                    # mitten in der Antwort abgebrochen: Ein neuer Versuch finge von vorn an, und Text und Gedanken
+                    # kämen ein zweites Mal hinter den ersten an. Lieber als Fehler melden.
+                    raise ProviderError(f"Die Verbindung zum Modell ist mitten in der Antwort abgebrochen: {e}") from e
                 if isinstance(e, _Retry) and self._quota_hit(key):
                     continue  # a 429 because the key's day/hour limit is used up: the quota branch handles it at once
                 wait = e.wait if isinstance(e, _Retry) else min(15 * attempt, 120)
@@ -380,9 +385,27 @@ def real_output(chunk: dict) -> bool:
     return False
 
 
+EMPTY_THOUGHT = "Das Modell hat nur nachgedacht und keine Antwort geschrieben. Bitte noch einmal versuchen."
+EMPTY_LENGTH = ("Das Modell hat sein Token-Limit schon beim Nachdenken aufgebraucht und keine Antwort geschrieben. "
+                "Bitte noch einmal versuchen oder ein anderes Modell wählen.")
+EMPTY_NOTHING = "Das Modell hat keine Antwort geschrieben. Bitte noch einmal versuchen."
+
+
+def empty_answer(reasoning: str, finish_reason: str | None) -> str:
+    """Meldung, wenn ein Modellaufruf weder Text noch Werkzeugaufruf geliefert hat (deutsch, i18n übersetzt)."""
+    if finish_reason == "length":
+        return EMPTY_LENGTH
+    return EMPTY_THOUGHT if (reasoning or "").strip() else EMPTY_NOTHING
+
+
+def stall_message(seconds: float) -> str:
+    return f"Das Modell sendet seit {round(seconds)} Sekunden nichts mehr – die Antwort wurde abgebrochen."
+
+
 async def guard_stream(agen: AsyncIterator[dict], stop: asyncio.Event, switch: asyncio.Event, *, first_timeout: float,
                        on_slow: Callable[[float], Awaitable[bool]],
-                       on_first: Callable[[float], Awaitable[None]]) -> AsyncIterator[dict]:
+                       on_first: Callable[[float], Awaitable[None]],
+                       stall_timeout: float | None = None) -> AsyncIterator[dict]:
     """Pass the chunks of a model stream through, but
 
     - stop waiting at once when ``stop`` is set (before, a hanging model kept the run alive until the provider's
@@ -390,20 +413,33 @@ async def guard_stream(agen: AsyncIterator[dict], stop: asyncio.Event, switch: a
     - raise ModelSwitch as soon as ``switch`` is set,
     - call ``on_slow(waited)`` once if no real output came within ``first_timeout``; if it returns True the attempt is
       abandoned with ModelSwitch. ``on_first(waited)`` reports when the first real output arrived.
+    - raise ProviderError if a started answer brings no real output for ``stall_timeout`` seconds (before, a model that
+      stopped after its thoughts kept the run alive until the 15-minute read timeout – or for ever, if the server kept
+      the connection busy with empty chunks).
     """
     stop_w = asyncio.ensure_future(stop.wait())
     switch_w = asyncio.ensure_future(switch.wait())
-    started = time.monotonic()
+    started = last = time.monotonic()
     seen = warned = False
     nxt: asyncio.Future | None = None
     try:
         while True:
             nxt = asyncio.ensure_future(agen.__anext__())
             while True:
-                timeout = None if seen or warned else max(0.01, first_timeout - (time.monotonic() - started))
+                if seen:
+                    timeout = max(0.01, stall_timeout - (time.monotonic() - last)) if stall_timeout else None
+                else:
+                    timeout = None if warned else max(0.01, first_timeout - (time.monotonic() - started))
                 done, _ = await asyncio.wait({nxt, stop_w, switch_w}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
                 if nxt in done:
                     break
+                if not done and seen:
+                    nxt.cancel()
+                    try:
+                        await nxt
+                    except (asyncio.CancelledError, StopAsyncIteration, Exception):  # noqa: BLE001
+                        pass
+                    raise ProviderError(stall_message(stall_timeout or 0))
                 if done or (not warned and await on_slow(time.monotonic() - started)):
                     nxt.cancel()
                     try:
@@ -418,9 +454,11 @@ async def guard_stream(agen: AsyncIterator[dict], stop: asyncio.Event, switch: a
                 chunk = nxt.result()
             except StopAsyncIteration:
                 return
-            if not seen and real_output(chunk):
-                seen = True
-                await on_first(time.monotonic() - started)
+            if real_output(chunk):
+                last = time.monotonic()
+                if not seen:
+                    seen = True
+                    await on_first(last - started)
             yield chunk
     finally:
         stop_w.cancel()
