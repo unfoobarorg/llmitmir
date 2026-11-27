@@ -2,6 +2,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, fmtTime, daysText, confirmDialog, safeElement } from "./ui";
+import { switchCss, switchEl } from "./switch";
 import { store, navigate, isSimple } from "./api";
 import { t, tb } from "./i18n";
 import { defaultLabel } from "./modelpick";
@@ -141,7 +142,7 @@ export class ProjectPage extends StoreElement {
   @state() private draft: any = null;
   @state() private files: any[] = [];
   @state() private dirty = false;
-  static styles = [base, explainerCss, css`:host { display: block; height: 100%; overflow-y: auto; }
+  static styles = [base, explainerCss, switchCss, css`:host { display: block; height: 100%; overflow-y: auto; }
     .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
     .side { display: grid; gap: 14px; }
     .side .card h3 { margin: 0 0 10px; font-size: 13.5px; display: flex; gap: 6px; align-items: center; }
@@ -240,8 +241,7 @@ export class ProjectPage extends StoreElement {
           <label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${this.upload}></label>
           <div class="hint" style="margin-top:6px">${simple ? t("LLMitMir schaut in diese Dateien, wenn sie für eine Frage wichtig sind.") : t("Das Modell liest sie bei Bedarf mit „Datei lesen“ (Bereich Projekt).")}</div></div>
         <div class="card"><h3>${icon("hourglass", 18)} ${t("Lebensdauer")}</h3>
-          <label class="row hint" style="align-items:center"><input type="checkbox" style="width:auto" .checked=${pdays > 0}
-            @change=${(e: any) => this.set("retention_days", e.target.checked ? (d.retention?.suggest || 30) : 0)}>
+          <label class="row hint" style="align-items:center;gap:10px">${switchEl(pdays > 0, (on) => this.set("retention_days", on ? (d.retention?.suggest || 30) : 0))}
             ${t("Chats und Coworks dieses Projekts automatisch löschen")}</label>
           ${pdays > 0 ? html`<label class="f" style="margin-top:8px"><span>${t("… nach so vielen Tagen")}</span>
             <input type="number" min="1" max=${d.retention?.max || 3650} .value=${String(pdays)}
@@ -254,14 +254,14 @@ export class ProjectPage extends StoreElement {
           ${(d.credentials || []).map((c: any) => html`<button class=${(p.credentials || []).includes(c.id) ? "on" : ""} @click=${() => this.toggle("credentials", c.id)}>${c.name}</button>`)}
           ${!(d.credentials || []).length ? html`<span class="hint">${t("Noch keine Zugänge angelegt.")}</span>` : nothing}</div>
           <div class="hint" style="margin-top:8px">${t("Ausgewählte Zugänge sind in allen Chats, Coworks und Aufgaben dieses Projekts vorab erlaubt. Jeden anderen Zugang muss die Person beim ersten Gebrauch freigeben.")}</div>
-          <label class="row hint" style="margin-top:8px"><input type="checkbox" style="width:auto" .checked=${!!p.credentials_only} @change=${(e: any) => this.set("credentials_only", e.target.checked)}> ${t("Nur diese Zugänge erlauben")}</label></div>
+          <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.credentials_only, (on) => this.set("credentials_only", on))} ${t("Nur diese Zugänge erlauben")}</label></div>
         ${d.external?.any_access || p.no_external ? html`<div class="card"><h3>${icon("external", 18)} ${t("Externe Modelle")}</h3>
-          <label class="row hint"><input type="checkbox" style="width:auto" .checked=${!!p.no_external} @change=${(e: any) => this.set("no_external", e.target.checked)}> ${t("Nie an externe Modelle senden")}</label>
+          <label class="row hint" style="gap:10px">${switchEl(!!p.no_external, (on) => this.set("no_external", on))} ${t("Nie an externe Modelle senden")}</label>
           <div class="hint" style="margin-top:6px">${t("Für Projekte mit sensiblen Inhalten: Chats und Aufgaben dieses Projekts laufen dann nur im Rechenzentrum des Hauptanbieters – weder mit kostenpflichtigen externen Modellen (auch nicht im Notfall) noch mit Modellen, die der Hauptanbieter als extern kennzeichnet.")}</div></div>` : nothing}
         <div class="card"><h3>${icon("skill", 18)} ${t("Skills")}</h3><div class="chips">
           ${(d.skills || []).map((s: any) => html`<button class=${(p.skills || []).includes(s.id) ? "on" : ""} @click=${() => this.toggle("skills", s.id)}>${s.name}</button>`)}
           ${!(d.skills || []).length ? html`<span class="hint">${t("Noch keine Skills angelegt.")}</span>` : nothing}</div>
-          <label class="row hint" style="margin-top:8px"><input type="checkbox" style="width:auto" .checked=${!!p.skills_only} @change=${(e: any) => this.set("skills_only", e.target.checked)}> ${t("Nur diese Skills anbieten")}</label></div>
+          <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.skills_only, (on) => this.set("skills_only", on))} ${t("Nur diese Skills anbieten")}</label></div>
         ${simple ? nothing : html`<div class="card"><h3>${icon("sparkle", 18)} ${t("Modelle")}</h3>
           <label class="f"><span>${t("Chat")}</span><select @change=${(e: any) => this.set("model_chat", e.target.value || null)}>
             <option value="">${defaultLabel("chat")}</option>${models.filter((m: any) => !m.external).map((m: any) => html`<option value=${m.id} ?selected=${p.model_chat === m.id}>${m.name}</option>`)}</select></label>

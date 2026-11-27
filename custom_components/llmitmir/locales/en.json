@@ -2537,5 +2537,7 @@
   "titel:heizung": "title:heating",
   "zeit": "time",
   "{n} Chats aus dem Suchindex entfernt": "{n} chats removed from the search index",
-  "{n} Chats von {p} Personen, etwa {mb} MB": "{n} chats of {p} people, about {mb} MB"
+  "{n} Chats von {p} Personen, etwa {mb} MB": "{n} chats of {p} people, about {mb} MB",
+  "Version": "Version",
+  "leitet an einen kommerziellen Anbieter weiter": "forwards to a commercial provider"
 }
