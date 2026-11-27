@@ -207,3 +207,20 @@ def test_apply_result_takes_over_expiry():
     assert mine["valid_until"] == "2027-05-05"
     # ein fehlgeschlagener Lauf ohne Datum ändert nichts
     assert not CK.apply_result(mine, CK._result(False, "x"))
+
+
+def test_gitlab_type_needs_no_hook_prefix_or_server_name():
+    """Der Typ „GitLab“ (nur Adresse und Token) gilt immer als GitLab – ohne Haken, Vorsatz oder Servername."""
+    c = {"type": "gitlab", "fields": {"url": "https://git.example.org", "token": "abc"}}
+    assert C.is_gitlab(c)
+    t = C.TYPES["gitlab"]
+    assert t["fields"] == ["url", "token"] and t["secret"] == {"token"} and t["label"] == "GitLab"
+    assert C.auth_for(c) == ({"Authorization": "Bearer abc"}, None)
+
+
+def test_gitlab_type_is_checked_like_gitlab():
+    s = _Session({BASE + "/api/v4/personal_access_tokens/self": _Resp(200, _self())})
+    r = _check({"type": "gitlab", "fields": {"url": BASE, "token": "abc"}}, s)
+    assert r["ok"] and r["scopes"] == ["read_api"] and "Rechte: read_api" in r["message"]
+    # ohne Token oder Adresse geht die Prüfung gar nicht erst los
+    assert not _check({"type": "gitlab", "fields": {"url": BASE}}, _Session({}))["ok"]

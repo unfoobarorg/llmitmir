@@ -21,6 +21,13 @@ TYPES: dict[str, dict[str, Any]] = {
                "secret": {"password"}, "hint": "url = Basis-URL, z. B. https://cloud.example.org (oder Freigabe-Link)"},
     "basic": {"label": "HTTP Basic Auth", "fields": ["url", "username", "password"], "secret": {"password"}},
     "bearer": {"label": "Bearer-Token", "fields": ["url", "token"], "secret": {"token"}},
+    # GitLab als eigener Typ (wie Bearer-Token, aber für Laien verständlich): nur Adresse und Token. LLMitMir liest bei der
+    # Prüfung Ablauf und Rechte des Tokens selbst aus (credcheck.py) und meldet fehlende Rechte.
+    "gitlab": {"label": "GitLab", "fields": ["url", "token"], "secret": {"token"},
+               "labels": {"url": "Adresse des GitLab-Servers", "token": "Access Token"},
+               "placeholders": {"url": "https://gitlab.example.org"},
+               "hint": "Adresse deines GitLab-Servers und ein eigener Access Token (GitLab: Profil → Access Tokens, mindestens "
+                       "das Recht read_api, mit Ablaufdatum). LLMitMir prüft den Token selbst: Gültigkeit, Ablaufdatum und Rechte."},
     "header": {"label": "API-Key im Header", "fields": ["url", "header", "key"], "secret": {"key"}},
     "telegram": {"label": "Telegram-Bot", "fields": ["token", "chat_ids"], "secret": {"token"}},
     "imap": {"label": "E-Mail (IMAP/SMTP)", "fields": ["imap_host", "smtp_host", "username", "password"], "secret": {"password"}},
@@ -123,11 +130,13 @@ GITLAB_TOKEN_PREFIX = "glpat-"  # Vorgabe von GitLab für Personal-, Project- un
 def is_gitlab(cred: dict) -> bool:
     """Ist das ein GitLab-Token, dessen Ablauf und Rechte LLMitMir selbst auslesen darf?
 
-    Ja bei einem Bearer-Token, den die Person als GitLab-Token markiert hat (``gitlab``), dessen Token mit dem Vorsatz
+    Ja beim Typ „GitLab“ und bei einem Bearer-Token, den die Person als GitLab-Token markiert hat (``gitlab``), dessen Token mit dem Vorsatz
     ``glpat-`` beginnt oder dessen Servername „gitlab“ enthält (``gitlab.example.org``, ``git-gitlab.example.org``).
     Viele Instanzen vergeben andere Vorsätze, deshalb zählt der Vorsatz allein nicht. Die Adresse der GitLab-Instanz
     ist frei (``fields.url``) – fest eingetragen ist nichts.
     """
+    if cred.get("type") == "gitlab":
+        return True
     if cred.get("type") != "bearer":
         return False
     if cred.get("gitlab"):
@@ -587,7 +596,7 @@ def auth_for(cred: dict) -> tuple[dict, Any]:
     if t in ("webdav", "basic", "imap"):
         user = f.get("username") or f.get("share_token") or ""
         return {}, aiohttp.BasicAuth(user, f.get("password") or "")
-    if t == "bearer":
+    if t in ("bearer", "gitlab"):
         return {"Authorization": f"Bearer {f.get('token', '')}"}, None
     if t == "header":
         return {f.get("header") or "X-API-Key": f.get("key", "")}, None

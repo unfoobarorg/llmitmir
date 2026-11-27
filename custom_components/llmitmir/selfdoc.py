@@ -235,7 +235,7 @@ Gute Anleitungen nennen die LLMitMir-Werkzeuge, mit denen etwas geht (z. B. `dav
 `http_request` mit `{{cred:Name:feld}}`, ha_*-Werkzeuge für diese Home-Assistant-Instanz), statt curl-Befehle oder Tokens.
 
 ## Zugänge (Seite „Plugins → Zugänge“)
-Typen: webdav, basic, bearer, header, telegram, imap, other, ews, gwdg. Felder je nach Typ (url, username, password, token …) plus Notiz. \
+Typen: webdav, basic, bearer, gitlab, header, telegram, imap, other, ews, gwdg. Felder je nach Typ (url, username, password, token …) plus Notiz. \
 Exchange (ews): EWS-Adresse (…/EWS/Exchange.asmx), Benutzername, Passwort, dazu Postfach, Kalender und/oder Kontakte; \
 je Dienst „nur lesen“ (Standard) oder „lesen und schreiben“. Alles läuft über diese eine Schnittstelle – kein IMAP, \
 kein SMTP. Termine mit `ews_events` (Zeitraum, den der Server filtert), anlegen, ändern und löschen mit `ews_save` \

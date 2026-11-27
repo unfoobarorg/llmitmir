@@ -10,6 +10,9 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   (`/api/v4/personal_access_tokens/self`; ältere Instanzen: `/api/v4/user`). Das Ablaufdatum wird als *Gültig bis*
   übernommen, sodass die Liste zwei Wochen vorher warnt. Fehlt dem Token *read_api* (oder *api*), ist er abgelaufen oder
   zurückgezogen, steht das verständlich in der Meldung.
+- **Eigener Typ „GitLab“** in der Typ-Auswahl der Zugänge (einfache und Expertenansicht): nur Adresse des GitLab-Servers und Token,
+  dazu der Hinweis, wo man den Token erzeugt. Er wird immer als GitLab geprüft – ohne Haken, Vorsatz oder Servernamen. Bearer-Tokens
+  mit Haken bleiben unverändert.
 - Die Prüfung läuft wie bei den anderen Zugängen nach dem Speichern, auf Knopfdruck und wenn ein Werkzeug abgelehnt wird.
   Die GitLab-Adresse ist frei einstellbar (auch mit Unterpfad); Weiterleitungen folgt die Prüfung nicht, jede Anfrage hat
   eine Zeitgrenze.

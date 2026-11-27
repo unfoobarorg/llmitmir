@@ -23,6 +23,7 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "webdav": ("url",),
     "basic": ("url", "username", "password"),
     "bearer": ("url", "token"),
+    "gitlab": ("url", "token"),
     "header": ("url", "key"),
     "telegram": ("token",),
     "imap": ("imap_host", "username", "password"),
