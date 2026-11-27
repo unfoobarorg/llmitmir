@@ -54,11 +54,12 @@
   Ansicht zeigt die Leiste nur „Gespeichert · Rückgängig“ ohne Zähler.
 - **Einstellungen und Admin als Popup**: Beide öffnen sich wie in der Claude-Desktop-App als Fenster über dem Chat (in jeder
   Ansicht). Die Seite dahinter bleibt stehen. Schließen über das X oben rechts, mit Escape, mit einem Klick daneben oder mit der
-  Zurück-Taste im Browser bzw. in der Home-Assistant-App; ein Wechsel der Bereiche ist kein eigener Schritt im Verlauf. Gibt es
-  noch ungespeicherte Änderungen, fragt LLMitMir vorher („Ungespeicherte Änderungen verwerfen?“). Am Desktop ist das Fenster
+  Zurück-Taste im Browser bzw. in der Home-Assistant-App; ein Wechsel der Bereiche ist kein eigener Schritt im Verlauf. Auto-Save
+  speichert beim Schließen mit; nur ein getippter, nicht übernommener Schlüssel bzw. ein Passwort führt zur Rückfrage
+  „Ungespeicherte Änderungen verwerfen?“ (Escape im Feld verwirft erst die Eingabe). „Gespeichert · Rückgängig“ erscheint im Popup. Am Desktop ist das Fenster
   mittig und gleich hoch, auf dem Handy füllt es den Bildschirm. Die Adressen bleiben: Ein Link auf
   `/llmitmir/settings/<bereich>` oder `/llmitmir/admin/<bereich>` öffnet das Popup über einem neuen Chat. Rückfragen
-  (z. B. „Löschen?“), die Zustimmung zu externen Modellen und Meldungen wie „Gespeichert“ erscheinen über dem Popup; Escape
+  (z. B. „Löschen?“), die Zustimmung zu externen Modellen und Meldungen erscheinen über dem Popup; Escape
   schließt immer nur das oberste Fenster (auch die Suche mit Strg+K darüber). Technik: gemeinsame Hülle `lm-popup`
   (`frontend/src/popup.ts`), Adresslogik in `frontend/src/popuproute.ts`.
 - **Schalter statt Häkchen**: Ein/Aus-Einstellungen (Admin-Portal, Einstellungen, Projekte, Aufgaben, Skills, Spracheinstellungen,
