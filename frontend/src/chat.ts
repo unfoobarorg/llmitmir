@@ -2,7 +2,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
 import { base, icon, md, fmtNum, fmtTime, fmtDuration, copyText, menuItemStyles, confirmDialog, safeElement } from "./ui";
-import { store, navigate, isSimple } from "./api";
+import { store, navigate, isSimple, permHere } from "./api";
 import { t, tb, lang, dateLocale } from "./i18n";
 import { modelById, modelName } from "./modelpick";
 import { offerCard, isBilled, isExternal, externalCss, chatLock, ext } from "./external";
@@ -18,6 +18,7 @@ const isStepAsk = (p: any) => p.tool === "more_steps" || !!p.steps;
 const STATUS_TEXT: Record<string, string> = {
   queued: "In der Warteschlange …", thinking: "Denkt nach …", streaming: "Schreibt …", tool: "Arbeitet …",
   waiting_permission: "Wartet auf Freigabe", waiting_sub_permission: "Eine Teilaufgabe wartet auf dich", retry: "Modell ausgelastet – neuer Versuch", quota_wait: "Limit erreicht – wartet",
+  waiting_subs: "Wartet auf Teilaufgaben …",
 };
 
 // Proposed / applied changes to skills, scheduled tasks and credentials (change sets from changes.py).
@@ -316,6 +317,12 @@ export class ChatView extends LitElement {
     .subres { border: 1px solid var(--lm-line); border-left: 3px solid var(--lm-ok); border-radius: 12px; background: var(--lm-panel);
       padding: 8px 12px; display: grid; gap: 6px; font-size: 13.5px; }
     .subres.limit { border-left-color: var(--lm-warn); } .subres.bad { border-left-color: var(--lm-err); }
+    /* Zwischenprompt: wie das Modell ihn eingeordnet hat (graue Zeile, Icon in der Farbe der Art) */
+    .zw { display: flex; align-items: center; gap: 6px; justify-self: end; max-width: 85%; font-size: 12.5px; color: var(--lm-muted);
+      margin-top: -16px; }
+    .zw b { font-weight: 600; white-space: nowrap; } .zw span { min-width: 0; }
+    .zw.eingebaut svg { color: var(--lm-accent); } .zw.geaendert svg { color: var(--lm-warn); } .zw.danach svg { color: var(--lm-faint); }
+    .queued .zw { justify-self: end; margin: 0; }
     .subres details summary { cursor: pointer; color: var(--lm-muted); font-size: 13px; }
     .subres .md { margin-top: 6px; max-height: 360px; overflow-y: auto; }
     .att.left { justify-content: flex-start; margin: 0; }
@@ -409,7 +416,7 @@ export class ChatView extends LitElement {
   private retry() { store.api.ws("chat/retry", { chat_id: this.chatId }).then(r => { store.chats.set(this.chatId, r.chat); store.changed(); }).catch(e => store.notify(e.message)); }
 
   /** Teilaufgaben teilen Dateien und Sandbox mit ihrem Hauptchat. */
-  private get fileOwner(): string { return this.chat?.parent_id || this.chatId; }
+  private get fileOwner(): string { return this.chat?.root_id || this.chat?.parent_id || this.chatId; }
   private openFile(name: string) { openFileViewer("chat", this.fileOwner, name); }
 
   /** „Als Teilaufgabe weiterarbeiten“: aus dieser Nachricht eine eigene Teilaufgabe machen und sie öffnen. */
@@ -453,20 +460,40 @@ export class ChatView extends LitElement {
 
   /** Kopfzeile des Hauptchats: wie viele Teilaufgaben, und was sie zusammen mit ihm verbraucht haben. */
   private treeChip(chat: any) {
-    const subs = this.subsOf(chat);
-    if (!subs.length || chat.parent_id) return nothing;
+    const direct = this.subsOf(chat);
+    if (!direct.length || chat.parent_id) return nothing;
+    // beide Ebenen: Teilaufgaben und deren Teilaufgaben
+    const subs = [...direct, ...direct.flatMap((c: any) => this.subsOf(c))];
     const tok = (u: any) => (u?.prompt || 0) + (u?.completion || 0);
     const total = tok(chat.usage) + subs.reduce((n: number, c: any) => n + tok(c.usage), 0);
-    const active = subs.filter((c: any) => store.runs[c.id] || c.sub_status === "wartet").length;
+    const active = subs.filter((c: any) => store.runs[c.id] || c.sub_status === "wartet" || c.sub_status === "laeuft").length;
     return html`<span class="chip" title=${t("Verbrauch mit Teilaufgaben: {n} Tokens", { n: fmtNum(total) })}>${icon("subtask", 14)}
-      ${active ? t("{a} von {n} aktiv", { a: active, n: subs.length }) : subs.length}${this.narrow ? "" : ` · ${fmtNum(total)} ${t("Tokens")}`}</span>`;
+      ${active ? t("{a} von {n} aktiv", { a: active, n: subs.length }) : subs.length}${this.narrow ? "" : ` · ${fmtNum(total)} ${t("Tokens")}`}</span>
+      ${active && !isSimple() ? html`<button class="btn ghost tiny" title=${t("Hält diesen Chat und alle seine Teilaufgaben an")}
+        @click=${() => this.stopTree()}>${icon("stopAll", 15)} ${this.narrow ? "" : t("Alle anhalten")}</button>` : nothing}`;
   }
 
-  /** Rückmeldung einer Teilaufgabe im Hauptchat (Nachtrag nach eigener Arbeit darin). */
+  private stopTree() {
+    store.api.ws("chat/stop_tree", { chat_id: this.chatId }).catch(e => store.notify(String(e.message || e)));
+  }
+
+  /** Zwischenprompt (oder Meldung einer Teilaufgabe) mitten im Lauf: wie das Modell ihn eingeordnet hat. */
+  private zwischenLine(m: any) {
+    const z = m.zwischen;
+    if (!z?.art) return nothing;
+    const kind: Record<string, [string, string]> = { eingebaut: ["merge", t("Eingebaut")], danach: ["later", t("Kommt danach dran")],
+      geaendert: ["swap", t("Aufgabe geändert")] };
+    const [ic, label] = kind[z.art] || kind.danach;
+    return html`<div class="zw ${z.art}" title=${z.auto ? t("Nicht eingeordnet – zurückgestellt") : ""}>${icon(ic, 15)}
+      <b>${label}</b>${z.satz ? html`<span>${tb(z.satz)}</span>` : nothing}</div>`;
+  }
+
+  /** Rückmeldung einer Teilaufgabe im Hauptchat (Ergebnis, Rückfrage oder Nachtrag nach eigener Arbeit darin). */
   private subResult(m: any) {
     const bad = m.status === "fehler" || m.status === "abgebrochen", limit = m.status === "grenze";
+    const head = m.rueckfrage ? t("Rückfrage aus Teilaufgabe") : m.nachtrag ? t("Nachtrag aus Teilaufgabe") : t("Ergebnis aus Teilaufgabe");
     return html`<div class="subres ${bad ? "bad" : limit ? "limit" : ""}">
-      <div class="row">${icon("subtask", 16)}<b class="grow ellipsis">${m.nachtrag ? t("Nachtrag aus Teilaufgabe") : t("Ergebnis aus Teilaufgabe")} ›${m.title}‹</b>
+      <div class="row">${icon("subtask", 16)}<b class="grow ellipsis">${head} ›${m.title}‹</b>
         <button class="btn ghost tiny" @click=${() => navigate(`/chat/${m.sub_id}`)}>${t("Öffnen")}</button></div>
       <details><summary>${t("Zusammenfassung")}</summary><div class="md">${md(m.summary || "")}</div>
         ${m.reason ? html`<div class="hint">${t("Grund")}: ${tb(m.reason)}</div>` : nothing}</details>
@@ -483,15 +510,24 @@ export class ChatView extends LitElement {
     let res: any = null;
     if (m.status !== "running" && m.content) { try { res = JSON.parse(m.content); } catch { res = null; } }
     const live = sub ? store.runs[sub.id] : null;
-    const asks = sub && store.permissions.some((p: any) => p.chat_id === sub.id);
-    const st = m.status === "running"
-      ? (asks ? "dich" : sub?.sub_wait === "platz" ? "platz" : live ? "laeuft" : sub?.sub_status === "wartet" ? "platz" : "laeuft")
+    const asks = sub && store.permissions.some((p: any) => p.chat_id === sub.id || (p.chain || []).includes(sub.id));
+    // im Hintergrund gestartet (Expertenansicht): das Werkzeug ist sofort fertig, der Stand kommt von der Teilaufgabe
+    const bg = res && (res.stand === "laeuft" || res.stand === "wartet_platz");
+    const subNow = () => asks ? "dich" : sub?.sub_wait === "platz" ? "platz" : sub?.sub_wait === "rueckfrage" ? "rueckfrage"
+      : sub?.sub_wait === "unterchats" && !live ? "unterchats" : live || sub?.sub_status === "laeuft" ? "laeuft"
+      : sub?.sub_status === "wartet" ? "platz" : sub?.sub_status || "laeuft";
+    const st = m.status === "running" ? (asks ? "dich" : sub?.sub_wait === "platz" ? "platz" : live ? "laeuft" : sub?.sub_status === "wartet" ? "platz" : "laeuft")
+      : bg ? subNow()
       : m.status === "error" && !res ? "fehler" : res?.stand || sub?.sub_status || "fertig";
     const label: Record<string, string> = { laeuft: t("Läuft"), platz: t("Wartet auf einen freien Platz"), dich: t("Wartet auf deine Freigabe"),
-      fertig: t("Fertig"), grenze: t("Grenze erreicht"), fehler: t("Fehler"), abgebrochen: t("Abgebrochen") };
+      fertig: t("Fertig"), grenze: t("Grenze erreicht"), fehler: t("Fehler"), abgebrochen: t("Abgebrochen"),
+      rueckfrage: t("Hat eine Rückfrage"), unterchats: t("Wartet auf eigene Teilaufgaben"), neu: t("Neu") };
     const secs = live ? this.now / 1000 - (live.started || this.now / 1000) : (m.ms || 0) / 1000;
-    const u = sub?.usage || {};
-    const tokens = (u.prompt || 0) + (u.completion || 0);
+    // Verbrauch der Teilaufgabe samt ihrer eigenen Teilaufgaben (zweite Ebene)
+    const kids = sub ? chats.filter((c: any) => c.parent_id === sub.id) : [];
+    const tok = (x: any) => (x?.usage?.prompt || 0) + (x?.usage?.completion || 0);
+    const tokens = tok(sub) + kids.reduce((n: number, c: any) => n + tok(c), 0);
+    const calls = (sub?.usage?.requests || 0) + kids.reduce((n: number, c: any) => n + (c.usage?.requests || 0), 0);
     const open = this.openSteps.has(m.id);
     const toggle = () => { const s = new Set(this.openSteps); open ? s.delete(m.id) : s.add(m.id); this.openSteps = s; };
     return html`<div class="subcard ${st}">
@@ -502,8 +538,10 @@ export class ChatView extends LitElement {
           ${label[st] || st}</span></div>
       <div class="subinfo">
         ${sub ? html`<span>${modelName(sub.model)}</span>` : nothing}
-        ${secs >= 1 ? html`<span>${fmtDuration(secs)}</span>` : nothing}
+        ${secs >= 1 && !bg ? html`<span>${fmtDuration(secs)}</span>` : nothing}
+        ${calls && bg ? html`<span>${t("{n} Modellaufrufe", { n: calls })}</span>` : nothing}
         ${tokens ? html`<span>${fmtNum(tokens)} ${t("Tokens")}</span>` : nothing}
+        ${kids.length ? html`<span>${kids.length === 1 ? t("hat 1 Teilaufgabe") : t("hat {n} Teilaufgaben", { n: kids.length })}</span>` : nothing}
         <span class="grow"></span>
         ${res?.zusammenfassung || (m.content && !res && m.status !== "running") ? html`<button class="btn ghost tiny" @click=${toggle}>${open ? t("Zusammenfassung ausblenden") : t("Zusammenfassung")}</button>` : nothing}
         ${sub ? html`<button class="btn tiny" @click=${() => navigate(`/chat/${sub.id}`)}>${t("Öffnen")}</button>` : nothing}
@@ -545,10 +583,10 @@ export class ChatView extends LitElement {
       const m = msgs[i];
       if (m.role === "user") {
         out.push(html`${m.attachments?.length ? html`<div class="att">${m.attachments.map((a: string) => html`<button @click=${() => this.openFile(a)}>${icon("file", 15)}${a}</button>`)}</div>` : nothing}
-          <div class="user">${m.content}</div>`);
+          <div class="user">${m.content}</div>${this.zwischenLine(m)}`);
         i++; continue;
       }
-      if (m.role === "sub_result") { out.push(this.subResult(m)); i++; continue; }
+      if (m.role === "sub_result") { out.push(html`${this.subResult(m)}${this.zwischenLine(m)}`); i++; continue; }
       if (m.role === "tool") {
         const group: any[] = [];
         while (i < msgs.length && msgs[i].role === "tool") { group.push(msgs[i]); i++; }
@@ -582,11 +620,12 @@ export class ChatView extends LitElement {
     if (!items.length) return nothing;
     const simple = isSimple();
     return html`<div class="queued">${items.map((q: any, i: number) => html`<div class="qrow">
-      ${simple ? html`<div class="bubble me">${q.content && q.content !== "(siehe Anhang)" ? html`<div class="btxt">${q.content}</div>` : nothing}</div>`
+      ${q.role === "sub_result" ? html`<div class="zw danach">${icon("subtask", 15)}<b>${q.rueckfrage ? t("Rückfrage aus Teilaufgabe") : t("Meldung aus Teilaufgabe")}</b><span>›${q.title}‹</span></div>`
+        : simple ? html`<div class="bubble me">${q.content && q.content !== "(siehe Anhang)" ? html`<div class="btxt">${q.content}</div>` : nothing}</div>`
         : html`<div class="user">${q.content}</div>`}
       <div class="qmeta">${icon("clock", 14)}<span>${i === 0 ? t("Kommt als Nächstes dran") : t("Wartet · {n}.", { n: i + 1 })}</span>
         ${i === 0 && !store.runs[chat.id] ? html`<button class="btn tiny" @click=${() => this.resume()}><span>${t("Jetzt senden")}</span></button>` : nothing}
-        <button class="iconbtn" title=${t("Zurücknehmen")} @click=${() => this.unqueue(q.id)}>${icon("close", 15)}</button></div>
+        ${q.role === "sub_result" ? nothing : html`<button class="iconbtn" title=${t("Zurücknehmen")} @click=${() => this.unqueue(q.id)}>${icon("close", 15)}</button>`}</div>
     </div>`)}</div>`;
   }
 
@@ -651,11 +690,11 @@ export class ChatView extends LitElement {
 
   /** Freigaben dieses Chats – im Hauptchat auch die seiner Teilaufgaben (zentral beantworten). */
   private myPerms(): any[] {
-    return store.permissions.filter(p => (p.chat_id === this.chatId || p.root_chat_id === this.chatId) && !isStepAsk(p));
+    return store.permissions.filter(p => permHere(p, this.chatId) && !isStepAsk(p));
   }
   /** Die Frage nach mehr Modellaufrufen (auch aus Teilaufgaben) – sie steht über dem Eingabefeld, nicht im Verlauf. */
   private stepPerm(): any {
-    return store.permissions.find(p => (p.chat_id === this.chatId || p.root_chat_id === this.chatId) && isStepAsk(p));
+    return store.permissions.find(p => permHere(p, this.chatId) && isStepAsk(p));
   }
 
   /** Über dem Eingabefeld: Limit der Modellaufrufe fast erreicht (Frage) oder erreicht (Weitermachen anbieten). */
@@ -675,7 +714,11 @@ export class ChatView extends LitElement {
   /** Oben auf einer Karte aus einer Teilaufgabe: woher sie kommt, mit Link. */
   private permFrom(p: any) {
     if (!p.root_chat_id || p.chat_id === this.chatId) return nothing;
-    return html`<div class="pfrom">${icon("subtask", 15)} ${t("aus Teilaufgabe")} <a href="#" @click=${(e: Event) => { e.preventDefault(); navigate(`/chat/${p.chat_id}`); }}>›${p.sub_title || t("Teilaufgabe")}‹</a></div>`;
+    // zweite Ebene: „aus ›B‹ › ›C‹“ (im Chat B nur noch ›C‹)
+    const path: string[] = p.sub_path?.length ? p.sub_path : [p.sub_title || t("Teilaufgabe")];
+    const from = (p.chain || []).indexOf(this.chatId);
+    const shown = from > 0 ? path.slice(from) : path;
+    return html`<div class="pfrom">${icon("subtask", 15)} ${t("aus Teilaufgabe")} <a href="#" @click=${(e: Event) => { e.preventDefault(); navigate(`/chat/${p.chat_id}`); }}>${shown.map(x => `›${x}‹`).join(" › ")}</a></div>`;
   }
 
   /** Formular des Einrichtungs-Chats (Werkzeug konnektor_verbinden): Anmeldedaten gehen direkt an LLMitMir, nie ans Modell. */
@@ -869,7 +912,7 @@ export class ChatView extends LitElement {
   }
 
   private side(chat: any) {
-    const files = store.chatFiles.get(chat.parent_id || chat.id) || [];
+    const files = store.chatFiles.get(chat.root_id || chat.parent_id || chat.id) || [];
     const prog = chat.progress || [];
     // a finished run must not keep spinning: without a live run, a step marked "laeuft" is shown as done
     const live = !!store.runs[chat.id] || chat.status === "running";
@@ -909,7 +952,7 @@ export class ChatView extends LitElement {
     const task = chat.task_id ? (store.data?.tasks || []).find((x: any) => x.id === chat.task_id) : null;
     const proj = (store.data?.projects || []).find((p: any) => p.id === chat.project_id);
     const simple = isSimple();
-    const files = simple ? store.chatFiles.get(chat.parent_id || chat.id) || [] : [];
+    const files = simple ? store.chatFiles.get(chat.root_id || chat.parent_id || chat.id) || [] : [];
     return html`<div class="main">
       <header>
         <slot name="menu"></slot>

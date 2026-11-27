@@ -272,6 +272,9 @@ export const store = new Store();
 /** Simple view (Laien-Ansicht, the default): no model choice, chats show only request and answer, features explained. */
 export const isSimple = () => store.data?.view?.view !== "expert";
 
+/** Gehört die Freigabe in diesen Chat? Sie erscheint in der Teilaufgabe selbst und in allen Chats darüber. */
+export const permHere = (p: any, id: string) => p.chat_id === id || p.root_chat_id === id || (p.chain || []).includes(id);
+
 export function navigate(path: string, replace = false) {
   const url = `/llmitmir${path.startsWith("/") ? path : "/" + path}`;
   if (replace) history.replaceState(null, "", url); else history.pushState(null, "", url);
