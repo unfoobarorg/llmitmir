@@ -10,7 +10,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   gemeinsame Komponente (`frontend/src/switch.ts`) sorgt für gleiches Aussehen in Hell und Dunkel und für Bedienung per Tastatur und
   Bildschirmleser. Häkchen bleiben bei Mehrfachauswahlen und Bestätigungen.
 - **Herkunft der Modelle:** *Admin → Modelle* zeigt bei jedem Modell, von welchem Anbieter es kommt.
-- **Version für alle:** Unter *Einstellungen → Allgemein → Über LLMitMir* sieht jede Person die Version – und bekommt, wenn die Seite noch
+- **Version für alle:** Unter *Einstellungen → Allgemein → Über LLMitMir* sieht jede Person in der Expertenansicht die Version – und bekommt, wenn die Seite noch
   eine ältere Oberfläche zeigt, einen Knopf zum Neuladen.
 
 ## 2.2.0 – Sprachauswahl, Limits in Prozent, neue Meldung zu Modellaufrufen

@@ -2793,7 +2793,7 @@ run \`docker build -t llmitmir-werkbank-sandbox:latest werkbank/sandbox\` and \`
       ${F(r("Bedienung"),V`
         ${G1(r("Mit Enter senden"),r("Umschalt+Enter macht eine neue Zeile. Auf Touch-Ger\xE4ten ist Enter immer ein Zeilenumbruch."),t.send_on_enter!==!1,o=>this.set("send_on_enter",o))}
         ${i?l:G1(r("Gedanken der Modelle anzeigen"),r("Zeigt, wie das Modell \xFCberlegt, bevor es antwortet (eingeklappt)."),t.show_reasoning!==!1,o=>this.set("show_reasoning",o))}`)}
-      ${F(r("\xDCber LLMitMir"),V`
+      ${i?l:F(r("\xDCber LLMitMir"),V`
         ${B(r("Version"),r("Der Stand von LLMitMir auf diesem Home Assistant. Bei Fragen oder Fehlermeldungen bitte mit angeben."),V`<span style="font-family:var(--lm-mono);font-size:13.5px">${e.version||"\u2013"}</span>`)}
         ${M.newVersion?B(r("Neue Oberfl\xE4che verf\xFCgbar"),r("Diese Seite zeigt noch eine \xE4ltere Oberfl\xE4che als die Version auf dem Server."),V`<button class="btn primary" @click=${()=>location.reload()}>${c("retry",16)} ${r("Neu laden")}</button>`):l}`)}`}vorgabe(e){let t=M.data.defaults.base?.[e]||{};return t.auto?r("Automatisch (derzeit {m})",{m:F1(t.model)}):r("Vorgabe ({m})",{m:F1(t.model)})}models(){let e=M.data,t=this.s,i=I(),a=e.models.filter(s=>!s.external),H=(s,L)=>V`<select @change=${o=>this.set(s,o.target.value||null)}>
       <option value="">${this.vorgabe(L)}</option>${a.map(o=>V`<option value=${o.id} ?selected=${t[s]===o.id}>${o.name}</option>`)}</select>`;return V`

@@ -203,7 +203,7 @@ export class SettingsPage extends StoreElement {
           s.send_on_enter !== false, (on) => this.set("send_on_enter", on))}
         ${simple ? nothing : switchRow(t("Gedanken der Modelle anzeigen"), t("Zeigt, wie das Modell überlegt, bevor es antwortet (eingeklappt)."),
           s.show_reasoning !== false, (on) => this.set("show_reasoning", on))}`)}
-      ${group(t("Über LLMitMir"), html`
+      ${simple ? nothing : group(t("Über LLMitMir"), html`
         ${row(t("Version"), t("Der Stand von LLMitMir auf diesem Home Assistant. Bei Fragen oder Fehlermeldungen bitte mit angeben."),
           html`<span style="font-family:var(--lm-mono);font-size:13.5px">${d.version || "–"}</span>`)}
         ${store.newVersion ? row(t("Neue Oberfläche verfügbar"), t("Diese Seite zeigt noch eine ältere Oberfläche als die Version auf dem Server."),
