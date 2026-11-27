@@ -11,6 +11,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Verknüpfungen; die Kopie heißt „… (Kopie)“ und öffnet sich zum Eintragen der neuen Geheimnisse.
 - **Löschen mit Rückfrage:** Wird der Zugang noch benutzt, nennt sie die Skills, Projekte und Aufgaben, die den Verweis verlieren.
 - Zugänge von Konnektoren haben kein Menü (sie ändert man über den Konnektor).
+- Das ⋯ bleibt in jeder Kachel oben rechts, auch wenn Fehlerzeile und Chips umbrechen.
 - **Behoben – Dialoge im Dunkelmodus:** Rückfragen (z. B. „Zugang löschen?“), die Zustimmung zu externen Modellen, die Rückgängig-Leiste und
   der Dateibetrachter erschienen nach dem ersten Neuladen der Daten hell, auch wenn Home Assistant dunkel war. Der Zustand geht beim Neuladen nicht mehr verloren.
 - **Behoben – Plugins-Seite:** Rechts neben den Reitern *Konnektoren / Skills / Zugänge* erschien ein überflüssiger senkrechter Scrollbalken

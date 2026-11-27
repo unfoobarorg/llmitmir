@@ -48,3 +48,10 @@ test("Plugins-Reiterleiste: waagerecht scrollbar, senkrecht nie (kein Reiter rag
   assert.match(css, /overflow-y:\s*hidden/);
   assert.ok(!/margin-bottom:\s*-1px/.test(css), "kein negativer Außenabstand an den Reitern");
 });
+
+test("Zugangskachel: ⋯ ist fest oben rechts (absolut), unabhängig vom Umbruch der Chips", () => {
+  const src = readFileSync(join(process.cwd(), "frontend", "src", "pages2.ts"), "utf8");
+  assert.match(src, /\.item\.cred > \.credmenu \{ position: absolute; top: \d+px; right: \d+px; \}/);
+  assert.match(src, /\.item\.cred \{ position: relative; padding-right: \d+px; \}/);
+  assert.ok(!/\.credmenu \{ order:/.test(src), "keine order-Regel mehr: sie ließ ⋯ mit den Chips nach unten umbrechen");
+});

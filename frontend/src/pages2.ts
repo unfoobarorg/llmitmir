@@ -764,10 +764,9 @@ export class Credentials extends StoreElement {
   /** In der Plugins-Seite eingebettet: ohne eigene Überschrift. */
   @property({ type: Boolean }) embedded = false;
   static styles = [base, pageCss, menuItemStyles, css`
-    /* Menü ⋯ ganz rechts in der Kachel; schmal bleibt es in der ersten Zeile, die Chips rutschen darunter */
-    .item.cred > .credmenu { order: 2; flex: none; margin: -4px -6px -4px 0; }
-    .item.cred > .tags { order: 1; }
-    @media (max-width: 640px) { .item.cred > .tags { order: 3; } }
+    /* Menü ⋯ immer oben rechts in der Kachel, egal wie Name und Chips umbrechen (die Kachel lässt rechts Platz dafür) */
+    .item.cred { position: relative; padding-right: 54px; }
+    .item.cred > .credmenu { position: absolute; top: 10px; right: 8px; }
     .rn { width: 100%; font: inherit; color: var(--lm-text); background: var(--lm-bg); border: 1.5px solid var(--lm-accent);
       border-radius: 7px; padding: 3px 7px; margin: -4px 0; outline: none; box-sizing: border-box; }`];
   @state() private checking = false;
