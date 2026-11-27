@@ -9,6 +9,7 @@ import { taskUsageCard, taskUsageCss } from "./taskusage";
 import { explainer, explainerCss, more } from "./simple";
 import { ensureConsent, ext, fmtEur, isBilled, isExternal, priceText } from "./external";
 import { openFileViewer } from "./viewer";
+import { showCheckResult } from "./checkdialog";
 import { schedulePresets, runsPerDay } from "./pages3";
 
 const LS_TILES = "llmitmir.tasks.tiles";
@@ -761,7 +762,9 @@ export class CredentialPage extends StoreElement {
   }
   private async save() {
     if (!this.d.scope && !this.d.connector_id) { store.notify(t("Bitte die Art des Zugangs wählen.")); return; }
+    const prevAt = (store.data?.credentials || []).find((x: any) => x.id === this.d.id)?.check?.at;
     try { const r = await store.api.ws("credential/save", { credential: this.d, ...(this.d.connector_id ? { via_connector: true } : {}) }); this.dirty = false; store.notify(t("Gespeichert")); await store.load();
+      if (r.type !== "other") showCheckResult(r.id, r.name, prevAt);  // Ergebnis der Prüfung als Popup, sobald es da ist
       if (this.credId === "new") navigate(`/credential/${r.id}`, true); else this.reload(); } catch (e: any) { store.notify(e.message); }
   }
   private async check() {
@@ -769,7 +772,7 @@ export class CredentialPage extends StoreElement {
     this.checking = true;
     try { const r = await store.api.ws("credential/check", { credential_id: this.d.id });
       this.d = { ...this.d, check: r }; await store.load();
-      store.notify(r.ok ? t("Zugang funktioniert") : tb(r.message)); }
+      showCheckResult(this.d.id, this.d.name, null, r); }  // statt einer Meldung, die man leicht übersieht
     catch (e: any) { store.notify(e.message); }
     finally { this.checking = false; }
   }
