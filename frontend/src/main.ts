@@ -16,6 +16,7 @@ import "./connectors";
 import "./plugins";
 import "./voice";
 import "./popup";
+import { secretDraftIn } from "./secretfield";
 import { INITIAL, closeAction, isPopupPath, nextPopupState, splitPath, type PopupState } from "./popuproute";
 import { searchKeyLabel } from "./search";
 import { isSearchShortcut } from "./searchquery";
@@ -278,9 +279,10 @@ export class LLMitMirPanel extends LitElement {
     this.routeSeen = true;
   }
 
-  private popupUnsaved(): boolean { return !!(this.renderRoot?.querySelector(".inpop") as any)?.unsaved; }
+  /** Auto-Save speichert alles selbst (auch beim Schließen). Übrig bleibt nur ein getippter Schlüssel ohne „Übernehmen“. */
+  private popupUnsaved(): boolean { return secretDraftIn(this.renderRoot?.querySelector(".inpop")); }
 
-  /** X, Escape, Klick daneben oder Zurück-Taste: bei ungespeicherten Änderungen erst fragen (Übergang bis Auto-Save). */
+  /** X, Escape, Klick daneben oder Zurück-Taste: steht noch ein nicht übernommener Schlüssel im Feld, erst fragen. */
   private async closePopup() {
     if (this.popAsking || !this.pop.popup) return;
     if (this.popupUnsaved()) {

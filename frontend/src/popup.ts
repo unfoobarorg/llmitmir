@@ -7,6 +7,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { property } from "lit/decorators.js";
 import { icon, safeElement } from "./ui";
 import { t } from "./i18n";
+import { registerModal, unregisterModal } from "./undobar";
 
 @safeElement("lm-popup")
 export class Popup extends LitElement {
@@ -66,14 +67,16 @@ export class Popup extends LitElement {
     if (this.open && !d.open) {
       this.back = deepActive();
       try { d.showModal(); } catch { d.setAttribute("open", ""); }
+      registerModal(d);   // die Leiste „Gespeichert · Rückgängig“ (undobar.ts) erscheint dann im obersten Popup
     } else if (!this.open && d.open) {
       d.close();
+      unregisterModal(d);
       this.restoreFocus();
     }
   }
 
   /** Wird das Popup samt Inhalt entfernt (z. B. Zurück-Taste), bekommt der Auslöser den Fokus zurück. */
-  disconnectedCallback() { super.disconnectedCallback(); this.restoreFocus(); }
+  disconnectedCallback() { super.disconnectedCallback(); const d = this.dialog; if (d) unregisterModal(d); this.restoreFocus(); }
 
   /** Ohne vorherige Bedienung (Klick, Taste) darf eine Seite Escape nicht abfangen: „cancel“ ist dann nicht abbrechbar und
    *  der Browser schließt das Modal sofort. Solange der Besitzer es offen hält, kommt es hier wieder hoch und er bekommt
