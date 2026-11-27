@@ -305,3 +305,42 @@ async def test_stop_holds_only_the_own_run_and_stop_all_the_tree(hass, llmitmir,
 async def _has_nachtrag(st, chat_id: str) -> bool:
     c = await st.async_get_chat(chat_id)
     return any(x.get("role") == "sub_result" and x.get("nachtrag") for x in c["messages"])
+
+
+async def test_waiting_for_subtasks_ends_as_soon_as_all_are_done(hass, llmitmir, hass_admin_user):
+    """unterchat_warten kehrt zurück, sobald alle Teilaufgaben fertig sind – nicht erst nach der Wartezeit."""
+    m = llmitmir["manager"]
+    _setup(m)
+    user, uid = hass_admin_user, hass_admin_user.id
+    chat = await m.create_chat(uid, "chat", model=MODEL)
+    st = await m.user_store(uid)
+    main_bodies: list[dict] = []
+
+    async def fake(key, body, **kw):
+        if _is_sub(body):
+            if not any(x.get("role") == "tool" for x in body["messages"]):
+                await asyncio.sleep(0.2)
+                yield _calls(("ergebnis_melden", {"zusammenfassung": "1, 2, 3"}))
+            else:
+                yield _text("Fertig.")
+            return
+        main_bodies.append(body)
+        if len(main_bodies) == 1:
+            yield _calls(("unterchat_starten", {"titel": "Zahlen", "auftrag": "Schreib 1 bis 3"}))
+        elif len(main_bodies) == 2:
+            yield _calls(("unterchat_warten", {}))
+        else:
+            yield _text("Zusammengefasst.")
+
+    m.provider.chat_stream = fake
+    run_id = await m.send(user, chat["id"], "Zahlen bitte", tools=[])
+    await asyncio.wait_for(m.runs[run_id].task, 10)  # früher hing das Warten bis zum Ablauf (30 Minuten)
+
+    saved = await st.async_get_chat(chat["id"])
+    assert saved["messages"][-1]["content"] == "Zusammengefasst."
+    waited = [x for x in saved["messages"] if x.get("role") == "tool"][-1]
+    assert "1, 2, 3" in waited["content"]
+    # das Ergebnis kam über das Warten, nicht noch einmal als Meldung
+    assert not [x for x in saved["messages"] if x.get("role") == "sub_result"]
+    await _until(lambda: _idle(m, saved["subs"][0]))
+    assert m.sub_slots.busy(uid) == 0

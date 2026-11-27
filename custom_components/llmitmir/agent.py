@@ -2086,8 +2086,16 @@ class Manager:
             await self._status(ctx.run, "waiting_subs", {"count": len(busy)})
             stop = asyncio.ensure_future(ctx.run.cancel.wait())
             try:
-                await asyncio.wait({*futs.values(), stop}, timeout=max(1.0, min(minutes, 360) * 60),
-                                   return_when=asyncio.ALL_COMPLETED)
+                # bis alle fertig sind, angehalten wird oder die Zeit abläuft (stop gehört nicht zu „alle“)
+                pending: set = set(futs.values())
+                deadline = self.hass.loop.time() + max(1.0, min(minutes, 360) * 60)
+                while pending and not stop.done():
+                    left = deadline - self.hass.loop.time()
+                    if left <= 0:
+                        break
+                    done, _ = await asyncio.wait({*pending, stop}, timeout=left,
+                                                 return_when=asyncio.FIRST_COMPLETED)
+                    pending -= done
             finally:
                 if not stop.done():
                     stop.cancel()
