@@ -1,14 +1,16 @@
 // Ergebnis der Zugangsprüfung für das Popup: Stufe, Überschrift, Grund und nächster Schritt.
 // Reine Logik ohne Oberfläche (frontend/test/credresult.test.ts); die Meldung selbst kommt vom Server (credcheck.py).
-import { t, tb, dateLocale } from "./i18n";
+import { t, tb } from "./i18n";
 
 export type Level = "wait" | "ok" | "warn" | "err";
 export interface Outcome { level: Level; title: string; reason: string; next: string; }
 
-/** Datum JJJJ-MM-TT in der Schreibweise der gewählten Sprache. */
-function day(iso: string): string {
-  return new Date(iso + "T12:00:00").toLocaleDateString(dateLocale());
+/** Ablaufdatum JJJJ-MM-TT als TT.MM.JJJJ – eindeutig in jeder Sprache (kein 02/12 für den 2. Dezember oder den 12. Februar). */
+export function fmtDay(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : String(iso || "");
 }
+const day = fmtDay;
 
 /** Nächster Schritt zu einer fehlgeschlagenen Prüfung – aus Status und Wortlaut der Meldung. */
 export function nextStep(check: { status?: number | null; message?: string }): string {

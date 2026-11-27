@@ -3,13 +3,14 @@ import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, md, fmtTime, fmtDuration, confirmDialog, copyText, safeElement } from "./ui";
 import { store, navigate, isSimple } from "./api";
-import { t, tb, dateLocale } from "./i18n";
+import { t, tb } from "./i18n";
 import { defaultLabel } from "./modelpick";
 import { taskUsageCard, taskUsageCss } from "./taskusage";
 import { explainer, explainerCss, more } from "./simple";
 import { ensureConsent, ext, fmtEur, isBilled, isExternal, priceText } from "./external";
 import { openFileViewer } from "./viewer";
 import { showCheckResult } from "./checkdialog";
+import { fmtDay } from "./credresult";
 import { schedulePresets, runsPerDay } from "./pages3";
 
 const LS_TILES = "llmitmir.tasks.tiles";
@@ -615,7 +616,7 @@ function extUseChip(c: any) {
 function expiryChip(c: any) {
   const e = c.expiry;
   if (!e?.date) return nothing;
-  const day = new Date(e.date + "T12:00:00").toLocaleDateString(dateLocale());
+  const day = fmtDay(e.date);
   if (e.expired) return html`<span class="chip err" title=${t("Abgelaufen am {d} – bitte erneuern", { d: day })}>${icon("alert", 13)} ${t("abgelaufen")}</span>`;
   if (e.soon) return html`<span class="chip warn" title=${t("Läuft am {d} ab", { d: day })}>${icon("clock", 13)} ${t("läuft am {d} ab", { d: day })}</span>`;
   return html`<span class="chip" title=${t("Gültig bis {d}", { d: day })}>${icon("clock", 13)} ${t("bis {d}", { d: day })}</span>`;
@@ -762,6 +763,9 @@ export class CredentialPage extends StoreElement {
   }
   private async save() {
     if (!this.d.scope && !this.d.connector_id) { store.notify(t("Bitte die Art des Zugangs wählen.")); return; }
+    // Ein neuer Zugang ohne Adresse oder Token lässt sich nicht prüfen: gar nicht erst anlegen
+    const miss = this.d.id || this.d.connector_id ? "" : ((store.data?.credential_types || {})[this.d.type]?.required || []).find((k: string) => !String(this.d.fields?.[k] ?? "").trim());
+    if (miss) { store.notify(t("Bitte „{f}“ ausfüllen.", { f: this.fieldLabel(miss) })); return; }
     const prevAt = (store.data?.credentials || []).find((x: any) => x.id === this.d.id)?.check?.at;
     try { const r = await store.api.ws("credential/save", { credential: this.d, ...(this.d.connector_id ? { via_connector: true } : {}) }); this.dirty = false; store.notify(t("Gespeichert")); await store.load();
       const isNew = this.credId === "new";
@@ -771,6 +775,11 @@ export class CredentialPage extends StoreElement {
         // Neuer Zugang, der funktioniert: nach „Schließen“ zurück in die Übersicht. Bei einem Fehler bleibt die Seite offen.
         if (isNew && (level === "ok" || level === "warn") && this.credId === r.id) navigate("/plugins/credentials");
       } else if (isNew) navigate("/plugins/credentials"); } catch (e: any) { store.notify(e.message); }
+  }
+  /** Beschriftung eines Felds wie im Formular (Typ-Beschriftung, sonst Standard). */
+  private fieldLabel(k: string): string {
+    const own = (store.data?.credential_types || {})[this.d?.type]?.labels?.[k];
+    return own ? tb(String(own)) : ({ url: "URL", username: t("Benutzername"), password: t("Passwort"), token: "Token", key: t("Schlüssel"), imap_host: t("IMAP-Server") } as Record<string, string>)[k] || k;
   }
   private async check() {
     if (!this.d?.id) return;
@@ -866,10 +875,10 @@ export class CredentialPage extends StoreElement {
           <input placeholder="api.example.org, *.example.org" .value=${(c.hosts || []).join(", ")}
             @change=${(e: any) => this.set("hosts", e.target.value.split(/[\s,;]+/).map((x: string) => x.trim()).filter(Boolean))}>
           <span class="hint">${(c.auto_hosts || []).length ? t("Automatisch aus den Adressen des Zugangs: {hosts}.", { hosts: c.auto_hosts.join(", ") }) + " " : ""}${t("Weitere Server, an die dieser Zugang ohne Rückfrage gehen darf – getrennt durch Komma, auch *.example.org. Für jeden anderen Server fragt LLMitMir vorher nach, geplante Aufgaben lehnen ab.")}</span></label>`}
-        ${c.type === "bearer" && !c.connector_id && !isSimple() ? html`<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" style="width:auto;margin-top:3px" .checked=${!!c.gitlab}
+        ${c.id && c.type === "bearer" && !c.connector_id && !isSimple() ?  /* nur bei vorhandenen Zugängen; neue wählen den Typ „GitLab“ */ html`<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" style="width:auto;margin-top:3px" .checked=${!!c.gitlab}
             @change=${(e: any) => this.set("gitlab", e.target.checked)}><span><b>${t("GitLab-Token")}</b><br><span class="hint">${t("Die Prüfung liest bei GitLab Gültigkeit, Ablaufdatum und Rechte des Tokens aus und übernimmt das Ablaufdatum als „Gültig bis“. Tokens mit dem Vorsatz glpat- oder einem Servernamen mit „gitlab“ erkennt LLMitMir auch ohne Haken; die Adresse deiner GitLab-Instanz steht im Feld URL.")}</span></span></label>` : nothing}
         ${c.type === "gitlab" && !c.connector_id ? (() => { const iso = (store.data?.credentials || []).find((x: any) => x.id === c.id)?.valid_until;
-          return html`<div class="f"><span>${t("Gültig bis")}</span><span class="hint">${iso ? t("{d} – aus GitLab gelesen.", { d: new Date(iso + "T12:00:00").toLocaleDateString(dateLocale()) })
+          return html`<div class="f"><span>${t("Gültig bis")}</span><span class="hint">${iso ? t("{d} – aus GitLab gelesen.", { d: fmtDay(iso) })
             : t("Wird nach dem Speichern aus GitLab gelesen.")}</span></div>`; })()
         : html`<label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
           <input type="date" .value=${c.valid_until || ""} @input=${(e: any) => this.set("valid_until", e.target.value)}>

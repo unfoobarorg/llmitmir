@@ -213,7 +213,8 @@ async def _bootstrap(hass, m, user, st) -> dict:
                                  "obsolete": v.get("obsolete", []), "hidden": v.get("hidden", []),
                                  "placeholders": v.get("placeholders", {}), "services": v.get("services", {}),
                                  "service_fields": v.get("service_fields", {}),
-                                 "default_services": v.get("default_services", [])}
+                                 "default_services": v.get("default_services", []),
+                                 "required": list(CK.REQUIRED.get(k, ()))}  # ohne diese Felder ist keine Prüfung möglich
                              for k, v in C.TYPES.items()},
         "tasks": await _tasks_view(m, user),
         # Dashboards, Kacheln und die Kurzform der Kachel-Aufgaben (boards.py)

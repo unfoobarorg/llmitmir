@@ -381,7 +381,7 @@
     bei Erfolg, gelb bei bald ablaufendem Zugang, rot mit Grund und nächstem Schritt bei einem Fehler. Es schließt mit
     „Schließen“, Escape oder Klick daneben. „Alle prüfen“ zeigt kein Fenster, nur die Liste (`frontend/src/checkdialog.ts`).
   - **GitLab-Tokens** (am einfachsten der Typ **GitLab** in der Typ-Auswahl, in beiden Ansichten: nur Adresse und Token. Beim Typ Bearer-Token
-    erkennt LLMitMir sie am Vorsatz `glpat-`, an einem Servernamen mit „gitlab“ oder am Haken *GitLab-Token* in der Expertenansicht):
+    erkennt LLMitMir sie am Vorsatz `glpat-`, an einem Servernamen mit „gitlab“ oder am Haken *GitLab-Token*, den nur bereits vorhandene Bearer-Zugänge in der Expertenansicht zeigen; neue wählen den Typ GitLab):
     Die Prüfung fragt `GET /api/v4/personal_access_tokens/self` (Personal-, Project- und Group-Access-Tokens, GitLab ab
     15.5; bei älteren Instanzen genügt `/api/v4/user` für die Gültigkeit) und liest **Ablaufdatum und Rechte** aus. Das
     Ablaufdatum wird als *Gültig bis* übernommen – die Liste warnt dann zwei Wochen vorher; die Meldung nennt auch die Rechte

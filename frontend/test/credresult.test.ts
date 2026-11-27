@@ -1,7 +1,7 @@
 // Popup zur Zugangsprüfung: Stufe, Überschrift und nächster Schritt – ohne Browser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextStep, outcome } from "../src/credresult";
+import { fmtDay, nextStep, outcome } from "../src/credresult";
 
 test("Ohne Ergebnis läuft die Prüfung noch", () => {
   const o = outcome(null, null);
@@ -34,4 +34,10 @@ test("Ein Fehler nennt den Grund und den passenden nächsten Schritt", () => {
   assert.match(nextStep({ status: null, message: "Keine Verbindung: ClientConnectorError" }), /Adresse/);
   assert.match(nextStep({ status: 404, message: "HTTP 404: Adresse nicht gefunden" }), /Adresse/);
   assert.match(nextStep({ status: 400, message: "HTTP 400" }), /Jetzt prüfen/);
+});
+
+test("Ablaufdatum steht als TT.MM.JJJJ", () => {
+  assert.equal(fmtDay("2026-12-02"), "02.12.2026");
+  assert.equal(fmtDay("2027-04-18T00:00:00"), "18.04.2027");
+  assert.equal(fmtDay(""), "");
 });

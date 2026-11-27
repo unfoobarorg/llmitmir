@@ -171,6 +171,7 @@
   "Getrennt": "Disconnected",
   "{d} – aus GitLab gelesen.": "{d} – read from GitLab.",
   "Wird nach dem Speichern aus GitLab gelesen.": "Read from GitLab after saving.",
+  "Bitte „{f}“ ausfüllen.": "Please fill in “{f}”.",
   "Gültig bis": "Valid until",
   "Im Chat ändern": "Change in chat",
   "Kein Skill": "No skill",
