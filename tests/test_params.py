@@ -1,4 +1,4 @@
-"""Abgelehnte Parameter (params.py) und Ablehnungen im Stream (provider.py)."""
+"""Abgelehnte Parameter (params.py), Ablehnungen im Stream (provider.py) und offene Freigaben bei neuer Nachricht."""
 from __future__ import annotations
 
 import asyncio
@@ -10,6 +10,7 @@ from _lm import load
 
 PM = load("params")
 prov = load("provider")
+SC = load("subchats")
 
 DAY = 86400.0
 
@@ -217,3 +218,27 @@ def test_a_rejected_parameter_inside_the_stream_is_dropped():
 ])
 def test_refusals_in_the_stream_are_told_apart_from_passing_trouble(err, refused):
     assert prov.stream_refused(err) is refused
+
+
+# ---------------------------------------------------------------- offene Freigaben bei neuer Nachricht
+class _Fut:
+    def __init__(self, done=False):
+        self._done = done
+
+    def done(self):
+        return self._done
+
+
+def test_a_new_message_answers_the_open_cards_of_its_chat():
+    perms = {
+        "p1": ("u1", _Fut(), {"chat_id": "c1"}),                                # in diesem Chat
+        "p2": ("u1", _Fut(), {"chat_id": "s1", "root_chat_id": "c1"}),          # aus einer Teilaufgabe, im Hauptchat gezeigt
+        "p3": ("u1", _Fut(), {"chat_id": "c2"}),                                # anderer Chat
+        "p4": ("u2", _Fut(), {"chat_id": "c1"}),                                # andere Person
+        "p5": ("u1", _Fut(done=True), {"chat_id": "c1"}),                       # schon beantwortet
+    }
+    assert SC.open_for_message(perms, "u1", "c1") == ["p1", "p2"]
+    # in der Teilaufgabe selbst geschrieben: nur deren Karten
+    assert SC.open_for_message(perms, "u1", "s1") == ["p2"]
+    assert SC.open_for_message({}, "u1", "c1") == []
+    assert SC.NEW_MESSAGE_ANSWER == "skip"

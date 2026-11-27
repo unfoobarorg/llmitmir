@@ -1,4 +1,4 @@
-"""Ein Chat bleibt nach einem Fehler des Anbieters nicht hängen.
+"""Ein Chat bleibt nach einem Fehler des Anbieters nicht hängen, und eine neue Nachricht beantwortet offene Freigaben.
 
 Vorher: Lehnte der Anbieter eine Anfrage ab (z. B. HTTP 400, weil ein GPT-Modell ``temperature`` nicht annimmt), kam
 in der offenen Ansicht nur „Lauf beendet“ an – die Fehlermeldung stand gespeichert im Verlauf, wurde aber nie gesendet.
@@ -6,6 +6,7 @@ Die Ansicht zeigte kurz „Denkt nach …“ und dann nichts; jede weitere Nachr
 """
 from __future__ import annotations
 
+import asyncio
 import time
 
 DOMAIN = "llmitmir"
@@ -105,4 +106,45 @@ async def test_a_failing_save_at_the_end_still_frees_the_run(hass, llmitmir, has
         st.async_save_chat = real_save
     assert not m.runs and m.active_run(chat["id"]) is None
     assert any(e.get("type") == "run" and e["status"] == "error" for e in events)
+    unsub()
+
+
+async def test_a_new_message_answers_open_cards_with_skip(hass, llmitmir, hass_admin_user):
+    from custom_components.llmitmir.agent import Run
+
+    m = llmitmir["manager"]
+    _with_models(m)
+    uid = hass_admin_user.id
+    chat = await m.create_chat(uid, "cowork", model=MODEL)
+    other = await m.create_chat(uid, "chat", model=MODEL)
+    run = Run(id="r-test", user_id=uid, chat_id=chat["id"], kind="cowork")
+    run_other = Run(id="r-other", user_id=uid, chat_id=other["id"], kind="chat")
+    m.runs[run.id], m.runs[run_other.id] = run, run_other
+    events: list[dict] = []
+    unsub = m.subscribe(uid, events.append)
+
+    async def asking(r, label):
+        return await m.ask_permission(r, {"tool": "shell", "label": label, "args": {}})
+
+    run.task = asyncio.ensure_future(asyncio.gather(asking(run, "Erste"), asking(run, "Zweite")))
+    run_other.task = asyncio.ensure_future(asking(run_other, "Woanders"))
+    for _ in range(50):
+        if len(m.permissions) == 3:
+            break
+        await asyncio.sleep(0.01)
+    assert len(m.permissions) == 3
+
+    # die Person schreibt einfach weiter, statt die Karten zu beantworten
+    assert await m.send(hass_admin_user, chat["id"], "Mach lieber etwas anderes") == ""
+    assert await asyncio.wait_for(run.task, 2) == ["skip", "skip"]
+    assert sum(1 for e in events if e.get("type") == "permission_done") == 2
+    # die neue Nachricht wartet wie gewohnt auf das Ende des Laufs
+    st = await m.user_store(uid)
+    saved = await st.async_get_chat(chat["id"])
+    assert [q["content"] for q in saved.get("queued") or []] == ["Mach lieber etwas anderes"]
+    # die Karte im anderen Chat bleibt offen
+    assert not run_other.task.done() and len(m.permissions) == 1
+    m.stop(uid, run_other.id)
+    assert await asyncio.wait_for(run_other.task, 2) == "deny"
+    m.runs.clear()
     unsub()

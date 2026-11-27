@@ -400,6 +400,9 @@
   Werkzeug scheitert, weil der Token abgelaufen ist. Ohne Ablaufdatum ändert sich nichts.
 - **Freigaben ohne Warten**: Bleibt eine Freigabe unbeantwortet, lässt sich einstellen, dass LLMitMir nach 5, 15 oder 60
   Minuten *ohne diese Aktion weitermacht* – sie auslässt, den Rest erledigt und im Ergebnis nennt, was fehlt.
+- **Weiterschreiben statt antworten**: Schreibt die Person eine neue Nachricht, während Freigaben oder Rückfragen offen
+  sind, gelten diese als *Ohne sie weitermachen*. Das gilt für alle offenen Karten dieses Chats (im Hauptchat auch für
+  die seiner Teilaufgaben), in beiden Ansichten und in jedem offenen Tab. Die neue Nachricht kommt danach wie gewohnt dran.
 - **Freigaben aufs Handy**: Wartet eine Freigabe, kommt eine Push-Nachricht mit Chat, Werkzeug und – bei einem Befehl –
   dessen ersten Zeilen. Sie kommt auch dann, wenn das Panel gerade offen ist: Ein offenes Panel heißt nicht, dass die
   Person hinsieht (Tablet zu Hause, Handy unterwegs), und eine veraltete Verbindung darf die Meldung nicht dauerhaft

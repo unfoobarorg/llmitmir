@@ -13,6 +13,10 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Ablehnung im Stream:** Meldet der Server einen Fehler wie 400 oder 422 mitten im Stream, wiederholt LLMitMir die
   Anfrage nicht mehr bis zum Ende der Wartezeit (bisher bis zu 4 Minuten im Chat, 6 Stunden in Aufgaben).
 
+### Freigaben
+- **Weiterschreiben beantwortet offene Karten:** Schreibt die Person eine neue Nachricht, während Freigaben oder
+  Rückfragen offen sind, gelten sie als „Ohne sie weitermachen“. Danach kommt die neue Nachricht wie gewohnt dran.
+
 ## 2.2.0 – Sprachauswahl, Limits in Prozent, neue Meldung zu Modellaufrufen
 
 LLMitMir spricht jetzt durchgängig Englisch oder Deutsch, je nach Wahl in den Einstellungen. Die Limits zeigt es wie die

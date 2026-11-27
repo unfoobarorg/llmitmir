@@ -328,6 +328,23 @@ def belongs_to(perm: dict, chat_id: str) -> bool:
     return perm.get("chat_id") == chat_id or perm.get("root_chat_id") == chat_id
 
 
+NEW_MESSAGE_ANSWER = "skip"  # Antwort auf offene Freigaben, wenn die Person stattdessen eine neue Nachricht schreibt
+
+
+def open_for_message(permissions: dict, user_id: str, chat_id: str) -> list[str]:
+    """Die Person schreibt in diesem Chat eine neue Nachricht, während Freigaben oder Rückfragen offen sind: diese
+    werden mit „Ohne sie weitermachen“ beantwortet (``NEW_MESSAGE_ANSWER``), damit der Lauf nicht auf eine Karte
+    wartet, die die Person übergangen hat. Gemeint sind alle offenen Freigaben, die dieser Chat zeigt – im Hauptchat
+    auch die seiner Teilaufgaben.
+
+    ``permissions``: ``{id: (Person, Future, Angaben)}`` wie ``Manager.permissions``. Liefert die IDs."""
+    out = []
+    for pid, (uid, fut, info) in list(permissions.items()):
+        if uid == user_id and not fut.done() and belongs_to(info or {}, chat_id):
+            out.append(pid)
+    return out
+
+
 def timeout_answer(custom_wait: bool, is_sub: bool) -> str:
     """Antwort, wenn niemand reagiert: mit eigener Wartezeit oder in einer Teilaufgabe ohne die Aktion weiter, sonst
     nach einer Stunde ablehnen."""

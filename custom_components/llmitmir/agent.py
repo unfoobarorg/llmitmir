@@ -1153,6 +1153,9 @@ class Manager:
             raise ValueError("Chat nicht gefunden")
         if amend and voice:
             text = await self._amend(user, st, chat, text)
+        # Offene Freigaben und Rückfragen hat die Person übergangen: ohne sie weiter, statt bis zu einer Stunde zu
+        # warten. Die neue Nachricht kommt danach wie gewohnt dran (in allen Ansichten und offenen Tabs gleich).
+        self.skip_open_permissions(user.id, chat_id)
         msg = {"id": new_id("m"), "role": "user", "content": text, "created": now(), "attachments": attachments or []}
         if voice:
             msg["voice"] = True  # gesprochen statt getippt: die Antwort wird vorgelesen (voice.py)
@@ -2120,6 +2123,17 @@ class Manager:
                 await self._sub_permission_done(run, main, sub)
             except Exception:  # noqa: BLE001 - nur Anzeige
                 _LOGGER.debug("Teilaufgabe: Status nach Freigabe nicht zurückgesetzt", exc_info=True)
+
+    def skip_open_permissions(self, user_id: str, chat_id: str) -> int:
+        """Alle offenen Freigaben dieses Chats (im Hauptchat auch die seiner Teilaufgaben) mit „Ohne sie weitermachen“
+        beantworten. Liefert, wie viele es waren."""
+        n = 0
+        for pid in SC.open_for_message(self.permissions, user_id, chat_id):
+            if self.answer_permission(user_id, pid, SC.NEW_MESSAGE_ANSWER):
+                n += 1
+        if n:
+            _LOGGER.info("Chat %s: neue Nachricht, %d offene Freigabe(n) ohne die Aktion weiter", chat_id, n)
+        return n
 
     def answer_permission(self, user_id: str, pid: str, decision: str) -> bool:
         item = self.permissions.get(pid)
