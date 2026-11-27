@@ -47,7 +47,8 @@
   dann als Chip im Suchfeld (Backspace entfernt ihn). Sortierung nach Relevanz, Neueste oder Farbe.
   Bewertung: Alle Wörter müssen vorkommen (irgendwo im Chat), Groß-/Kleinschreibung ist egal, ü = ue, ß = ss; Treffer im
   Titel zählen deutlich mehr als im Inhalt, am Wortanfang mehr als mitten im Wort, mehr Treffer mehr (gedämpft), neuere
-  Einträge bekommen einen kleinen Bonus. Für Erfahrene (Hilfe hinter „?“ in der Legende): `"genaue Wortfolge"`,
+  Einträge bekommen einen kleinen Bonus. Hinter „?“ unten rechts steht eine kurze Hilfe (auch auf dem Handy und in der
+  einfachen Ansicht, dort nur mehrere Wörter und `"genaue Wortfolge"`). Für Erfahrene: `"genaue Wortfolge"`,
   Platzhalter `rech*` und `me?er`, `-wort` schließt aus, `a OR b` (auch `ODER`), `titel:wort`. Kaputte Syntax wird einfach
   als Text gesucht. Die alte Adresse `/llmitmir/chats` öffnet das Popup über der Startseite.
   **Suchindex**: Damit die Suche im Inhalt schnell ist, hält LLMitMir die Chattexte (vereinfacht, nur zum Vergleichen) im

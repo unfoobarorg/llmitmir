@@ -82,7 +82,8 @@ export class SearchPopup extends StoreElement {
     .help { padding: 10px 16px; font-size: 13px; display: grid; gap: 6px; }
     .help code { font-family: var(--lm-mono); background: var(--lm-hover); border-radius: 5px; padding: 1px 5px; font-size: 12.5px; }
     .help .r { display: grid; grid-template-columns: minmax(130px, auto) 1fr; gap: 10px; align-items: baseline; }
-    @media (hover: none) { .legend { display: none; } }
+    /* Touch: keine Tasten-Legende, aber der „?“-Knopf für die Hilfe bleibt */
+    @media (hover: none) { .legend > span { display: none; } .legend { border-top: 0; padding: 4px 14px 10px; } }
   `];
 
   willUpdate() {
@@ -316,6 +317,11 @@ export class SearchPopup extends StoreElement {
 
   private helpView() {
     const r = (code: string, text: string) => html`<div class="r"><code>${code}</code><span>${text}</span></div>`;
+    // einfache Ansicht: nur das, was man ohne Vorwissen braucht
+    if (isSimple()) return html`<div class="help">
+      ${r(t("strom rechnung"), t("Alle Wörter müssen vorkommen – irgendwo im Chat"))}
+      ${r(t("\"genaue Wortfolge\""), t("Genau diese Wörter in dieser Reihenfolge"))}
+      <div class="hint">${t("Groß- und Kleinschreibung ist egal.")}</div></div>`;
     return html`<div class="help">
       ${r(t("strom rechnung"), t("Alle Wörter müssen vorkommen – irgendwo im Chat"))}
       ${r(t("\"genaue Wortfolge\""), t("Genau diese Wörter in dieser Reihenfolge"))}
@@ -329,9 +335,10 @@ export class SearchPopup extends StoreElement {
 
   private legend() {
     const k = (keys: string, label: string) => html`<span><kbd>${keys}</kbd>${label}</span>`;
-    if (isSimple()) return html`<div class="legend">${k("↑↓", t("Auswahl"))}${k("↵", t("Öffnen"))}${k("Esc", t("Schließen"))}</div>`;
-    return html`<div class="legend">${k("←→", t("Reiter"))}${k("↑↓", t("Auswahl"))}${k("↵", t("Öffnen"))}${k("/", t("Filter"))}${k("Esc", t("Schließen"))}
-      <button class="hb ${this.help ? "on" : ""}" title=${t("Suchhilfe")} aria-label=${t("Suchhilfe")} @click=${() => { this.help = !this.help; this.input?.focus(); }}>?</button></div>`;
+    const hb = html`<button class="hb ${this.help ? "on" : ""}" title=${t("Suchhilfe")} aria-label=${t("Suchhilfe")} aria-pressed=${this.help}
+      @click=${() => { this.help = !this.help; this.input?.focus(); }}>?</button>`;
+    if (isSimple()) return html`<div class="legend">${k("↑↓", t("Auswahl"))}${k("↵", t("Öffnen"))}${k("Esc", t("Schließen"))}${hb}</div>`;
+    return html`<div class="legend">${k("←→", t("Reiter"))}${k("↑↓", t("Auswahl"))}${k("↵", t("Öffnen"))}${k("/", t("Filter"))}${k("Esc", t("Schließen"))}${hb}</div>`;
   }
 
   render() {
