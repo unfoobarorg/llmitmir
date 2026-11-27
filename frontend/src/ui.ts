@@ -414,11 +414,9 @@ export class Menu extends LitElement {
   @property() direction: "up" | "down" = "up";
   static styles = [base, css`
     :host { position: relative; display: inline-block; }
-    .pop { position: absolute; z-index: 30; min-width: min(240px, calc(100vw - 16px)); max-width: min(360px, calc(100vw - 16px)); max-height: min(60vh, 520px); overflow-y: auto;
+    .pop { position: fixed; left: 0; top: 0; visibility: hidden; z-index: 30; min-width: min(240px, calc(100vw - 16px)); max-width: min(360px, calc(100vw - 16px)); max-height: min(60vh, 520px); overflow-y: auto;
       background: var(--lm-raise); border: 1px solid var(--lm-line); border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.16);
       padding: 6px; animation: pop .16s ease backwards; }   /* nicht "both": ein nachwirkendes transform finge position: fixed (Untermenüs) ein */
-    .up { bottom: calc(100% + 8px); } .down { top: calc(100% + 6px); }
-    .left { left: 0; } .right { right: 0; }
     @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
   `];
   private _doc = (e: Event) => { if (!e.composedPath().includes(this)) this.open = false; };
@@ -437,33 +435,57 @@ export class Menu extends LitElement {
     }
     stepFocus(menuItems(this), this, e.key === "ArrowDown" ? 1 : -1);
   };
+  private _away = (e: Event) => { if (this.open && !e.composedPath().includes(this)) this.open = false; };
+  private scrollRoot?: Node;
   connectedCallback() {
     super.connectedCallback();
     document.addEventListener("pointerdown", this._doc);
     document.addEventListener("keydown", this._esc);
     this.addEventListener("keydown", this._key);
+    // Das Menü steht fest im Fenster: scrollt die Liste darunter oder ändert sich die Fenstergröße, geht es zu.
+    this.scrollRoot = this.getRootNode();
+    this.scrollRoot.addEventListener("scroll", this._away, true);
+    window.addEventListener("resize", this._away);
   }
   disconnectedCallback() {
     super.disconnectedCallback();
     document.removeEventListener("pointerdown", this._doc);
     document.removeEventListener("keydown", this._esc);
     this.removeEventListener("keydown", this._key);
+    this.scrollRoot?.removeEventListener("scroll", this._away, true);
+    window.removeEventListener("resize", this._away);
   }
   updated(ch: Map<string, any>) {
     // ein geschlossenes Menü öffnet beim nächsten Mal ohne offenes Untermenü
     if (ch.has("open") && !this.open) this.querySelectorAll("lm-submenu").forEach((s: any) => { s.open = false; });
-    // keep the popover inside the viewport (phones): shift sideways, shrink height if needed
+    if (this.open) this.place(0);
+  }
+
+  /** Das Menü steht auf position: fixed (die scrollende Liste beschneidet es nicht): unter oder über dem Auslöser, je
+   *  nachdem wo Platz ist (die gewünschte Richtung gilt, wenn sie reicht), seitlich im Fenster, sonst scrollt es.
+   *  Läuft noch die Einblend-Animation (transform), ist das Menü kurz sein eigener Bezugsrahmen; ein späterer Durchlauf
+   *  prüft deshalb, ob es wirklich dort steht. */
+  private place(tries: number) {
     const pop = this.renderRoot.querySelector(".pop") as HTMLElement | null;
-    if (!pop) return;
-    // seitlich per left/right statt translate: ein translate würde Untermenüs (position: fixed) einfangen und beschneiden
-    pop.style.left = ""; pop.style.right = ""; pop.style.maxHeight = "";
-    const r = pop.getBoundingClientRect(), m = 8;
-    let dx = 0;
-    if (r.right > innerWidth - m) dx = innerWidth - m - r.right;
-    if (r.left + dx < m) dx = m - r.left;
-    if (dx) { if (this.align === "right") pop.style.right = `${-Math.round(dx)}px`; else pop.style.left = `${Math.round(dx)}px`; }
-    if (r.top < m) pop.style.maxHeight = `${Math.max(160, r.height - (m - r.top))}px`;
-    else if (r.bottom > innerHeight - m) pop.style.maxHeight = `${Math.max(160, r.height - (r.bottom - innerHeight + m))}px`;
+    if (!pop || !this.open) return;
+    pop.style.left = "0px"; pop.style.top = "0px"; pop.style.maxHeight = "";
+    const o = pop.getBoundingClientRect();       // Ursprung des Bezugsrahmens
+    const w = pop.offsetWidth, natural = pop.offsetHeight;
+    const h = this.getBoundingClientRect(), m = 8, gap = this.direction === "up" ? 8 : 6;
+    const below = innerHeight - m - h.bottom - gap, above = h.top - m - gap;
+    let up = this.direction === "up";
+    if (up ? above < natural && below > above : below < natural && above > below) up = !up;
+    const room = Math.max(160, up ? above : below);
+    const height = Math.min(natural, room);
+    if (natural > room) pop.style.maxHeight = `${room}px`;
+    const x = Math.max(m, Math.min(this.align === "right" ? h.right - w : h.left, innerWidth - m - w));
+    const y = Math.max(m, Math.min(up ? h.top - gap - height : h.bottom + gap, innerHeight - m - height));
+    pop.style.left = `${Math.round(x - o.left)}px`; pop.style.top = `${Math.round(y - o.top)}px`;
+    pop.style.visibility = "visible";
+    if (tries < 8) setTimeout(() => {
+      const r = pop.getBoundingClientRect();
+      if (this.open && (Math.abs(r.left - x) > 1.5 || Math.abs(r.top - y) > 1.5)) this.place(tries + 1);
+    }, 60);
   }
   render() {
     return html`<span @click=${() => (this.open = !this.open)}><slot name="trigger"></slot></span>

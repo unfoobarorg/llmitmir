@@ -83,7 +83,7 @@
   direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Im Gespräch sprechen*, *Farbe*, *In Projekt verschieben* und *Löschen*.
   *In Projekt verschieben* ist ein Untermenü mit den Projekten: Mit der Maus klappt es beim Überfahren rechts auf (links,
   wenn rechts kein Platz ist), auf dem Handy per Tippen; liegt der Chat schon in einem Projekt, gibt es dort auch *Aus Projekt
-  entfernen*. Pfeiltasten, Pfeil rechts/links und Escape bedienen das Menü ohne Maus. Alternativ lässt sich ein Chat in der Expertenansicht mit der Maus
+  entfernen*. Pfeiltasten, Pfeil rechts/links und Escape bedienen das Menü ohne Maus. Alternativ lässt sich ein Chat (in beiden Ansichten) mit der Maus
   auf ein Projekt (oder den aufgeklappten Bereich eines Projekts) ziehen; beim Ziehen leuchtet das Ziel auf, und ein Chat
   lässt sich so auch in „Ohne Projekt“ zurückholen. Auf dem Handy öffnet langes Halten auf einem Chat die Projektauswahl –
   Scrollen und Tippen verschieben nie etwas.
