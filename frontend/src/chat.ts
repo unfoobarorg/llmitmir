@@ -589,8 +589,9 @@ export class ChatView extends LitElement {
       if (m.role === "sub_result") { out.push(html`${this.subResult(m)}${this.zwischenLine(m)}`); i++; continue; }
       if (m.role === "tool") {
         const group: any[] = [];
-        while (i < msgs.length && msgs[i].role === "tool") { group.push(msgs[i]); i++; }
-        out.push(html`<div class="steps">${group.map(g => this.stepRow(g))}</div>`);
+        // Einordnen eines Zwischenprompts zeigt schon die graue Zeile darunter – kein eigener Schritt
+        while (i < msgs.length && msgs[i].role === "tool") { if (msgs[i].name !== "zwischenprompt_einordnen") group.push(msgs[i]); i++; }
+        if (group.length) out.push(html`<div class="steps">${group.map(g => this.stepRow(g))}</div>`);
         continue;
       }
       // assistant
