@@ -1,6 +1,7 @@
 // Websocket/HTTP access and the shared client-side state.
 import { builtVersion, isStale } from "./version";
 import { lang, setLang, t, tb } from "./i18n";
+import { replaceInPopup } from "./popuproute";
 
 // Version, mit der dieses Skript geladen wurde (aus seiner eigenen Adresse)
 const BUILT = builtVersion(import.meta.url);
@@ -278,6 +279,8 @@ export const codeVisible = () => !isSimple();
 
 export function navigate(path: string, replace = false) {
   const url = `/llmitmir${path.startsWith("/") ? path : "/" + path}`;
+  // Innerhalb der Popups (Einstellungen, Admin) kein neuer Verlaufseintrag: Zurück schließt das Popup
+  if (replaceInPopup(location.pathname.replace(/^\/[^/]+/, ""), path)) replace = true;
   if (replace) history.replaceState(null, "", url); else history.pushState(null, "", url);
   window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace } }));
 }

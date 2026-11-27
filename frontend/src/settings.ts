@@ -107,6 +107,8 @@ export class SettingsPage extends StoreElement {
     this.deviceSel = this.s.notify_device || "";
   }
   private set(k: string, v: any) { this.s = { ...this.s, [k]: v }; this.dirty = true; }
+  /** Für das Popup (main.ts): Rückfrage beim Schließen, solange es noch etwas zu speichern gibt. */
+  get unsaved() { return this.dirty; }
   private async save() {
     const payload: any = { ...this.s, memory: this.memory }; delete payload.has_own_key; delete payload.has_own_task_key;
     if (!payload.own_key) delete payload.own_key;

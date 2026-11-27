@@ -4,6 +4,17 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Einstellungen und Admin als Popup
+- **Fenster statt eigener Seite:** *Einstellungen* und *Admin* öffnen sich wie in der Claude-Desktop-App als Popup über dem
+  Chat, in beiden Ansichten. Schließen mit dem X oben rechts, mit Escape, mit einem Klick daneben oder mit der Zurück-Taste;
+  der Chat dahinter bleibt stehen. Am Desktop mittig mit fester Höhe und den Bereichen links, auf dem Handy bildschirmfüllend.
+- **Ungespeicherte Änderungen:** Beim Schließen fragt LLMitMir „Ungespeicherte Änderungen verwerfen?“ (bis Auto-Save kommt).
+- **Adressen bleiben:** `/llmitmir/settings/…` und `/llmitmir/admin/…` öffnen das Popup; ein Wechsel der Bereiche legt
+  keinen neuen Eintrag im Verlauf an, Zurück schließt das Popup.
+- **Rückfragen und Meldungen über dem Popup:** Bestätigungen und die Zustimmung zu externen Modellen sind jetzt native
+  Dialoge im Top-Layer (Escape bricht ab und schließt nur sie); Meldungen erscheinen im obersten offenen Popup.
+- Technik: `lm-popup` kann ein X, mittige Lage und eine eigene Höhe; neues Modul `popuproute.ts` mit Test.
+
 ### Globale Suche statt Seite „Chats“, Farbmarken
 - **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
   sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,

@@ -60,6 +60,8 @@ export class AdminPage extends StoreElement {
   connectedCallback() { super.connectedCallback(); this.load(); }
   private async load() { try { this.a = await store.api.ws("admin/get"); this.dirty = false; } catch (e: any) { store.notify(e.message); } }
   private set(k: string, v: any) { this.a = { ...this.a, [k]: v }; this.dirty = true; }
+  /** Für das Popup (main.ts): Rückfrage beim Schließen, solange es noch etwas zu speichern gibt. */
+  get unsaved() { return this.dirty; }
   private async save() {
     const a = this.a;
     try {
