@@ -93,7 +93,9 @@ export class Popup extends LitElement {
     if (b?.isConnected) b.focus?.();
   }
 
-  close() { this.dispatchEvent(new CustomEvent("close", { bubbles: true, composed: true })); }
+  // Ohne bubbles: Ein Popup im Popup (Modell-Popup im Admin) darf mit seinem „close“ nicht das äußere schließen.
+  // Wer ein Popup öffnet, hängt @close direkt an das lm-popup (frontend/test/popup.test.ts prüft das).
+  close() { this.dispatchEvent(new CustomEvent("close")); }
 }
 
 /** Das wirklich fokussierte Element, auch in verschachtelten Shadow-DOMs. */
