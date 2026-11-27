@@ -4,6 +4,16 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Auto-Save mit „Rückgängig“ im Admin-Portal
+- **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim
+  Verlassen des Feldes. Unten steht acht Sekunden lang „Gespeichert · … [Rückgängig]“, mit Zähler bei mehreren Änderungen.
+- **Schlüssel, Passwörter und Tokens** speichert erst „Übernehmen“ am Feld.
+- **Heikle Änderungen fragen nach** (Schlüssel, Basis-URL, Konnektor oder Werkbank entfernen, Schutz lockern, sich selbst aussperren).
+  Der Server nimmt sie nur mit Bestätigung an.
+- **Zwei Admins überschreiben sich nicht mehr:** Jeder Bereich hat eine Versionsnummer; bei einem Konflikt lädt die Seite neu.
+- **Zugriffsprotokoll:** Auto-Saves innerhalb einer Minute ergeben einen Eintrag mit Zähler, „Rückgängig“ einen eigenen.
+  Skills werden nach Änderungen an Richtlinien erst nach 30 Sekunden Ruhe neu geprüft.
+
 ### Schalter, Herkunft der Modelle, Versionsanzeige
 - **Schalter statt Häkchen:** Alle Ein/Aus-Einstellungen im Admin-Portal (Freigaben je Person und Modell, Dienste eines Konnektors,
   Werkzeug-Freigaben) und in den Einstellungen der Personen (Projekte, Aufgaben, Skills, Sprache, Protokoll) sind jetzt Schalter. Eine

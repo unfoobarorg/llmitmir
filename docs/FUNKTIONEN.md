@@ -24,7 +24,23 @@
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
   *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards) und *Monitoring*.
-  Ungespeicherte Änderungen bleiben beim Wechsel der Bereiche erhalten; eine Leiste unten bietet Speichern und Verwerfen.
+  Im Admin-Portal speichert jede Änderung automatisch (siehe *Auto-Save*); die persönlichen Einstellungen haben noch eine
+  Leiste mit Speichern und Verwerfen.
+- **Auto-Save mit „Rückgängig“** (`frontend/src/autosave.ts`, `configrev.py`): Im Admin-Portal gibt es keinen Speichern-Knopf
+  mehr. Schalter und Auswahllisten speichern sofort, Text- und Zahlenfelder nach einer Sekunde Tipp-Pause oder beim Verlassen
+  des Feldes. Unten erscheint acht Sekunden lang „Gespeichert · Bereich [Rückgängig]“; mehrere Änderungen zählt die Leiste mit
+  („Rückgängig (3)“), jeder Klick nimmt eine weitere zurück. Tippen im selben Feld zählt als eine Änderung. Die Leiste liegt im
+  Top-Layer des Browsers und ist auch über einem geöffneten Dialog bedienbar. **Schlüssel, Passwörter und Tokens** werden erst
+  mit „Übernehmen“ am Feld gespeichert. **Heikle Änderungen** fragen nach und haben kein Rückgängig: Schlüssel ändern oder
+  entfernen, die Art der Schlüssel wechseln, die Basis-URL des Hauptanbieters ändern, einen Konnektor oder die Werkbank
+  entfernen, „Chats mit internen Daten sperren“ ausschalten, zentrale Systemzugänge erlauben und sich selbst den Zugriff
+  entziehen. Die Liste steht nur im Server (`configrev.admin_sensitive`), er nimmt solche Änderungen nur mit Bestätigung an.
+  Jeder Bereich hat eine **Versionsnummer**: Hat ein anderer Admin ihn inzwischen geändert, wird nicht überschrieben, sondern
+  neu geladen („Anna hat das gerade geändert – neu geladen“). Gespeichert wird immer nur der geänderte Bereich. Ungültige
+  Eingaben (z. B. ein halber Umrechnungskurs) werden rot markiert und nicht gespeichert. Im **Zugriffsprotokoll** steht wie
+  bisher, wer wann welchen Bereich geändert hat (nie Werte); viele Speichervorgänge desselben Admins im selben Bereich
+  innerhalb einer Minute ergeben einen Eintrag mit Zähler, „Rückgängig“ steht als eigener Eintrag (`admin_undo`). Ändern sich
+  zentrale Skills oder Richtlinien, prüft LLMitMir die Skills erst 30 Sekunden nach der letzten Änderung neu.
 - **Schalter statt Häkchen**: Ein/Aus-Einstellungen (Admin-Portal, Einstellungen, Projekte, Aufgaben, Skills, Spracheinstellungen,
   Protokoll-Seite) sind Schalter. Sie sind eine einzige Komponente (`frontend/src/switch.ts`): ein Knopf mit `role="switch"` und
   `aria-checked`, per Tab erreichbar, mit Leertaste oder Enter bedienbar, in Hell und Dunkel lesbar. Lehnt die Seite eine Änderung ab
