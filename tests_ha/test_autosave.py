@@ -124,3 +124,23 @@ async def test_credential_secret_needs_confirmation(hass, llmitmir, hass_ws_clie
     assert msg["error"]["code"] == "confirm" and SECRET not in json.dumps(msg)
     cred = await _ok(admin, "credential/save", credential={"id": cred["id"], "name": "Konto neu"}, base=cred["rev"])
     assert cred["name"] == "Konto neu" and cred["rev"] == 2
+
+
+async def test_task_versions_conflicts_and_confirmations(hass, llmitmir, hass_ws_client):
+    """task/save: Version und Konflikt (aus dem Integrationstest, 561e537), dazu Rückfragen und Rückgängig."""
+    one, two = await hass_ws_client(hass), await hass_ws_client(hass)
+    task = await _ok(one, "task/save", task={"name": "Wetter", "prompt": "Wie wird das Wetter?", "enabled": False,
+                                             "schedule": {"type": "daily", "time": "08:00"}})
+    rev = task.get("rev") or 0
+    task = await _ok(one, "task/save", task={**task, "name": "Wetter früh"}, base=rev)
+    assert task["rev"] == rev + 1
+    msg = await _ws(two, "task/save", task={**task, "name": "Wetter spät"}, base=rev)
+    assert not msg["success"] and msg["error"]["code"] == "conflict"
+    # Schutz lockern: Schreibrechte nur mit Bestätigung (Notfall extern prüft test_configrev, hier fehlt der externe Anbieter)
+    msg = await _ws(one, "task/save", task={**task, "allow_write": ["notify"]}, base=task["rev"])
+    assert not msg["success"] and msg["error"]["code"] == "confirm"
+    task = await _ok(one, "task/save", task={**task, "allow_write": ["notify"]}, base=task["rev"], confirmed=True)
+    assert task["allow_write"] == ["notify"]
+    # Rückgängig ist ein gewöhnliches Speichern des vorigen Stands – Rechte zurücknehmen fragt nicht nach
+    task = await _ok(one, "task/save", task={**task, "allow_write": []}, base=task["rev"])
+    assert task["allow_write"] == [] and task["name"] == "Wetter früh"
