@@ -96,6 +96,7 @@ export class AdminPage extends StoreElement {
     .mgempty { padding: 4px 12px 10px; }
     .mpop { display: grid; gap: 12px; padding: 16px 18px; overflow: auto; }
     .mpop .mph { display: flex; align-items: center; gap: 8px; }
+    .mpop .srow { padding: 6px 0; }
     .mpop .mph h3 { margin: 0; flex: 1; font-size: 17px; }
     .mpop .acc { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 14px; }
     .mpop .acc label { display: flex; align-items: center; gap: 8px; }`];
