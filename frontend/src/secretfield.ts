@@ -7,6 +7,9 @@ import { t } from "./i18n";
 
 export const MASK = "•••";
 
+/** Liegt das Feld in einem Geheimnisfeld? (Der Elementname kann je nach Installation einen Präfix haben.) */
+export const inSecretField = (el: Element | null | undefined) => (el?.getRootNode() as any)?.host instanceof SecretField;
+
 @safeElement("lm-secret")
 export class SecretField extends LitElement {
   /** Gespeicherter Wert („•••“ oder leer). */

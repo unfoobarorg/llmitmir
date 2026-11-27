@@ -2,7 +2,7 @@
 // Aufbau wie in den Claude-Einstellungen: links die Bereiche, rechts Gruppen mit Zeilen. Die Admin-Seite steht in admin.ts.
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { StoreElement, base, icon, md, fmtNum, fmtTime, daysText, copyText, safeElement } from "./ui";
+import { StoreElement, base, icon, md, fmtNum, fmtTime, daysText, copyText, safeElement, confirmDialog } from "./ui";
 import { store, navigate, isSimple } from "./api";
 import { t, tb, lang, dateLocale, LANGUAGES, resolveLang } from "./i18n";
 import { fmtPct, limitRow, limitsCss, userLimits } from "./limits";
@@ -13,6 +13,10 @@ import werkbankGuide from "../../docs/WERKBANK.md";
 import werkbankGuideEn from "../../docs/WERKBANK.en.md";
 import { taskUsageCard, taskUsageCss } from "./taskusage";
 import { ensureConsent, externalCss, externalExplanation, fmtEur } from "./external";
+import "./secretfield";
+import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
+import { showSaveState } from "./undobar";
+
 import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, switchRow, choices, cards, more, itemCard, type NavItem } from "./setui";
 
 /** Gemeinsame Zusatzstile beider Einstellungsseiten (Diagramme, Tabellen, Prompt-Kasten). */
@@ -76,7 +80,6 @@ export class SettingsPage extends StoreElement {
   @property() sub = "";
   @state() private s: any = {};
   @state() private memory = "";
-  @state() private dirty = false;
   @state() private devices: any[] = [];
   @state() private deviceSel = "";
   @state() private devicesLoaded = false;
@@ -88,8 +91,23 @@ export class SettingsPage extends StoreElement {
   @state() private hostInput: Record<string, string> = {};   // Erlaubte Server: Eingabe je Zugang
   @state() private impBusy = "";
   static styles = [base, settingsCss, extraCss, taskUsageCss, externalCss, limitsCss];
+  /** Auto-Save (autosave.ts): jede Einstellung speichert sich selbst; Schlüssel erst mit „Übernehmen“. */
+  private saver = new AutoSave({
+    save: (k, v, o) => this.saveKey(k, v, o),
+    apply: (k, v) => { if (k === "memory") this.memory = v; else if (k === "notify_device") this.deviceSel = v; else this.s = { ...this.s, [k]: v }; },
+    confirm: (text) => confirmDialog(confirmText(text), t("Bestätigen")),
+    conflict: (_k, msg) => { store.notify(msg); void store.load().then(() => this.reset(true)); },
+    onState: (st, sv) => showSaveState(st, sv),
+    label: () => this.items().find(i => i.id === this.tab)?.label || t("Einstellungen"),
+  });
+  private onLeave = () => { void this.saver.flush(); };
+  disconnectedCallback() {
+    super.disconnectedCallback(); this.removeEventListener("focusout", this.onLeave); window.removeEventListener("pagehide", this.onLeave);
+    void this.saver.flush().then(() => this.saver.dispose());
+  }
   connectedCallback() {
     super.connectedCallback();
+    this.addEventListener("focusout", this.onLeave); window.addEventListener("pagehide", this.onLeave);
     this.reset();
     store.api.ws("notify_devices").then(r => {
       this.devices = r.devices || []; this.deviceSel = r.selected || ""; this.devicesLoaded = true; });
@@ -102,22 +120,28 @@ export class SettingsPage extends StoreElement {
       this.history = r; this.usageAt = Date.now();
     });
   }
-  private reset() {
-    this.s = { ...(store.data?.settings || {}) }; this.memory = store.data?.memory || ""; this.dirty = false;
-    this.deviceSel = this.s.notify_device || "";
+  /** Stand vom Server übernehmen; `keepPending`: was gerade noch getippt wird, bleibt stehen. */
+  private reset(keepPending = false) {
+    const keep = keepPending ? this.saver.dirtyKeys : [];
+    const s = { ...(store.data?.settings || {}) };
+    for (const k of keep) if (k !== "memory" && k !== "notify_device") s[k] = this.s[k];
+    this.s = s;
+    if (!keep.includes("memory")) this.memory = store.data?.memory || "";
+    if (!keep.includes("notify_device")) this.deviceSel = this.s.notify_device || "";
   }
-  private set(k: string, v: any) { this.s = { ...this.s, [k]: v }; this.dirty = true; }
-  private async save() {
-    const payload: any = { ...this.s, memory: this.memory }; delete payload.has_own_key; delete payload.has_own_task_key;
-    if (!payload.own_key) delete payload.own_key;
-    if (!payload.own_task_key) delete payload.own_task_key;
-    if (!["user", "own"].includes(store.data?.usage?.tasks?.mode || "")) delete payload.task_key_choice;
-    if (store.data?.view?.locked) delete payload.view;
-    delete payload.notify_service;  // replaced by the device choice
-    payload.notify_device = this.deviceSel;
-    try { await store.api.ws("settings/save", { settings: payload }); } catch (e: any) { store.notify(e.message); return; }
+  /** Ändern und automatisch speichern (Textfelder nach der Tipp-Pause). `now`: sofort, etwa nach „Übernehmen“. */
+  private set(k: string, v: any, now = false) {
+    const prev = k === "memory" ? this.memory : k === "notify_device" ? this.deviceSel : this.s[k];
+    if (k === "memory") this.memory = v; else if (k === "notify_device") this.deviceSel = v; else this.s = { ...this.s, [k]: v };
+    const f = focusInfo(this.renderRoot as ShadowRoot);
+    this.saver.change(k, v, prev, { field: f.field, typing: !now && f.typing, el: now ? null : f.el });
+  }
+  private async saveKey(k: string, v: any, o: SaveOpts) {
     const before = lang();
-    this.dirty = false; store.notify(t("Gespeichert")); await store.load(); this.reset();
+    const r = await store.api.ws("settings/save", { settings: { [k]: v }, base: this.s.rev || 0,
+      ...(o.confirmed ? { confirmed: true } : {}) });
+    this.s = { ...this.s, rev: r?.rev ?? this.s.rev };
+    await store.load(); this.reset(true);
     // Neue Sprache: alles neu zeichnen – am sichersten mit einem Neuladen der Seite
     if (lang() !== before) { location.reload(); return; }
     this.loadUsage();
@@ -197,7 +221,7 @@ export class SettingsPage extends StoreElement {
       ${group(t("Persönliche Hinweise"), row(t("Was soll LLMitMir immer über dich wissen?"),
           t("Vorlieben, Schreibstil, Zusammenhänge – fließt in jeden Chat, jedes Cowork und jede geplante Aufgabe ein."),
           html`<textarea rows="6" placeholder=${t("z. B.: Ich arbeite in der IT, antworte kurz und auf Deutsch, duze mich.")} .value=${this.memory}
-            @input=${(e: any) => { this.memory = e.target.value; this.dirty = true; }}></textarea>`, { stack: true }))}
+            @input=${(e: any) => this.set("memory", e.target.value)}></textarea>`, { stack: true }))}
       ${group(t("Bedienung"), html`
         ${switchRow(t("Mit Enter senden"), t("Umschalt+Enter macht eine neue Zeile. Auf Touch-Geräten ist Enter immer ein Zeilenumbruch."),
           s.send_on_enter !== false, (on) => this.set("send_on_enter", on))}
@@ -261,7 +285,7 @@ export class SettingsPage extends StoreElement {
     const d = store.data; const s = this.s;
     const adminLink = d.user.is_admin ? html` ${t("Zuordnen kannst du unter")} ${link("/admin/notifications", t("Admin → Benachrichtigungen"))}.` : "";
     const device = !this.devicesLoaded ? html`<span class="hint">${t("Laden …")}</span>`
-      : this.devices.length ? html`<select @change=${(e: any) => { this.deviceSel = e.target.value; this.dirty = true; }}>
+      : this.devices.length ? html`<select @change=${(e: any) => this.set("notify_device", e.target.value)}>
           ${this.devices.length > 1 ? html`<option value="" ?selected=${!this.deviceSel}>${t("bitte wählen")}</option>` : nothing}
           ${this.devices.map((x: any) => html`<option value=${x.key} ?selected=${this.deviceSel === x.key}>${x.name}${x.available ? "" : ` (${t("nicht erreichbar")})`}</option>`)}</select>`
       : html`<span class="chip">${t("kein Gerät")}</span>`;
@@ -392,8 +416,8 @@ export class SettingsPage extends StoreElement {
     const d = store.data; const s = this.s; const tk = d.usage?.tasks;
     const own = d.key_mode === "per_user_own" ? group(t("Dein API-Schlüssel"), row(t("Schlüssel für {p}", { p: d.provider.name }),
       t("Gilt nur für dich. Limits und Verbrauch beziehen sich auf ihn."),
-      html`<input type="password" autocomplete="off" placeholder=${s.has_own_key ? t("••• gespeichert – zum Ändern neu eingeben") : t("Schlüssel eintragen")}
-        @input=${(e: any) => this.set("own_key", e.target.value)}>`)) : nothing;
+      html`<lm-secret placeholder=${s.has_own_key ? t("••• gespeichert – zum Ändern neu eingeben") : t("Schlüssel eintragen")}
+        @apply=${(e: CustomEvent) => this.set("own_key", e.detail, true)}></lm-secret>`)) : nothing;
     let task: any = nothing;
     if (tk && tk.mode === "shared") {
       task = group(t("Schlüssel für geplante Aufgaben"), pad(html`<div class="hint">${tk.has_central
@@ -411,8 +435,8 @@ export class SettingsPage extends StoreElement {
             desc: tk.has_central ? t("Vom Admin eingetragen; alle, die ihn wählen, teilen sich seine Limits.") : t("Nicht verfügbar – der Admin hat keinen zentralen Aufgaben-Schlüssel eingetragen.") },
         ], choice, (k) => this.set("task_key_choice", k))}
         ${choice === "own" ? row(t("Schlüssel für geplante Aufgaben ({p})", { p: d.provider.name }), null,
-          html`<input type="password" autocomplete="off" placeholder=${s.has_own_task_key ? t("••• gespeichert – zum Ändern neu eingeben") : t("Schlüssel eintragen")}
-            @input=${(e: any) => this.set("own_task_key", e.target.value)}>`) : nothing}`,
+          html`<lm-secret placeholder=${s.has_own_task_key ? t("••• gespeichert – zum Ändern neu eingeben") : t("Schlüssel eintragen")}
+            @apply=${(e: CustomEvent) => this.set("own_task_key", e.detail, true)}></lm-secret>`) : nothing}`,
         { desc: t("Gilt für alle Läufe geplanter Aufgaben, auch „Jetzt ausführen“. Läufe auf einem eigenen oder zentralen Aufgaben-Schlüssel zählen nicht zum persönlichen Tageskontingent.") });
     }
     return html`${own}${task}`;
@@ -462,7 +486,7 @@ export class SettingsPage extends StoreElement {
     };
     const [heading, lead, body] = meta[active];
     return settingsLayout({ title: t("Einstellungen"), items, active, pick: (id) => this.pick(id), heading, lead, body: body(),
-      dirty: this.dirty, save: () => this.save(), discard: () => this.reset() });
+    });
   }
 }
 

@@ -2493,5 +2493,19 @@
   "Chats mit internen Daten nicht mehr für externe Modelle sperren": "stop locking chats with internal data for external models",
   "zentrale Systemzugänge erlauben": "allow central system credentials",
   "dir selbst den Zugriff auf LLMitMir entziehen": "remove your own access to LLMitMir",
-  "die Werkbank entfernen": "remove the workbench"
+  "die Werkbank entfernen": "remove the workbench",
+  "Datei „{name}“ löschen?": "Delete file “{name}”?",
+  "Aufgabe anlegen": "Create task",
+  "Skill anlegen": "Create skill",
+  "Zugang anlegen": "Create credential",
+  "Das wurde gerade in einem anderen Fenster geändert – neu geladen. Deine letzte Änderung ist nicht gespeichert.": "This was just changed in another window – reloaded. Your last change was not saved.",
+  "deinen API-Schlüssel ändern": "change your API key",
+  "deinen Schlüssel für geplante Aufgaben ändern": "change your key for scheduled tasks",
+  "Chats früher löschen (kürzere Aufbewahrung)": "delete chats sooner (shorter retention)",
+  "„Nie an externe Modelle senden“ ausschalten": "turn off “Never send to external models”",
+  "eine schreibende Aktion ohne Nachfrage erlauben": "allow a write action without asking",
+  "der Aufgabe Schreibrechte geben": "give the task write permissions",
+  "die Aufgabe im Notfall extern laufen lassen": "let the task run externally in an emergency",
+  "Passwort oder Token des Zugangs ersetzen": "replace the credential's password or token",
+  "den Zugang für externe Modelle freigeben": "release the credential for external models"
 }

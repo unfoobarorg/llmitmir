@@ -165,3 +165,17 @@ test("Admin: keine Speicherleiste mehr, Geheimnisse nur mit „Übernehmen“", 
   assert.doesNotMatch(src, /type="password"[^>]*@input=\$\{\(e: any\) => change/);
   assert.match(src, /<lm-secret/);
 });
+
+test("überall Auto-Save: keine Speicherleiste mehr für Vorhandenes, „Anlegen“ bleibt für Neues", () => {
+  const src = (f: string) => readFileSync(join(process.cwd(), "frontend", "src", f), "utf8");
+  assert.doesNotMatch(src("settings.ts"), /dirty: this\.dirty/);
+  assert.doesNotMatch(src("settings.ts"), /type="password"/, "Schlüssel nur über lm-secret");
+  for (const f of ["pages.ts", "pages2.ts", "pages3.ts"]) assert.match(src(f), /new ObjectSaver\(this/, f);
+  // Speicherleisten nur noch für neue Objekte
+  assert.doesNotMatch(src("pages.ts"), /this\.dirty && p\.id/);
+  assert.match(src("pages2.ts"), /this\.dirty && !x\.id/);
+  assert.match(src("pages2.ts"), /this\.dirty && !s\.id/);
+  assert.match(src("pages2.ts"), /this\.dirty && !c\.id/);
+  // Dateien löschen fragt nach
+  for (const f of ["pages.ts", "pages2.ts"]) assert.match(src(f), /Datei „\{name\}“ löschen\?/, f);
+});

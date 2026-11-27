@@ -194,6 +194,13 @@ export class AutoSave {
     return this.chain;
   }
 
+  /** Anderes Objekt geöffnet: Rückgängig gilt nicht mehr (vorher flush() aufrufen). */
+  clear() {
+    this.stack = [];
+    this.clock.clear(this.hide); this.hide = null;
+    if (this.state.phase !== "idle") this.set({ phase: "idle", message: "" });
+  }
+
   /** Seite verlassen: Timer weg (vorher flush() aufrufen). */
   dispose() {
     for (const p of this.pending.values()) this.clock.clear(p.timer);

@@ -13,7 +13,7 @@ import { fmtPct, showAbsolute } from "./limits";
 import { extraCss, werkbankInfo } from "./settings";
 import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, toggle, switchRow, choices, more, empty, itemCard, type NavItem } from "./setui";
 import "./monitoring";
-import "./secretfield";
+import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 import { fieldLabel } from "./connectors";
@@ -92,7 +92,7 @@ export class AdminPage extends StoreElement {
     const prev = this.a[k];
     this.a = { ...this.a, [k]: v };
     const f = focusInfo(this.renderRoot as ShadowRoot);
-    if ((f.el?.getRootNode() as any)?.host?.localName === "lm-secret") o = { ...o, now: true };  // „Übernehmen“: sofort
+    if (inSecretField(f.el)) o = { ...o, now: true };  // „Übernehmen“: sofort
     this.saver.change(k, v, prev, { field: o.later ? `sort:${k}` : f.field, typing: o.later || (!o.now && f.typing), el: o.now || o.later ? null : f.el, confirmed: o.confirmed });
   }
   private async saveKey(k: string, v: any, o: SaveOpts) {
