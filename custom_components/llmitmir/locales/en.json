@@ -2470,10 +2470,6 @@
   "Nach vorn": "Move forward",
   "Nach hinten": "Move back",
   "Reihenfolge ändern": "Change order",
-  "Über LLMitMir": "About LLMitMir",
   "Version": "Version",
-  "Der Stand von LLMitMir auf diesem Home Assistant. Bei Fragen oder Fehlermeldungen bitte mit angeben.": "The version of LLMitMir on this Home Assistant. Please include it with questions or error reports.",
-  "Neue Oberfläche verfügbar": "New interface available",
-  "Diese Seite zeigt noch eine ältere Oberfläche als die Version auf dem Server.": "This page still shows an older interface than the version on the server.",
   "leitet an einen kommerziellen Anbieter weiter": "forwards to a commercial provider"
 }
