@@ -67,6 +67,7 @@ export class SearchPopup extends StoreElement {
     .row .tt .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row .meta { font-size: 12px; color: var(--lm-faint); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .hit { font-size: 12.5px; color: var(--lm-muted); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .hit .src { color: var(--lm-faint); }
     mark { background: color-mix(in srgb, var(--lm-warn) 28%, transparent); color: var(--lm-text); border-radius: 3px; padding: 0 1px; font-weight: 600; }
     .go { color: var(--lm-faint); font-size: 12px; align-self: center; visibility: hidden; }
     .row.on .go { visibility: visible; }
@@ -310,7 +311,7 @@ export class SearchPopup extends StoreElement {
         @click=${() => this.openItem(x)} @mousemove=${() => { if (this.sel !== i) this.sel = i; }}>
       <span class="ic">${icon(this.itemIcon(x), 18)}</span>
       <div class="grow"><div class="tt">${colorDot(x.color)}<span class="ellipsis">${x.title || (x.type === "chat" ? t("Neuer Chat") : "–")}</span></div>
-        ${(x.hits || []).slice(0, 2).map((h: any) => html`<div class="hit">${markParts(h.text, h.marks).map(([s, m]) => (m ? html`<mark>${s}</mark>` : s))}</div>`)}
+        ${(x.hits || []).slice(0, 2).map((h: any) => html`<div class="hit">${h.role === "tool" ? html`<span class="src">${t("Werkzeug")} · </span>` : nothing}${markParts(h.text, h.marks).map(([s, m]) => (m ? html`<mark>${s}</mark>` : s))}</div>`)}
         <div class="meta">${this.itemMeta(x)}</div></div>
       <span class="go"><kbd>↵</kbd></span></div>`;
   }

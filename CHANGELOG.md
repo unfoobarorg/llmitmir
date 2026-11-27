@@ -14,7 +14,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Suchfeld. Sortierung nach Relevanz, Neueste oder Farbe.
 - **Bessere Treffer:** alle Wörter statt eines zusammenhängenden Textes, ü = ue, Titel und Wortanfang zählen mehr, neue Chats
   bekommen einen kleinen Bonus. Für Erfahrene: `"Wortfolge"`, `rech*`, `me?er`, `-wort`, `a OR b`, `titel:wort` (Hilfe
-  hinter „?“).
+  hinter „?“). Ausschnitte aus Werkzeugergebnissen zeigen lesbaren Text statt JSON.
 - **Suchindex im Arbeitsspeicher:** Die Grenze von 400 Chats fällt weg; geänderte Chats werden beim nächsten Suchen neu
   gelesen, und die Suche leert den Zwischenspeicher offener Chats nicht mehr. Der Admin stellt unter *Weitere Dienste →
   Chatsuche* die Höchstzahl ein (Standard 5000, 0 = aus) und kann *Jetzt aufräumen*.

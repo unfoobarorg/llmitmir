@@ -136,6 +136,23 @@ def test_chat_hits_prefer_messages_with_most_terms():
     assert SE.chat_hits(chat, SE.parse("titel:strom")) == []
 
 
+def test_tool_results_read_as_text_not_json():
+    import json
+    res = json.dumps({"anfrage": "Home Assistant 2026.11", "ergebnisse": [
+        {"titel": "Release Notes", "url": "https://example.org/r", "rang": 1, "neu": True}]}, ensure_ascii=False)
+    assert SE.readable(res) == "Home Assistant 2026.11 · Release Notes · https://example.org/r · 1"
+    assert SE.readable("Kein JSON {oder doch}") == "Kein JSON {oder doch}"
+    cut = res[:60]                       # gekürzt, kein gültiges JSON mehr
+    assert "{" not in SE.readable(cut) and '"' not in SE.readable(cut) and "anfrage" not in SE.readable(cut)
+    tool = {"id": "m9", "role": "tool", "name": "web_search", "content": res, "args": {"query": "neu in HA"}}
+    chat = {"id": "c", "title": "t", "messages": [tool]}
+    hit = SE.chat_hits(chat, SE.parse("release"))[0]
+    assert hit["role"] == "tool" and "{" not in hit["text"] and hit["text"][slice(*hit["marks"][0])] == "Release"
+    # Schlüssel sind kein Inhalt mehr; Antworttexte des Modells bleiben unangetastet
+    assert SE.chat_hits(chat, SE.parse("ergebnisse")) == []
+    assert SE.message_text({"role": "assistant", "content": '{"a": 1}'}) == '{"a": 1}'
+
+
 # ---------------------------------------------------------------- Filter und Reiter
 def test_tabs_and_filters():
     chat = {"id": "a", "kind": "chat", "project_id": "p1", "model": "m1", "color": "blue", "updated": NOW}
