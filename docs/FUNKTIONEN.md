@@ -377,7 +377,7 @@
   weiter zu versuchen (`credcheck.py`). Beim Postfach nennt die Meldung die Stufe, an der es hängt (DNS, Port, TLS oder
   Anmeldung), statt nur „TimeoutError“; ist Port 993 gesperrt, versucht LLMitMir 143 mit STARTTLS – beim Prüfen wie
   beim Abrufen der Mails.
-  - **GitLab-Tokens** (Typ Bearer-Token; erkannt am Vorsatz `glpat-` oder am Haken *GitLab-Token* in der Expertenansicht):
+  - **GitLab-Tokens** (Typ Bearer-Token; erkannt am Vorsatz `glpat-`, an einem Servernamen mit „gitlab“ oder am Haken *GitLab-Token* in der Expertenansicht):
     Die Prüfung fragt `GET /api/v4/personal_access_tokens/self` (Personal-, Project- und Group-Access-Tokens, GitLab ab
     15.5; bei älteren Instanzen genügt `/api/v4/user` für die Gültigkeit) und liest **Ablaufdatum und Rechte** aus. Das
     Ablaufdatum wird als *Gültig bis* übernommen – die Liste warnt dann zwei Wochen vorher; die Meldung nennt auch die Rechte

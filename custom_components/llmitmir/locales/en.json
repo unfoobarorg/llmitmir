@@ -2471,7 +2471,7 @@
   "Nach hinten": "Move back",
   "Reihenfolge ändern": "Change order",
   "GitLab-Token": "GitLab token",
-  "Die Prüfung liest bei GitLab Gültigkeit, Ablaufdatum und Rechte des Tokens aus und übernimmt das Ablaufdatum als „Gültig bis“. Tokens mit dem Vorsatz glpat- erkennt LLMitMir auch ohne Haken; die Adresse deiner GitLab-Instanz steht im Feld URL.": "The check reads the token's validity, expiry date and permissions from GitLab and takes the expiry date over as “Valid until”. LLMitMir also recognises tokens starting with glpat- without the tick; the address of your GitLab instance goes in the URL field.",
+  "Die Prüfung liest bei GitLab Gültigkeit, Ablaufdatum und Rechte des Tokens aus und übernimmt das Ablaufdatum als „Gültig bis“. Tokens mit dem Vorsatz glpat- oder einem Servernamen mit „gitlab“ erkennt LLMitMir auch ohne Haken; die Adresse deiner GitLab-Instanz steht im Feld URL.": "The check reads the token's validity, expiry date and permissions from GitLab and takes the expiry date over as “Valid until”. LLMitMir also recognises tokens starting with glpat- or on a server name containing “gitlab” without the tick; the address of your GitLab instance goes in the URL field.",
   "HTTP {status}: GitLab leitet weiter – bitte die endgültige Adresse eintragen (z. B. https statt http)": "HTTP {status}: GitLab redirects – please enter the final address (e.g. https instead of http)",
   "HTTP 401: Der GitLab-Token wurde zurückgezogen – bitte einen neuen erzeugen": "HTTP 401: The GitLab token was revoked – please create a new one",
   "HTTP 401: Der GitLab-Token ist abgelaufen – bitte einen neuen erzeugen": "HTTP 401: The GitLab token has expired – please create a new one",

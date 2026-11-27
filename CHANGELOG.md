@@ -5,7 +5,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 ## Unveröffentlicht
 
 ### GitLab-Zugänge werden geprüft
-- **Ablaufdatum und Rechte aus GitLab:** Die Prüfung eines Bearer-Tokens, der mit `glpat-` beginnt (oder in der
+- **Ablaufdatum und Rechte aus GitLab:** Die Prüfung eines Bearer-Tokens, der mit `glpat-` beginnt, dessen Servername „gitlab“ enthält (oder der in der
   Expertenansicht als *GitLab-Token* markiert ist), fragt bei der GitLab-Instanz nach Gültigkeit, Ablaufdatum und Rechten
   (`/api/v4/personal_access_tokens/self`; ältere Instanzen: `/api/v4/user`). Das Ablaufdatum wird als *Gültig bis*
   übernommen, sodass die Liste zwei Wochen vorher warnt. Fehlt dem Token *read_api* (oder *api*), ist er abgelaufen oder

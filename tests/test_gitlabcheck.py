@@ -68,6 +68,9 @@ def test_is_gitlab_by_prefix_or_flag():
     assert C.is_gitlab(_cred())
     assert not C.is_gitlab(_cred(token="abc"))
     assert C.is_gitlab(_cred(token="abc", gitlab=True))
+    # Instanzen mit eigenem Vorsatz: der Servername verrät GitLab
+    assert C.is_gitlab(_cred(url="https://gitlab-ce.example.org", token="abc"))
+    assert C.is_gitlab(_cred(url="https://git.example.org/gitlab", token="abc")) is False  # nur der Servername zählt
     assert not C.is_gitlab({"type": "header", "fields": {"key": TOKEN}, "gitlab": True})  # nur Bearer-Tokens
     assert not C.is_gitlab({"type": "bearer", "fields": {}})
 

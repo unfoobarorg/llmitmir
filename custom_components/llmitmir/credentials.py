@@ -123,14 +123,17 @@ GITLAB_TOKEN_PREFIX = "glpat-"  # Vorgabe von GitLab für Personal-, Project- un
 def is_gitlab(cred: dict) -> bool:
     """Ist das ein GitLab-Token, dessen Ablauf und Rechte LLMitMir selbst auslesen darf?
 
-    Ja bei einem Bearer-Token, den die Person als GitLab-Token markiert hat (``gitlab``), oder dessen Token mit dem
-    Vorsatz ``glpat-`` beginnt. Die Adresse der GitLab-Instanz ist frei (``fields.url``) – fest eingetragen ist nichts.
+    Ja bei einem Bearer-Token, den die Person als GitLab-Token markiert hat (``gitlab``), dessen Token mit dem Vorsatz
+    ``glpat-`` beginnt oder dessen Servername „gitlab“ enthält (``gitlab.example.org``, ``git-gitlab.example.org``).
+    Viele Instanzen vergeben andere Vorsätze, deshalb zählt der Vorsatz allein nicht. Die Adresse der GitLab-Instanz
+    ist frei (``fields.url``) – fest eingetragen ist nichts.
     """
     if cred.get("type") != "bearer":
         return False
     if cred.get("gitlab"):
         return True
-    return str((cred.get("fields") or {}).get("token") or "").strip().startswith(GITLAB_TOKEN_PREFIX)
+    f = cred.get("fields") or {}
+    return str(f.get("token") or "").strip().startswith(GITLAB_TOKEN_PREFIX) or "gitlab" in host_of(f.get("url") or "")
 
 
 def gitlab_base(url: str) -> str:
