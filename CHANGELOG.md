@@ -18,6 +18,32 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   aufgeklappte Bereich eines Projekts gilt als Ziel, und die Liste scrollt am Rand mit. Auf dem Handy bleibt es beim langen Halten mit
   Projektauswahl, damit Scrollen und Tippen nichts verschieben.
 
+### Geplante Aufgaben nach Vorschlag des Admins
+- **Vorschlag am zentralen Skill:** *Admin → Zentrale Skills → Als geplante Aufgabe vorschlagen* legt Titel,
+  Kurzbeschreibung, vorgeschlagenen Auftrag, Einrichtungshinweise, Zeitplan und Benachrichtigung fest.
+- **Unter „Geplant → Vorschläge“** sehen alle Personen den Vorschlag (für sich ausblendbar). **Einrichten** öffnet einen
+  geführten Chat, der Schritt für Schritt durch die Einrichtung führt und die Aufgabe nach den Wünschen der Person mit
+  `task_save` anlegt – die Person bestätigt die Änderungskarte.
+- **Zentraler Skill sichtbar, aber nicht änderbar:** Wer eine solche Aufgabe hat, sieht den Skill unter *Skills →
+  Zentrale Skills* (nur lesen). Jeder Lauf lädt ihn zuerst; fehlt er, steht das im Bericht.
+- **Admin-Übersicht der zentralen Skills als Kacheln** wie bei den Konnektoren; ein Klick öffnet den Skill zum Bearbeiten.
+
+### Behoben
+- **Mail-Anhänge mit 0 Byte** (Exchange und IMAP):
+  - *Senden über Exchange (EWS):* Die MIME-Datei ging mit Pythons nackten LF-Zeilenenden an Exchange; Exchange liest
+    MIME nur mit CRLF richtig, Anhänge kamen leer an. Gesendet wird jetzt mit CRLF (auch die Kopie in „Gesendet“
+    über IMAP).
+  - *Lesen signierter Mails:* Bei S/MIME-signierten oder verschachtelten Nachrichten erschien ein namenloser Anhang
+    „anhang-1“ mit 0 Byte, die eigentlichen Dateien fehlten. Container werden jetzt aufgeklappt, die Signatur
+    (`smime.p7s`) erscheint nicht mehr als Anhang.
+  - *Angehängte Nachrichten* („als Anlage weiterleiten“, Outlook-Elemente) kamen mit 0 Byte; sie werden jetzt als
+    `.eml`-Datei gespeichert.
+- Menü am Ring neben dem Eingabefeld mit eingeschalteten genauen Zahlen: Beim Kontext lagen Hinweis und Tokenzahl
+  übereinander, und unter *Genaue Zahlen* brachen Zeitraum und Werte wild um. Jetzt stehen die Zahlen sauber unter dem
+  Balken, Anfragen und Tokens rechts untereinander, das Menü ist etwas breiter.
+- Anfragen erscheinen als ganze Zahl mit Tausenderpunkt („4.000“ statt „4,0k“), sehr große Tokenzahlen als „1,2 Mrd.“.
+- „Diese Stunde“ zeigt höchstens „Setzt in 1 Std. zurück“, auch wenn der Anbieter eine längere Rücksetzzeit meldet.
+
 ## 2.2.0 – Sprachauswahl, Limits in Prozent, neue Meldung zu Modellaufrufen
 
 LLMitMir spricht jetzt durchgängig Englisch oder Deutsch, je nach Wahl in den Einstellungen. Die Limits zeigt es wie die
