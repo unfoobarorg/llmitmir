@@ -421,8 +421,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     await st.async_save_chat(chat, keep_updated=True)  # moving/renaming does not make a chat "new"
     m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
     if "project_id" in msg:
-        # die Teilaufgaben ziehen mit ihrem Hauptchat um
-        for sub_id in SC.children(st.meta["chats"], chat["id"]):
+        # die Teilaufgaben (beide Ebenen) ziehen mit ihrem Hauptchat um
+        for sub_id in SC.descendants(st.meta["chats"], chat["id"]):
             sub = await st.async_get_chat(sub_id)
             if sub and sub.get("project_id") != chat.get("project_id"):
                 sub["project_id"] = chat.get("project_id")
