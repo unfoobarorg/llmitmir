@@ -3496,14 +3496,13 @@ void main() {
         <span class="name grow ellipsis" style="font-size:13.5px">${e?.user?.name}</span>
         ${e?.user?.is_admin?V`<button class="iconbtn ${t==="admin"?"on":""}" title=${r("Admin")} @click=${()=>T("/admin")}>${c("admin")}</button>`:l}
         <button class="iconbtn ${t==="settings"?"on":""}" title=${r("Einstellungen")} @click=${()=>T("/settings")}>${c("settings")}</button></div>
-      ${e?.version?V`<div class="ver">v${e.version}</div>`:l}
     </nav>`}lastVoice(){return(M.data?.chats||[]).find(t=>t.voice&&t.kind==="chat")?.id||""}view(){let[e,t]=this.path;switch(e){case"chat":return V`${this.maintBanner()}<lm-chat .chatId=${t} .narrow=${this.small}>${this.menuBtn()}</lm-chat>`;case"voice":return V`<lm-voice .chatId=${t==="last"?this.lastVoice():t}>${this.menuBtn()}</lm-voice>`;case"cowork":return this.wrap(V`<lm-home initialMode=${F()?"chat":"cowork"}></lm-home>`);case"chats":return this.wrap(V`<lm-chats></lm-chats>`);case"projects":return this.wrap(V`<lm-projects></lm-projects>`);case"project":return this.wrap(V`<lm-project .projectId=${t}></lm-project>`);case"dashboards":return this.wrap(V`<lm-dashboards .boardKey=${t||""}></lm-dashboards>`);case"tasks":return this.wrap(V`<lm-tasks></lm-tasks>`);case"task":return this.wrap(V`<lm-task .taskId=${t}></lm-task>`);case"plugins":return this.wrap(V`<lm-plugins .tab=${t||""}></lm-plugins>`);case"skills":case"credentials":case"connectors":return this.wrap(V`<lm-plugins .tab=${e}></lm-plugins>`);case"skill":return this.wrap(V`<lm-skill .skillId=${t} ?viaConnector=${this.path[2]==="connector"}
         .connectionId=${this.path[2]==="connector"&&this.path[3]||""}></lm-skill>`);case"credential":return this.wrap(V`<lm-credential .credId=${t} ?viaConnector=${this.path[2]==="connector"}></lm-credential>`);case"settings":return this.wrap(V`<lm-settings .tab=${t||""} .sub=${this.path[2]||""}></lm-settings>`);case"admin":return this.wrap(V`<lm-admin .tab=${t||""}></lm-admin>`);default:return this.wrap(V`<lm-home initialMode="chat"></lm-home>`)}}wrap(e){return V`${this.small||this.collapsed?V`<div class="topbar">${this.menuBtn()}</div>`:l}${this.maintBanner()}<div class="view">${e}</div>`}maintBanner(){let e=M.data?.maintenance;return e&&e.state&&e.state!=="off"?V`<div class="maint">${c("alert",16)}<span>${S(e.message)}</span></div>`:l}render(){if(!this.access)return V`<div class="deny"><lm-spark size="32"></lm-spark></div>`;if(!this.access.allowed){let e=this.access.is_admin;return V`<div class="deny"><div class="card"><lm-spark size="30" .active=${!1}></lm-spark><h2>${r("Kein Zugriff")}</h2>
         <p class="hint">${e?r("Du bist Admin, aber f\xFCr LLMitMir noch nicht freigeschaltet. Lege fest, wer es nutzen darf \u2013 auch dich selbst."):r("Bitte die Person, die Home Assistant verwaltet, dich f\xFCr LLMitMir freizuschalten.")}</p>
         ${e?V`<lm-admin embedded tab="people"></lm-admin>`:l}</div></div>`}return M.error&&!M.data?V`<div class="deny"><div class="card">${c("alert")} ${S(M.error)}</div></div>`:M.data?V`<div class="app ${this.small?"small":""}">
       ${this.sidebar()}
       ${this.small&&this.drawer?V`<div class="backdrop" @click=${()=>this.drawer=!1}></div>`:l}
-      <main>${this.view()}</main></div>
+      <main>${this.view()}${M.data.version?V`<div class="ver">v${M.data.version}</div>`:l}</main></div>
       ${this.moveSheet?this.moveSheetView():l}
       ${this.drag?V`<div class="dragghost" style="left:${this.drag.x}px;top:${this.drag.y}px">${c("chat",15)}
         <span class="ellipsis">${this.drag.title}</span></div>`:l}
@@ -3572,9 +3571,8 @@ void main() {
       place-items: center; color: var(--lm-on-accent); }
     .box.on { background: var(--lm-accent); border-color: var(--lm-accent); }
     .foot { border-top: 1px solid var(--lm-line); padding: 8px; display: flex; align-items: center; gap: 6px; }
-    .ver { padding: 0 12px 8px; font-size: 11px; line-height: 1.2; color: var(--lm-faint); font-variant-numeric: tabular-nums; user-select: text;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .col .ver { padding: 0 2px 8px; text-align: center; font-size: 10px; }
+    .ver { position: absolute; left: 12px; bottom: 6px; z-index: 1; font-size: 11px; line-height: 1.2; color: var(--lm-faint);
+      font-variant-numeric: tabular-nums; pointer-events: none; user-select: none; }
     .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--lm-text); color: var(--lm-bg); display: grid; place-items: center;
       font-weight: 600; font-size: 13px; flex: none; }
     main { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; position: relative; overflow: hidden; }

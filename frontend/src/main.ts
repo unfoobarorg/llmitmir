@@ -103,9 +103,8 @@ export class LLMitMirPanel extends LitElement {
       place-items: center; color: var(--lm-on-accent); }
     .box.on { background: var(--lm-accent); border-color: var(--lm-accent); }
     .foot { border-top: 1px solid var(--lm-line); padding: 8px; display: flex; align-items: center; gap: 6px; }
-    .ver { padding: 0 12px 8px; font-size: 11px; line-height: 1.2; color: var(--lm-faint); font-variant-numeric: tabular-nums; user-select: text;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .col .ver { padding: 0 2px 8px; text-align: center; font-size: 10px; }
+    .ver { position: absolute; left: 12px; bottom: 6px; z-index: 1; font-size: 11px; line-height: 1.2; color: var(--lm-faint);
+      font-variant-numeric: tabular-nums; pointer-events: none; user-select: none; }
     .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--lm-text); color: var(--lm-bg); display: grid; place-items: center;
       font-weight: 600; font-size: 13px; flex: none; }
     main { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; position: relative; overflow: hidden; }
@@ -563,7 +562,6 @@ export class LLMitMirPanel extends LitElement {
         <span class="name grow ellipsis" style="font-size:13.5px">${d?.user?.name}</span>
         ${d?.user?.is_admin ? html`<button class="iconbtn ${p === "admin" ? "on" : ""}" title=${t("Admin")} @click=${() => navigate("/admin")}>${icon("admin")}</button>` : nothing}
         <button class="iconbtn ${p === "settings" ? "on" : ""}" title=${t("Einstellungen")} @click=${() => navigate("/settings")}>${icon("settings")}</button></div>
-      ${d?.version ? html`<div class="ver">v${d.version}</div>` : nothing}
     </nav>`;
   }
 
@@ -619,7 +617,7 @@ export class LLMitMirPanel extends LitElement {
     return html`<div class="app ${this.small ? "small" : ""}">
       ${this.sidebar()}
       ${this.small && this.drawer ? html`<div class="backdrop" @click=${() => (this.drawer = false)}></div>` : nothing}
-      <main>${this.view()}</main></div>
+      <main>${this.view()}${store.data.version ? html`<div class="ver">v${store.data.version}</div>` : nothing}</main></div>
       ${this.moveSheet ? this.moveSheetView() : nothing}
       ${this.drag ? html`<div class="dragghost" style="left:${this.drag.x}px;top:${this.drag.y}px">${icon("chat", 15)}
         <span class="ellipsis">${this.drag.title}</span></div>` : nothing}
