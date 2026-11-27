@@ -30,6 +30,7 @@ from . import ctxlimit as CL
 from . import inbox as IB
 from . import manage as M
 from . import models as MS
+from . import modelgroups as MG
 from . import notifydevices as ND
 from . import pricing as PR
 from . import retention as RT
@@ -241,6 +242,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "inbox": IB.prune(st.meta.get("inbox"), now(), IB.minutes(st.meta["settings"])),
         "chats": sorted(st.meta["chats"].values(), key=lambda c: c.get("updated") or 0, reverse=True),
         "models": _models_for_users(m, user.id),
+        "model_groups": m.groups_view(),
         "defaults": m.defaults_view(user.id),
         "external": m.external_view(user.id),
         "tool_groups": GROUPS,
@@ -1405,6 +1407,8 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "providers": [_provider_view(m, p) for p in m.providers()],
         "provider_info": PV.INFO,
         "ext_models": [{k: v for k, v in x.items()} for x in m.ext_models()],
+        # Modellgruppen (modelgroups.py): ohne „seen“ – das pflegt nur der Server
+        "model_groups": {k: v for k, v in MG.clean(cfg.get(MG.KEY)).items() if k != "seen"},
         "list_prices": PR.KNOWN_USD,
         "model_access": cfg.get("model_access") or {},
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
@@ -1607,6 +1611,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         if "export" in a_new:
             a_old["export"] = AX.clean(a_new["export"], a_old.get("export"))
         cfg["audit"] = a_old
+    if MG.KEY in c:
+        cfg[MG.KEY] = MG.clean(c[MG.KEY], cfg.get(MG.KEY) or {})
     if "models" in c:
         mm = dict(cfg.get("models") or {})
         for k in ("enabled", "defaults", "context", "auto_enable_new"):
