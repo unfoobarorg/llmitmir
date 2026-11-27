@@ -3170,7 +3170,8 @@ def test_subchats_summary_fields_and_new_sub():
     sub = subchats.new_sub("Finde X", subchats.VON_PERSON, call_id="call1")
     assert sub["von"] == "person" and sub["melden"] is True and sub["status"] == "neu" and sub["call_id"] == "call1"
     f = subchats.summary_fields({"id": "s", "parent_id": "h", "sub": sub})
-    assert f == {"parent_id": "h", "sub_status": "neu", "sub_call": "call1", "sub_von": "person", "sub_wait": None}
+    assert f == {"parent_id": "h", "sub_status": "neu", "sub_call": "call1", "sub_von": "person", "sub_wait": None,
+                 "root_id": None, "sub_level": 1}
     assert subchats.summary_fields({"id": "h"})["sub_status"] is None
     assert subchats.message_text({"role": "assistant", "content": "Antwort"}) == "Antwort"
     assert subchats.message_text({"role": "sub_result", "summary": "S"}) == "S"
@@ -3257,7 +3258,8 @@ def test_sub_tools_registered_but_not_in_tool_menu():
 
     text = (BASE / "tools" / "sub.py").read_text()
     names = re.findall(r'register\(Tool\(\s*"(\w+)"', text)
-    assert names == ["unterchat_starten", "unterchat_nachricht", "unterchat_ergebnis", "ergebnis_melden"]
+    assert names == ["unterchat_starten", "unterchat_nachricht", "unterchat_ergebnis", "unterchat_warten",
+                     "rueckfrage_stellen", "ergebnis_melden"]
     init = (BASE / "tools" / "__init__.py").read_text()
     assert '"unterchat"' not in init and '"teilergebnis"' not in init  # keine Auswahl im Werkzeug-Menü
 

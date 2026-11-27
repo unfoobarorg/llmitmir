@@ -221,7 +221,8 @@ def summary_fields(chat: dict) -> dict:
     is_s = bool(chat.get("parent_id"))
     return {"parent_id": chat.get("parent_id"), "sub_status": sub.get("status") if is_s else None,
             "sub_call": sub.get("call_id") if is_s else None, "sub_von": sub.get("von") if is_s else None,
-            "sub_wait": sub.get("wartet_auf") if is_s else None}
+            "sub_wait": sub.get("wartet_auf") if is_s else None,
+            "root_id": chat.get("root_id") if is_s else None, "sub_level": level(chat) if is_s else 0}
 
 
 def message_text(msg: dict | None) -> str:

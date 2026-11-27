@@ -62,7 +62,7 @@ OUTCOMES = ("ok", "error", "denied")
 DECISIONS = ("auto", "standing", "once", "always", "denied", "skipped", "rule")
 
 # Werkzeuggruppen ohne Zugriff auf andere Systeme: nicht protokolliert
-SKIP_GROUPS = {"progress", "files", "teilergebnis", "unterchat", "skills"}
+SKIP_GROUPS = {"progress", "files", "teilergebnis", "unterchat", "skills", "zwischen"}
 # Ausnahme: diese Werkzeuge der übersprungenen Gruppen zählen doch (sie zeigen Zugänge)
 KEEP_TOOLS = {"credentials_list"}
 
