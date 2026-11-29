@@ -4,6 +4,16 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
+- **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
+  Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.
+- **Verschlüsselte Räume**: Sicherheitsschlüssel (oder -phrase) einmal eingeben – LLMitMir kreuzsigniert sein Gerät
+  und holt die alten Raumschlüssel aus der Sicherung. Der Schlüssel wird nicht gespeichert.
+- **Gesperrt nach jedem Neustart**: Tokens und Schlüssel liegen nur verschlüsselt auf der Platte, entsperrt wird mit
+  einem eigenen Kennwort. Räume sind opt-in.
+- Werkzeuge `matrix_rooms`, `matrix_read`, `matrix_search`, `matrix_send` (Freigabe). Lesen setzt keine Lesebestätigung.
+- Neue Abhängigkeit `matrix-nio[e2e]` 0.26 (mit `vodozemac`). Die Oberfläche (Anmelden, Entsperren, Räume) folgt.
+
 ### Globale Suche statt Seite „Chats“, Farbmarken
 - **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
   sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,
