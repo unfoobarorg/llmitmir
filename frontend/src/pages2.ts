@@ -858,15 +858,16 @@ export class CredentialPage extends StoreElement {
     const auto = new Set([...Object.values(svcFields).flat(), ...(ty.obsolete || [])]);
     // Adressen, die LLMitMir selbst setzt (GWDG), stehen im Hinweis statt als Feld im Formular
     const hidden = new Set<string>(ty.hidden || []);
-    const own = [...ty.fields, ...Object.entries(svcFields).filter(([k]) => svc.includes(k)).flatMap(([, v]) => v)]
-      .filter(k => !hidden.has(k));
-    const keys = [...own, ...Object.keys(c.fields || {}).filter(k => !own.includes(k) && !auto.has(k))];
-    // Konnektor-Zugang: die festen Felder des Admins sind nicht änderbar
+    // Konnektor-Zugang: die festen Felder des Admins sind nicht änderbar, nicht verwendete Felder erscheinen nicht
     const kn = c.connector_id ? (store.data?.connectors || []).find((k: any) => k.id === c.connector_id) : null;
+    const unused = new Set<string>(kn?.disabled || []);
+    const own = [...ty.fields, ...Object.entries(svcFields).filter(([k]) => svc.includes(k)).flatMap(([, v]) => v)]
+      .filter(k => !hidden.has(k) && !unused.has(k));
+    const keys = [...own, ...Object.keys(c.fields || {}).filter(k => !own.includes(k) && !auto.has(k) && !unused.has(k))];
     const readonly = new Set<string>([...(ty.readonly || []), ...Object.keys(kn?.fixed || {})]);
     const labels: Record<string, string> = { url: "URL", username: t("Benutzername"), password: t("Passwort"), token: "Token", share_token: t("Freigabe-Token"),
       header: t("Header-Name"), key: t("Schlüssel"), chat_ids: t("Chat-IDs"), imap_host: t("IMAP-Server"), smtp_host: t("SMTP-Server"),
-      ...Object.fromEntries(Object.entries(ty.labels || {}).map(([k, v]) => [k, tb(String(v))])) };
+      ...Object.fromEntries(Object.entries(ty.labels || {}).map(([k, v]) => [k, tb(String(v))])), ...(kn?.labels || {}) };
     const placeholders: Record<string, string> = Object.fromEntries(Object.entries(ty.placeholders || {}).map(([k, v]) => [k, tb(String(v))]));
     return html`<div class="page">
       <div class="row"><button class="iconbtn" @click=${() => navigate(back)}>${icon("left")}</button><h1 class="grow">${c.id ? c.name : t("Neuer Zugang")}</h1></div>
