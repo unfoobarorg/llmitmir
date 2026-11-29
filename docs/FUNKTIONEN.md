@@ -38,6 +38,13 @@
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.
   Die Suche über der Liste findet auf Wunsch **auch in den Nachrichten** („Auch in Nachrichten suchen“) und zeigt je
   Treffer einen Ausschnitt – so lässt sich eine Zahl oder ein Name wiederfinden, ohne sich an den Chat-Titel zu erinnern.
+- **Chat-Titel aus dem Inhalt**: Beim Absenden steht zunächst der Anfang der Nachricht in der Seitenleiste. Ist die erste
+  Antwort fertig, schreibt ein sparsames Modell (Rolle „Teilaufgabe“, ohne Denkphase, im Hintergrund) einen kurzen Titel
+  aus dem Verlauf – 2 bis 5 Wörter, das konkrete Thema wie eine Überschrift („Kündigung Fitnessstudio“ statt „Kannst du
+  mir bei einem Brief helfen“), in der Sprache des Gesprächs. Nach der vierten Nachricht wird der Titel einmal
+  nachgeschärft, weil sich das Thema oft erst dann zeigt. Selbst umbenannte Chats, geplante Aufgaben, Einrichtungs-Chats
+  und Teilaufgaben behalten ihren Titel. Ältere Chats, deren Titel noch der Anfang der ersten Nachricht ist, bekommen
+  beim nächsten Lauf einen neuen. Schlägt der Aufruf fehl, bleibt der bisherige Titel stehen.
 - **Teilaufgaben (Unterchats)**: Ein Chat oder Cowork kann Teilaufgaben haben – eigene Chats mit eigenem Verlauf, die in
   der Seitenleiste leicht eingerückt unter ihrem Hauptchat stehen, mit Symbol und Status-Punkt (läuft, wartet, fertig,
   Fehler); ein Pfeil am Hauptchat klappt sie ein und aus. Unter jeder Antwort legt *Als Teilaufgabe weiterarbeiten* eine

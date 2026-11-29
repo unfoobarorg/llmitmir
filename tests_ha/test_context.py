@@ -34,6 +34,7 @@ async def test_a_request_the_server_calls_too_long_is_shortened_and_sent_again(h
     chat = await m.create_chat(hass_admin_user.id, "chat", model=MODEL)
     st = await m.user_store(hass_admin_user.id)
     chat = await st.async_get_chat(chat["id"])
+    chat["title"] = "Langer Verlauf"  # fester Titel: kein Titelaufruf im Hintergrund (chattitle), nur der Lauf zählt
     long = "Lorem ipsum dolor sit amet. " * 50  # 1.400 Zeichen je Nachricht, zusammen weit über 8192 Tokens
     for i in range(40):
         chat["messages"].append({"id": f"u{i}", "role": "user", "content": f"Frage {i}: {long}", "created": time.time()})

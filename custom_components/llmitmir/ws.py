@@ -423,6 +423,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     for k in ("title", "pinned", "project_id", "model", "tools", "no_thinking"):
         if k in msg:
             chat[k] = msg[k][:120] if k == "title" else msg[k]
+    if "title" in msg:
+        chat["title_auto"] = False  # selbst benannt: LLMitMir schreibt den Titel nicht mehr neu (chattitle)
     if "sub_melden" in msg and chat.get("sub") is not None:
         chat["sub"]["melden"] = bool(msg["sub_melden"])  # „Ergebnisse an den Hauptchat melden“
     await st.async_save_chat(chat, keep_updated=True)  # moving/renaming does not make a chat "new"
