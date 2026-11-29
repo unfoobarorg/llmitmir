@@ -26,7 +26,7 @@ async def test_directory_sync_creates_updates_and_deactivates(hass, llmitmir, ha
     off = await _ws(admin, "admin/idm_preview")
     assert not off["success"] and "ausgeschaltet" in off["error"]["message"]
     provider = hass.auth.auth_providers[0].type
-    view = await _ok(admin, "admin/save", config={"idm": {
+    view = await _ok(admin, "admin/save", confirmed=True, config={"idm": {
         "enabled": True, "server": "ldaps://dc.example.org", "bind_dn": "CN=svc", "bind_password": "geheim",
         "base_dn": "DC=example,DC=org", "auth_provider": provider,
         "mappings": [{"group": NUTZER, "llmitmir": True}, {"group": ADMINS, "admin": True}]}})
@@ -60,7 +60,7 @@ async def test_missing_auth_provider_stops_creating(hass, llmitmir, hass_ws_clie
     from custom_components.llmitmir import idm as IDM
 
     admin = await hass_ws_client(hass)
-    await _ok(admin, "admin/save", config={"idm": {
+    await _ok(admin, "admin/save", confirmed=True, config={"idm": {
         "enabled": True, "server": "ldaps://dc.example.org", "bind_dn": "CN=svc", "bind_password": "x",
         "base_dn": "DC=example,DC=org", "auth_provider": "command_line", "mappings": [{"group": NUTZER}]}})
     with patch.object(IDM, "read_directory", return_value=[{"username": "c", "name": "C", "groups": [NUTZER], "disabled": False}]):

@@ -1784,6 +1784,7 @@ class Manager:
                 cu["requests"] += 1
                 cu["context"] = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
                 cu["context_max"] = self.context_size(chat["model"])
+                cu["context_model"] = chat["model"]  # für welches Modell context_max gilt (Anzeige nach einem Wechsel)
                 content = re.sub(r"<think>(.*?)</think>", "", acc.content, flags=re.S).strip()
                 think = acc.reasoning or "".join(re.findall(r"<think>(.*?)</think>", acc.content, flags=re.S))
                 amsg.update({"content": content, "reasoning": think.strip(), "streaming": False,

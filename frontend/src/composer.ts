@@ -318,7 +318,7 @@ export class Composer extends LitElement {
     const u = store.data?.usage || {};
     const abs = showAbsolute();
     const ls = userLimits();
-    const ctx = contextLimit(this.chatUsage, this.modelInfo.context || 0);
+    const ctx = contextLimit(this.chatUsage, this.model, this.modelInfo.context || 0);
     const calls = this.busy ? stepsLimit(this.runSteps) : null;
     const tok = (x: any) => (x?.prompt || 0) + (x?.completion || 0);
     const stat = (label: string, x: any) => html`<span class="nl">${label}</span>
@@ -441,7 +441,7 @@ export class Composer extends LitElement {
     const busy = this.busy;
     const proj = (store.data?.projects || []).find((p: any) => p.id === this.projectId);
     const qf = usedFrac(userLimits());
-    const ctx = contextLimit(this.chatUsage, this.modelInfo.context || 0);
+    const ctx = contextLimit(this.chatUsage, this.model, this.modelInfo.context || 0);
     const secs = this.rec ? Math.floor((Date.now() - this.recStart) / 1000) : 0;
     return html`${this.limitHint()}${this.busyHint()}${this.emergencyHint()}<div class="box ${this.big ? "big" : ""} ${this.drag ? "drag" : ""}"
         @dragover=${(e: DragEvent) => { e.preventDefault(); this.drag = true; }} @dragleave=${() => (this.drag = false)}

@@ -14,6 +14,7 @@ import { PALETTES, PALETTE_LABELS, hashIndex, tileColor } from "./tiles/svg";
 import { friendly } from "./tiles/ha";
 import "./tiles/tile";
 import "./share";
+import { ObjectSaver } from "./objsave";
 
 const GAP = 12;
 const LS_EDIT_HINT = "llmitmir.dash.hint";
@@ -166,6 +167,7 @@ export class Dashboards extends StoreElement {
   }
   disconnectedCallback() {
     super.disconnectedCallback();
+    this.dsave.dispose();
     window.removeEventListener("location-changed", this._loc);
     window.removeEventListener("popstate", this._loc);
     this.ro?.disconnect();
@@ -340,23 +342,39 @@ export class Dashboards extends StoreElement {
         </div></div></div></div>`;
   }
 
+  /** Auto-Save der Einstellungen eines vorhandenen Dashboards (objsave.ts); ein neues legt erst „Anlegen“ an. */
+  private dsave = new ObjectSaver(this, {
+    get: () => this.settings, put: (d) => { this.settings = d; },
+    save: async (d) => {
+      const res = await store.api.ws("dashboard/save", { dashboard: { name: d.name, icon: d.icon, palette: d.palette, description: d.description || "",
+        id: d.id, owner: d.owner, version: this.settings?.version ?? d.version } });
+      if (this.settings) this.settings = { ...this.settings, version: res.version };
+      void store.loadBoards();
+      return res;
+    },
+    reload: () => { this.settings = null; void store.loadBoards(); },
+    label: () => this.settings?.name || "Dashboard",
+    validate: (d) => (String(d.name || "").trim() ? null : t("Name fehlt")),
+  });
+  /** Einstellungen schließen: Ausstehendes vorher speichern. */
+  private closeSettings() { void this.dsave.switching().then(() => { this.settings = null; }); }
+
   private settingsView() {
     const s = this.settings;
     const isNew = !!s.new;
     const r = s.rights || { owner: true, edit: true };
-    const set = (k: string, v: any) => (this.settings = { ...this.settings, [k]: v, _dirty: true });
+    const set = (k: string, v: any) => { if (isNew) this.settings = { ...this.settings, [k]: v, _dirty: true }; else this.dsave.set(k, v); };
     const save = async () => {
       try {
         const body: any = { name: s.name, icon: s.icon, palette: s.palette, description: s.description || "" };
-        if (!isNew) Object.assign(body, { id: s.id, owner: s.owner, version: s.version });
         const res = await store.api.ws("dashboard/save", { dashboard: body });
         await store.loadBoards();
         this.settings = null;
-        if (isNew) { navigate(`/dashboards/${res.key}`); this.editing = true; }
+        navigate(`/dashboards/${res.key}`); this.editing = true;
       } catch (e: any) { store.notify(e.message); }
     };
-    return html`<div class="back" @click=${(e: Event) => e.target === e.currentTarget && (this.settings = null)}><div class="sheet small">
-      <div class="sh"><h2>${isNew ? t("Neues Dashboard") : t("Dashboard „{name}“", { name: s.name })}</h2><button class="iconbtn" @click=${() => (this.settings = null)}>${icon("close")}</button></div>
+    return html`<div class="back" @click=${(e: Event) => e.target === e.currentTarget && this.closeSettings()}><div class="sheet small">
+      <div class="sh"><h2>${isNew ? t("Neues Dashboard") : t("Dashboard „{name}“", { name: s.name })}</h2><button class="iconbtn" @click=${() => this.closeSettings()}>${icon("close")}</button></div>
       <div class="sb">
         ${r.edit ? html`
         <label class="f"><span>${t("Name")}</span><input .value=${s.name || ""} @input=${(e: any) => set("name", e.target.value)} placeholder=${t("z. B. Zuhause, Postfach, Projekt X")}></label>
@@ -365,7 +383,7 @@ export class Dashboards extends StoreElement {
           style="background:var(--lm-panel);color:var(--lm-text);display:grid;place-items:center" title=${ic} @click=${() => set("icon", ic)}>${icon(ic, 17)}</button>`)}</div></div>
         <div class="f"><span style="font-weight:550;font-size:13px">${t("Farbwelt")}</span><div class="swatches">${Object.entries(PALETTES).map(([k, cols]) => html`<button
           class="btn ${s.palette === k ? "primary" : ""}" @click=${() => set("palette", k)}><span style="display:inline-flex;gap:2px">${cols.slice(0, 4).map(c => html`<i style="width:10px;height:10px;border-radius:3px;background:${c};display:inline-block"></i>`)}</span> ${t(PALETTE_LABELS[k])}</button>`)}</div></div>
-        <div class="row" style="justify-content:flex-end"><button class="btn primary" ?disabled=${!s.name?.trim() || (!isNew && !s._dirty)} @click=${save}>${icon("check", 16)} ${isNew ? t("Anlegen") : t("Speichern")}</button></div>` : nothing}
+        ${isNew ? html`<div class="row" style="justify-content:flex-end"><button class="btn primary" ?disabled=${!s.name?.trim()} @click=${save}>${icon("check", 16)} ${t("Anlegen")}</button></div>` : nothing}` : nothing}
         ${!isNew ? html`<div class="card"><b>${t("Teilen")}</b><div style="margin-top:8px"><lm-share kind="dashboard" .item=${s} @saved=${async () => { await store.loadBoards(); }}></lm-share></div>
           <div class="hint" style="margin-top:8px">${t("Auf einem geteilten Dashboard sieht jede Person nur die Kacheln, die auch für sie freigegeben sind – die anderen erscheinen als Platzhalter.")}</div></div>` : nothing}
         ${!isNew && r.owner ? html`<div><button class="btn danger" @click=${async () => {
@@ -453,32 +471,51 @@ export class TileSheet extends StoreElement {
   }
   private get live(): any { return this.create ? null : tileByKey(this.tileKey); }
   private get r() { return this.create ? { owner: true, edit: true, reshare: true, view: true } : this.live?.rights || {}; }
-  private set(k: string, v: any) { this.d = { ...this.d, [k]: v }; this.dirty = true; }
-  private src(k: string, v: any) { this.d = { ...this.d, source: { ...this.d.source, [k]: v } }; this.dirty = true; }
+  /** Auto-Save einer vorhandenen Kachel (objsave.ts); eine neue legt erst „Anlegen“ an. Version: Feld „version“. */
+  private os = new ObjectSaver(this, {
+    get: () => this.d, put: (d) => { this.d = d; },
+    save: (d) => this.saveBody(d),
+    reload: () => { void store.loadBoards().then(() => { this.d = null; this.init(); }); },
+    label: () => this.d?.name || t("Kachel"),
+    validate: (d) => (String(d.name || "").trim() ? null : t("Name fehlt")),
+  });
+  disconnectedCallback() { super.disconnectedCallback(); this.os.dispose(); }
+  /** Neuer Stand: eine vorhandene Kachel speichert automatisch, eine neue erst mit „Anlegen“. */
+  private edit(next: any) { if (!this.create) this.os.change(next); else { this.d = next; this.dirty = true; } }
+  private set(k: string, v: any) { this.edit({ ...this.d, [k]: v }); }
+  private src(k: string, v: any) { this.edit({ ...this.d, source: { ...this.d.source, [k]: v } }); }
   private opt(k: string, v: any) {
     const o = { ...(this.d.options || {}) };
     if (v === "" || v === null || v === undefined || (typeof v === "number" && !isFinite(v))) delete o[k]; else o[k] = v;
     this.set("options", o);
   }
-  private close() { this.dispatchEvent(new CustomEvent("close")); }
+  /** Schließen: was noch getippt wird, vorher speichern. */
+  private close() { void this.os.flush().then(() => this.dispatchEvent(new CustomEvent("close"))); }
 
+  /** Kachel speichern (Anlegen und Auto-Save). Version aus dem Stand der Seite – sonst meldet der Server einen Konflikt. */
+  private async saveBody(d: any) {
+    const body: any = { name: d.name, kind: d.kind, description: d.description, icon: d.icon, color: d.color,
+      options: d.options, source: d.source };
+    if (!this.create) Object.assign(body, { id: this.live.id, owner: this.live.owner, version: this.d?.version ?? this.live.version });
+    if (d.source?.type === "model") {
+      body.schedule = d.schedule || { type: "cron", cron: schedulePresets(d.name || "x")[0][2] };
+      if (this.r.owner) Object.assign(body, { notify: d.notify || "error", project_id: d.project_id || null, model: d.model || null, heavy: !!d.heavy,
+        cred_allow: d.cred_allow || [] });
+    }
+    const res = await store.api.ws("tile/save", { tile: body, place: this.create ? this.placeOn || null : null });
+    if (!this.create) this.d = { ...this.d, version: res.version };
+    void store.loadBoards();
+    return res;
+  }
+  /** Neue Kachel anlegen. */
   private async save() {
     this.busy = true;
     try {
-      const body: any = { name: this.d.name, kind: this.d.kind, description: this.d.description, icon: this.d.icon, color: this.d.color,
-        options: this.d.options, source: this.d.source };
-      if (!this.create) Object.assign(body, { id: this.live.id, owner: this.live.owner, version: this.live.version });
-      if (this.d.source?.type === "model") {
-        body.schedule = this.d.schedule || { type: "cron", cron: schedulePresets(this.d.name || "x")[0][2] };
-        if (this.r.owner) Object.assign(body, { notify: this.d.notify || "error", project_id: this.d.project_id || null, model: this.d.model || null, heavy: !!this.d.heavy,
-          cred_allow: this.d.cred_allow || [] });
-      }
-      const res = await store.api.ws("tile/save", { tile: body, place: this.create ? this.placeOn || null : null });
+      const res = await this.saveBody(this.d);
       this.dirty = false;
       await store.loadBoards();
-      store.notify(this.create ? t("Kachel angelegt") : t("Gespeichert"));
-      if (this.create) { this.create = false; this.tileKey = res.key; this.d = null; this.init(); this.tab = "show"; }
-      else this.d = { ...this.d, version: res.version };
+      store.notify(t("Kachel angelegt"));
+      this.create = false; this.tileKey = res.key; this.d = null; this.init(); this.tab = "show";
     } catch (e: any) { store.notify(e.message); }
     finally { this.busy = false; }
   }
@@ -731,7 +768,7 @@ export class TileSheet extends StoreElement {
           try { await store.api.ws("tile/delete", { key: this.tileKey }); await store.loadBoards(); this.close(); } catch (e: any) { store.notify(e.message); } }}>${icon("trash", 15)} ${t("Überall löschen")}</button>` : nothing}
         <span class="grow"></span>
         <button class="btn" @click=${() => this.close()}>${t("Schließen")}</button>
-        ${r.edit ? html`<button class="btn primary" ?disabled=${this.busy || (!this.dirty && !this.create)} @click=${this.save}>${icon("check", 16)} ${this.create ? t("Anlegen") : t("Speichern")}</button>` : nothing}
+        ${r.edit && this.create ? html`<button class="btn primary" ?disabled=${this.busy} @click=${this.save}>${icon("check", 16)} ${t("Anlegen")}</button>` : nothing}
       </div>` : nothing}</div></div>`;
   }
 }
