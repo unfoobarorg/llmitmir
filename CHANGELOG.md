@@ -17,10 +17,104 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Die Prüfung läuft wie bei den anderen Zugängen nach dem Speichern, auf Knopfdruck und wenn ein Werkzeug abgelehnt wird.
   Die GitLab-Adresse ist frei einstellbar (auch mit Unterpfad); Weiterleitungen folgt die Prüfung nicht, jede Anfrage hat
   eine Zeitgrenze.
-- **Ergebnis als Popup:** Nach dem Speichern eines Zugangs (jeder Art) und bei „Jetzt prüfen“ öffnet sich ein Fenster mit dem
-  Ergebnis: grün und kurz, wenn alles stimmt; gelb, wenn der Zugang bald abläuft; rot mit Grund und nächstem Schritt, wenn er
-  nicht funktioniert (z. B. fehlendes Recht, abgelehnter Token, Adresse falsch). Es schließt mit „Schließen“, Escape oder
-  Klick daneben. „Alle prüfen“ bleibt bei der Liste, damit nicht mehrere Fenster aufgehen.
+- **Ergebnis als Popup:** Nach dem Anlegen eines Zugangs, nach „Übernehmen“ eines neuen Passworts oder Tokens (nach der Rückfrage)
+  und bei „Jetzt prüfen“ öffnet sich ein Fenster mit dem Ergebnis (nicht bei Name oder Notiz, nicht beim Tippen der Adresse – dann zeigt
+  die Liste den neuen Stand): grün und kurz, wenn alles stimmt; gelb, wenn der Zugang bald abläuft; rot mit Grund und nächstem Schritt, wenn er
+  nicht funktioniert (z. B. fehlendes Recht, abgelehnter Token, Adresse falsch). Es liegt über allen Popups, schließt mit „Schließen“,
+  Escape oder Klick daneben. „Alle prüfen“ bleibt bei der Liste, damit nicht mehrere Fenster aufgehen.
+
+### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
+- **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim
+  Verlassen des Feldes. Unten steht acht Sekunden lang „Gespeichert · … [Rückgängig]“, mit Zähler bei mehreren Änderungen.
+- **Schlüssel, Passwörter und Tokens** speichert erst „Übernehmen“ am Feld.
+- **Heikle Änderungen fragen nach** (Schlüssel, Basis-URL, Konnektor oder Werkbank entfernen, Schutz lockern, sich selbst aussperren).
+  Der Server nimmt sie nur mit Bestätigung an.
+- **Zwei Admins überschreiben sich nicht mehr:** Jeder Bereich hat eine Versionsnummer; bei einem Konflikt lädt die Seite neu.
+- **Zugriffsprotokoll:** Auto-Saves innerhalb einer Minute ergeben einen Eintrag mit Zähler, „Rückgängig“ einen eigenen.
+  Skills werden nach Änderungen an Richtlinien erst nach 30 Sekunden Ruhe neu geprüft.
+- **Auch für alle Personen:** persönliche Einstellungen, Projekte, Aufgaben, Skills, Zugänge, Dashboards und Kacheln speichern
+  automatisch, auch in der einfachen Ansicht. Neu angelegt wird weiter mit „Anlegen“. Rückfrage bei Löschen (neu auch für
+  einzelne Dateien), neuen Passwörtern und Schlüsseln, kürzerer Aufbewahrung und gelockertem Schutz (Schreibrechte,
+  externe Modelle). Zwei Geräte oder zwei Personen überschreiben sich nicht mehr (Versionsnummer je Objekt).
+
+### Kontextanzeige nach einem Modellwechsel
+- **Richtige Größe sofort:** Wechselt man im Chat das Modell, rechnet die Kontextanzeige im Eingabefeld gleich mit der
+  Größe des neuen Modells. Vorher stand bis zur nächsten Antwort noch die Größe des alten Modells da. Der Server merkt
+  sich dazu, für welches Modell er die Größe zuletzt gemeldet hat (`usage.context_model`).
+
+### Globale Suche statt Seite „Chats“, Farbmarken
+- **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
+  sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,
+  mit markierten Ausschnitten. Reiter *Alles*, *Chats*, *Code* (Coworks, Expertenansicht), *Geplant*, *Projekte*;
+  Pfeil links/rechts wechselt den Reiter, Escape schließt, unten steht eine Legende der Tasten. Die Seite *Chats* entfällt,
+  die alte Adresse öffnet das Popup. Gilt in beiden Ansichten (einfach: ohne *Code*, kürzere Legende und Hilfe).
+- **Filter mit „/“:** `/projekt`, `/zeit`, `/modell`, `/farbe` mit Vorschlägen beim Tippen; ein Filter steht als Chip im
+  Suchfeld. Sortierung nach Relevanz, Neueste oder Farbe.
+- **Bessere Treffer:** alle Wörter statt eines zusammenhängenden Textes, ü = ue, Titel und Wortanfang zählen mehr, neue Chats
+  bekommen einen kleinen Bonus. Für Erfahrene: `"Wortfolge"`, `rech*`, `me?er`, `-wort`, `a OR b`, `titel:wort` (Hilfe
+  hinter „?“). Ausschnitte aus Werkzeugergebnissen zeigen lesbaren Text statt JSON.
+- **Suchindex im Arbeitsspeicher:** Die Grenze von 400 Chats fällt weg; geänderte Chats werden beim nächsten Suchen neu
+  gelesen, und die Suche leert den Zwischenspeicher offener Chats nicht mehr. Der Admin stellt unter *Weitere Dienste →
+  Chatsuche* die Höchstzahl ein (Standard 5000, 0 = aus) und kann *Jetzt aufräumen*.
+- **Farbmarken:** zwölf Grundfarben für Chats (Menü → *Farbe*) und Projekte (Projektseite), als Punkt in Seitenleiste und
+  Suche. Grundlage für spätere Hintergründe.
+- Technik: neuer WebSocket-Befehl `search` (ersetzt `chat/search`), `admin/search_index_trim`; neues Bauteil `lm-popup`
+  (natives `<dialog>`, Escape, Fokus) für weitere Popups.
+
+### Seitenleiste: Chat-Menü mit Untermenü, Umbenennen, Ziehen
+- **„In Projekt verschieben“ ist ein Untermenü:** Im Menü eines Chats (die drei Punkte) steht der Eintrag in einer Zeile. Fährt man
+  mit der Maus darüber, klappt rechts die Liste der Projekte auf (bei Platzmangel links); liegt der Chat schon in einem
+  Projekt, steht dort zusätzlich *Aus Projekt entfernen*. Auf dem Handy öffnet ein Tippen das Untermenü, ein zweites schließt es.
+  Mit der Tastatur: Pfeil hoch/runter geht durch die Einträge, Pfeil rechts öffnet das Untermenü, Pfeil links und
+  Escape schließen es, Escape schließt auch das ganze Menü. Das Untermenü ist ein neues, wiederverwendbares Bauteil (`lm-submenu`).
+- **Umbenennen im Menü:** Der Eintrag *Umbenennen* schreibt den Titel direkt in der Seitenleiste um (Enter speichert, Escape verwirft).
+- **Menüs werden nicht mehr abgeschnitten:** Menüs (Chat-Menü in der Seitenleiste, Menüs am Eingabefeld) klappen nach oben
+  auf, wenn unten kein Platz ist, und umgekehrt; scrollt man die Liste, geht das Menü zu.
+- **Ziehen auf ein Projekt funktioniert wieder:** Das Ziehen eines Chats auf ein Projekt in der Seitenleiste fand wegen der
+  Shadow-DOM-Kapselung des Panels nie ein Ziel. Jetzt leuchten Projekte beim Ziehen als mögliche Ziele auf, auch der
+  aufgeklappte Bereich eines Projekts gilt als Ziel, und die Liste scrollt am Rand mit. Auf dem Handy bleibt es beim langen Halten mit
+  Projektauswahl, damit Scrollen und Tippen nichts verschieben.
+
+### Schalter, Herkunft der Modelle, Versionsanzeige
+- **Schalter statt Häkchen:** Alle Ein/Aus-Einstellungen im Admin-Portal (Freigaben je Person und Modell, Dienste eines Konnektors,
+  Werkzeug-Freigaben) und in den Einstellungen der Personen (Projekte, Aufgaben, Skills, Sprache, Protokoll) sind jetzt Schalter. Eine
+  gemeinsame Komponente (`frontend/src/switch.ts`) sorgt für gleiches Aussehen in Hell und Dunkel und für Bedienung per Tastatur und
+  Bildschirmleser. Häkchen bleiben bei Mehrfachauswahlen und Bestätigungen.
+- **Herkunft der Modelle:** *Admin → Modelle* zeigt bei jedem Modell, von welchem Anbieter es kommt.
+- **Version immer sichtbar:** Die Versionsnummer steht in jeder Ansicht unten links im Hauptfenster, dezent grau.
+
+### Chat hängt nicht mehr nach einem Fehler des Anbieters
+- **Fehlermeldung kommt an:** Lehnte der Anbieter eine Anfrage ab, stand die Meldung nur im gespeicherten Verlauf. Die
+  offene Ansicht zeigte kurz „Denkt nach …“ und dann nichts, als nähme der Chat keine Nachricht mehr an. Jetzt erscheint
+  die Meldung sofort, und der Lauf wird auch dann freigegeben, wenn beim Abschluss etwas schiefgeht.
+- **Abgelehnte Parameter:** GPT-Modelle mit Denkphase lehnen `temperature` ab (HTTP 400). LLMitMir erkennt solche
+  Parameter in der Fehlermeldung, fragt ohne sie neu und merkt sich das je Modell 30 Tage (`params.py`).
+- **Ablehnung im Stream:** Meldet der Server einen Fehler wie 400 oder 422 mitten im Stream, wiederholt LLMitMir die
+  Anfrage nicht mehr bis zum Ende der Wartezeit (bisher bis zu 4 Minuten im Chat, 6 Stunden in Aufgaben).
+- **Nur Gedanken, keine Antwort:** Lieferte ein Modell nur seine Denkphase (oder war sein Token-Limit dabei schon
+  voll), endete der Lauf still, und im Chat stand nur „Gedanken“. Jetzt steht eine Meldung mit „Erneut versuchen“ da.
+- **Stillstand mitten in der Antwort:** Sendet ein Modell nach den ersten Tokens 5 Minuten lang nichts mehr, endet der
+  Lauf mit einer Meldung (bisher erst nach 15 Minuten oder gar nicht). Reißt die Verbindung mitten in der Antwort ab,
+  fragt LLMitMir nicht mehr still von vorn – vorher standen Text und Gedanken dann doppelt da.
+
+### Zwischenprompts und Teilaufgaben auf zwei Ebenen (Expertenansicht)
+- **Zwischenprompts:** Eine Nachricht, die während einer Antwort kommt, sieht das Modell schon an der nächsten
+  Schrittgrenze und ordnet sie ein: eingebaut, Aufgabe geändert oder kommt danach dran. Eine graue Zeile mit Icon zeigt
+  die Entscheidung. Ohne Einordnung gilt „danach“, am Ende der Aufgabe kommt sie dran.
+- **Hauptchat sofort frei:** Teilaufgaben laufen im Hintergrund, ihr Ergebnis kommt als Meldung in dieselbe
+  Warteschlange und startet den Chat von selbst. `unterchat_warten`, wenn das Modell die Ergebnisse gleich braucht.
+- **Zweite Ebene:** Eine Teilaufgabe darf selbst noch einmal aufteilen (höchstens 3 je Antwort). Meldungen und
+  Rückfragen (`rueckfrage_stellen`) gehen nur an den direkten Elternchat; Freigaben erscheinen in allen Chats darüber.
+- **Stopp und Alle anhalten:** Stopp hält nur den eigenen Lauf an, *Alle anhalten* im Hauptchat den ganzen Baum.
+- **Admin → Modelle → Teilaufgaben:** Grenzen als Standard und je Person, Regler *Wie gern aufteilen?* und eine Stufe
+  mehr bei kleinem Kontextfenster (abschaltbar).
+- **Weiterschreiben und Freigaben:** Eine neue Nachricht beantwortet nur die offenen Karten des eigenen Chats, nicht
+  die von laufenden Teilaufgaben.
+- Die einfache Ansicht bleibt vorerst, wie sie war.
+
+### Freigaben
+- **Weiterschreiben beantwortet offene Karten:** Schreibt die Person eine neue Nachricht, während Freigaben oder
+  Rückfragen offen sind, gelten sie als „Ohne sie weitermachen“. Danach kommt die neue Nachricht wie gewohnt dran.
 
 ### Sprache beim Sprechen
 - **Eigene Einstellung, unabhängig von der Oberfläche:** *Einstellungen → Allgemein → Sprache → Sprache beim

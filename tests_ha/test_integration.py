@@ -133,7 +133,7 @@ async def test_chats_and_credentials_are_private(hass, llmitmir, hass_ws_client,
 
 async def test_secrets_never_reach_the_panel(hass, llmitmir, hass_ws_client):
     admin = await hass_ws_client(hass)
-    view = await _ok(admin, "admin/save", config={"shared_key": KEY, "werkbank": {"url": "http://wb.example:8787",
+    view = await _ok(admin, "admin/save", confirmed=True, config={"shared_key": KEY, "werkbank": {"url": "http://wb.example:8787",
                                                                                    "token": KEY + "wb"}})
     assert view["shared_key"] == MASK and view["werkbank"]["token"] == MASK
     assert KEY not in json.dumps(view)
@@ -150,7 +150,7 @@ async def test_secrets_never_reach_the_panel(hass, llmitmir, hass_ws_client):
 
 async def test_own_key_is_never_sent_back(hass, llmitmir, hass_ws_client):
     admin = await hass_ws_client(hass)
-    await _ok(admin, "settings/save", settings={"own_key": KEY})
+    await _ok(admin, "settings/save", settings={"own_key": KEY}, confirmed=True)
     boot = await _ok(admin, "bootstrap")
     assert boot["settings"]["has_own_key"] is True and KEY not in json.dumps(boot)
 
@@ -428,3 +428,41 @@ async def test_allowed_servers_are_managed_from_the_settings(
     gwdg = await _ok(admin, "credential/save", credential={"name": "Uni", "type": "gwdg", "services": ["calendar"],
                                                            "fields": {"username": "erika@gwdg.de", "password": "pw"}})
     assert not (await _ws(admin, "credential/hosts", credential_id=gwdg["id"], hosts=["evil.example"]))["success"]
+
+
+async def test_global_search_finds_content_ranks_titles_and_keeps_people_apart(
+        hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user, hass_read_only_access_token):
+    """Paket S: Die globale Suche findet Inhalte, Titel zählen mehr, fremde Chats bleiben unsichtbar."""
+    admin = await hass_ws_client(hass)
+    await _allow(admin, hass_admin_user.id, hass_read_only_user.id)
+    m = llmitmir["manager"]
+    st = await m.user_store(hass_admin_user.id)
+    inhalt = await _ok(admin, "chat/create", kind="chat")
+    titel = await _ok(admin, "chat/create", kind="chat")
+    for cid, title, text in ((inhalt["id"], "Allerlei", "Die Rechnung über 412,80 € kam von Frau Müller"),
+                             (titel["id"], "Rechnung Strom", "nichts weiter")):
+        chat = await st.async_get_chat(cid)
+        chat["title"] = title
+        chat["messages"] = [{"id": "m1", "role": "user", "content": text, "created": 1}]
+        await st.async_save_chat(chat)
+    await _ok(admin, "chat/update", chat_id=titel["id"], color="blue")
+    res = await _ok(admin, "search", text="rechnung")
+    assert [x["id"] for x in res["items"] if x["type"] == "chat"][:2] == [titel["id"], inhalt["id"]]
+    res = await _ok(admin, "search", text="mueller 412")
+    hit = res["items"][0]
+    assert hit["id"] == inhalt["id"] and "Müller" in hit["hits"][0]["text"] and hit["hits"][0]["marks"]
+    assert res["indexed"] is True and m.chat_index.stats()["chats"] >= 2
+    # nur Filter, kein Suchtext: alles mit dieser Farbe
+    res = await _ok(admin, "search", text="", filters={"color": "blue"})
+    assert [x["id"] for x in res["items"]] == [titel["id"]]
+    # die andere Person sieht nichts davon
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await _ok(other, "search", text="rechnung"))["items"] == []
+    # Admin: Höchstzahl 0 schaltet den Index ab, „Jetzt aufräumen“ leert ihn, gesucht wird trotzdem
+    view = await _ok(admin, "admin/save", config={"search_index": {"limit": 0}})
+    assert view["search_index"]["limit"] == 0
+    assert (await _ok(admin, "admin/search_index_trim"))["chats"] == 0
+    res = await _ok(admin, "search", text="412,80")
+    assert res["indexed"] is False and res["items"][0]["id"] == inhalt["id"]
+    msg = await _ws(other, "admin/search_index_trim")
+    assert not msg["success"] and msg["error"]["code"] == "unauthorized"

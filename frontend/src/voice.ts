@@ -22,7 +22,8 @@
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, menuItemStyles, safeElement } from "./ui";
-import { store, navigate, isSimple, SttLimit } from "./api";
+import { switchCss, switchEl } from "./switch";
+import { store, navigate, isSimple, permHere, SttLimit } from "./api";
 import { STT_RATE, peekGap, speechLocale, standbyGap } from "./sttplan";
 import { t, tb, dateLocale } from "./i18n";
 import { defaultLabel, modelName } from "./modelpick";
@@ -112,7 +113,7 @@ export class Voice extends StoreElement {
   private resume = "";                         // letzte Antwort eines übernommenen Chats, einmal vorlesen
   private _sync = () => this.sync();
 
-  static styles = [base, menuItemStyles, css`
+  static styles = [base, menuItemStyles, switchCss, css`
     :host { display: block; height: 100%; }
     .stage { height: 100%; display: flex; flex-direction: column; position: relative; overflow: hidden; color: #fff;
       background: radial-gradient(120% 90% at 50% 38%, #3f8a69 0%, #2d6a4f 55%, #245842 100%); }
@@ -158,7 +159,6 @@ export class Voice extends StoreElement {
     .sheetcard .iconbtn { color: var(--lm-muted); }
     .sheetcard .iconbtn:hover { background: var(--lm-hover); color: var(--lm-text); }
     .chk { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; cursor: pointer; }
-    .chk input { width: auto; margin-top: 3px; }
     @media (min-width: 871px) { .sheet { align-items: center; } .sheetcard { border-radius: 18px; } }
     @media (max-height: 520px) { .say { min-height: 64px; } .ctl { padding: 8px 16px 12px; } .rb.main { width: 60px; height: 60px; } }
   `];
@@ -591,7 +591,7 @@ export class Voice extends StoreElement {
   }
 
   // auch Freigaben aus Teilaufgaben: im Gespräch mit dem Hauptchat beantworten
-  private perm() { return this.chatId ? store.permissions.find(p => p.chat_id === this.chatId || p.root_chat_id === this.chatId) : undefined; }
+  private perm() { return this.chatId ? store.permissions.find(p => permHere(p, this.chatId!)) : undefined; }
 
   /** Was die Gestenregie wissen muss. */
   private scene() {
@@ -815,11 +815,11 @@ export class Voice extends StoreElement {
         <label class="f"><span>${t("Rufname")}</span>
           <input .value=${this.name} maxlength="24" placeholder=${DEFAULT_NAME} @change=${(e: any) => { const n = extractName(e.target.value) || DEFAULT_NAME; e.target.value = n; this.setName(n, false); }}>
           <span class="hint" style="font-weight:400">${t("Auf diesen Namen hört der Roboter. Nach einer Gesprächspause reagiert er nur noch, wenn du ihn so ansprichst – so kann das Gespräch lange nebenher laufen, etwa im Auto. „Stopp“ unterbricht ihn jederzeit.")}</span></label>
-        <label class="chk"><input type="checkbox" .checked=${this.cfg.bargeIn} @change=${(e: any) => this.save({ bargeIn: e.target.checked })}>
+        <label class="chk">${switchEl(!!this.cfg.bargeIn, (on) => this.save({ bargeIn: on }))}
           <span>${t("Jedes Dazwischenreden unterbricht die Antwort")}<div class="hint">${t("Sonst unterbrechen nur „Stopp“ und der Rufname. Am besten mit Kopfhörern – sonst hört LLMitMir sich womöglich selbst.")}</div></span></label>
-        <label class="chk"><input type="checkbox" .checked=${this.cfg.bridge} @change=${(e: any) => this.save({ bridge: e.target.checked })}>
+        <label class="chk">${switchEl(!!this.cfg.bridge, (on) => this.save({ bridge: on }))}
           <span>${t("Wartezeiten mit einem kurzen Satz überbrücken")}<div class="hint">${t("Zum Beispiel „Ich schaue kurz nach.“ – statt still zu warten.")}</div></span></label>
-        <label class="chk"><input type="checkbox" .checked=${this.cfg.captions} @change=${(e: any) => this.save({ captions: e.target.checked })}>
+        <label class="chk">${switchEl(!!this.cfg.captions, (on) => this.save({ captions: on }))}
           <span>${t("Gesprochenes als Text mitlesen")}</span></label>
         ${isSimple() ? nothing : html`<label class="f"><span>${t("Modell")}</span>
           <select @change=${(e: any) => this.pickModel(e.target.value)}>

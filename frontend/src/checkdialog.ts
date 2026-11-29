@@ -23,11 +23,13 @@ export function showCheckResult(credId: string, name: string, prevAt?: number | 
 export class CheckResult extends StoreElement {
   @property() credId = ""; @property() credName = ""; @property({ type: Boolean, reflect: true }) dark = false;
   prevAt: number | null = null; result: any = null; private level: Level = "wait";
+  // Natives <dialog> im Top-Layer: liegt auch über Popups (Einstellungen, Admin), nicht nur über der Seite
   static styles = [tokens, base, css`
-    .back { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: grid; place-items: center; z-index: 9999; animation: fadeIn .15s; padding: 16px;
-      padding-top: calc(16px + var(--safe-area-inset-top, 0px)); padding-bottom: calc(16px + var(--safe-area-inset-bottom, 0px)); }
-    .box { background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(440px, 100%); box-shadow: 0 20px 60px rgba(0,0,0,.3);
-      border-top: 5px solid var(--lm-line); }
+    dialog.mbox { padding: 0; border: 0; background: transparent; color: var(--lm-text); overflow: visible; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); }
+    dialog.mbox[open] { animation: fadeIn .15s; }
+    dialog.mbox::backdrop { background: rgba(0,0,0,.35); }
+    .box { box-sizing: border-box; background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(440px, calc(100vw - 32px));
+      box-shadow: 0 20px 60px rgba(0,0,0,.3); border-top: 5px solid var(--lm-line); }
     .box.ok { border-top-color: var(--lm-ok); } .box.warn { border-top-color: var(--lm-warn); } .box.err { border-top-color: var(--lm-err); }
     .head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
     .head h2 { margin: 0; font-size: 18px; }
@@ -38,11 +40,18 @@ export class CheckResult extends StoreElement {
     .err .reason { color: var(--lm-err); font-weight: 600; }  /* rot ist die Fehlermeldung, nicht der nächste Schritt */
     .warn .next { background: rgba(197,138,22,.12); }
   `];
-  private onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); this.close(); } };
-  connectedCallback() { super.connectedCallback(); window.addEventListener("keydown", this.onKey, true); }
-  disconnectedCallback() { super.disconnectedCallback(); window.removeEventListener("keydown", this.onKey, true); }
-  firstUpdated() { (this.renderRoot.querySelector("button.primary") as HTMLElement | null)?.focus(); }
-  private close() { this.dispatchEvent(new CustomEvent("done", { detail: this.level })); }
+  private finished = false;
+  firstUpdated() {
+    const d = this.renderRoot.querySelector("dialog");
+    if (d && !d.open) { try { d.showModal(); } catch { d.setAttribute("open", ""); } }  // ohne Unterstützung wenigstens sichtbar
+    (this.renderRoot.querySelector("button.primary") as HTMLElement | null)?.focus();
+  }
+  private close() {
+    if (this.finished) return;
+    this.finished = true;
+    this.renderRoot.querySelector("dialog")?.close();
+    this.dispatchEvent(new CustomEvent("done", { detail: this.level }));
+  }
   willUpdate() { if (store.data?.__dark !== undefined) this.dark = !!store.data.__dark; }  // Hell/Dunkel folgt Home Assistant, auch nach einem Neuladen
   render() {
     const c = (store.data?.credentials || []).find((x: any) => x.id === this.credId);
@@ -50,13 +59,14 @@ export class CheckResult extends StoreElement {
     const o = outcome(fresh, c?.expiry);
     this.level = o.level;
     const name = c?.name || this.credName;
-    return html`<div class="back" @click=${(e: Event) => e.target === e.currentTarget && this.close()}>
-      <div class="box ${o.level}" role="dialog" aria-modal="true" aria-label=${o.title}>
+    return html`<dialog class="mbox" aria-label=${o.title} @cancel=${(e: Event) => { e.preventDefault(); this.close(); }} @close=${() => this.close()}
+      @click=${(e: Event) => e.target === e.currentTarget && this.close()}>
+      <div class="box ${o.level}">
         <div class="head"><span class="i">${o.level === "wait" ? html`<lm-spark size="22"></lm-spark>` : icon(o.level === "ok" ? "check" : "alert", 24)}</span><h2>${o.title}</h2></div>
         <p class="name">${name}</p>
         <p class="reason">${o.reason}</p>
         ${o.next ? html`<p class="next">${o.next}</p>` : nothing}
         <div class="row" style="justify-content:flex-end"><button class="btn primary" @click=${() => this.close()}>${t("Schließen")}</button></div>
-      </div></div>`;
+      </div></dialog>`;
   }
 }

@@ -83,6 +83,7 @@ MAX_STEPS_TASK_HEAVY = 150  # geplante Aufgabe, die als besonders aufwaendig mar
 MAX_STEPS_SUB = 40          # Teilaufgabe (Unterchat): ein klar umrissener Auftrag
 SUB_PARALLEL = 3            # so viele Teilaufgaben laufen je Person gleichzeitig (SAIA antwortet sonst schnell mit 429)
 SUB_PER_RUN = 8             # so viele Teilaufgaben darf ein Lauf des Hauptchats starten
+SUB_PER_RUN_SUB = 3         # so viele darf ein Lauf einer Teilaufgabe der ersten Ebene starten (zweite Ebene)
 MAX_STEPS_MORE = 15         # steps added each time the person (expert view) allows a little more
 MAX_STEPS_MORE_LOTS = 100   # … or a lot more, when the person does not want to be asked again soon
 MORE_STEPS = {"once": MAX_STEPS_MORE, "lots": MAX_STEPS_MORE_LOTS}  # answer to "more steps?" -> steps added (deny: none)
@@ -99,7 +100,8 @@ MODEL_POLL_SECONDS = 180       # reload /models (status, demand, new releases); 
 SLOW_AFTER_INTERACTIVE = 20    # no output yet after this long in a chat/cowork: recommend a less loaded model
 SLOW_AFTER_VOICE = 7           # Gespräch: nach so vielen Sekunden ohne Ausgabe übernimmt das nächste schnelle Modell
 SLOW_AFTER_TASK = 180          # … in a scheduled task with an automatic model: switch to the alternative by itself
-SLOW_MEMORY = 600              # a model that hung counts as overloaded for this long (unless it answers quickly again)
+STALL_AFTER = 300              # schon begonnene Antwort: so lange ohne neues Token gilt sie als abgebrochen (Fehler im Chat)
+SLOW_MEMORY = 600             # a model that hung counts as overloaded for this long (unless it answers quickly again)
 FAST_FIRST_TOKEN = 10          # first output within this many seconds clears that mark
 NEW_MODEL_DAYS = 14            # models first seen within this many days are marked "neu"
 

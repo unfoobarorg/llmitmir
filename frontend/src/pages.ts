@@ -2,6 +2,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, fmtTime, daysText, confirmDialog, safeElement } from "./ui";
+import { switchCss, switchEl } from "./switch";
 import { store, navigate, isSimple } from "./api";
 import { t, tb } from "./i18n";
 import { defaultLabel } from "./modelpick";
@@ -9,6 +10,8 @@ import { draftNew, draftProject, type SendDetail } from "./composer";
 import { explainer, explainerCss, more } from "./simple";
 import "./inbox";
 import { openFileViewer } from "./viewer";
+import { ObjectSaver } from "./objsave";
+import { COLORS, colorDot, colorLabel } from "./colors";
 
 export async function startChat(d: SendDetail) {
   const kind = d.mode === "cowork" ? "cowork" : "chat";
@@ -106,69 +109,7 @@ export class Home extends StoreElement {
   }
 }
 
-// ---------------------------------------------------------------- all chats
-@safeElement("lm-chats")
-export class Chats extends StoreElement {
-  @state() private q = "";
-  @state() private filter = "all";
-  @state() private deep = false;              // auch in Nachrichten suchen
-  @state() private found: any[] = [];         // Treffer aus chat/search
-  @state() private searching = false;
-  private timer: any = null;
-  static styles = [base, css`:host { display: block; height: 100%; overflow-y: auto; }
-    .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 16px; }
-    .tabs button { border: 1px solid var(--lm-line); background: none; border-radius: 999px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
-    .tabs button.on { background: var(--lm-text); color: var(--lm-bg); border-color: var(--lm-text); }
-    .deep { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--lm-muted); margin: -6px 0 10px; }
-    .hit { font-size: 12.5px; color: var(--lm-muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .hit b { color: var(--lm-text); font-weight: 600; }`];
-
-  /** Sucht im Inhalt (entprellt), sobald „auch in Nachrichten“ an ist. */
-  private queueSearch() {
-    clearTimeout(this.timer);
-    const q = this.q.trim();
-    if (!this.deep || q.length < 2) { this.found = []; this.searching = false; return; }
-    this.searching = true;
-    this.timer = setTimeout(async () => {
-      try {
-        const r = await store.api.ws("chat/search", { text: q, limit: 20 });
-        if (this.q.trim() === q) this.found = r.chats || [];
-      } catch { this.found = []; } finally { this.searching = false; }
-    }, 300);
-  }
-
-  render() {
-    const chats = (store.data?.chats || []).filter((c: any) => !c.parent_id &&
-      (this.filter === "all" ? !c.tile_id : this.filter === "tile_run" ? !!c.tile_id : c.kind === this.filter && !c.tile_id) && (!this.q || (c.title || "").toLowerCase().includes(this.q.toLowerCase())));
-    const proj = (id: string) => (store.data?.projects || []).find((p: any) => p.id === id)?.name;
-    // Treffer im Inhalt, die nicht schon über den Titel in der Liste stehen
-    const extra = this.deep ? this.found.filter((f: any) => !chats.some((c: any) => c.id === f.chat_id)) : [];
-    return html`<div class="page"><h1>${t("Chats")}</h1>
-      <input placeholder=${t("Suchen …")} .value=${this.q}
-        @input=${(e: any) => { this.q = e.target.value; this.queueSearch(); }}>
-      <label class="deep"><input type="checkbox" style="width:auto" .checked=${this.deep}
-        @change=${(e: any) => { this.deep = e.target.checked; this.queueSearch(); }}>
-        ${t("Auch in Nachrichten suchen")}${this.searching ? html` <lm-spark size="14"></lm-spark>` : nothing}</label>
-      <div class="tabs">${(isSimple() ? [["all", t("Alle")], ["task_run", t("Ergebnisse geplanter Aufgaben")]]
-        : [["all", t("Alle")], ["chat", t("Chats")], ["cowork", t("Coworks")], ["task_run", t("Aufgabenläufe")],
-          ...((store.data?.chats || []).some((c: any) => c.tile_id) ? [["tile_run", t("Kachel-Läufe")]] : [])]).map(([k, l]) =>
-        html`<button class=${this.filter === k ? "on" : ""} @click=${() => (this.filter = k)}>${l}</button>`)}</div>
-      <div class="list">${chats.length ? chats.map((c: any) => html`<div class="item" @click=${() => navigate(`/chat/${c.id}`)}>
-        ${icon(c.kind === "chat" ? "chat" : c.kind === "cowork" ? "cowork" : "task")}
-        <div class="grow"><div class="ellipsis">${c.title || t("Neuer Chat")}</div>
-          <div class="hint">${fmtTime(c.updated)} · ${t(c.messages === 1 ? "{n} Nachricht" : "{n} Nachrichten", { n: c.messages })}${c.project_id ? ` · ${proj(c.project_id) || ""}` : ""}</div></div>
-        ${c.status === "running" ? html`<lm-spark size="18"></lm-spark>` : c.status === "error" ? html`<span class="chip err">${t("Fehler")}</span>` : nothing}
-        ${c.pinned ? icon("pin", 16) : nothing}</div>`) : html`<div class="hint">${t("Keine Chats")}</div>`}</div>
-      ${this.deep && this.q.trim().length >= 2 ? html`<h2 style="margin-top:22px">${t("In Nachrichten")}</h2>
-        <div class="list">${extra.length ? extra.map((f: any) => html`<div class="item" @click=${() => navigate(`/chat/${f.chat_id}`)}>
-          ${icon(f.kind === "chat" ? "chat" : f.kind === "cowork" ? "cowork" : "task")}
-          <div class="grow" style="min-width:0"><div class="ellipsis">${f.title || t("Neuer Chat")}</div>
-            ${(f.hits || []).slice(0, 2).map((h: any) => html`<div class="hit">${h.snippet}</div>`)}
-            <div class="hint">${fmtTime(f.updated)} · ${t("{n} Treffer", { n: (f.hits || []).length })}</div></div></div>`)
-          : html`<div class="hint">${this.searching ? t("Wird gesucht …") : t("Keine Treffer in Nachrichten")}</div>`}</div>` : nothing}
-      </div>`;
-  }
-}
+// Die frühere Seite „Chats“ (Liste und Suche) ist jetzt die globale Suche: search.ts
 
 // ---------------------------------------------------------------- projects
 @safeElement("lm-projects")
@@ -186,7 +127,7 @@ export class Projects extends StoreElement {
       ${isSimple() ? explainer("projects", !ps.length)
         : html`<p class="hint">${t("Projekte bündeln Anweisungen, Dateien, Zugänge und Skills. Chats und Coworks darin starten mit diesem Kontext.")}</p>`}
       <div class="grid">${ps.map((p: any) => html`<div class="item pc" @click=${() => navigate(`/project/${p.id}`)}>
-        <div class="row">${icon("project")}<b class="grow ellipsis">${p.name}</b></div>
+        <div class="row">${icon("project")}<b class="grow ellipsis">${p.name}</b>${colorDot(p.color, 10)}</div>
         <div class="hint" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${p.description || (p.instructions || "").slice(0, 160) || t("Noch keine Anweisungen.")}</div>
         <div class="row" style="margin-top:auto"><span class="chip">${t("{n} Chats", { n: count(p.id) })}</span>
           ${p.auto ? html`<span class="chip" title=${t("Von LLMitMir angelegt – neue Gespräche landen hier von selbst")}>${icon("sparkle", 13)} ${t("automatisch")}</span>` : nothing}
@@ -202,7 +143,7 @@ export class ProjectPage extends StoreElement {
   @state() private draft: any = null;
   @state() private files: any[] = [];
   @state() private dirty = false;
-  static styles = [base, explainerCss, css`:host { display: block; height: 100%; overflow-y: auto; }
+  static styles = [base, explainerCss, switchCss, css`:host { display: block; height: 100%; overflow-y: auto; }
     .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
     .side { display: grid; gap: 14px; }
     .side .card h3 { margin: 0 0 10px; font-size: 13.5px; display: flex; gap: 6px; align-items: center; }
@@ -215,10 +156,22 @@ export class ProjectPage extends StoreElement {
     .chips { display: flex; flex-wrap: wrap; gap: 6px; }
     .chips button { border: 1px solid var(--lm-line); background: var(--lm-panel); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
     .chips button.on { background: var(--lm-accent-soft); border-color: transparent; color: var(--lm-accent); }
+    .sw { display: flex; flex-wrap: wrap; gap: 6px; }
+    .sw button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
+    .sw button.on { border-color: var(--lm-text); box-shadow: inset 0 0 0 2px var(--lm-panel); }
     .savebar { position: sticky; bottom: 12px; display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
     @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } }`];
+  /** Auto-Save für ein vorhandenes Projekt (objsave.ts); ein neues legt erst „Projekt anlegen“ an. */
+  private os = new ObjectSaver(this, {
+    get: () => this.draft, put: (d) => { this.draft = d; },
+    save: (d, o) => store.api.ws("project/save", { project: d, ...o }),
+    reload: () => { void store.load().then(() => this.reload()); },
+    label: () => this.draft?.name || t("Projekt"),
+    validate: (d) => (String(d.name || "").trim() ? null : t("Bitte gib dem Projekt einen Namen.")),
+  });
+  disconnectedCallback() { super.disconnectedCallback(); this.os.dispose(); }
   updated(ch: Map<string, any>) {
-    if (ch.has("projectId")) this.reload();
+    if (ch.has("projectId")) void this.os.switching().then(() => this.reload());
   }
   private async reload() {
     if (this.projectId === "new") {
@@ -231,7 +184,10 @@ export class ProjectPage extends StoreElement {
     this.draft = p ? JSON.parse(JSON.stringify(p)) : null; this.dirty = false;
     if (p) this.files = await store.api.ws("files", { scope: "project", owner: p.id });
   }
-  private set(k: string, v: any) { this.draft = { ...this.draft, [k]: v }; this.dirty = true; }
+  private set(k: string, v: any) {
+    if (this.draft?.id) { this.os.set(k, v); return; }
+    this.draft = { ...this.draft, [k]: v }; this.dirty = true;
+  }
   private toggle(k: string, id: string) {
     const s = new Set(this.draft[k] || []); s.has(id) ? s.delete(id) : s.add(id); this.set(k, [...s]);
   }
@@ -285,16 +241,21 @@ export class ProjectPage extends StoreElement {
           .value=${p.instructions || ""} @input=${(e: any) => this.set("instructions", e.target.value)}></textarea>
       </div>
       <div class="side">
+        <div class="card"><h3>${icon("mdi:palette-outline", 18)} ${t("Farbe")}</h3>
+          <div class="sw">${COLORS.map(k => html`<button class=${p.color === k ? "on" : ""} style="background:var(--lm-c-${k})"
+            title=${colorLabel(k)} aria-label=${colorLabel(k)} aria-pressed=${p.color === k}
+            @click=${() => this.set("color", p.color === k ? "" : k)}></button>`)}</div>
+          <div class="hint" style="margin-top:6px">${t("Zum Wiederfinden: Die Suche filtert und sortiert danach (/farbe).")}</div></div>
         <div class="card"><h3>${icon("file", 18)} ${t("Dateien")}</h3>
           ${this.files.map(f => html`<div class="row" style="padding:4px 0"><span class="grow ellipsis" style="font-size:13px">${f.name}</span>
             <button class="iconbtn" title=${t("Ansehen")} @click=${() => openFileViewer("project", p.id, f.name)}>${icon("eye", 16)}</button>
             <button class="iconbtn" title=${t("Herunterladen")} @click=${async () => { const a = document.createElement("a"); a.href = await store.api.fileUrl("project", p.id, f.name); a.download = f.name.split("/").pop() || "file"; document.body.appendChild(a); a.click(); a.remove(); }}>${icon("download", 16)}</button>
-            <button class="iconbtn" @click=${async () => { this.files = await store.api.ws("file/delete", { scope: "project", owner: p.id, name: f.name }); }}>${icon("trash", 16)}</button></div>`)}
+            <button class="iconbtn" title=${t("Entfernen")} @click=${async () => { if (!(await confirmDialog(t("Datei „{name}“ löschen?", { name: f.name })))) return;
+              this.files = await store.api.ws("file/delete", { scope: "project", owner: p.id, name: f.name }); }}>${icon("trash", 16)}</button></div>`)}
           <label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${this.upload}></label>
           <div class="hint" style="margin-top:6px">${simple ? t("LLMitMir schaut in diese Dateien, wenn sie für eine Frage wichtig sind.") : t("Das Modell liest sie bei Bedarf mit „Datei lesen“ (Bereich Projekt).")}</div></div>
         <div class="card"><h3>${icon("hourglass", 18)} ${t("Lebensdauer")}</h3>
-          <label class="row hint" style="align-items:center"><input type="checkbox" style="width:auto" .checked=${pdays > 0}
-            @change=${(e: any) => this.set("retention_days", e.target.checked ? (d.retention?.suggest || 30) : 0)}>
+          <label class="row hint" style="align-items:center;gap:10px">${switchEl(pdays > 0, (on) => this.set("retention_days", on ? (d.retention?.suggest || 30) : 0))}
             ${t("Chats und Coworks dieses Projekts automatisch löschen")}</label>
           ${pdays > 0 ? html`<label class="f" style="margin-top:8px"><span>${t("… nach so vielen Tagen")}</span>
             <input type="number" min="1" max=${d.retention?.max || 3650} .value=${String(pdays)}
@@ -307,14 +268,14 @@ export class ProjectPage extends StoreElement {
           ${(d.credentials || []).map((c: any) => html`<button class=${(p.credentials || []).includes(c.id) ? "on" : ""} @click=${() => this.toggle("credentials", c.id)}>${c.name}</button>`)}
           ${!(d.credentials || []).length ? html`<span class="hint">${t("Noch keine Zugänge angelegt.")}</span>` : nothing}</div>
           <div class="hint" style="margin-top:8px">${t("Ausgewählte Zugänge sind in allen Chats, Coworks und Aufgaben dieses Projekts vorab erlaubt; in Chats und Coworks sind auch ihre Werkzeuge gleich eingeschaltet. Jeden anderen Zugang muss die Person beim ersten Gebrauch freigeben.")}</div>
-          <label class="row hint" style="margin-top:8px"><input type="checkbox" style="width:auto" .checked=${!!p.credentials_only} @change=${(e: any) => this.set("credentials_only", e.target.checked)}> ${t("Nur diese Zugänge erlauben")}</label></div>
+          <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.credentials_only, (on) => this.set("credentials_only", on))} ${t("Nur diese Zugänge erlauben")}</label></div>
         ${d.external?.any_access || p.no_external ? html`<div class="card"><h3>${icon("external", 18)} ${t("Externe Modelle")}</h3>
-          <label class="row hint"><input type="checkbox" style="width:auto" .checked=${!!p.no_external} @change=${(e: any) => this.set("no_external", e.target.checked)}> ${t("Nie an externe Modelle senden")}</label>
+          <label class="row hint" style="gap:10px">${switchEl(!!p.no_external, (on) => this.set("no_external", on))} ${t("Nie an externe Modelle senden")}</label>
           <div class="hint" style="margin-top:6px">${t("Für Projekte mit sensiblen Inhalten: Chats und Aufgaben dieses Projekts laufen dann nur im Rechenzentrum des Hauptanbieters – weder mit kostenpflichtigen externen Modellen (auch nicht im Notfall) noch mit Modellen, die der Hauptanbieter als extern kennzeichnet.")}</div></div>` : nothing}
         <div class="card"><h3>${icon("skill", 18)} ${t("Skills")}</h3><div class="chips">
           ${(d.skills || []).map((s: any) => html`<button class=${(p.skills || []).includes(s.id) ? "on" : ""} @click=${() => this.toggle("skills", s.id)}>${s.name}</button>`)}
           ${!(d.skills || []).length ? html`<span class="hint">${t("Noch keine Skills angelegt.")}</span>` : nothing}</div>
-          <label class="row hint" style="margin-top:8px"><input type="checkbox" style="width:auto" .checked=${!!p.skills_only} @change=${(e: any) => this.set("skills_only", e.target.checked)}> ${t("Nur diese Skills anbieten")}</label></div>
+          <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.skills_only, (on) => this.set("skills_only", on))} ${t("Nur diese Skills anbieten")}</label></div>
         ${simple ? nothing : html`<div class="card"><h3>${icon("sparkle", 18)} ${t("Modelle")}</h3>
           <label class="f"><span>${t("Chat")}</span><select @change=${(e: any) => this.set("model_chat", e.target.value || null)}>
             <option value="">${defaultLabel("chat")}</option>${models.filter((m: any) => !m.external).map((m: any) => html`<option value=${m.id} ?selected=${p.model_chat === m.id}>${m.name}</option>`)}</select></label>
@@ -336,8 +297,6 @@ export class ProjectPage extends StoreElement {
         <button class="btn danger" @click=${async () => { if (await confirmDialog(t("Projekt „{name}“ löschen? Chats bleiben erhalten (ohne Projekt).", { name: p.name }))) {
           try { await store.api.ws("project/delete", { project_id: p.id }); await store.load(); navigate("/projects"); } catch (e: any) { store.notify(e.message); } } }}>${icon("trash", 16)} ${t("Projekt löschen")}</button>
       </div></div>`}
-      ${this.dirty && p.id ? html`<div class="savebar fade-in"><button class="btn" @click=${() => this.reload()}>${t("Abbrechen")}</button>
-        <button class="btn primary" @click=${this.save}>${icon("check", 16)} ${t("Speichern")}</button></div>` : nothing}
     </div>`;
   }
 }

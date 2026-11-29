@@ -99,7 +99,7 @@ def test_every_preset_has_a_selector_translation():
 # ------------------------------------------------------------------ Werkzeuge
 TOOLS = load_all_tools()
 # Gruppen, die es zusätzlich zu GROUPS gibt (nie als Auswahl in der Oberfläche)
-INTERNAL_GROUPS = {"llmitmir", "unterchat", "teilergebnis"}
+INTERNAL_GROUPS = {"llmitmir", "unterchat", "teilergebnis", "zwischen"}
 
 
 @pytest.mark.parametrize("name", sorted(TOOLS.REGISTRY))
