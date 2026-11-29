@@ -9,6 +9,7 @@ import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
 import { confirmSwitch } from "./switchdialog";
+import { tooSmall } from "./modelswitch";
 import { menuSections, type Section } from "./modelgroups";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
@@ -363,6 +364,9 @@ export class Composer extends LitElement {
     const { active, sections } = menuSections(this.models, groups, this.model, role, groups.length ? t("Weitere") : t("Modelle"));
     // interne Daten im Verlauf: kein externes Modell mehr (das aktuelle bleibt sichtbar, falls der Chat noch darauf steht)
     const sealed = (m: any) => !!this.lockText && m.external && m.id !== this.model;
+    // Modellwechsel (modelswitch.ts, Q10): Modelle, in die der bisherige Verlauf nicht passt, nur markieren
+    const used = this.history && !this.simple ? Number(this.chatUsage?.context) || 0 : 0;
+    const small = (m: any) => m.id !== this.model && tooSmall(used, Number(m.context) || 0);
     const row = (m: any) => { const l = load(m); const off = sealed(m) || (m.billed && (m.locked || !m.usable));
       const why = sealed(m) ? t("Gesperrt: interne Daten im Chat") : tb(m.why);
       return html`<button class="mi ${m.id === this.model ? "sel" : ""}" ?data-close=${!off} ?disabled=${off} style=${off ? "opacity:.55;cursor:default" : ""}
@@ -371,7 +375,8 @@ export class Composer extends LitElement {
           ${m.id === rec && m.id !== def ? html`<span class="badge" style="color:var(--lm-accent)">${t("Empfohlen")}</span>` : nothing}
           ${m.new ? html`<span class="badge" style="color:var(--lm-accent)">${t("neu")}</span>` : nothing}
           ${m.billed && m.locked ? html`<span class="badge">${t("nur im Notfall")}</span>` : nothing}
-          ${m.status === "unavailable" ? html`<span class="badge" style="color:var(--lm-err)">${t("nicht verfügbar")}</span>` : nothing}</div>
+          ${m.status === "unavailable" ? html`<span class="badge" style="color:var(--lm-err)">${t("nicht verfügbar")}</span>` : nothing}
+          ${small(m) ? html`<span class="badge" style="color:var(--lm-warn)" title=${t("Der bisherige Verlauf passt nicht ganz hinein – beim Wechsel schlägt LLMitMir passende Modelle vor oder fasst zusammen.")}>${t("zu klein für diesen Chat")}</span>` : nothing}</div>
           <div class="sub">${m.billed ? html`${m.provider_name} · ~${fmtEur(stepCost(m.price), 3)} ${t("je Modellaufruf")}${off && why ? html` · ${why}` : nothing}`
             : html`${m.external ? `${t("extern")} · ` : ""}${l && l.level ? html`<span style="color:${l.color}">${l.text}</span> · ` : nothing}${(m.input || []).includes("image") ? `${t("Bilder")} · ` : ""}${(m.output || []).includes("thought") ? `${t("denkt nach")} · ` : ""}${fmtNum(m.context)} ${t("Kontext")}`}</div></div>
         ${m.id === this.model ? icon("check", 18) : nothing}</button>`; };

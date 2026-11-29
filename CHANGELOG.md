@@ -7,14 +7,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 ### Modell mitten im Chat wechseln: Hinweis, Vorschläge, Zusammenfassung
 - **Hinweis vor dem Wechsel** (Expertenansicht): Wählt man im Chat ein anderes Modell, prüft LLMitMir den Verlauf. Bei
   viel Verlauf (ab 20.000 Tokens) oder einem kostenpflichtigen Modell erscheint ein Popup mit der Token-Zahl und den
-  Kosten der nächsten Antwort. Bei kostenlosen Modellen lässt es sich mit *Nicht mehr nachfragen* abschalten (je Person).
+  Kosten je Modellaufruf. Bei kostenlosen Modellen lässt es sich mit *Nicht mehr nachfragen* abschalten (je Person).
   Das Popup sagt auch, wenn das neue Modell keine Bilder sieht oder keine Werkzeuge kann. Bei externen Modellen ist der
   bisherige Hinweis darin enthalten, es kommt nur ein Popup.
 - **Zu klein für den Chat:** Passt der Verlauf nicht in den Kontext des neuen Modells, schlägt das Popup bis zu drei
   Modelle vor, die ihn fassen. Oder *Trotzdem – Verlauf zusammenfassen*: Das bisherige Modell fasst die älteren
   Nachrichten zusammen, die letzte Runde bleibt wörtlich, im Chat bleibt alles sichtbar (aufklappbare Zeile). Wechselt
   man zurück auf ein großes Modell, bekommt es wieder den ganzen Verlauf. Ist das neue oder das alte Modell extern,
-  fehlt in der Zusammenfassung, was externe Modelle nicht sehen dürfen (ADR 0010).
+  fehlt in der Zusammenfassung, was externe Modelle nicht sehen dürfen (ADR 0010). Schon im Modellmenü steht bei
+  solchen Modellen *zu klein für diesen Chat*.
 - **Automatische Wechsel** (Überlast, einfache Ansicht) nehmen lieber ein Modell, das den Verlauf fasst; sonst fasst
   LLMitMir ebenso zusammen. Die einfache Ansicht zeigt nur die Zeile *Bisheriger Verlauf zusammengefasst*.
 - **Teilaufgaben** fassen nur ihren eigenen Verlauf zusammen; ihr Auftrag bleibt wörtlich. Meldungen von Teilaufgaben

@@ -91,10 +91,10 @@ export async function ensureConsent(operator?: string): Promise<boolean> {
 }
 
 /** Der kurze Hinweis vor einem externen Modell (auch im Popup des Modellwechsels, modelswitch.ts). */
-export function externalReminder(modelId: string, withHistory: boolean): string {
+export function externalReminder(modelId: string, withHistory: boolean, withCost = true): string {
   const m = (store.data?.models || []).find((x: any) => x.id === modelId);
   const op = operatorOf(modelId);
-  const cost = m?.price ? " " + t("Ein Modellaufruf kostet grob {x}.", { x: fmtEur(stepCost(m.price), 3) }) : "";
+  const cost = m?.price && withCost ? " " + t("Ein Modellaufruf kostet grob {x}.", { x: fmtEur(stepCost(m.price), 3) }) : "";
   const name = m?.name || t("Dieses Modell");
   const head = isBilled(modelId) ? t("{m} läuft kostenpflichtig bei {op}.", { m: name, op }) : t("{m} läuft bei {op}.", { m: name, op });
   return `${head}${withHistory ? t(" Der bisherige Verlauf dieses Chats wird mitgeschickt.") : ""}${cost} ${t("Bitte keine sensiblen Daten eingeben.")}`;

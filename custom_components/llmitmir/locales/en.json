@@ -2711,7 +2711,7 @@
   "{m} kann keine Werkzeuge benutzen.": "{m} cannot use tools.",
   "Zu {m} wechseln?": "Switch to {m}?",
   "{m} liest den ganzen bisherigen Verlauf mit, rund {n} Tokens. Schon die nächste Antwort verbraucht entsprechend viel.": "{m} reads the whole history so far, about {n} tokens. The very next answer uses that much.",
-  "Bei {m} kostet das grob {x} je Antwort.": "With {m} that costs roughly {x} per answer.",
+  "Mit diesem Verlauf kostet jeder Modellaufruf bei {m} grob {x}.": "With this history, every request to {m} costs roughly {x}.",
   "Den älteren Verlauf bekommt {m} als Zusammenfassung.": "{m} gets the older history as a summary.",
   "Bei kostenlosen Modellen nicht mehr nachfragen": "Don’t ask again for free models",
   "Wechseln": "Switch",
@@ -2803,5 +2803,7 @@
   "Zugang „{name}“ löschen? Das gespeicherte Passwort bzw. der Token geht verloren.": "Delete the credential “{name}”? The stored password or token will be lost.",
   "Der Zugang gehört zu einem Konnektor und lässt sich nicht kopieren.": "The credential belongs to a connector and cannot be copied.",
   "Zu viele Kopien dieses Zugangs": "Too many copies of this credential",
-  "Für LLMitMir bitte einen **eigenen Zugang** verwenden, der im Zielsystem in deinem Nutzerkontext läuft (z. B. ein App-Passwort oder ein eigener Token mit minimalen Rechten). Nicht deine persönlichen Anmeldedaten und keine zentralen Systemzugänge – die nur im Notfall und nur, wenn der Admin es erlaubt.": "Please use a **separate credential** for LLMitMir that runs in your user context on the target system (e.g. an app password or a dedicated token with minimal rights). Not your personal sign-in data and no central system credentials – those only in an emergency and only if the admin allows it."
+  "Für LLMitMir bitte einen **eigenen Zugang** verwenden, der im Zielsystem in deinem Nutzerkontext läuft (z. B. ein App-Passwort oder ein eigener Token mit minimalen Rechten). Nicht deine persönlichen Anmeldedaten und keine zentralen Systemzugänge – die nur im Notfall und nur, wenn der Admin es erlaubt.": "Please use a **separate credential** for LLMitMir that runs in your user context on the target system (e.g. an app password or a dedicated token with minimal rights). Not your personal sign-in data and no central system credentials – those only in an emergency and only if the admin allows it.",
+  "zu klein für diesen Chat": "too small for this chat",
+  "Der bisherige Verlauf passt nicht ganz hinein – beim Wechsel schlägt LLMitMir passende Modelle vor oder fasst zusammen.": "The history so far does not fully fit – when you switch, LLMitMir suggests fitting models or summarizes."
 }

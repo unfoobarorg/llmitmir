@@ -311,7 +311,7 @@
   kürzt LLMitMir bei jedem Versuch stärker.
 - **Modell mitten im Chat wechseln** (Expertenansicht): Das neue Modell bekommt den ganzen bisherigen Verlauf. Vor dem
   Wechsel prüft das Panel (`chat/switch_check`): Bei viel Verlauf (ab 20.000 Tokens) oder einem kostenpflichtigen Modell
-  kommt ein Hinweis mit der Token-Zahl und den Kosten der nächsten Antwort, bei kostenlosen Modellen abschaltbar
+  kommt ein Hinweis mit der Token-Zahl und den Kosten je Modellaufruf, bei kostenlosen Modellen abschaltbar
   („Nicht mehr nachfragen“, je Person). Ebenso, wenn das neue Modell keine Bilder sieht oder keine Werkzeuge kann.
   Passt der Verlauf nicht in den Kontext des neuen Modells, schlägt das Popup bis zu drei passende Modelle vor oder
   fasst auf Wunsch zusammen: Das **Ausgangsmodell** fasst die älteren Nachrichten zusammen, die letzte Runde bleibt

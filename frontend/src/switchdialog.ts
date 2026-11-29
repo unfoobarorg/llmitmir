@@ -43,7 +43,7 @@ export class SwitchDialog extends LitElement {
 
   static styles = [tokens, base, css`
     .box { padding: 20px 22px; overflow-y: auto; }
-    h2 { margin: 0 0 12px; font-size: 17px; display: flex; gap: 8px; align-items: center; }
+    h2 { margin: 0 0 12px; padding-right: 36px; font-size: 17px; display: flex; gap: 8px; align-items: center; }
     p { margin: 0 0 10px; line-height: 1.5; }
     .alts { display: grid; gap: 6px; margin: 4px 0 12px; }
     .alts button { justify-content: flex-start; text-align: left; }
@@ -63,7 +63,7 @@ export class SwitchDialog extends LitElement {
       ${c.source === "default" ? html`<p class="hint">${t("Die Kontextgröße von {m} ist nur geschätzt.", { m: name })}</p>` : nothing}
       ${c.lacks.includes("images") ? html`<p>${icon("image", 15)} ${t("{m} sieht keine Bilder – die Bilder im Verlauf bekommt es nur als Dateinamen.", { m: name })}</p>` : nothing}
       ${c.lacks.includes("tools") ? html`<p>${icon("alert", 15)} ${t("{m} kann keine Werkzeuge benutzen.", { m: name })}</p>` : nothing}
-      ${isExternal(c.model) ? html`<p class="hint">${externalReminder(c.model, true)}</p>` : nothing}`;
+      ${isExternal(c.model) ? html`<p class="hint">${externalReminder(c.model, true, !isBilled(c.model))}</p>` : nothing}`;
   }
 
   private warn(m: any) {
@@ -71,7 +71,7 @@ export class SwitchDialog extends LitElement {
     const cost = isBilled(c.model) ? firstCallCost(c.tokens, m.price) : 0;
     return html`<h2>${icon("gauge", 20)} ${t("Zu {m} wechseln?", { m: m.name })}</h2>
       ${c.warn ? html`<p>${t("{m} liest den ganzen bisherigen Verlauf mit, rund {n} Tokens. Schon die nächste Antwort verbraucht entsprechend viel.", { m: m.name, n: fmtNum(roundTokens(c.tokens)) })}</p>` : nothing}
-      ${cost ? html`<p>${t("Bei {m} kostet das grob {x} je Antwort.", { m: m.name, x: fmtEur(cost, 3) })}</p>` : nothing}
+      ${cost ? html`<p>${t("Mit diesem Verlauf kostet jeder Modellaufruf bei {m} grob {x}.", { m: m.name, x: fmtEur(cost, 3) })}</p>` : nothing}
       ${c.summarized ? html`<p class="hint">${t("Den älteren Verlauf bekommt {m} als Zusammenfassung.", { m: m.name })}</p>` : nothing}
       ${this.notes(m.name)}
       ${c.warn && !isBilled(c.model) ? html`<label><input type="checkbox" .checked=${this.quiet} @change=${(e: any) => (this.quiet = e.target.checked)}>
@@ -102,7 +102,7 @@ export class SwitchDialog extends LitElement {
   render() {
     if (!this.check) return nothing;
     const m: any = modelOf(this.check.model);
-    return html`<lm-popup open width="480px" label=${t("Modell wechseln")} @close=${() => this.done(null)}>
+    return html`<lm-popup open closable place="center" width="480px" height="fit-content" label=${t("Modell wechseln")} @close=${() => this.done(null)}>
       <div class="box" role="document">${this.plan === "small" ? this.small(m) : this.warn(m)}</div></lm-popup>`;
   }
 }

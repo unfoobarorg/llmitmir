@@ -28,6 +28,15 @@ export function switchPlan(c: SwitchCheck, o: { billed: boolean; quiet: boolean 
   return c.warn && !o.quiet ? "warn" : "go";
 }
 
+/** Wie modelswitch.py: Der Verlauf darf 75 % des Kontexts füllen, gerechnet mit 15 % Abstand für andere Tokenizer. */
+export const BUDGET = 0.75, MARGIN = 1.15;
+
+/** Modellmenü (Q10): Ist dieses Modell für den Chat zu klein? ``used``: Tokens des letzten Aufrufs (usage.context).
+ *  Nur ein Hinweis – gewählt werden darf es trotzdem, dann fragt das Popup. */
+export function tooSmall(used: number, context: number): boolean {
+  return !!used && !!context && used * MARGIN > context * BUDGET;
+}
+
 /** Grobe Kosten des ersten Aufrufs mit dem ganzen Verlauf (Preis in Euro je Million Eingabe-Tokens). */
 export function firstCallCost(tokens: number, price: { in?: number } | null | undefined): number {
   return price?.in ? (Math.max(0, tokens || 0) * price.in) / 1_000_000 : 0;
