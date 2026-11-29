@@ -136,9 +136,10 @@ export class Store extends EventTarget {
   newVersion = "";
   private firstVersion = "";
   async load() {
-    const dark = this.data?.__dark;  // kommt von Home Assistant (main.ts), nicht vom Server – ein Neuladen darf es nicht verlieren
     this.data = await this.api.ws("bootstrap");
-    if (dark !== undefined && this.data) this.data.__dark = dark;
+    // Der Hell/Dunkel-Zustand gehört nicht zum Bootstrap, aber Dialoge (confirmDialog u. a.) lesen ihn hier: nach jedem Neuladen
+    // neu setzen, sonst erscheinen sie im Dunkelmodus hell (sonst käme er nur mit einer Änderung von `hass` zurück).
+    if (this.data) this.data.__dark = !!this.api.hass?.themes?.darkMode;
     // Sprache: Wahl in den Einstellungen, „Automatisch“ folgt Home Assistant
     setLang(this.data?.settings?.language || "auto", this.api.hass?.language);
     // Push-Nachrichten und Sprachausgabe kommen vom Server – er erfährt so die Sprache, die hier wirklich gilt
@@ -285,7 +286,7 @@ export class Store extends EventTarget {
         if (this.inbox.some((x: any) => !before.has(x.id))) this.inboxPing++;
         break;
       }
-      case "models": d.models = e.models; d.defaults = e.defaults; if (e.external) d.external = e.external; break;
+      case "models": d.models = e.models; d.defaults = e.defaults; if (e.external) d.external = e.external; if (e.model_groups) d.model_groups = e.model_groups; break;
       case "meta": this.load(); return;
       case "boards": this.loadBoards(); return;
       case "tile_data": this.tileData.set(e.key, e.record); break;

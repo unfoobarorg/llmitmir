@@ -22,6 +22,9 @@ import { searchSection } from "./websearch";
 import { automodeAdminGroup } from "./automodeui";
 import { orgSection, orgUiStart, rolePicker, type OrgHost, type OrgUi } from "./orgadmin";
 import { adminCode } from "./admincode";
+import "./popup";
+import { accessState, addGroup, adminView, allowed, catalog, groupAccess, moveGroup, moveModel, patchGroup, removeGroup, setAccess,
+  type Groups } from "./modelgroups";
 
 /** Geheimnisfeld: zeigt „•••“ für gespeicherte Werte; gespeichert wird erst mit „Übernehmen“ (mit Rückfrage). */
 const secret = (value: string, change: (v: string) => void, placeholder = t("nicht gesetzt"), clearable = false) =>
@@ -56,6 +59,11 @@ export class AdminPage extends StoreElement {
   @state() private knOpen = -1;
   @state() private knSort = false;          // Konnektoren umsortieren (Pfeile und Ziehen statt Öffnen)
   @state() private knDrag = -1;             // gerade gezogene Kachel
+  /** Modellgruppen: Modell im Popup (Schlüssel), Gruppe im Freigabe-Popup, gezogenes Modell bzw. gezogene Gruppe. */
+  @state() private mdlOpen = "";
+  @state() private grpAccess = "";
+  @state() private mDrag = "";
+  @state() private gDrag = -1;
   /** Geöffneter zentraler Skill in der Kachel-Übersicht (Index), -1 = Übersicht. */
   @state() private zsOpen = -1;
   /** Rollen & Teams (orgadmin.ts): geöffnete Einheit, Rolle, Pflichtaufgabe. */
@@ -80,6 +88,33 @@ export class AdminPage extends StoreElement {
     .kntile .kmove .iconbtn { width: 28px; height: 28px; }
     .kntile .kmove .iconbtn[disabled] { opacity: .3; }
     .kform { display: grid; gap: 12px; }
+    .mgs { display: grid; gap: 10px; padding: 12px 14px; }
+    .mgc { border: 1px solid var(--lm-line); border-radius: 12px; background: var(--lm-raise, var(--lm-panel)); transition: border-color .15s, box-shadow .15s; }
+    .mgc.una { border-color: color-mix(in srgb, var(--lm-warn, #c90) 55%, var(--lm-line)); background: color-mix(in srgb, var(--lm-warn, #c90) 7%, var(--lm-panel)); }
+    .mgc.over { border-color: var(--lm-accent); box-shadow: 0 0 0 2px var(--lm-accent-soft); }
+    .mgc.drag { opacity: .55; }
+    .mgh { display: flex; align-items: center; gap: 6px; padding: 8px 10px; flex-wrap: wrap; }
+    .mgh .mgname { flex: 1; min-width: 140px; font-weight: 600; border: 1px solid transparent; background: transparent; padding: 4px 6px; border-radius: 8px; color: inherit; font: inherit; font-weight: 600; }
+    .mgh .mgname:hover, .mgh .mgname:focus { border-color: var(--lm-line); background: var(--lm-panel); }
+    .mgh .grip { cursor: grab; color: var(--lm-faint); display: grid; }
+    .mgh .mgact { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: nowrap; }
+    @media (max-width: 600px) { .mgh .mgact .lbl { display: none; } }
+    .mghint { padding: 0 10px 8px; }
+    .mghint input { width: 100%; box-sizing: border-box; }
+    .mgl { display: grid; padding: 0 6px 6px; }
+    .mgr { display: flex; align-items: center; gap: 8px; text-align: left; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; min-width: 0; }
+    .mgr:hover { background: var(--lm-hover); }
+    .mgr[draggable="true"] { cursor: grab; }
+    .mgr.off { opacity: .55; }
+    .mgr { flex-wrap: wrap; row-gap: 4px; }
+    .mgr .nm { flex: 1 1 150px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mgempty { padding: 4px 12px 10px; }
+    .mpop { display: grid; gap: 12px; padding: 16px 18px; overflow: auto; }
+    .mpop .mph { display: flex; align-items: center; gap: 8px; }
+    .mpop .srow { padding: 6px 0; }
+    .mpop .mph h3 { margin: 0; flex: 1; font-size: 17px; padding-right: 40px; }
+    .mpop .acc { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 14px; }
+    .mpop .acc label { display: flex; align-items: center; gap: 8px; }
     .kfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px; align-items: start; }
     .kfield { border: 1px solid var(--lm-line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; background: var(--lm-bg); }
     .kfield.off { opacity: .65; }`];
@@ -340,12 +375,8 @@ export class AdminPage extends StoreElement {
   private models() {
     const a = this.a; const users = this.users();
     const known = a.models.known || [];
-    const enabled = new Set(a.models.enabled || []);
     const defs = a.models.defaults || {};
     const live: Record<string, any> = Object.fromEntries((a.models_live || []).map((m: any) => [m.id, m]));
-    // Herkunft: Diese Liste kommt vom Hauptanbieter (Admin → Anbieter & Schlüssel); externe Modelle leitet er weiter.
-    const mainName = a.provider?.name || t("Hauptanbieter");
-    const origin = (m: any) => html`<span class="chip" title=${a.provider?.base_url || ""}>${mainName}</span>${m.external ? html`<div class="hint">${t("leitet an einen kommerziellen Anbieter weiter")}</div>` : nothing}`;
     const roles: [string, string, string][] = [["chat", t("Chats"), t("Normale Unterhaltungen.")], ["agent", t("Code und Aufgaben"), t("Längere Arbeit mit Werkzeugen.")],
       ["vision", t("Bilder und Scans lesen"), t("Wenn ein Bild, ein Scan oder ein PDF gelesen werden muss.")], ["sub", t("Teilaufgaben"), t("Sparsames Modell für abgezweigte Teilarbeit.")]];
     return html`
@@ -357,20 +388,7 @@ export class AdminPage extends StoreElement {
           a.models.auto_enable_new !== false, (on) => this.set("models", { ...a.models, auto_enable_new: on }))}
         ${pad(more(t("„Automatisch“ nimmt das am besten geeignete freigegebene Modell, das gerade nicht überlastet ist: Die Liste samt Auslastung wird alle drei Minuten neu geladen (zählt bei SAIA nicht zum Limit), neu erschienene Modelle werden anhand ihrer Vorgänger eingeschätzt. Hängt ein Modell im Chat, empfiehlt LLMitMir einen Wechsel; geplante Aufgaben mit automatischem Modell wechseln selbst.")))}`,
         { desc: t("Vorgaben für alle Personen; sie können in ihren Einstellungen eigene wählen.") })}
-      ${group(t("Verfügbare Modelle"), html`<div class="tw"><table><tr><th>${t("Frei")}</th><th>${t("Modell")}</th><th>${t("Herkunft")}</th><th>${t("Auslastung")}</th>
-          <th title=${t("Eignung 0–100 für Chat / Code & Aufgaben / Bilder / Teilaufgaben")}>${t("Eignung")}</th><th>${t("Fähigkeiten")}</th><th>${t("Kontext")}</th></tr>
-        ${known.map((m: any) => { const lv = live[m.id] || m; const l = load(lv); const q = lv.quality || {};
-          return html`<tr><td>${toggle(enabled.has(m.id), (on) => { const s = new Set(enabled); on ? s.add(m.id) : s.delete(m.id); this.set("models", { ...a.models, enabled: [...s] }); }, { label: m.name })}</td>
-            <td>${m.name}${lv.new ? html` <span class="chip accent">neu</span>` : nothing}${m.external ? html` <span class="chip warn" title=${t("Der Anbieter leitet dieses Modell an einen kommerziellen Anbieter weiter")}>${icon("external", 12)} extern</span>` : nothing}<div class="hint">${m.id}${m.gone ? t(" · nicht mehr angeboten") : m.status !== "ready" && m.status ? ` · ${m.status}` : ""}</div></td>
-            <td>${origin(m)}</td>
-            <td class="hint"><span class="row" style="gap:6px;flex-wrap:nowrap">${loadDot(lv)}${l ? l.text : "–"}</span></td>
-            <td class="hint" style="white-space:nowrap">${q.chat || "–"} / ${q.agent || "–"} / ${q.vision || "–"} / ${q.sub || "–"}</td>
-            <td class="hint">${(m.input || []).join(", ")} → ${(m.output || []).join(", ")}</td>
-            <td><input type="number" style="width:110px" placeholder=${String(a.known_context[m.id] || 128000)} .value=${a.models.context?.[m.id] ?? ""}
-              @input=${(e: any) => this.set("models", { ...a.models, context: { ...(a.models.context || {}), [m.id]: e.target.value ? Number(e.target.value) : undefined } })}>
-              ${a.learned_context?.[m.id] ? html`<div class="hint" title=${t("Der Server hat eine zu lange Anfrage mit dieser Grenze abgelehnt. LLMitMir rechnet 30 Tage lang höchstens damit.")}>${t("Server:")} ${Number(a.learned_context[m.id]).toLocaleString(dateLocale())}</div>` : nothing}</td></tr>`; })}</table></div>`,
-        { desc: html`${known.length} ${t("Modelle bekannt. Eignung: Chat / Code / Bilder / Teilaufgaben (0–100). Kontext leer = Angabe des Anbieters. Lehnt der Server eine Anfrage als zu lang ab, rechnet LLMitMir mit der Grenze, die er nennt (auch unter einem eingetragenen Wert).")}`,
-          aside: html`<button class="btn" @click=${this.refresh} ?disabled=${this.loading}>${this.loading ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Liste laden")}</button>` })}
+      ${this.groupsBlock(users)}
       ${this.mainExtGroup(users, known)}
       ${this.subchatsGroup(users)}`;
   }
@@ -413,6 +431,124 @@ export class AdminPage extends StoreElement {
           @input=${(e: any) => setUser(u.id, k, e.target.value)}></td>`)}</tr>`)}</table></div>`,
       { desc: t("Expertenansicht: Teilaufgaben laufen im Hintergrund, der Chat ist sofort wieder frei, und Teilaufgaben dürfen selbst einmal weiter aufteilen (höchstens zwei Ebenen).") });
   }
+  // ---------------------------------------------------------------- Modellgruppen (modelgroups.ts, modelgroups.py)
+  private mg(): Groups { const g = this.a.model_groups || {}; return { groups: g.groups || [], assign: g.assign || {} }; }
+  private catalog() {
+    const live: Record<string, any> = Object.fromEntries((this.a.models_live || []).map((m: any) => [m.id, m]));
+    return catalog(this.a.models?.known || [], this.a.ext_models || [], live);
+  }
+  private unassignedCount() { return this.a ? adminView(this.mg(), this.catalog()).unassigned.length : 0; }
+  private setMg(next: Groups, o: { later?: boolean; confirmed?: boolean } = {}) { this.set("model_groups", next, o); }
+  private async dropGroup(id: string, name: string) {
+    if (!(await confirmDialog(t("Gruppe „{n}“ löschen? Ihre Modelle stehen danach unter „Nicht zugeordnet“.", { n: name }), t("Löschen")))) return;
+    this.setMg(removeGroup(this.mg(), id), { confirmed: true });
+  }
+  /** Ziehen: ein Modell auf eine Gruppe (oder „Nicht zugeordnet“), eine Gruppe auf eine andere (Reihenfolge). */
+  private dropOn(gid: string | null, gi: number) {
+    if (this.mDrag) this.setMg(moveModel(this.mg(), this.mDrag, gid));
+    else if (this.gDrag >= 0 && gi >= 0) this.setMg(moveGroup(this.mg(), this.gDrag, gi), { later: true });
+    this.mDrag = ""; this.gDrag = -1;
+  }
+  private dropZone(gid: string | null, gi: number) {
+    return {
+      over: (e: DragEvent) => { if (this.mDrag || (this.gDrag >= 0 && gi >= 0)) { e.preventDefault(); (e.currentTarget as HTMLElement).classList.add("over"); } },
+      leave: (e: DragEvent) => (e.currentTarget as HTMLElement).classList.remove("over"),
+      drop: (e: DragEvent) => { e.preventDefault(); (e.currentTarget as HTMLElement).classList.remove("over"); this.dropOn(gid, gi); },
+    };
+  }
+  private modelRow(m: any) {
+    const a = this.a; const off = !m.billed && !(a.models?.enabled || []).includes(m.key);
+    return html`<button class="mgr ${off ? "off" : ""}" draggable="true" title=${t("Klicken für Details, ziehen zum Verschieben")}
+      @dragstart=${(e: DragEvent) => { this.mDrag = m.key; e.dataTransfer?.setData("text/plain", m.key); }} @dragend=${() => { this.mDrag = ""; }}
+      @click=${() => { this.mdlOpen = m.key; }}>
+      ${m.billed ? icon("euro", 14) : m.external ? icon("external", 14) : loadDot(m)}<span class="nm">${m.name}</span>
+      ${m.new ? html`<span class="chip accent">${t("neu")}</span>` : nothing}
+      ${m.billed ? html`<span class="chip">${m.provider_name}</span>` : html`<span class="chip" title=${a.provider?.base_url || ""}>${a.provider?.name || t("Hauptanbieter")}</span>`}
+      ${!m.billed && m.external ? html`<span class="chip warn" title=${t("leitet an einen kommerziellen Anbieter weiter")}>${t("extern")}</span>` : nothing}
+      ${off ? html`<span class="chip">${t("aus")}</span>` : nothing}
+      ${a.models?.defaults && Object.values(a.models.defaults).includes(m.key) ? html`<span class="chip">${t("Standard")}</span>` : nothing}</button>`;
+  }
+  private groupsBlock(users: any[]) {
+    const mg = this.mg(); const v = adminView(mg, this.catalog());
+    const z = (gid: string | null, gi: number) => this.dropZone(gid, gi);
+    const una = z(null, -1);
+    return html`${group(t("Modellgruppen"), html`<div class="mgs">
+      ${v.unassigned.length ? html`<div class="mgc una" @dragover=${una.over} @dragleave=${una.leave} @drop=${una.drop}>
+        <div class="mgh">${icon("alert", 16)}<b class="grow">${t("Nicht zugeordnet ({n})", { n: v.unassigned.length })}</b><span class="hint">${t("bitte einer Gruppe zuordnen – im Chat stehen sie bis dahin unter „Weitere“")}</span></div>
+        <div class="mgl">${v.unassigned.map(m => this.modelRow(m))}</div></div>` : nothing}
+      ${v.groups.map(({ group: g, models }, gi) => { const dz = z(g.id, gi);
+        return html`<div class="mgc ${this.gDrag === gi ? "drag" : ""}" @dragover=${dz.over} @dragleave=${dz.leave} @drop=${dz.drop}>
+          <div class="mgh">
+            <span class="grip" draggable="true" title=${t("Ziehen zum Umsortieren")} @dragstart=${(e: DragEvent) => { this.gDrag = gi; e.dataTransfer?.setData("text/plain", g.id); }} @dragend=${() => { this.gDrag = -1; }}>${icon("mdi:drag-vertical", 20)}</span>
+            <input class="mgname" aria-label=${t("Name der Gruppe")} .value=${g.name} @input=${(e: any) => this.setMg(patchGroup(this.mg(), g.id, { name: e.target.value }))}>
+            <span class="hint">${models.length}</span>
+            <span class="mgact">
+              <button class="btn ghost" title=${t("Wer darf die Modelle dieser Gruppe nutzen?")} ?disabled=${!models.length} @click=${() => { this.grpAccess = g.id; }}>${icon("user", 16)} ${t("Wer darf?")}</button>
+              <label class="row hint" style="gap:6px" title=${t("Im Modellmenü des Chats eingeklappt")}>${toggle(!!g.collapsed, (on) => this.setMg(patchGroup(this.mg(), g.id, { collapsed: on })), { label: t("Eingeklappt") })}<span class="lbl">${t("eingeklappt")}</span></label>
+              <button class="iconbtn" title=${t("Nach oben")} ?disabled=${gi === 0} @click=${() => this.setMg(moveGroup(this.mg(), gi, gi - 1), { later: true })}>${icon("up", 16)}</button>
+              <button class="iconbtn" title=${t("Gruppe löschen")} @click=${() => this.dropGroup(g.id, g.name)}>${icon("trash", 16)}</button></span></div>
+          <div class="mghint"><input placeholder=${t("Hinweis im Modellmenü (optional), z. B. „Für schwierige Aufgaben“")} .value=${g.hint || ""}
+            @input=${(e: any) => this.setMg(patchGroup(this.mg(), g.id, { hint: e.target.value }))}></div>
+          ${models.length ? html`<div class="mgl">${models.map(m => this.modelRow(m))}</div>`
+            : html`<div class="hint mgempty">${t("Leer – Modelle hierher ziehen. Leere Gruppen erscheinen im Chat nicht.")}</div>`}</div>`; })}
+      </div>
+      ${pad(more(t("Gruppen ordnen nur das Modellmenü im Chat: in dieser Reihenfolge, mit Hinweistext, auf Wunsch eingeklappt. Innerhalb einer Gruppe sortiert LLMitMir selbst (günstigste zuerst, dann die geeignetsten). Wer ein Modell nutzen darf, steht weiter je Person und Modell; „Wer darf?“ an einer Gruppe setzt das nur für alle ihre Modelle auf einmal. Automatik, Notfall-Reihenfolge und Monatslimits hängen nicht von den Gruppen ab. Neue Modelle stehen zuerst unter „Nicht zugeordnet“.")))}`,
+      { desc: t("Klick auf ein Modell zeigt alles dazu. Ziehen verschiebt es in eine andere Gruppe."),
+        aside: html`<div class="row" style="gap:6px"><button class="btn" @click=${() => this.setMg(addGroup(this.mg(), t("Neue Gruppe")))}>${icon("plus", 16)} ${t("Gruppe")}</button>
+          <button class="btn" @click=${this.refresh} ?disabled=${this.loading}>${this.loading ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Liste laden")}</button></div>` })}
+      ${this.modelPopup(users)}${this.groupAccessPopup(users)}`;
+  }
+  /** Alles zu einem Modell an einer Stelle (Q9). Auf dem Handy füllt das Popup den Bildschirm; „Gruppe“ ersetzt dort das Ziehen. */
+  private modelPopup(users: any[]) {
+    const a = this.a; const m = this.mdlOpen ? this.catalog().find(x => x.key === this.mdlOpen) : null;
+    const close = () => { this.mdlOpen = ""; };
+    if (!m) return html`<lm-popup .open=${false} label="" @close=${close}></lm-popup>`;
+    const mg = this.mg(); const everyone = users.map((u: any) => u.id); const acc = a.model_access || {};
+    const enabled = new Set<string>(a.models?.enabled || []); const q = m.quality || {}; const l = load(m);
+    const b = a.billing || {}; const ov = (b.prices || {})[m.key] || {};
+    const origin = m.billed ? m.provider_name : (a.provider?.name || t("Hauptanbieter"));
+    return html`<lm-popup open closable place="center" label=${m.name} width="620px" height="fit-content" @close=${close}><div class="mpop">
+      <div class="mph"><h3>${m.name}</h3></div>
+      <div class="hint"><span class="chip">${origin}</span> ${m.key}${m.billed ? ` · ${t("extern, kostenpflichtig")}` : m.external ? ` · ${t("leitet an einen kommerziellen Anbieter weiter")}` : ""}</div>
+      ${m.billed ? nothing : switchRow(t("Freigegeben"), t("Ausgeschaltet bietet LLMitMir das Modell niemandem an."), enabled.has(m.key),
+        (on) => { const s2 = new Set(enabled); on ? s2.add(m.key) : s2.delete(m.key); this.set("models", { ...a.models, enabled: [...s2] }); })}
+      ${row(t("Gruppe"), null, html`<select @change=${(e: any) => this.setMg(moveModel(this.mg(), m.key, e.target.value || null))}>
+        <option value="" ?selected=${!mg.assign[m.key]}>${t("Nicht zugeordnet")}</option>
+        ${mg.groups.map(g => html`<option value=${g.id} ?selected=${mg.assign[m.key] === g.id}>${g.name}</option>`)}</select>`)}
+      ${m.billed ? row(t("Preise"), t("€ je Million Tokens; leer = Listenpreis."), html`<span class="row" style="gap:6px">
+          <input style="width:84px" inputmode="decimal" aria-label=${t("Lesen €/Mio.")} placeholder=${m.price ? decStr(m.price.in) : "?"} .value=${ov.in != null ? decStr(ov.in) : ""} @input=${(e: any) => this.setPrice(m.key, "in", e.target.value)}>
+          <input style="width:84px" inputmode="decimal" aria-label=${t("Schreiben €/Mio.")} placeholder=${m.price ? decStr(m.price.out) : "?"} .value=${ov.out != null ? decStr(ov.out) : ""} @input=${(e: any) => this.setPrice(m.key, "out", e.target.value)}></span>`)
+        : row(t("Kontext"), a.learned_context?.[m.key] ? t("Server: {n}", { n: Number(a.learned_context[m.key]).toLocaleString(dateLocale()) }) : t("Leer = Angabe des Anbieters."),
+          html`<input type="number" style="width:120px" placeholder=${String(a.known_context?.[m.key] || 128000)} .value=${a.models.context?.[m.key] ?? ""}
+            @input=${(e: any) => this.set("models", { ...a.models, context: { ...(a.models.context || {}), [m.key]: e.target.value ? Number(e.target.value) : undefined } })}>`)}
+      <div><div class="sl1">${t("Wer darf es nutzen?")}</div><div class="acc" style="margin-top:6px">${users.map((u: any) => html`<label>${toggle(allowed(acc, m.key, u.id, m.external),
+        (on) => this.set("model_access", setAccess(this.a.model_access || {}, m.key, u.id, on, m.external, everyone)), { label: `${u.name}: ${m.name}` })}${u.name}</label>`)}</div></div>
+      <div class="hint">${m.billed ? nothing : html`${t("Eignung")} ${q.chat || "–"} / ${q.agent || "–"} / ${q.vision || "–"} / ${q.sub || "–"} · `}${(m.input || []).join(", ")} → ${(m.output || []).join(", ")}${m.billed ? nothing : html` · ${t("Auslastung")} ${l ? l.text : "–"}`}</div>
+    </div></lm-popup>`;
+  }
+  /** Freigabe für alle Modelle einer Gruppe auf einmal – gespeichert wird weiter je Person und Modell. */
+  private groupAccessPopup(users: any[]) {
+    const g = this.mg().groups.find(x => x.id === this.grpAccess);
+    const close = () => { this.grpAccess = ""; };
+    if (!g) return html`<lm-popup .open=${false} label="" @close=${close}></lm-popup>`;
+    const models = adminView(this.mg(), this.catalog()).groups.find(x => x.group.id === g.id)?.models || [];
+    const everyone = users.map((u: any) => u.id);
+    return html`<lm-popup open closable place="center" label=${g.name} width="520px" height="fit-content" @close=${close}><div class="mpop">
+      <div class="mph"><h3>${t("Freigabe: {g}", { g: g.name })}</h3></div>
+      <div class="hint">${t("Schaltet alle {n} Modelle der Gruppe für eine Person ein oder aus. Einzelne Modelle änderst du im Modell selbst.", { n: models.length })}</div>
+      <div class="acc">${users.map((u: any) => { const st = accessState(this.a.model_access || {}, models, u.id);
+        return html`<label>${toggle(st === "all", (on) => this.set("model_access", groupAccess(this.a.model_access || {}, models, u.id, on, everyone)), { label: `${u.name}: ${g.name}` })}${u.name}${st === "some" ? html` <span class="hint">(${t("teilweise")})</span>` : nothing}</label>`; })}</div>
+    </div></lm-popup>`;
+  }
+  private setPrice(key: string, k: string, v: string) {
+    const b = this.a.billing || {}; const pr = { ...(b.prices || {}) }; const cur = { ...(pr[key] || {}) };
+    if (v === "") delete cur[k]; else cur[k] = v.replace(",", ".");
+    if (!cur.in && !cur.out) delete pr[key]; else pr[key] = cur;
+    this.set("billing", { ...b, prices: pr });
+  }
+  updated() {
+    centerActiveNav(this.renderRoot);
+  }
   /** Models the main provider marks as external (SAIA forwards them to commercial vendors): released per person, like
    *  the billed external models – but without prices, LLMitMir cannot know them. */
   private mainExtGroup(users: any[], known: any[]) {
@@ -445,12 +581,7 @@ export class AdminPage extends StoreElement {
       const cur = new Set<string>(acc[key] || []); on ? cur.add(uid) : cur.delete(uid);
       this.set("model_access", { ...acc, [key]: [...cur] });
     };
-    const setPrice = (key: string, k: string, v: string) => {
-      const pr = { ...(b.prices || {}) }; const cur = { ...(pr[key] || {}) };
-      if (v === "") delete cur[k]; else cur[k] = v.replace(",", ".");
-      if (!cur.in && !cur.out) delete pr[key]; else pr[key] = cur;
-      this.set("billing", { ...b, prices: pr });
-    };
+    const setPrice = (key: string, k: string, v: string) => this.setPrice(key, k, v);
     const sorted = [...models].sort((x: any, y: any) => (x.blended || 0) - (y.blended || 0));
     return group(t("Preise und Freigaben"), html`
       <div class="tw"><table class="matrix"><tr><th>${t("Modell")}</th><th class="num">${t("Lesen €/Mio.")}</th><th class="num">${t("Schreiben €/Mio.")}</th>${users.map((u: any) => html`<th>${u.name}</th>`)}</tr>
@@ -924,7 +1055,7 @@ export class AdminPage extends StoreElement {
     return [
       { id: "people", label: t("Personen"), icon: "mdi:account-group-outline", badge: noAccess ? "!" : null },
       { id: "providers", label: t("Anbieter & Schlüssel"), icon: "cloud" },
-      { id: "models", label: t("Modelle"), icon: "sparkle" },
+      { id: "models", label: t("Modelle"), icon: "sparkle", badge: this.unassignedCount() ? "!" : null },
       { id: "costs", label: t("Externe Modelle & Kosten"), icon: "euro" },
       { id: "credentials", label: t("Zugänge & Konnektoren"), icon: "key", sep: true },
       { id: "skills", label: t("Skills"), icon: "skill" },
@@ -942,7 +1073,6 @@ export class AdminPage extends StoreElement {
     this.scrollTop = 0;
   }
   @property({ type: Boolean }) embedded = false;
-  updated() { centerActiveNav(this.renderRoot); }
   render() {
     const a = this.a;
     if (!a) return html`<div class="sp"><lm-spark></lm-spark></div>`;

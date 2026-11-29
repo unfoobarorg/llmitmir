@@ -33,6 +33,7 @@ from . import ctxlimit as CL
 from . import inbox as IB
 from . import manage as M
 from . import models as MS
+from . import modelgroups as MG
 from . import notifydevices as ND
 from . import pricing as PR
 from . import retention as RT
@@ -291,6 +292,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "inbox": IB.prune(st.meta.get("inbox"), now(), IB.minutes(st.meta["settings"])),
         "chats": sorted(st.meta["chats"].values(), key=lambda c: c.get("updated") or 0, reverse=True),
         "models": _models_for_users(m, user.id),
+        "model_groups": m.groups_view(),
         "defaults": m.defaults_view(user.id),
         "external": m.external_view(user.id),
         "tool_groups": GROUPS,
@@ -1210,6 +1212,28 @@ async def ws_cred_delete(hass, conn, msg, m, user, st):
     return {"ok": True}
 
 
+@command(_t("credential/rename") | {vol.Required("credential_id"): str, vol.Required("name"): str})
+async def ws_cred_rename(hass, conn, msg, m, user, st):
+    """Menü ⋯ der Zugangsliste: nur den Namen ändern (nicht über credential/save – der verlangt bei einer Kopie
+    ohne Passwort erst ein neues)."""
+    old = st.meta["credentials"].get(msg["credential_id"])
+    _guard_connector_item(m, old, "Der Zugang", False)
+    cred = await M.rename_credential(m, user.id, st, msg["credential_id"], msg["name"])
+    CR.obj_bump(cred, cred, user.id)
+    await st.async_save_meta()
+    return mask_credential(cred, C.secret_fields(cred))
+
+
+@command(_t("credential/duplicate") | {vol.Required("credential_id"): str})
+async def ws_cred_duplicate(hass, conn, msg, m, user, st):
+    """Menü ⋯ der Zugangsliste: Kopie ohne Geheimnisse; die Oberfläche öffnet sie zum Eintragen des neuen Passworts."""
+    _guard_connector_item(m, st.meta["credentials"].get(msg["credential_id"]), "Der Zugang", False)
+    cred = await M.duplicate_credential(m, user.id, st, msg["credential_id"])
+    CR.obj_bump(cred, None, user.id)
+    await st.async_save_meta()
+    return mask_credential(cred, C.secret_fields(cred))
+
+
 @command(_t("credential/check") | {vol.Required("credential_id"): str})
 async def ws_cred_check(hass, conn, msg, m, user, st):
     """Prueft einen Zugang mit einer harmlosen Leseanfrage und merkt sich das Ergebnis (rot in der Liste)."""
@@ -1790,6 +1814,8 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "providers": [_provider_view(m, p) for p in m.providers()],
         "provider_info": PV.INFO,
         "ext_models": [{k: v for k, v in x.items()} for x in m.ext_models()],
+        # Modellgruppen (modelgroups.py): ohne „seen“ – das pflegt nur der Server
+        "model_groups": {k: v for k, v in MG.clean(cfg.get(MG.KEY)).items() if k != "seen"},
         "list_prices": PR.KNOWN_USD,
         "model_access": cfg.get("model_access") or {},
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
@@ -2017,6 +2043,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         if "export" in a_new:
             a_old["export"] = AX.clean(a_new["export"], a_old.get("export"))
         cfg["audit"] = a_old
+    if MG.KEY in c:
+        cfg[MG.KEY] = MG.clean(c[MG.KEY], cfg.get(MG.KEY) or {})
     if "search_index" in c:
         # Höchstzahl des Suchindex; kleiner gestellt wird erst beim nächsten Suchen oder mit „Jetzt aufräumen“ gekürzt
         cfg["search_index"] = {"limit": SE.clean_limit((c["search_index"] or {}).get("limit"))}

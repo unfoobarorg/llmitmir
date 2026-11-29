@@ -14,6 +14,7 @@ import time
 from typing import Any
 
 from . import automode as AM
+from . import modelgroups as MG
 
 REVISIONS = "revisions"  # Schlüssel in der Admin-Konfiguration: {Bereich: {"rev", "by", "at"}}
 MASK = "•••"
@@ -176,6 +177,9 @@ def admin_sensitive(cfg: dict, c: dict, user_id: str) -> list[str]:
     if "idm" in c and "bind_password" in (c["idm"] or {}):
         if _secret_changed(c["idm"]["bind_password"], (cfg.get("idm") or {}).get("bind_password")):
             out.append("Passwort des Verzeichnis-Kontos ändern")
+    if "model_groups" in c:
+        for name in MG.removed(cfg.get(MG.KEY), c["model_groups"]):
+            out.append(f"Modellgruppe „{name}“ löschen")
     if "connectors" in c:
         new_ids = {k.get("id") for k in c["connectors"] or [] if isinstance(k, dict)}
         if any(k.get("id") not in new_ids for k in cfg.get("connectors") or []):

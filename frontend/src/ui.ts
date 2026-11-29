@@ -430,6 +430,7 @@ export class Menu extends LitElement {
   /** Escape schließt das Menü (und gibt den Fokus zurück); Pfeil hoch/runter geht durch die Einträge. */
   private _esc = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !this.open) return;
+    e.preventDefault();   // in einem Popup (natives <dialog>) schließt Escape sonst gleich das ganze Popup mit
     this.open = false;
     (this.querySelector(":scope > [slot=trigger]") as HTMLElement | null)?.focus();
   };

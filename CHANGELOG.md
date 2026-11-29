@@ -4,6 +4,23 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Zugänge: Menü ⋯ in jeder Kachel
+- **Drei Punkte ganz rechts in jeder Kachel** der Zugangsliste (beide Ansichten) öffnen ein kleines Menü: *Umbenennen*
+  (direkt in der Kachel), *Duplizieren* und *Löschen*. Ein Klick auf die Kachel öffnet wie bisher den ganzen Zugang.
+- **Duplizieren** übernimmt alle Einstellungen samt Freigabe für externe Modelle, aber keine Passwörter und Tokens und keine
+  Verknüpfungen; die Kopie heißt „… (Kopie)“ und öffnet sich zum Eintragen der neuen Geheimnisse.
+- **Löschen mit Rückfrage:** Wird der Zugang noch benutzt, nennt sie die Skills, Projekte und Aufgaben, die den Verweis verlieren.
+- Zugänge von Konnektoren haben kein Menü (sie ändert man über den Konnektor).
+- Das ⋯ bleibt in jeder Kachel oben rechts, auch wenn Fehlerzeile und Chips umbrechen.
+- **Passt zu GitLab-Prüfung und Popups:** Die Kopie eines GitLab-Zugangs bleibt ein GitLab-Zugang, ihr „Gültig bis“ (aus dem alten Token gelesen) bleibt weg;
+  trägst du den neuen Token mit „Übernehmen“ ein, erscheint das Prüf-Popup wie gewohnt. In den Einstellungen als Popup schließt Escape bei offenem ⋯-Menü
+  oder beim Umbenennen nur das Menü bzw. das Feld, nicht das ganze Popup.
+- **Behoben – Dialoge im Dunkelmodus:** Rückfragen (z. B. „Zugang löschen?“), die Zustimmung zu externen Modellen, die Rückgängig-Leiste und
+  der Dateibetrachter erschienen nach dem ersten Neuladen der Daten hell, auch wenn Home Assistant dunkel war. Der Zustand geht beim Neuladen nicht mehr verloren.
+- **Behoben – Plugins-Seite:** Rechts neben den Reitern *Konnektoren / Skills / Zugänge* erschien ein überflüssiger senkrechter Scrollbalken
+  mit Pfeilen (der Reiter ragte 1 px aus dem Kasten). Die Reiterleiste scrollt nur noch waagerecht, wenn der Platz fehlt. Zwischen den Knöpfen
+  *Alle prüfen / Neuer Zugang* und dem Hinweis darunter ist wieder Abstand.
+
 ### Einstellungen und Admin als Popup
 - **Fenster statt eigener Seite:** *Einstellungen* und *Admin* öffnen sich wie in der Claude-Desktop-App als Popup über dem
   Chat, in beiden Ansichten. Schließen mit dem X oben rechts, mit Escape, mit einem Klick daneben oder mit der Zurück-Taste;
@@ -155,6 +172,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   automatisch, auch in der einfachen Ansicht. Neu angelegt wird weiter mit „Anlegen“. Rückfrage bei Löschen (neu auch für
   einzelne Dateien), neuen Passwörtern und Schlüsseln, kürzerer Aufbewahrung und gelockertem Schutz (Schreibrechte,
   externe Modelle). Zwei Geräte oder zwei Personen überschreiben sich nicht mehr (Versionsnummer je Objekt).
+
+### Modellgruppen
+- **Admin → Modelle** ordnet alle Modelle aller Anbieter in Gruppen. Beim Update entstehen „{Hauptanbieter} lokal“ (bei SAIA
+  „GWDG lokal“) und „Extern“; neue Modelle stehen unter „Nicht zugeordnet“ (mit „!“ am Menüpunkt). Gruppen anlegen, umbenennen,
+  umsortieren, mit Hinweistext versehen, eingeklappt starten lassen, löschen (mit Rückfrage); Modelle per Ziehen verschieben.
+- **Modell-Popup** statt der Tabelle „Verfügbare Modelle“: freigegeben, Gruppe, Kontext bzw. Preise, wer es nutzen darf, Eignung
+  und Auslastung an einer Stelle. „Wer darf?“ schaltet eine ganze Gruppe für eine Person.
+- **Modellmenü im Chat:** oben das aktive Modell, darunter die Gruppen in der Reihenfolge des Admins, Modelle ohne Gruppe unter
+  „Weitere“. Sicherheitshinweise bleiben automatisch. Freigaben, Automatik, Notfall und Limits ändern sich nicht.
 
 ### Kontextanzeige nach einem Modellwechsel
 - **Richtige Größe sofort:** Wechselt man im Chat das Modell, rechnet die Kontextanzeige im Eingabefeld gleich mit der
