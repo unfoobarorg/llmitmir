@@ -45,6 +45,8 @@ from . import subchats as SC
 from . import warteschlange as WQ
 from . import sharing as SH
 from . import taskkeys as TK
+from . import org as ORG
+from . import roletasks as RTK
 from . import views as V
 from . import i18n as I18N
 from . import voice as VO
@@ -144,6 +146,7 @@ class Manager:
         self.task_queue: asyncio.Queue = asyncio.Queue()
         self.scheduler = None  # set in __init__.py
         self.boards = None     # Dashboards und Kacheln (boards.py), set in __init__.py
+        self._org_cache: tuple[Any, dict] | None = None   # (gespeicherte Organisation, geprüfte Fassung), org.py
         self._models_at = 0.0  # last attempt to load /models
         self._models_failed = False
         self._models_lock = asyncio.Lock()
@@ -739,6 +742,59 @@ class Manager:
         if owner_id == user_id:
             return {"owner": True, "edit": True, "notify": True}
         return SH.rights(task.get("share"), user_id)
+
+    # ------------------------------------------------------------- Rollen & Teams (org.py, roletasks.py)
+    def org(self) -> dict:
+        """Die Organisation (Teams, Gruppen, Rollen) – geprüft; ohne Einstellung leer und ausgeschaltet."""
+        raw = self.config.data.get("org")
+        if self._org_cache is None or self._org_cache[0] is not raw:
+            self._org_cache = (raw, ORG.stored(raw))
+        return self._org_cache[1]
+
+    def roles_of(self, user_id: str) -> set[str]:
+        """Rollen der Person (immer mit „all“). Grundsatz: Rollen geben keinerlei Zugriff auf Daten anderer."""
+        return ORG.roles_of(self.org(), user_id)
+
+    def role_names(self) -> dict[str, str]:
+        org = self.org()
+        return {r: ORG.role_name(org, r) for r in ORG.role_ids(org)}
+
+    def role_defs(self) -> list[dict]:
+        return list(self.config.data.get("role_tasks") or [])
+
+    def sync_role_tasks(self, user_id: str, st: UserStore, allowed: bool = True, plan: bool = True) -> bool:
+        """Pflichtaufgaben der Person an Definitionen und Rollen angleichen (roletasks.sync) und neu planen.
+        ``allowed`` falsch (kein Zugriff auf LLMitMir): alle Pflichtaufgaben der Person entfallen."""
+        defs = self.role_defs() if allowed else []
+        changed, removed = RTK.sync(st.meta["tasks"], defs, self.roles_of(user_id), st.meta["credentials"], now())
+        if self.scheduler and plan:
+            for t in removed:
+                t["enabled"] = False
+                self.scheduler.plan(user_id, t)
+            for t in changed:
+                self.scheduler.plan(user_id, t)
+        return bool(changed or removed)
+
+    async def sync_all_role_tasks(self) -> int:
+        """Nach einer Änderung an Organisation oder Pflichtaufgaben: bei allen Betroffenen angleichen. Gibt die Zahl
+        der Personen zurück, bei denen sich etwas geändert hat."""
+        stores = await self.all_stores()
+        ids = set(stores) | ORG.people(self.org())
+        if any(ORG.ROLE_ALL in (d.get("roles") or []) for d in self.role_defs()):
+            ids |= set(self.config.data.get("allowed_users") or [])
+        n = 0
+        for uid in sorted(ids):
+            if not re.match(r"^[A-Za-z0-9_-]{1,64}$", uid):
+                continue
+            ok = self.allowed(await self.hass.auth.async_get_user(uid))
+            if not ok and uid not in stores:
+                continue
+            st = await self.user_store(uid)
+            if self.sync_role_tasks(uid, st, allowed=ok):
+                await st.async_save_meta()
+                self.emit(uid, {"type": "meta", "section": "tasks"})
+                n += 1
+        return n
 
     async def shared_tasks(self, user_id: str) -> list[tuple[str, dict]]:
         """Tasks other people shared with this person: [(owner id, task), …]."""
@@ -1513,6 +1569,8 @@ class Manager:
                     ok, why = False, f"Das Projekt „{proj.get('name')}“ ist für externe Modelle gesperrt."
                 if rs := self.chat_lock(st, chat):
                     ok, why = False, DL.why(rs)
+                if RTK.is_role_task(task):  # Daten über Mitarbeitende: nie zu einem externen Anbieter (ADR-0013)
+                    ok, why = False, "Pflichtaufgaben laufen nur mit Modellen des Hauptanbieters."
                 if not ok and (simple or task is not None or chat.get("model_fallback")):
                     # an emergency model that cannot be used any more: back to the main provider
                     chat["model"], chat["model_auto"] = self._default(user.id, role)
@@ -1592,7 +1650,7 @@ class Manager:
                         ending = True
                         if choice in STEPS_LEFT:
                             steps, wrap_note = step + STEPS_LEFT[choice], True
-                self._check_run_quota(user.id, chat, separate)
+                self._check_run_quota(user.id, chat, separate, task)
                 left = steps - step
                 run.steps = {"used": step, "limit": steps}
                 final = bool(tools) and left == 1
@@ -1782,6 +1840,8 @@ class Manager:
                 usage = acc.usage or {}
                 self.record_usage(st, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0),
                                   task=task is not None, key="" if ext else key, separate=separate, external=ext)
+                if RTK.is_role_task(task):  # Pflichtaufgabe: eigens ausgewiesen (und für ihr Tagesbudget)
+                    RTK.count(task, 1, int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0))
                 cu = chat["usage"]
                 cu["prompt"] += int(usage.get("prompt_tokens") or 0)
                 cu["completion"] += int(usage.get("completion_tokens") or 0)
@@ -2334,10 +2394,16 @@ class Manager:
         await self._append_sub_result(user_id, st, chat, res)
         return res
 
-    def _check_run_quota(self, user_id: str, chat: dict, separate: bool) -> None:
-        """Main provider: the personal daily quota. External models: the monthly limit in euros."""
+    def _check_run_quota(self, user_id: str, chat: dict, separate: bool, task: dict | None = None) -> None:
+        """Main provider: the personal daily quota. External models: the monthly limit in euros.
+        Pflichtaufgaben (roletasks.py) laufen über ein aufgebrauchtes Kontingent hinaus, solange ihr eigenes
+        Tagesbudget reicht (ADR-0013)."""
         if not PV.is_external(chat.get("model") or ""):
-            self.check_quota(user_id, separate)
+            try:
+                self.check_quota(user_id, separate)
+            except QuotaError:
+                if not (RTK.is_role_task(task) and RTK.budget_left(task, RTK.by_id(self.role_defs(), task.get("role_task_id")))):
+                    raise
             return
         lim = self.ext_limit(user_id)
         spent = self.ext_month(user_id)
@@ -2694,6 +2760,16 @@ class ToolContext:
                 if not P.locked(c, central) and not CN.locked(c, cfg) and (not self.external or c.get("external"))}
 
     @property
+    def roles(self) -> set[str]:
+        """Rollen der Person (org.py): bestimmen, welche zentralen Skills für diesen Lauf gelten."""
+        return self.manager.roles_of(self.user_id)
+
+    @property
+    def role_skill_id(self) -> str | None:
+        """Zentraler Skill einer Pflichtaufgabe: gilt in deren Läufen auch ohne passende Rolle."""
+        return (self.task or {}).get("central_skill_id") if RTK.is_role_task(self.task) else None
+
+    @property
     def allowed_skills(self) -> set[str] | None:
         """Eigene Skills, die dieser Lauf sehen darf (None = alle): die des Projekts (falls es nur bestimmte erlaubt),
         und ein externes Modell nie die mit „Nur für interne Modelle“ (datalock.py)."""
@@ -2994,7 +3070,7 @@ class ToolContext:
                 "In /workspace liegen die Anhänge, in skills/<Name>/ die Skill-Dateien, in projekt/ die Projektdateien. "
                 "Ergebnisse holst du mit `werkbank_fetch` in den Arbeitsbereich, damit die Person sie herunterladen kann. "
                 "Lange Läufe (Whisper, große Dateien) mit passendem timeout_s starten.")
-        rules = SK.always_text(self.manager.config.data)
+        rules = SK.always_text(self.manager.config.data, self.roles, self.role_skill_id)
         if rules:
             add("admin", rules)  # zentrale Vorgaben des Admins: vor allem, was die Person oder das Projekt festlegt
         mem = (self.store.meta.get("memory") or "").strip()
@@ -3004,7 +3080,9 @@ class ToolContext:
             add("project", f"## Projekt „{self.project.get('name')}“\n{(self.project.get('instructions') or '').strip()[:20000]}")
         skills = [s for s in self.store.meta["skills"].values()
                   if SK.usable(s) and (self.allowed_skills is None or s["id"] in self.allowed_skills)]
-        shared = SK.on_demand(self.manager.config.data)  # zentrale Skills „bei Bedarf“ gelten für alle
+        # zentrale Skills „bei Bedarf“: für alle oder für eine Rolle der Person (dazu der Skill einer Pflichtaufgabe)
+        shared = [s for s in SK.on_demand(self.manager.config.data)
+                  if SK.for_roles(s, self.roles) or s.get("id") == self.role_skill_id]
         if (skills or shared) and "skills" in self.groups():
             add("skills_index", "## Skills\nLade einen Skill mit `skill_load`, bevor du an seinem Thema arbeitest:\n"
                          + "\n".join([f"- **{s['name']}** (zentral): {s.get('description', '')[:400]}" for s in shared]
@@ -3121,8 +3199,9 @@ class ToolContext:
     def _measure(self, sent: list[dict], trim: dict) -> None:
         """Kontext dieser Anfrage nach Art merken (ctxparts.py); ein Fehler darf die Anfrage nie aufhalten."""
         try:
+            rules = SK.always_items(self.manager.config.data, self.roles, self.role_skill_id)  # wie im Systemprompt
             always = [{"name": s["name"], "id": s.get("id"), "chars": len(chunk)}
-                      for s, chunk in SK.always_items(self.manager.config.data)] if self._prompt_sizes.get("admin") else []
+                      for s, chunk in rules] if self._prompt_sizes.get("admin") else []
             self.ctx_measure = CP.measure(sent, self._prompt_sizes, self.tool_sizes(), self.chat.get("messages") or [],
                                           always, trim)
         except Exception:  # noqa: BLE001 - die Anzeige ist Beiwerk

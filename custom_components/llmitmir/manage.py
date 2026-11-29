@@ -4,6 +4,7 @@ from __future__ import annotations
 from . import credentials as C
 from . import sharing as SH
 from . import policy as P
+from . import roletasks as RTK
 from . import skillcheck as SK
 from . import connectors as CN
 from .const import ORIGIN_DASHBOARD
@@ -174,6 +175,8 @@ async def delete_credential(m, user_id: str, st, cid: str) -> None:
     for s in st.meta["skills"].values():
         if cid in (s.get("credentials") or []):
             s["credentials"].remove(cid)
+    if hasattr(m, "sync_role_tasks"):  # Pflichtaufgaben, die den Zugang nutzten, warten wieder auf Einrichtung
+        m.sync_role_tasks(user_id, st)
     await st.async_save_meta()
     m.emit(user_id, {"type": "meta", "section": "all"})
 
@@ -181,6 +184,9 @@ async def delete_credential(m, user_id: str, st, cid: str) -> None:
 def build_task(st, t: dict, owner_id: str | None = None) -> dict:
     tid = t.get("id") or new_id("t")
     old = st.meta["tasks"].get(tid, {"created": now(), "runs": []})
+    if RTK.is_role_task(old) or str(tid).startswith(RTK.PREFIX):
+        # Pflichtaufgaben entstehen und ändern sich nur über die Definition des Admins (roletasks.sync)
+        raise PermissionError(RTK.locked_error(old) if RTK.is_role_task(old) else "Diese Kennung ist vergeben.")
     sched = t.get("schedule") or old.get("schedule") or {"type": "daily", "time": "08:00"}
     schedule_to_cron(sched)  # validates
     # Sharing: the owner decides who else sees the task, who may change it and who gets a notification of their own
@@ -238,6 +244,8 @@ async def save_task(m, user_id: str, st, t: dict) -> dict:
 
 
 async def delete_task(m, user_id: str, st, tid: str) -> None:
+    if RTK.is_role_task(st.meta["tasks"].get(tid)):
+        raise PermissionError(RTK.locked_error(st.meta["tasks"][tid]))
     t = st.meta["tasks"].pop(tid, None)
     if t:
         t["enabled"] = False

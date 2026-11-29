@@ -10,6 +10,7 @@ from .. import connectors as CN
 from .. import credentials as C
 from .. import manage as M
 from .. import policy as P
+from .. import roletasks as RTK
 from .. import sharing as SH
 from .. import skillcheck as SK
 from . import REGISTRY, Tool, obj, register
@@ -24,12 +25,15 @@ def _find(items: dict, name, allowed: set | None = None) -> dict | None:
 
 
 def _own_tasks(ctx) -> dict:
-    """Scheduled tasks the model may change here – not the tasks of dashboard tiles (they belong to their tile)."""
-    return {k: t for k, t in ctx.store.meta["tasks"].items() if t.get("origin") != "dashboard"}
+    """Scheduled tasks the model may change here – not the tasks of dashboard tiles (they belong to their tile) and not
+    Pflichtaufgaben (roletasks.py: die gibt der Admin vor)."""
+    return {k: t for k, t in ctx.store.meta["tasks"].items() if t.get("origin") not in ("dashboard", RTK.ORIGIN_ROLE)}
 
 
 def _tile_task_hint(ctx, name) -> None:
     t = _find(ctx.store.meta["tasks"], name)
+    if RTK.is_role_task(t):
+        raise ValueError(RTK.locked_error(t))
     if t is not None and t.get("origin") == "dashboard":
         tile = ctx.store.meta.get("tiles", {}).get(t.get("tile_id") or "") or {}
         raise ValueError(f"„{t.get('name')}“ gehört zur Kachel „{tile.get('name') or '?'}“ – ändere die Kachel mit "
@@ -203,12 +207,12 @@ def _central_link(ctx, want: str, current: str | None) -> str | None:
         return None
     cfg = ctx.manager.config.data
     found = SK.find_suggestion(cfg, want)
-    if found:
+    if found and SK.for_roles(found[0], getattr(ctx, "roles", None)):
         return found[0]["id"]
     s = SK.find_central(cfg, want)
     if s and s["id"] == current:
         return current
-    offered = ", ".join(f"„{x['skill_name']}“" for x in SK.suggestions_view(cfg, {}))
+    offered = ", ".join(f"„{x['skill_name']}“" for x in SK.suggestions_view(cfg, {}, roles=getattr(ctx, "roles", None)))
     raise ValueError(f"Zum zentralen Skill „{want}“ schlägt der Admin keine Aufgabe vor. Möglich: {offered or 'keiner'}")
 
 

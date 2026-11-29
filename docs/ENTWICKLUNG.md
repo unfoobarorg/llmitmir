@@ -85,6 +85,7 @@ PYTHONPATH=. pytest tests_ha        # gegen ein echtes Home Assistant – Einric
 | Split-Screen, Session Rail | `ctxparts.py` (HA-frei: Kontext einer Anfrage nach Art, gemessen in `ToolContext._measure`, gespeichert als `chat.ctx`); `frontend/src/splitview.ts` (Rahmen, Reiter), `sessionrail.ts`, `splitlogic.ts` (getestet) |
 | Aufgaben, Teilen | `scheduler.py`, `cron.py`, `sharing.py`, `taskedit.py`, `taskkeys.py`, `tasknotify.py`, `inbox.py` |
 | Dashboards | `dashboards.py`, `access.py`, `boards.py` |
+| Rollen & Teams, Pflichtaufgaben | `org.py`, `roletasks.py` (HA-frei; Rollen in `skillcheck.py`, Abgleich in `Manager.sync_role_tasks`, vor jedem Lauf im `scheduler.py`; Bereiche `org`, `role_tasks` von `admin/save`, geprüft in `ws._org_plan`; WS `org/mine`, `task/role_credentials`); Oberfläche `frontend/src/orgadmin.ts` (Admin), `roletask.ts` (Person), ADR-0013 |
 | Zugänge | `credentials.py`, `credcheck.py`, `ews.py`, `ntlm.py`, `mailbox.py` |
 | Nutzerverwaltung mit AD/LDAP | `idm.py` (Plan HA-frei, `read_directory` mit ldap3, `apply` mit `hass.auth`; WS `admin/idm_preview`, `admin/idm_apply`) |
 | Wartungsmodus, Sensor laufende Agenten | `maintenance.py`, `sensor.py`, `services.yaml` |

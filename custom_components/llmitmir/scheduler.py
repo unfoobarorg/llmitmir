@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from . import i18n as I18N
 from . import inbox as IB
+from . import roletasks as RTK
 from . import sharing as SH
 from . import tasknotify as TN
 from .dashboards import pick_fair
@@ -79,8 +80,17 @@ class Scheduler:
             if not re.match(r"^[A-Za-z0-9_-]+$", uid):
                 continue
             st = await self.m.user_store(uid)
+            # Pflichtaufgaben zuerst an Definitionen und Rollen angleichen (ohne zu planen: das Nachholen unten
+            # braucht den alten nächsten Lauf)
+            user = await self.hass.auth.async_get_user(uid)
+            if self.m.sync_role_tasks(uid, st, allowed=self.m.allowed(user), plan=False):
+                st.schedule_save()
             for task in st.meta["tasks"].values():
                 self.plan(uid, task, startup=True)
+        try:  # Personen in der Organisation, die LLMitMir noch nie geöffnet haben
+            await self.m.sync_all_role_tasks()
+        except Exception:  # noqa: BLE001 - der Start darf daran nicht scheitern
+            _LOGGER.warning("Pflichtaufgaben beim Start nicht angeglichen", exc_info=True)
         self._workers.append(self.hass.async_create_background_task(self._work("tasks"), "llmitmir scheduler"))
         for i in range(MAX_TILE_WORKERS):
             self._workers.append(self.hass.async_create_background_task(self._work("tiles", i), f"llmitmir tiles {i}"))
@@ -190,6 +200,14 @@ class Scheduler:
             user = await self.hass.auth.async_get_user(uid)
             if not task or not user or not self.m.allowed(user):
                 continue
+            if RTK.is_role_task(task):
+                # Pflichtaufgabe: vor jedem Lauf frisch aus der Definition – ohne Rolle oder Zugang läuft nichts
+                if self.m.sync_role_tasks(uid, st):
+                    await st.async_save_meta()
+                task = st.meta["tasks"].get(tid)
+                if not task or not task.get("enabled"):
+                    _LOGGER.info("Pflichtaufgabe %s entfällt oder wartet auf Einrichtung, Lauf übersprungen", tid)
+                    continue
             if task.get("pending_approval"):
                 # jemand anderes hat den Auftrag geändert – er läuft erst nach Bestätigung (taskedit.py)
                 _LOGGER.info("Task %s waits for the owner's approval, run skipped", tid)
