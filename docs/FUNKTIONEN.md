@@ -36,7 +36,7 @@
   („Rückgängig (3)“), jeder Klick nimmt eine weitere zurück. Tippen im selben Feld zählt als eine Änderung. Die Leiste liegt im
   Top-Layer des Browsers und ist auch über einem geöffneten Dialog bedienbar. **Schlüssel, Passwörter und Tokens** werden erst
   mit „Übernehmen“ am Feld gespeichert. **Heikle Änderungen** fragen nach und haben kein Rückgängig: Schlüssel ändern oder
-  entfernen, die Art der Schlüssel wechseln, die Basis-URL des Hauptanbieters ändern, einen Konnektor oder die Werkbank
+  entfernen, die Art der Schlüssel wechseln, die Basis-URL des Hauptanbieters ändern, einen Konnektor, eine Modellgruppe oder die Werkbank
   entfernen, „Chats mit internen Daten sperren“ ausschalten, zentrale Systemzugänge erlauben und sich selbst den Zugriff
   entziehen. Die Liste steht nur im Server (`configrev.admin_sensitive`), er nimmt solche Änderungen nur mit Bestätigung an.
   Jeder Bereich hat eine **Versionsnummer**: Hat ein anderer Admin ihn inzwischen geändert, wird nicht überschrieben, sondern
@@ -74,9 +74,22 @@
   Zustimmung zu externen Modellen. Noch nicht umgestellt (nächste Runde): „Ergebnisse an den Hauptchat melden“ im Chat und die Option
   „externe Modelle“ im Konnektor-Assistenten.
 - **Versionsnummer**: In jeder Ansicht, einfach und Experte, steht die Version von LLMitMir dezent grau unten links im Hauptfenster (rechts neben der Seitenleiste).
-- **Herkunft der Modelle**: Unter *Admin → Modelle → Verfügbare Modelle* nennt eine Spalte *Herkunft* den Anbieter jedes Modells
-  (Name des Hauptanbieters; bei Modellen, die er an kommerzielle Anbieter weiterleitet, mit Hinweis). Unter *Admin → Externe Modelle & Kosten*
+- **Herkunft der Modelle**: Unter *Admin → Modelle* steht der Anbieter als Marke an jedem Modell und im Modell-Popup (Name des Hauptanbieters;
+  bei Modellen, die er an kommerzielle Anbieter weiterleitet, mit Hinweis). Unter *Admin → Externe Modelle & Kosten*
   steht der Anbieter (Foundry, Anthropic) bei jedem Modell als Marke.
+- **Modellgruppen** (`modelgroups.py`, `frontend/src/modelgroups.ts`): Der Admin ordnet unter *Admin → Modelle* alle Modelle
+  aller Anbieter in benannte Gruppen – jedes Modell in genau einer. Beim Update entstehen zwei Startgruppen: „{Hauptanbieter} lokal“
+  (bei SAIA „GWDG lokal“) und „Extern“ (weitergeleitete und kostenpflichtige Modelle). Neue Modelle stehen zuerst oben unter
+  **„Nicht zugeordnet“**, der Menüpunkt *Modelle* zeigt dann ein „!“. Gruppen lassen sich anlegen („+ Gruppe“), umbenennen (direkt
+  im Titel), per Ziehen oder Pfeil umsortieren, mit Hinweistext versehen, im Chat eingeklappt starten lassen und löschen (mit
+  Rückfrage; die Modelle wandern nach „Nicht zugeordnet“). Modelle zieht man zwischen den Gruppen hin und her; innerhalb einer
+  Gruppe sortiert LLMitMir selbst (günstigste zuerst, dann die geeignetsten). Ein Klick auf ein Modell öffnet ein **Popup** mit
+  allem dazu: freigegeben an/aus, Gruppe (ersetzt auf dem Handy das Ziehen), Kontextgröße oder Preise, wer es nutzen darf, dazu
+  Anbieter, Kennung, Eignung, Fähigkeiten und Auslastung. „Wer darf?“ an einer Gruppe schaltet alle ihre Modelle für eine Person
+  auf einmal – gespeichert wird weiter je Person und Modell. **Gruppen ändern keine Rechte:** Freigaben, Automatik,
+  Notfall-Reihenfolge und Limits hängen nicht davon ab; das Monatslimit gilt weiter je Person über alle kostenpflichtigen
+  Modelle. Zuordnungen von Modellen, die seit 90 Tagen nicht mehr angeboten werden, entfallen. Die einfache Ansicht zeigt keine
+  Gruppen (sie wählt Modelle nie von Hand).
 - **Dateien ansehen statt nur herunterladen**: Erzeugte Dateien und Anhänge öffnen sich in einem eigenen Betrachter im
   Panel – Bilder, PDFs (seitenweise, als Bild gerendert), Texte, Ton, Video sowie **Word- und Excel-Dateien** (Absätze
   und Tabellen als lesbarer Ausschnitt, ohne Makros und ohne Formeln). Das funktioniert im Browser und in den mobilen
@@ -283,8 +296,10 @@
 - **Passendes Modell, auch unter Last**: LLMitMir lädt die Modellliste alle drei Minuten neu – bei SAIA mit Auslastung
   (`demand`) und Veröffentlichungsdatum, der Abruf zählt nicht zum Limit. „Standard“ wählt für Chat, Cowork/Aufgaben und
   Bildlesen das am besten geeignete Modell, das gerade nicht überlastet ist; neu erscheinende Modelle werden automatisch
-  freigegeben und anhand ihrer Vorgänger eingeschätzt (`models.py`), zurückgezogene ersetzt. Das Modellmenü zeigt die
-  Auslastung als Punkt. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
+  freigegeben und anhand ihrer Vorgänger eingeschätzt (`models.py`), zurückgezogene ersetzt. Das Modellmenü zeigt oben das
+  aktive Modell mit allen Angaben und darunter die Modellgruppen des Admins in seiner Reihenfolge (leere fallen weg, Modelle
+  ohne Gruppe stehen unter „Weitere“); die Auslastung steht als Punkt an jedem Modell. Sicherheitshinweise (externe Modelle,
+  Monatsbudget, Sperre durch interne Daten) kommen automatisch dazu, der Hinweistext des Admins steht darüber. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
   schlägt der Chat ein freies, ähnlich gutes vor – der Wechsel geht mitten im Lauf und macht beim aktuellen Schritt
   weiter. Geplante Aufgaben mit Standardmodell wechseln nach drei Minuten ohne Antwort selbst. „Stopp“ greift auch,
   während ein Modell hängt.
@@ -660,7 +675,8 @@
   Last), nur für Personen, die der Admin unter *Admin → Modelle → Externe Modelle des Hauptanbieters* anhakt, erst nach der
   Zustimmung, Zugänge nur mit Freigabe für externe Modelle (Ergebnisse gesperrter Zugänge werden aus dem Verlauf entfernt, jede
   Anfrage geschwärzt), Zugänge lassen sich mit ihnen nicht bearbeiten, Projektsperre, Teilaufgaben nur, wenn das Modell für den
-  Hauptchat ausdrücklich gewählt ist. Im Modellmenü stehen sie als eigene Gruppe „Extern (über den Hauptanbieter)“. **Nur die Kosten
+  Hauptchat ausdrücklich gewählt ist. Im Modellmenü stehen sie in der Gruppe, die der Admin ihnen gibt (Start: „Extern“), mit
+  automatischem Hinweis „keine sensiblen Daten“. **Nur die Kosten
   entfallen:** Wie und zu welchem Preis der Anbieter diese Modelle einkauft, ist nicht bekannt – sie werden nicht in Euro gebucht, haben
   kein Monatslimit und zählen wie alle Modelle des Hauptanbieters zum normalen Kontingent.
 - **Chats mit internen Daten für externe Modelle sperren** (`datalock.py`): Beim Wechsel auf ein externes Modell geht der

@@ -8,6 +8,7 @@ import { t, tb, dateLocale } from "./i18n";
 import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
+import { menuSections, type Section } from "./modelgroups";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
 const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen", "Entziffert Genuschel", "Setzt Satzzeichen",
@@ -49,6 +50,8 @@ export class Composer extends LitElement {
   /** Interne Daten im Verlauf: Grund, warum externe Modelle gesperrt sind (leer = frei, external.chatLock). */
   @property() lockText = "";
   @state() private text = "";
+  /** Im Modellmenü aufgeklappte Gruppen, die der Admin eingeklappt starten lässt. */
+  @state() private openGroups = new Set<string>();
   @state() private files: File[] = [];
   @state() private rec: VoiceRecorder | null = null;
   @state() private recStart = 0;
@@ -343,11 +346,9 @@ export class Composer extends LitElement {
     const role = this.modelRole;
     const def = d?.defaults?.[role];
     const rec = d?.defaults?.auto?.[role];
-    // cheapest first; among the free models the best fit for the job, so the strong and currently free ones are on top
-    const list = [...this.models].sort((a, b) => (a.blended || 0) - (b.blended || 0) || (b.quality?.[role] || 0) - (a.quality?.[role] || 0));
-    const free = list.filter(m => !m.external); const paid = list.filter(m => m.billed);
-    // external models of the main provider (SAIA forwards them to commercial vendors): free for the person, same rules
-    const outside = list.filter(m => m.external && !m.billed);
+    // Gruppen des Admins (modelgroups.ts): oben das aktive Modell, darunter die Gruppen; ohne Gruppe unter „Weitere“
+    const groups = d?.model_groups || [];
+    const { active, sections } = menuSections(this.models, groups, this.model, role, groups.length ? t("Weitere") : t("Modelle"));
     // interne Daten im Verlauf: kein externes Modell mehr (das aktuelle bleibt sichtbar, falls der Chat noch darauf steht)
     const sealed = (m: any) => !!this.lockText && m.external && m.id !== this.model;
     const row = (m: any) => { const l = load(m); const off = sealed(m) || (m.billed && (m.locked || !m.usable));
@@ -362,14 +363,28 @@ export class Composer extends LitElement {
           <div class="sub">${m.billed ? html`${m.provider_name} · ~${fmtEur(stepCost(m.price), 3)} ${t("je Modellaufruf")}${off && why ? html` · ${why}` : nothing}`
             : html`${m.external ? `${t("extern")} · ` : ""}${l && l.level ? html`<span style="color:${l.color}">${l.text}</span> · ` : nothing}${(m.input || []).includes("image") ? `${t("Bilder")} · ` : ""}${(m.output || []).includes("thought") ? `${t("denkt nach")} · ` : ""}${fmtNum(m.context)} ${t("Kontext")}`}</div></div>
         ${m.id === this.model ? icon("check", 18) : nothing}</button>`; };
-    const lockNote = this.lockText && (outside.length || paid.length)
+    const anyExt = this.models.some(m => m.external);
+    const lockNote = this.lockText && anyExt
       ? html`<div class="hint" style="padding:2px 10px 6px;display:flex;gap:6px">${icon("lock", 14)}<span>${this.lockText}</span></div>` : nothing;
-    return html`<div class="mh">${t("Modell")}</div>
-      ${free.map(row)}${lockNote ? html`<div class="msep"></div>${lockNote}` : nothing}
-      ${outside.length ? html`<div class="msep"></div><div class="mh">${t("Extern (über den Hauptanbieter)")}</div>${outside.map(row)}
-        <div class="hint" style="padding:2px 10px 6px">${t("Der Hauptanbieter leitet diese Modelle an kommerzielle Anbieter weiter – keine sensiblen Daten eingeben. Zugänge gibt es dort nur, wenn du sie für externe Modelle freigegeben hast.")}</div>` : nothing}
-      ${paid.length ? html`<div class="msep"></div><div class="mh">${t("Kostenpflichtig (extern)")}</div>${paid.map(row)}
-        <div class="hint" style="padding:2px 10px 6px">${t("{p} deines Monatsbudgets verbraucht.", { p: fmtPct(ext().limit_eur ? (ext().month_eur || 0) / ext().limit_eur : 0) })}${showAbsolute() ? ` (${t("{a} von {b}", { a: fmtEur(ext().month_eur || 0), b: fmtEur(ext().limit_eur || 0) })})` : ""} ${t("Externe Modelle laufen bei einem anderen Anbieter – keine sensiblen Daten eingeben.")} ${paid.some(m => m.locked) ? t("„Nur im Notfall“ heißt: erst wählbar, wenn die Anbieter davor gerade nicht nutzbar sind.") : ""}</div>` : nothing}
+    const note = (x: any) => html`<div class="hint" style="padding:2px 10px 6px">${x}</div>`;
+    // Sicherheitshinweise kommen automatisch, egal wie der Admin gruppiert – sein Hinweistext steht zusätzlich darüber
+    const autoNotes = (ms: any[]) => {
+      const outside = ms.some(m => m.external && !m.billed); const paid = ms.filter(m => m.billed);
+      return html`${outside ? note(t("Der Hauptanbieter leitet diese Modelle an kommerzielle Anbieter weiter – keine sensiblen Daten eingeben. Zugänge gibt es dort nur, wenn du sie für externe Modelle freigegeben hast.")) : nothing}
+        ${paid.length ? note(html`${t("{p} deines Monatsbudgets verbraucht.", { p: fmtPct(ext().limit_eur ? (ext().month_eur || 0) / ext().limit_eur : 0) })}${showAbsolute() ? ` (${t("{a} von {b}", { a: fmtEur(ext().month_eur || 0), b: fmtEur(ext().limit_eur || 0) })})` : ""} ${t("Externe Modelle laufen bei einem anderen Anbieter – keine sensiblen Daten eingeben.")} ${paid.some(m => m.locked) ? t("„Nur im Notfall“ heißt: erst wählbar, wenn die Anbieter davor gerade nicht nutzbar sind.") : ""}`) : nothing}`;
+    };
+    const section = (sec: Section) => {
+      const key = sec.id || "";
+      const closed = sec.collapsed && !this.openGroups.has(key);
+      const head = sec.collapsed
+        ? html`<button class="mi mgh" aria-expanded=${!closed} @click=${(e: Event) => { e.stopPropagation(); const o = new Set(this.openGroups); closed ? o.add(key) : o.delete(key); this.openGroups = o; }}>
+            <span class="grow mh" style="padding:0">${sec.name}</span><span class="hint">${sec.models.length}</span>${icon(closed ? "right" : "down", 16)}</button>`
+        : html`<div class="mh">${sec.name}</div>`;
+      return html`<div class="msep"></div>${head}${closed ? nothing : html`${sec.hint ? note(sec.hint) : nothing}${sec.models.map(row)}${autoNotes(sec.models)}`}`;
+    };
+    return html`${active ? html`<div class="mh">${t("Modell")}</div>${row(active)}${autoNotes([active])}` : nothing}
+      ${lockNote !== nothing ? html`<div class="msep"></div>${lockNote}` : nothing}
+      ${sections.map(section)}
       <div class="msep"></div>
       <button class="mi" @click=${() => { this.noThinking = !this.noThinking;
         this.dispatchEvent(new CustomEvent("nothinking", { detail: this.noThinking })); this.requestUpdate(); }}>
