@@ -8,27 +8,33 @@ import { t, tb, dateLocale } from "./i18n";
 import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
+import "./envpick";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
 const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen", "Entziffert Genuschel", "Setzt Satzzeichen",
   "Bringt es zu Papier"];
 
-export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "cowork"; tools: string[] | null; project_id: string | null; }
+export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "code"; tools: string[] | null; project_id: string | null; env?: any; }
 
 /** Entwürfe: halb getippter Text und Anhänge bleiben beim Wechseln erhalten – je Chat und
- *  je Startseite bzw. Projektseite (neuer Chat/Cowork). Nur im Browser – nach einem Neuladen
+ *  je Startseite bzw. Projektseite (neuer Chat/neue Code-Session). Nur im Browser – nach einem Neuladen
  *  der Seite fängt alles leer an. */
 const DRAFTS = new Map<string, { text: string; files: File[] }>();
 
-/** Schlüssel der Entwürfe für die Felder, in denen ein neuer Chat oder Cowork beginnt. */
+/** Schlüssel der Entwürfe für die Felder, in denen ein neuer Chat oder eine Code-Session beginnt. */
 export const draftNew = "neu:startseite";
 export const draftProject = (projectId: string) => `neu:projekt:${projectId}`;
 
 @safeElement("lm-composer")
 export class Composer extends LitElement {
   @property() placeholder = "";
-  @property() mode: "chat" | "cowork" = "chat";
-  @property({ type: Boolean }) showMode = false;
+  /** Chat oder Code – entscheidet der Schalter oben in der Seitenleiste (codemode.ts). */
+  @property() mode: "chat" | "code" = "chat";
+  /** Code: Umgebung (Ordner) der Session; mit `envChat` wechselt der Chip sie im laufenden Chat. */
+  @property({ type: Object }) env: any = null;
+  @property() envChat = "";
+  /** Ordner steht fest (Lauf einer Aufgabe, Teilaufgabe): der Chip zeigt ihn nur an. */
+  @property({ type: Boolean }) envFixed = false;
   @property({ type: Boolean }) showProject = false;
   @property() projectId: string | null = null;
   @property() model = "";
@@ -174,7 +180,8 @@ export class Composer extends LitElement {
     if (this.busy && !this.canQueue) { this.stopRun(); return; }
     const text = this.text.trim();
     if (!text && !this.files.length) return;
-    const d: SendDetail = { text, files: this.files, model: this.model, mode: this.mode, tools: this.tools, project_id: this.projectId };
+    const d: SendDetail = { text, files: this.files, model: this.model, mode: this.mode, tools: this.tools, project_id: this.projectId,
+      ...(this.mode === "code" ? { env: this.env } : {}) };
     this.dispatchEvent(new CustomEvent<SendDetail>("send", { detail: d }));
     this.text = ""; this.files = [];
     if (this.draftKey) DRAFTS.delete(this.draftKey);
@@ -410,7 +417,7 @@ export class Composer extends LitElement {
         sel.has(g) ? sel.delete(g) : sel.add(g); this.tools = [...sel];
         this.dispatchEvent(new CustomEvent("tools", { detail: this.tools })); this.requestUpdate(); }}>
         ${icon(groups[g]?.icon || "tools", 18)}<span class="grow">${tb(groups[g]?.label) || g}</span>${sel.has(g) ? icon("check", 18) : nothing}</button>`)}
-      <div class="hint" style="padding:4px 10px 6px">${t("{ha} ist immer dabei. Im Cowork stehen alle Werkzeuge zur Verfügung; schreibende Aktionen fragen nach.", { ha: tb(groups.ha?.label) || "Home Assistant" })}</div>`;
+      <div class="hint" style="padding:4px 10px 6px">${t("{ha} ist immer dabei. In Code stehen alle Werkzeuge zur Verfügung; schreibende Aktionen fragen nach.", { ha: tb(groups.ha?.label) || "Home Assistant" })}</div>`;
   }
 
   private projectMenu() {
@@ -446,9 +453,8 @@ export class Composer extends LitElement {
         <label class="iconbtn" title=${t("Anhängen")}>${icon("attach")}<input type="file" multiple hidden
           @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}></label>
         ${this.mode === "chat" && !this.simple ? html`<lm-menu direction="up"><button slot="trigger" class="iconbtn ${this.tools?.length ? "" : ""}" title=${t("Werkzeuge")}>${icon("tools")}</button>${this.toolsMenu()}</lm-menu>` : nothing}
-        ${this.showMode ? html`<span class="seg">
-          <button class=${this.mode === "chat" ? "on" : ""} @click=${() => this.setMode("chat")}>${icon("chat", 16)}<span class="hide-s">${t("Chat")}</span></button>
-          <button class=${this.mode === "cowork" ? "on" : ""} @click=${() => this.setMode("cowork")}>${icon("cowork", 16)}<span class="hide-s">Cowork</span></button></span>` : nothing}
+        ${this.mode === "code" && !this.simple ? html`<lm-env-pick .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed || (busy && !!this.envChat)}
+          @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>` : nothing}
         ${this.showProject ? html`<lm-menu direction="up"><button slot="trigger" class="model" title=${t("Projekte")}>${icon("project", 16)}<span class="ellipsis hide-s">${proj?.name || t("Projekt")}</span></button>${this.projectMenu()}</lm-menu>` : nothing}
         <span class="grow"></span>
         ${this.simple ? nothing : html`<lm-menu direction="up" align="right"><button slot="trigger" class="meter" title=${[ctx ? t("Kontext: {p} belegt", { p: fmtPct(ctx.frac) }) : "", t("Nutzungslimits: {p} verbraucht", { p: fmtPct(qf) })].filter(Boolean).join(" · ")}>
@@ -463,11 +469,4 @@ export class Composer extends LitElement {
       </div></div>`;
   }
 
-  private setMode(m: "chat" | "cowork") {
-    this.mode = m;
-    const d = store.data?.defaults || {};
-    const proj = (store.data?.projects || []).find((p: any) => p.id === this.projectId);
-    this.model = (m === "chat" ? proj?.model_chat || d.chat : proj?.model_agent || d.agent) || this.model;
-    this.dispatchEvent(new CustomEvent("mode", { detail: m }));
-  }
 }

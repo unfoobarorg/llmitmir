@@ -2,7 +2,7 @@
 import { t } from "./i18n";
 
 export const AGENT_KINDS: Record<string, { label: string; icon: string }> = {
-  chat: { label: "Chat", icon: "chat" }, cowork: { label: "Cowork", icon: "cowork" }, voice: { label: "Gespräch", icon: "voice" },
+  chat: { label: "Chat", icon: "chat" }, code: { label: "Code", icon: "code" }, cowork: { label: "Cowork", icon: "code" }, voice: { label: "Gespräch", icon: "voice" },
   sub: { label: "Teilaufgabe", icon: "subtask" }, skill: { label: "Skill-Prüfung", icon: "skill" }, admin: { label: "Admin", icon: "admin" }, task: { label: "Geplante Aufgabe", icon: "task" }, tile: { label: "Kachel", icon: "dashboard" },
 };
 export const MODEL_CLASSES: Record<string, string> = { main: "Hauptanbieter", external: "extern (Hauptanbieter)", billed: "extern, kostenpflichtig" };

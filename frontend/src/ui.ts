@@ -19,7 +19,8 @@ export const safeElement = (name: string) => (cls: CustomElementConstructor) => 
 
 // ------------------------------------------------------------------ icons
 const MAP: Record<string, string> = {
-  plus: mdi.mdiPlus, chat: mdi.mdiChatOutline, cowork: mdi.mdiHammerWrench, robot: mdi.mdiRobotOutline, project: mdi.mdiFolderOutline,
+  plus: mdi.mdiPlus, chat: mdi.mdiChatOutline, cowork: mdi.mdiCodeBraces, code: mdi.mdiCodeBraces, gitlab: mdi.mdiGitlab,
+  branch: mdi.mdiSourceBranch, commit: mdi.mdiSourceCommit, folder: mdi.mdiFolderOutline, fileAlert: mdi.mdiFileAlertOutline, robot: mdi.mdiRobotOutline, project: mdi.mdiFolderOutline,
   task: mdi.mdiCalendarClockOutline, skill: mdi.mdiSchoolOutline, key: mdi.mdiKeyOutline, settings: mdi.mdiCogOutline,
   admin: mdi.mdiShieldAccountOutline, menu: mdi.mdiMenu, sidebar: mdi.mdiDockLeft, send: mdi.mdiArrowUp, stop: mdi.mdiStop,
   attach: mdi.mdiPaperclip, mic: mdi.mdiMicrophoneOutline, close: mdi.mdiClose, check: mdi.mdiCheck, copy: mdi.mdiContentCopy,

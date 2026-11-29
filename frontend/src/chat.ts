@@ -1,4 +1,4 @@
-// Chat / cowork / task-run view.
+// Chat / code session / task-run view.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
 import { base, icon, md, fmtNum, fmtTime, fmtDuration, copyText, menuItemStyles, confirmDialog, safeElement } from "./ui";
@@ -11,6 +11,7 @@ import type { SendDetail } from "./composer";
 import "./composer";
 import "./connectors";
 import { stepAsk, stepReached, stepBannerCss } from "./stepbanner";
+import { isCodeKind } from "./codemode";
 
 /** Frage nach mehr Modellaufrufen (Werkzeug „more_steps“). */
 const isStepAsk = (p: any) => p.tool === "more_steps" || !!p.steps;
@@ -210,6 +211,9 @@ export class ChatView extends LitElement {
     @keyframes caret { 50% { opacity: 0; } }
     .error { border: 1px solid color-mix(in srgb, var(--lm-err) 40%, var(--lm-line)); background: color-mix(in srgb, var(--lm-err) 7%, var(--lm-panel));
       border-radius: 12px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+    .commit { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--lm-muted); margin: 6px 0 2px; min-width: 0; }
+    .commit.err { color: var(--lm-err); }
+    .commit a { color: var(--lm-accent); white-space: nowrap; }
     .perm { border: 1px solid color-mix(in srgb, var(--lm-accent) 45%, var(--lm-line)); background: var(--lm-panel); border-radius: 16px;
       padding: 14px 16px; box-shadow: var(--lm-shadow); animation: fadeIn .25s; display: grid; gap: 10px; }
     .perm pre { margin: 0; font-family: var(--lm-mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 180px;
@@ -604,6 +608,7 @@ export class ChatView extends LitElement {
         ${m.error ? html`<div class="error">${icon("alert")}<div class="grow"><b>${t("Das hat nicht geklappt.")}</b><div>${tb(m.error)}</div>
             ${offerCard(chat.id, m.offer, false, last && !run)}</div>
           <button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Erneut versuchen")}</button></div>` : nothing}
+        ${m.code_commit && !streaming ? this.commitLine(m.code_commit) : nothing}
         ${(m.content || m.error) && !streaming ? html`<div class="meta">
           ${m.content ? html`<button class="iconbtn" title=${t("Kopieren")} @click=${() => copyText(m.content)}>${icon("copy", 16)}</button>` : nothing}
           ${last && !run ? html`<button class="iconbtn" title=${t("Erneut versuchen")} @click=${() => this.retry()}>${icon("retry", 16)}</button>` : nothing}
@@ -735,9 +740,30 @@ export class ChatView extends LitElement {
       <lm-connector-form .connector=${k} .credential=${c || null} .permissionId=${p.id} .suggested=${f.name || ""} .hint=${f.hint || ""}></lm-connector-form></div>`;
   }
 
+  /** Ergebnis des Commits am Ende einer Antwort (Code mit GitLab-Ordner). */
+  private commitLine(c: any) {
+    if (c.fehler) return html`<div class="commit err">${icon("alert", 15)}<span>${tb(c.fehler)}</span></div>`;
+    return html`<div class="commit">${icon("commit", 15)}<span class="ellipsis">${t("Commit {id} auf {branch}: {text}", { id: c.id || "", branch: c.branch || "", text: c.text || "" })}</span>
+      ${c.url ? html`<a href=${c.url} target="_blank" rel="noopener noreferrer">${t("Ansehen")}</a>` : nothing}
+      ${(c.kopien || []).length ? html`<span class="chip warn">${t("{n} Konfliktkopie(n)", { n: c.kopien.length })}</span>` : nothing}</div>`;
+  }
+
+  /** Eine Datei im Ordner hat sich seit dem Lesen geändert (tools/code.py): die Person entscheidet. */
+  private conflictCard(p: any, answer: (p: any, d: string) => any) {
+    return html`<div class="perm">${this.permFrom(p)}
+      <div class="row">${icon("fileAlert")}<b class="grow">${t("„{path}“ wurde zwischendurch geändert", { path: `/${p.args?.pfad || ""}` })}</b></div>
+      <div class="hint">${t("Jemand hat die Datei geändert, seit LLMitMir sie gelesen hat (z. B. du selbst an einem anderen Gerät). Wie soll es weitergehen?")}</div>
+      <div class="row">
+        <button class="btn primary" @click=${() => answer(p, "reapply")}>${t("Neu lesen und Änderung neu anwenden")}</button>
+        <button class="btn" @click=${() => answer(p, "copy")}>${t("Als Kopie speichern")}</button>
+        <button class="btn ghost danger" @click=${() => answer(p, "overwrite")}>${t("Überschreiben")}</button>
+      </div><div class="hint">${t("Überschreiben ersetzt die fremde Änderung – sie bleibt in der Git-Historie bzw. den Versionen der Nextcloud.")}</div></div>`;
+  }
+
   private permCards() {
     const answer = (p: any, decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision });
     return this.myPerms().map(p => p.connector_form ? this.connectorFormCard(p)
+    : p.tool === "code_conflict" ? this.conflictCard(p, answer)
     : p.change ? html`<div class="perm">${this.permFrom(p)}
       <div class="row">${icon("edit")}<b class="grow">${t("LLMitMir schlägt diese Änderung vor")}</b></div>
       ${changeView(p.change)}
@@ -749,11 +775,11 @@ export class ChatView extends LitElement {
     : p.cred ? html`<div class="perm">${this.permFrom(p)}
       <div class="row">${icon("key")}<b class="grow">${t("Zugang {name} verwenden?", { name: `„${p.cred}“` })}</b>
         ${p.connector ? html`<span class="chip accent">${icon("share", 12)} ${p.connector}</span>` : nothing}</div>
-      <div class="hint">${t("LLMitMir möchte für „{label}“ deinen Zugang nutzen. Ein Zugang braucht in jedem Chat und Cowork deine Freigabe.", { label: tb(p.label) })}</div>
+      <div class="hint">${t("LLMitMir möchte für „{label}“ deinen Zugang nutzen. Ein Zugang braucht in jedem Chat und jeder Code-Session deine Freigabe.", { label: tb(p.label) })}</div>
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
       <div class="row">
         <button class="btn primary" @click=${() => answer(p, "once")}>${t("Einmal erlauben")}</button>
-        <button class="btn" @click=${() => answer(p, "always")}>${this.chat?.kind === "cowork" ? t("Für dieses Cowork erlauben") : t("Für diesen Chat erlauben")}</button>
+        <button class="btn" @click=${() => answer(p, "always")}>${isCodeKind(this.chat?.kind) ? t("Für diese Code-Session erlauben") : t("Für diesen Chat erlauben")}</button>
         <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Nicht erlauben")}</button>
       </div><div class="hint">${p.root_chat_id ? t("„Für diesen Chat erlauben“ gilt für den Hauptchat und alle seine Teilaufgaben.")
         : t("„Nicht erlauben“: LLMitMir macht ohne diesen Zugang weiter. Für alle Chats eines Projekts erlaubst du Zugänge vorab auf der Projektseite.")}</div></div>`
@@ -961,7 +987,7 @@ export class ChatView extends LitElement {
             @blur=${(e: any) => this.rename(e.target.value)} autofocus>`
           : html`<span class="title ellipsis" @click=${() => (this.editTitle = true)}>${chat.title || t("Neuer Chat")}</span>`}
         ${chat.parent_id ? html`<span class="chip accent">${icon("subtask", 14)} ${t("Teilaufgabe")}</span>` : nothing}
-        ${isWork && !chat.parent_id && !(simple && chat.kind === "cowork") ? html`<span class="chip accent">${icon(chat.kind === "task_run" ? "task" : "cowork", 14)} ${chat.kind === "task_run" ? t("Aufgabe") : t("Cowork")}</span>` : nothing}
+        ${isWork && !chat.parent_id && !(simple && isCodeKind(chat.kind)) ? html`<span class="chip accent">${icon(chat.kind === "task_run" ? "task" : "code", 14)} ${chat.kind === "task_run" ? t("Aufgabe") : t("Code")}</span>` : nothing}
         ${simple ? nothing : this.treeChip(chat)}
         ${proj && !this.narrow ? html`<span class="chip" style="cursor:pointer" @click=${() => navigate(`/project/${proj.id}`)}>${icon("project", 14)} ${proj.name}</span>` : nothing}
         ${isExternal(chat.model) ? html`<span class="chip ext" title=${runsAt(chat.model)}>${icon(isBilled(chat.model) ? "euro" : "external", 14)} ${simple && isBilled(chat.model) ? t("Ersatz-KI") : t("extern")}</span>` : nothing}
@@ -996,13 +1022,14 @@ export class ChatView extends LitElement {
       <div class="foot">
         ${this.stick ? nothing : html`<div class="jump"><button class="btn" @click=${() => this.jumpDown()}>${icon("arrowDown", 16)} ${t("Nach unten")}</button></div>`}
         ${this.stepBanner(chat, run)}
-        <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "cowork"} .model=${chat.model} .busy=${!!run} .chatUsage=${chat.usage}
+        <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "code"} .model=${chat.model}
+          .env=${chat.env || null} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
           .draftKey=${chat.id}
           .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .lockText=${chatLock(chat)}
           placeholder=${run ? t("Antwort läuft – du kannst schon weiterschreiben …") : t("Antworten …")}
           @send=${this.send} @stop=${this.stop} @nothinking=${this.setNoThinking}></lm-composer>
         <div class="note">${isExternal(chat.model) ? `${runsAt(chat.model)} – ${t("bitte keine sensiblen Daten eingeben.")}`
-          : chat.kind === "task_run" ? t("Antworten in diesem Lauf laufen als normaler Cowork weiter.")
+          : chat.kind === "task_run" ? t("Antworten in diesem Lauf laufen als normale Code-Session weiter.")
           : ext().any_access && chatLock(chat) ? t("Interne Daten im Chat – externe Modelle sind hier gesperrt.") : t("KI kann Fehler machen. Wichtiges bitte prüfen.")}</div>
       </div>
     </div>

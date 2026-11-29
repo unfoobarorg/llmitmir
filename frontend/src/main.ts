@@ -4,6 +4,7 @@ import { property, state } from "lit/decorators.js";
 import { Api, store, navigate, isSimple, codeVisible, hassBus, permHere } from "./api";
 import { tokens, base, icon, fmtTime, menuItemStyles, confirmDialog, safeElement } from "./ui";
 import { setLang, t, tb } from "./i18n";
+import { inMode, isCodeKind, setSideMode, sideMode, type SideMode } from "./codemode";
 import "./composer";
 import "./chat";
 import "./pages";
@@ -162,7 +163,31 @@ export class LLMitMirPanel extends LitElement {
     @media (hover: none) { .ni .kbd { display: none; } }
     .col .ni { justify-content: center; padding: 8px; }
     .col .foot { flex-direction: column; }
+    /* Schalter Chat | Code (codemode.ts) */
+    .modesw { display: inline-flex; border: 1px solid var(--lm-line); border-radius: 999px; padding: 2px; gap: 2px; }
+    .modesw button { border: 0; background: transparent; color: var(--lm-muted); font: inherit; font-size: 12.5px; padding: 3px 9px;
+      border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+    .modesw button.on { background: var(--lm-hover); color: var(--lm-text); font-weight: 600; }
+    .col .modesw { display: none; }
   `];
+
+  /** Chat oder Code: welche Chats und Bereiche die Seitenleiste zeigt. Ohne Code (einfache Ansicht) immer „Chat“. */
+  private get mode(): SideMode {
+    return codeVisible() ? sideMode(store.data?.user?.id || "") : "chat";
+  }
+  private setMode(m: SideMode) {
+    if (m === this.mode) return;
+    setSideMode(m, store.data?.user?.id || "");
+    // Startseite des anderen Modus öffnen – ein offener Chat gehört ja zum alten
+    if (!["projects", "project", "tasks", "task", "plugins", "settings", "admin"].includes(this.path[0] || "")) navigate(m === "code" ? "/code" : "/");
+    this.requestUpdate();
+  }
+  /** Ein Chat aus dem anderen Modus wird geöffnet (Suche, Link, Benachrichtigung): der Schalter zieht mit. */
+  private followChat() {
+    if (this.path[0] !== "chat" || !codeVisible()) return;
+    const c = (store.data?.chats || []).find((x: any) => x.id === this.path[1]);
+    if (c && c.kind !== "task_run" && !inMode(c, this.mode)) setSideMode(isCodeKind(c.kind) ? "code" : "chat", store.data?.user?.id || "");
+  }
 
   connectedCallback() {
     super.connectedCallback();
@@ -186,6 +211,8 @@ export class LLMitMirPanel extends LitElement {
     this.readyOn?.removeEventListener("ready", this._onReady); this.readyOn = undefined;
     this.detachDrag(); this.drag = null; this.dragFrom = null;
   }
+
+  willUpdate() { this.followChat(); }
 
   updated(ch: Map<string, any>) {
     // the list shrank (deleted elsewhere): selection mode is no longer offered
@@ -436,7 +463,7 @@ export class LLMitMirPanel extends LitElement {
 
   private get selectableChats(): any[] {
     // Teilaufgaben gehen mit ihrem Hauptchat (Löschen nimmt sie mit)
-    return (store.data?.chats || []).filter((c: any) => c.kind !== "task_run" && !c.parent_id);
+    return (store.data?.chats || []).filter((c: any) => inMode(c, this.mode) && !c.parent_id);
   }
   private get canSelect(): boolean { return this.selectableChats.length > LLMitMirPanel.SELECT_FROM; }
 
@@ -492,7 +519,8 @@ export class LLMitMirPanel extends LitElement {
     const d = store.data; if (!d?.projects?.length) return nothing;
     const cur = this.path[0] === "chat" ? this.path[1] : "";
     const curProj = this.path[0] === "project" ? this.path[1] : (d.chats.find((c: any) => c.id === cur)?.project_id || "");
-    const chatsOf = (pid: string) => d.chats.filter((c: any) => c.project_id === pid && c.kind !== "task_run" && !c.parent_id);
+    const mode = this.mode;
+    const chatsOf = (pid: string) => d.chats.filter((c: any) => c.project_id === pid && inMode(c, mode) && !c.parent_id);
     const sorted = [...d.projects].sort((a: any, b: any) => {
       const la = chatsOf(a.id)[0]?.updated || a.updated || 0, lb = chatsOf(b.id)[0]?.updated || b.updated || 0; return lb - la; });
     return html`<div class="rh">${t("Projekte")}</div>
@@ -578,7 +606,7 @@ export class LLMitMirPanel extends LitElement {
     return html`<div class="rc ${c.id === cur ? "on" : ""} ${sub ? "sub" : ""} ${this.drag?.chatId === c.id ? "drag" : ""}"
         @click=${() => !renaming && this.openChat(c.id)} @pointerdown=${(e: PointerEvent) => !sub && !renaming && this.dragStart(e, c)}>
       ${sub ? html`<span class="muted" title=${t("Teilaufgabe")}>${icon("subtask", 15)}</span>`
-        : store.runs[c.id] ? html`<lm-spark size="14"></lm-spark>` : c.kind === "cowork" ? html`<span class="muted">${icon("cowork", 15)}</span>` : nothing}
+        : store.runs[c.id] ? html`<lm-spark size="14"></lm-spark>` : nothing}
       ${renaming ? html`<input class="rn" .value=${c.title || ""} maxlength="200" aria-label=${t("Umbenennen")}
           @click=${(e: Event) => e.stopPropagation()}
           @keydown=${(e: KeyboardEvent) => { e.stopPropagation();
@@ -612,7 +640,8 @@ export class LLMitMirPanel extends LitElement {
       return html`${this.selectionBar()}${all.map((c: any) => this.selectRow(c))}`;
     }
     const cur = this.path[0] === "chat" ? this.path[1] : "";
-    const items = d.chats.filter((c: any) => c.kind !== "task_run" && !c.parent_id);
+    const mode = this.mode;
+    const items = d.chats.filter((c: any) => inMode(c, mode) && !c.parent_id);
     const pinned = items.filter((c: any) => c.pinned);
     // chats of projects appear under their project above; "Zuletzt" shows the rest
     const rest = items.filter((c: any) => !c.pinned && !c.project_id).slice(0, 40);
@@ -620,11 +649,11 @@ export class LLMitMirPanel extends LitElement {
     const zone = this.drag ? html`<div class="rc dropzone ${this.drag.over === "none" ? "drop" : ""}" data-drop="none">
       ${icon("chat", 15)}<span class="grow ellipsis">${t("Ohne Projekt")}</span></div>` : nothing;
     return html`${pinned.length ? html`<div class="rh">${t("Angeheftet")}</div>${pinned.map(row)}` : nothing}
-      <div class="rh">${t("Zuletzt")}</div>${zone}${rest.length ? rest.map(row) : html`<div class="hint" style="padding:4px 10px">${t("Keine Chats")}</div>`}`;
+      <div class="rh">${t("Zuletzt")}</div>${zone}${rest.length ? rest.map(row) : html`<div class="hint" style="padding:4px 10px">${mode === "code" ? t("Keine Code-Sessions") : t("Keine Chats")}</div>`}`;
   }
 
   private sidebar() {
-    const d = store.data; const p = this.path[0] || "";
+    const d = store.data; const p = this.path[0] || ""; const mode = this.mode;
     const running = Object.keys(store.runs).length;
     const q = d?.queue || {};
     const taskBusy = (q.running ? 1 : 0) + Object.keys(q.position || {}).length;
@@ -635,14 +664,18 @@ export class LLMitMirPanel extends LitElement {
     return html`<nav class="${this.collapsed && !this.small ? "col" : ""} ${this.drawer ? "open" : ""} ${this.drag ? "dragging" : ""}">
       <div class="brand">${this.small ? html`<button class="iconbtn" title="Home Assistant" @click=${this.haMenu}>${icon("mdi:home-assistant")}</button>` : nothing}
         <lm-spark size="22" .active=${running > 0}></lm-spark><b class="grow">LLMitMir</b>
+        ${codeVisible() ? html`<span class="modesw" role="group" aria-label=${t("Chat oder Code")}>
+          <button class=${mode === "chat" ? "on" : ""} aria-pressed=${mode === "chat"} @click=${() => this.setMode("chat")}>${t("Chat")}</button>
+          <button class=${mode === "code" ? "on" : ""} aria-pressed=${mode === "code"} @click=${() => this.setMode("code")}>${t("Code")}</button></span>` : nothing}
         <button class="iconbtn" title=${t("Seitenleiste")} @click=${this.toggleCollapse}>${icon(this.small ? "close" : "sidebar")}</button></div>
       <div class="nv">
-        <button class="ni new" title=${t("Neuer Chat")} @click=${() => navigate("/")}><span class="plus">${icon("plus", 18)}</span><span class="lbl">${t("Neuer Chat")}</span></button>
-        ${codeVisible() ? ni("/cowork", "cowork", t("Neues Cowork"), p === "cowork") : nothing}
-        ${ni("/voice", "voice", t("Gespräch"), p === "voice")}
+        ${mode === "code"
+          ? html`<button class="ni new" title=${t("Neue Code-Session")} @click=${() => navigate("/code")}><span class="plus">${icon("plus", 18)}</span><span class="lbl">${t("Neue Code-Session")}</span></button>`
+          : html`<button class="ni new" title=${t("Neuer Chat")} @click=${() => navigate("/")}><span class="plus">${icon("plus", 18)}</span><span class="lbl">${t("Neuer Chat")}</span></button>
+        ${ni("/voice", "voice", t("Gespräch"), p === "voice")}`}
         <button class="ni ${this.searchOpen ? "on" : ""}" title=${t("Suchen ({key})", { key: searchKeyLabel() })} @click=${() => this.openSearch()}>
           ${icon("search")}<span class="lbl">${t("Suchen")}</span><span class="kbd">${searchKeyLabel()}</span></button>
-        ${ni("/dashboards", "dashboard", t("Dashboards"), p === "dashboards", boardErrors || null)}
+        ${mode === "chat" ? ni("/dashboards", "dashboard", t("Dashboards"), p === "dashboards", boardErrors || null) : nothing}
         ${ni("/projects", "project", t("Projekte"), p === "projects" || p === "project")}
         ${ni("/tasks", "task", isSimple() ? t("Geplante Aufgaben") : t("Geplant"), p === "tasks" || p === "task", taskBusy || null)}
         ${ni("/plugins", "plugins", t("Plugins"), ["plugins", "skills", "skill", "credentials", "credential", "connectors"].includes(p))}
@@ -668,7 +701,8 @@ export class LLMitMirPanel extends LitElement {
     switch (p) {
       case "chat": return html`${this.maintBanner()}<lm-chat .chatId=${id} .narrow=${this.small}>${this.menuBtn()}</lm-chat>`;
       case "voice": return html`<lm-voice .chatId=${id === "last" ? this.lastVoice() : id}>${this.menuBtn()}</lm-voice>`;
-      case "cowork": return this.wrap(html`<lm-home initialMode=${isSimple() ? "chat" : "cowork"}></lm-home>`);
+      // Code-Session beginnen; der frühere Weg /cowork führt hierher
+      case "code": case "cowork": return this.wrap(html`<lm-home initialMode=${codeVisible() ? "code" : "chat"}></lm-home>`);
       case "projects": return this.wrap(html`<lm-projects></lm-projects>`);
       case "project": return this.wrap(html`<lm-project .projectId=${id}></lm-project>`);
       case "dashboards": return this.wrap(html`<lm-dashboards .boardKey=${id || ""}></lm-dashboards>`);
@@ -683,7 +717,7 @@ export class LLMitMirPanel extends LitElement {
       case "credential": return this.wrap(html`<lm-credential .credId=${id} ?viaConnector=${this.path[2] === "connector"}></lm-credential>`);
       case "settings": return this.wrap(html`<lm-settings .tab=${id || ""} .sub=${this.path[2] || ""}></lm-settings>`);
       case "admin": return this.wrap(html`<lm-admin .tab=${id || ""}></lm-admin>`);
-      default: return this.wrap(html`<lm-home initialMode="chat"></lm-home>`);
+      default: return this.wrap(html`<lm-home initialMode=${this.mode}></lm-home>`);
     }
   }
   private wrap(content: any) {
