@@ -4,6 +4,21 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Auto-Modus: handeln ohne zu fragen, Heikles fragt weiter
+- **Moduswahl „Fragen / Auto“** unten neben dem Modell, je Chat oder Cowork (auch beim Start auf der Startseite), nur in der
+  Expertenansicht und nur, wenn der Admin es der Person erlaubt (`automode` in der Konfiguration: Standard für alle,
+  Ausnahme je Person, Hauptschalter – die Einstellungsseite dafür kommt nach dem Auto-Save). Einschalten braucht eine
+  Bestätigung; im Kopf des Chats steht dann *Auto*.
+- **Wächter:** Statt der Karte „LLMitMir möchte …“ prüft ein Modell des Hauptanbieters, ob die Aktion zum Auftrag passt.
+  Er sieht nur die Nachrichten der Person und den geplanten Aufruf – keine Werkzeug-Ergebnisse. Keine Antwort heißt fragen.
+- **Immer gefragt:** Mails, Termine mit Einladungen/Absagen, Änderungen an LLMitMir selbst, `git push` und Historie
+  umschreiben, MCP-Werkzeuge ohne Freigabe für Auto (neues Feld `auto` am Werkzeug des Konnektors), neue Zugänge,
+  fremde Server, Regeln (nur lesen, Datenregeln) – und alles, was nicht Zurückholbares löscht oder überschreibt.
+  Nextcloud: Papierkorb und Versionen werden beim Server abgefragt; selbst Angelegtes darf Auto wieder löschen.
+- **Notbremse:** nach 3 Rückfragen in Folge oder 20 je Chat pausiert Auto.
+- **Protokoll:** Entscheidung `automode`, dazu `auto` (erlaubt/nachgefragt) und `rv` (Rückholbarkeit), auch im CSV.
+- Technik: neues HA-freies Modul `automode.py`, WebSocket-Befehl `chat/automode`, Ereignis `automode`.
+
 ### Globale Suche statt Seite „Chats“, Farbmarken
 - **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
   sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,

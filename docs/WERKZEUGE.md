@@ -19,6 +19,10 @@
 
 \* schreibend – braucht eine Freigabe (bei geplanten Aufgaben beim Anlegen festgelegt).
 
+**Auto-Modus** (`automode.py`, ADR 0012): Für jedes schreibende Werkzeug ohne Änderungskarte steht dort, was verloren gehen
+kann – nichts, als Version, im Papierkorb, nicht zurückzuholen oder unklar. Nur „nichts“, „Version“ und „Papierkorb“
+erreichen den Wächter; alles andere fragt. Ein neues Schreibwerkzeug braucht dort einen Eintrag (getestet).
+
 Zugangsdaten setzt LLMitMir serverseitig ein (`zugang` oder `{{cred:Name:feld}}`) und schwärzt sie in jedem Ergebnis.
 Ein Zugang geht nur an seine Server; für einen anderen fragt LLMitMir vorher, geplante Aufgaben lehnen ab.
 Ein Zugang auf „nur lesen“ (Typen ohne Dienste, z. B. Nextcloud oder Token) lässt keine schreibenden Aufrufe zu – auch
