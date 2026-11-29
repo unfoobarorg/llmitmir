@@ -44,7 +44,8 @@ function setUnit(h: OrgHost, id: string, patch: any) {
 }
 function levelLabel(h: OrgHost, lv: string) {
   const l = org(h).labels || {};
-  return l[lv] || (lv === "group" ? t("Gruppe") : lv === "top" ? t("Geschäftsführung") : t("Team"));
+  // gespeicherte Bezeichnung (Vorgabe deutsch) wie die übrigen Texte vom Server übersetzen
+  return tb(l[lv] || (lv === "group" ? "Gruppe" : lv === "top" ? "Geschäftsführung" : "Team"));
 }
 const kindLabel = (k: string) => (k === "deputy" ? t("Stellvertretung") : t("Leitung"));
 
