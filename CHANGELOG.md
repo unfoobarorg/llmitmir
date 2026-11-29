@@ -42,6 +42,21 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Größe des neuen Modells. Vorher stand bis zur nächsten Antwort noch die Größe des alten Modells da. Der Server merkt
   sich dazu, für welches Modell er die Größe zuletzt gemeldet hat (`usage.context_model`).
 
+### Sektionen in der Seitenleiste (nur Expertenansicht)
+- **Sektionen** ordnen die Seitenleiste: Eine Sektion fasst **Projekte** und **Chats ohne Projekt** zusammen, sonst nichts
+  (keine Anweisungen, Rechte oder Kosten). Sie sind nur für dich sichtbar, nicht verschachtelt, und ob sie **auf- oder
+  zugeklappt** sind, wird gespeichert und gilt auf allen deinen Geräten.
+- **Aufbau:** Angeheftet → Sektionen → Projekte (ohne Sektion) → Zuletzt. Das „+“ neben *Sektionen* legt eine an und öffnet
+  gleich den Namen. Das Menü einer Sektion (drei Punkte) bietet *Umbenennen*, *Farbe*, *Sektion nach oben/unten* und *Löschen*
+  (Projekte und Chats darin bleiben erhalten).
+- **Einsortieren:** Projekte und Chats lassen sich mit der Maus auf eine Sektion ziehen oder über ihr Menü (*In Sektion
+  verschieben*) einsortieren; Projektzeilen haben dafür jetzt ein Menü. Auf dem Handy öffnet langes Halten die Auswahl.
+  Chats **in** einem Projekt stehen in der Sektion ihres Projekts und lassen sich nicht einzeln in eine Sektion ziehen
+  (sonst würden sie das Projekt mit seinen Zugängen und Rechten verlassen).
+- In der einfachen Ansicht erscheinen Sektionen noch nicht; alles steht dort wie bisher lose in der Liste.
+- Technik: neues HA-freies Modul `sections.py`; WebSocket-Befehle `section/save`, `section/move`, `section/delete`,
+  `section/assign`; neues Feld `section_id` an Projekten und Hauptchats; `frontend/src/sections.ts` (Einteilung, getestet).
+
 ### Globale Suche statt Seite „Chats“, Farbmarken
 - **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
   sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,

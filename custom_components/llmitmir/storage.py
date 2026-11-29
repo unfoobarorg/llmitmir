@@ -214,7 +214,7 @@ class UserStore:
 
         meta = await self.hass.async_add_executor_job(_load)
         meta.setdefault("settings", {})
-        for key in ("projects", "skills", "credentials", "tasks", "chats", "usage", "import_tokens", "dashboards", "tiles"):
+        for key in ("projects", "skills", "credentials", "tasks", "chats", "usage", "import_tokens", "dashboards", "tiles", "sections"):
             meta.setdefault(key, {})
         meta.setdefault("memory", "")
         # Benachrichtigungen auf der Startseite (inbox.py) – eine Liste, kein Verzeichnis
@@ -303,7 +303,7 @@ class UserStore:
     def chat_summary(self, chat: dict) -> dict:
         return {k: chat.get(k) for k in ("id", "kind", "title", "project_id", "task_id", "model", "model_auto", "created",
                                         "updated", "pinned", "status", "usage", "tools", "last_seen", "voice",
-                                        "no_thinking", "tile_id", "connector_setup", "task_setup", "color")} | SC.summary_fields(chat) | {
+                                        "no_thinking", "tile_id", "connector_setup", "task_setup", "color", "section_id")} | SC.summary_fields(chat) | {
             "messages": len(chat.get("messages") or []), "queued": len(chat.get("queued") or []),
             # interne Daten im Verlauf: externe Modelle gesperrt (datalock.py)
             DL.KEY: DL.summary(chat)}

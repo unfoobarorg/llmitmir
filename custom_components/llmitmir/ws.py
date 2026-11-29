@@ -24,6 +24,7 @@ from . import auditexport as AX
 from . import idm as IDM
 from . import dashboards as DB
 from . import colors as CO
+from . import sections as SEC
 from . import search as SE
 from . import credcheck as CK
 from . import credentials as C
@@ -230,6 +231,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "settings": s,
         "memory": st.meta.get("memory", ""),
         "projects": [dict(p, retention_days=RT.project_days(p)) for p in st.meta["projects"].values()],
+        "sections": SEC.ordered(st.meta["sections"]),
         "skills": list(st.meta["skills"].values()),
         "credentials": [mask_credential(c, C.secret_fields(c)) for c in st.meta["credentials"].values()],
         "credential_types": {k: {"label": v["label"], "fields": v["fields"], "secret": sorted(v["secret"]), "hint": v.get("hint", ""),
@@ -445,6 +447,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     for k in ("title", "pinned", "project_id", "model", "tools", "no_thinking"):
         if k in msg:
             chat[k] = msg[k][:120] if k == "title" else msg[k]
+    if msg.get("project_id"):
+        chat["section_id"] = ""  # im Projekt steht der Chat in der Sektion seines Projekts (sections.py)
     if "title" in msg:
         chat["title_auto"] = False  # selbst benannt: LLMitMir schreibt den Titel nicht mehr neu (chattitle)
     if "color" in msg:
@@ -719,6 +723,72 @@ async def ws_project_delete(hass, conn, msg, m, user, st):
     await st.async_save_meta()
     m.emit(user.id, {"type": "meta", "section": "all"})
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- Sektionen (sections.py)
+@command(_t("section/save") | {vol.Required("section"): dict})
+async def ws_section_save(hass, conn, msg, m, user, st):
+    """Sektion anlegen oder ändern (Name, Farbe, auf/zu)."""
+    sec = SEC.save(st.meta["sections"], msg["section"], new_id("s"), now(), CO.clean)
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "sections"})
+    return sec
+
+
+@command(_t("section/move") | {vol.Required("section_id"): str, vol.Required("step"): vol.All(int, vol.Range(min=-50, max=50))})
+async def ws_section_move(hass, conn, msg, m, user, st):
+    """Eine Sektion in der Seitenleiste nach oben (-1) oder unten (+1) verschieben."""
+    SEC.move(st.meta["sections"], msg["section_id"], msg["step"])
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "sections"})
+    return {"sections": SEC.ordered(st.meta["sections"])}
+
+
+@command(_t("section/delete") | {vol.Required("section_id"): str})
+async def ws_section_delete(hass, conn, msg, m, user, st):
+    """Sektion löschen. Projekte und Chats darin bleiben erhalten und werden lose."""
+    sid = msg["section_id"]
+    if sid not in st.meta["sections"]:
+        raise ValueError("Sektion nicht gefunden")
+    chat_ids = SEC.members(st.meta["chats"], sid)
+    SEC.release(st.meta["sections"], st.meta["projects"], sid)
+    for cid in chat_ids:
+        chat = await st.async_get_chat(cid)
+        if chat:
+            chat["section_id"] = ""
+            await st.async_save_chat(chat, keep_updated=True)
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "all"})
+    return {"ok": True}
+
+
+@command(_t("section/assign") | {vol.Required("kind"): vol.In(["project", "chat"]), vol.Required("item_id"): str,
+                                 vol.Optional("section_id"): vol.Any(str, None)})
+async def ws_section_assign(hass, conn, msg, m, user, st):
+    """Ein Projekt oder einen Chat ohne Projekt in eine Sektion legen (leer = aus der Sektion nehmen)."""
+    sid = SEC.valid(st.meta["sections"], msg.get("section_id"))
+    if msg.get("section_id") and not sid:
+        raise ValueError("Sektion nicht gefunden")
+    if msg["kind"] == "project":
+        proj = st.meta["projects"].get(msg["item_id"])
+        if not proj:
+            raise ValueError("Projekt nicht gefunden")
+        proj["section_id"] = sid
+        proj["updated"] = now()
+        await st.async_save_meta()
+        m.emit(user.id, {"type": "meta", "section": "projects"})
+        return proj
+    chat = await st.async_get_chat(msg["item_id"])
+    if not chat:
+        raise ValueError("Chat nicht gefunden")
+    if SC.is_sub(chat):
+        raise ValueError("Eine Teilaufgabe steht bei ihrem Hauptchat – nur der Hauptchat lässt sich einer Sektion zuordnen")
+    if chat.get("project_id"):
+        raise ValueError("Dieser Chat liegt in einem Projekt und steht in dessen Sektion – ordne das Projekt zu")
+    chat["section_id"] = sid
+    await st.async_save_chat(chat, keep_updated=True)  # Einsortieren macht einen Chat nicht „neu“
+    m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+    return st.chat_summary(chat)
 
 
 # ---------------------------------------------------------------- skills
