@@ -17,6 +17,8 @@ import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 import { fieldLabel } from "./connectors";
+import { websuche } from "./websearchui";
+import { searchSection } from "./websearch";
 
 /** Geheimnisfeld: zeigt „•••“ für gespeicherte Werte; gespeichert wird erst mit „Übernehmen“ (mit Rückfrage). */
 const secret = (value: string, change: (v: string) => void, placeholder = t("nicht gesetzt"), clearable = false) =>
@@ -28,6 +30,7 @@ export function adminSection(k: string, v: any): [string, any] {
   if (k === "models") return ["models", { enabled: v.enabled, defaults: v.defaults, context: v.context, auto_enable_new: v.auto_enable_new !== false }];
   // Teilaufgaben und Suchindex: nur die speicherbaren Felder, nicht die Anzeige (code_defaults, ranges, bytes …)
   if (k === "subchats") return ["subchats", { defaults: v?.defaults, users: v?.users, neigung: v?.neigung, small_auto: v?.small_auto, small_below: v?.small_below }];
+  if (k === "search") return ["search", searchSection(v)];
   if (k === "search_index") return ["search_index", { limit: v?.limit }];
   if (k === "providers") return ["providers", (v || []).map((p: any) => ({ id: p.id, enabled: p.enabled, mode: p.mode, key: p.key, endpoint: p.endpoint, extra_models: p.extra_models }))];
   return [k, v];
@@ -847,12 +850,7 @@ export class AdminPage extends StoreElement {
   private services() {
     const a = this.a;
     return html`
-      ${group(t("Websuche"), html`
-        ${row(t("Suchdienst"), a.search.provider === "searxng" ? t("Eigene SearXNG-Instanz.") : t("DuckDuckGo funktioniert ohne Schlüssel über die einfache HTML-Seite und kann bei vielen Anfragen kurz sperren."),
-          html`<select @change=${(e: any) => this.set("search", { ...a.search, provider: e.target.value })}>
-            <option value="duckduckgo" ?selected=${a.search.provider !== "searxng"}>${t("DuckDuckGo (ohne Schlüssel)")}</option>
-            <option value="searxng" ?selected=${a.search.provider === "searxng"}>${t("SearXNG (eigene Instanz)")}</option></select>`)}
-        ${a.search.provider === "searxng" ? row(t("SearXNG-URL"), null, html`<input class="code" .value=${a.search.searxng_url || ""} @input=${(e: any) => this.set("search", { ...a.search, searxng_url: e.target.value })}>`) : nothing}`)}
+      ${websuche({ a, set: (k, v, o) => this.set(k, v, o), saved: () => this.saved(), requestUpdate: () => this.requestUpdate() })}
       ${group(t("Sprachausgabe"), html`
         ${switchRow(t("Eigene Stimme des Roboters"), html`${t("Klingt auf jedem Gerät gleich. Dafür geht jeder vorgelesene Antworttext an den Vorlesedienst von Microsoft Edge (über das Paket edge-tts). Ausgeschaltet liest die Sprachausgabe von Home Assistant oder des Browsers vor – dann verlässt kein Antworttext Home Assistant für die Stimme.")}
             ${a.speech?.installed === false ? html`<br><span style="color:var(--lm-err)">${t("Das Paket edge-tts ist nicht installiert.")}</span>` : nothing}`,

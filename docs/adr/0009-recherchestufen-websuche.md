@@ -64,6 +64,9 @@ Admin-Bereich** und **automatischer Rückfall auf DuckDuckGo mit Schalter**.
   Admin-Schalter „Bei Ausfall DuckDuckGo versuchen“ und Hinweis im Admin-Bereich: Fällt SearXNG aus, geht der Suchtext von
   der Server-IP an DuckDuckGo. Das Ergebnis meldet dem Modell, dass der Rückfall genutzt wurde.
 - Ist der Suchdienst DuckDuckGo (ohne SearXNG), gelten keine Stufen; `tiefe` wird ignoriert, das Ergebnis sagt es.
+- **Rückfrage:** Der Admin-Bereich speichert automatisch (Auto-Save). Eine Änderung, die den Suchtext an mehr Anbieter
+  schickt (weitere Engines durch höhere Höchststufe oder längere Listen, Rückfall auf DuckDuckGo einschalten), nimmt der
+  Server bei bestehender SearXNG-Einrichtung nur mit Bestätigung an. Weniger Anbieter und die erste Einrichtung fragen nicht.
 - **Anzeige:** Die Expertenansicht zeigt Stufe und Engines an der Werkzeugkarte. Die einfache Ansicht zeigt nichts außer
   einem Alltagssatz des Modells bei eingeschränkter Suche.
 

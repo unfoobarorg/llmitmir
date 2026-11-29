@@ -151,3 +151,23 @@ async def test_web_search_falls_back_to_duckduckgo_unless_switched_off(hass, llm
         await _ok(admin, "admin/save", config={"search": {**cfg, "ddg_fallback": False}})
         res = await tool.handler(_ctx(hass, m, hass_admin_user, st), {"anfrage": "y"})
         assert isinstance(res, str) and res.startswith("Fehler: Suche nicht möglich") and ddg.await_count == 1
+
+
+async def test_widening_the_web_search_needs_a_confirmation(hass, llmitmir, hass_ws_client):
+    """Auto-Save: Mehr Suchmaschinen oder der Rückfall auf DuckDuckGo sind heikel (mehr Anbieter sehen den Suchtext)."""
+    m = llmitmir["manager"]
+    admin = await hass_ws_client(hass)
+    cfg = {"provider": "searxng", "searxng_url": "http://searxng:8080", "depth_max": "normal", "ddg_fallback": False}
+    await _ok(admin, "admin/save", config={"search": cfg})        # erste Einrichtung: keine Rückfrage
+    base = {"search": (await _ok(admin, "admin/get"))["revisions"].get("search", 0)}
+    msg = await _ws(admin, "admin/save", config={"search": {**cfg, "depth_max": "gruendlich", "ddg_fallback": True}}, base=base)
+    assert not msg["success"] and msg["error"]["code"] == "confirm"
+    assert "DuckDuckGo" in msg["error"]["message"] and "mojeek" in msg["error"]["message"]
+    assert m.config.data["search"]["depth_max"] == "normal" and m.config.data["search"]["ddg_fallback"] is False
+    ok = await _ws(admin, "admin/save", config={"search": {**cfg, "depth_max": "gruendlich", "ddg_fallback": True}},
+                   base=base, confirmed=True)
+    assert ok["success"] and m.config.data["search"]["depth_max"] == "gruendlich"
+    # weniger ist nie heikel (auch nicht als „Rückgängig“)
+    base = {"search": ok["result"]["revisions"]["search"]}
+    back = await _ws(admin, "admin/save", config={"search": {**cfg, "depth_max": "schnell", "ddg_fallback": False}}, base=base)
+    assert back["success"], back

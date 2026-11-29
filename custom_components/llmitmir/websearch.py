@@ -103,6 +103,32 @@ def view(cfg) -> dict:
             "stages": list(STAGES)}
 
 
+def reachable(cfg) -> list[str]:
+    """Alle Engines, die diese Einstellung befragen darf: die Listen der Stufen bis zur Höchststufe (in dieser Reihenfolge)."""
+    c = clean(cfg)
+    lists = engine_lists(cfg)
+    out: list[str] = []
+    for st in STAGES[: STAGES.index(c["depth_max"]) + 1]:
+        out += [e for e in lists[st] if e not in out]
+    return out
+
+
+def widened(old, new) -> list[str]:
+    """Änderungen, die den Suchtext an mehr Anbieter schicken – dafür fragt der Admin-Bereich nach (ADR-0009).
+
+    Gemeint ist: bei einer bestehenden SearXNG-Einrichtung weitere Engines zulassen (höhere Höchststufe oder längere Listen)
+    und der Rückfall auf DuckDuckGo, wenn er vorher aus war. Die erste Einrichtung (vorher kein SearXNG) fragt nicht."""
+    o, n = clean(old), clean(new)
+    out: list[str] = []
+    if n["provider"] == "searxng" and n["searxng_url"] and not o["ddg_fallback"] and n["ddg_fallback"]:
+        out.append("bei Ausfall von SearXNG den Suchtext an DuckDuckGo schicken")
+    if o["provider"] == "searxng" and o["searxng_url"] and n["provider"] == "searxng":
+        more = [e for e in reachable(new) if e not in reachable(old)]
+        if more:
+            out.append("die Websuche auf weitere Suchmaschinen ausdehnen: " + ", ".join(more))
+    return out
+
+
 # ------------------------------------------------------------------------------------------- Stufe wählen
 def resolve_stage(cfg, requested) -> tuple[str, str]:
     """(Stufe, Hinweis): Wunsch des Modells, gekappt auf die Höchststufe; ohne Wunsch der Standard."""

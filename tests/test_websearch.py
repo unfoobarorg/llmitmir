@@ -513,3 +513,41 @@ def test_probe_stops_at_the_admins_maximum_and_needs_searxng():
     assert not res["ok"] and "SearXNG" in res["error"]
     res = asyncio.run(W.search_probe(_Session(_Resp(status=403)), {"provider": "searxng", "searxng_url": "http://x"}))
     assert not res["ok"] and "403" in res["error"]
+
+
+# ------------------------------------------------------------------------------------------- Rückfrage im Admin-Bereich
+CR = load("configrev")
+SX = {"provider": "searxng", "searxng_url": "http://searxng:8080"}
+
+
+def test_reachable_follows_the_maximum():
+    assert WS.reachable({"depth_max": "schnell"}) == ["bing", "startpage"]
+    assert WS.reachable({"depth_max": "normal"}) == ["bing", "startpage", "yahoo"]
+    assert WS.reachable({}) == WS.DEFAULT_ENGINES["gruendlich"]
+
+
+def test_widened_asks_for_more_engines_and_for_the_fallback():
+    narrow = {**SX, "depth_max": "normal", "ddg_fallback": False}
+    assert WS.widened(narrow, {**narrow, "depth_max": "gruendlich"}) == [
+        "die Websuche auf weitere Suchmaschinen ausdehnen: mojeek, brave, duckduckgo"]
+    assert WS.widened(narrow, {**narrow, "engines": {"normal": ["bing", "google"]}}) == [
+        "die Websuche auf weitere Suchmaschinen ausdehnen: google"]
+    assert WS.widened(narrow, {**narrow, "ddg_fallback": True}) == ["bei Ausfall von SearXNG den Suchtext an DuckDuckGo schicken"]
+
+
+def test_widened_stays_quiet_for_everything_else():
+    wide = {**SX}
+    assert WS.widened(wide, {**wide, "depth_max": "schnell"}) == []                          # weniger Anbieter
+    assert WS.widened(wide, {**wide, "ddg_fallback": False}) == []                          # Rückfall aus
+    assert WS.widened(wide, {**wide, "depth_default": "schnell"}) == []                     # nur der Standard
+    assert WS.widened(wide, {**wide, "engines": {"gruendlich": ["bing"]}}) == []            # kürzere Liste
+    # erste Einrichtung (vorher DuckDuckGo): bewusste Wahl des Dienstes, keine Rückfrage für Listen und Standard-Rückfall
+    assert WS.widened({"provider": "duckduckgo"}, {**SX, "ddg_fallback": True}) == []
+    assert WS.widened(None, None) == []
+
+
+def test_admin_save_asks_before_widening_the_web_search():
+    cfg = {"search": {**SX, "depth_max": "normal", "ddg_fallback": False}}
+    assert CR.admin_sensitive(cfg, {"search": {**SX, "depth_max": "normal", "ddg_fallback": False}}, "u") == []
+    what = CR.admin_sensitive(cfg, {"search": {**SX, "depth_max": "gruendlich", "ddg_fallback": True}}, "u")
+    assert len(what) == 2 and what[0].startswith("bei Ausfall von SearXNG") and "mojeek" in what[1]

@@ -22,6 +22,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Rückfall auf DuckDuckGo** bei Ausfall von SearXNG, standardmäßig an, mit Schalter im Admin-Bereich. Dann geht der
   Suchtext von der Server-IP an DuckDuckGo.
 - **Test-Knopf** im Admin-Bereich (*Websuche testen*): eine Suche über alle Engines, Antwort je Engine.
+- **Auto-Save mit Rückfrage:** Die Websuche speichert wie die anderen Admin-Bereiche sofort, mit „Rückgängig“. Fragt LLMitMir
+  danach mehr Suchmaschinen (höhere Höchststufe, längere Listen) oder schaltet den DuckDuckGo-Rückfall ein, fragt der
+  Admin-Bereich vorher nach, denn dann sehen mehr Anbieter den Suchtext. Engine-Listen speichern beim Verlassen des Feldes.
+- **Anzeige im Chat (Expertenansicht):** Der Schritt „Websuche“ nennt Stufe und Engines („Gründlich · 4 Engines, 1 ausgefallen“,
+  Tooltip mit Namen und Gründen). Die einfache Ansicht zeigt nichts davon.
 
 ### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
 - **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim
