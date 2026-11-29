@@ -17,8 +17,10 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Konflikte:** Hat sich eine Datei seit dem Lesen geändert, fragt eine Karte (neu anwenden, Kopie, überschreiben);
   geplante Aufgaben legen immer eine Kopie an.
 - **Aufgaben und Projekte:** Eine geplante Aufgabe kann in einem Ordner arbeiten (`task_save` mit `ordner`, Freigabe
-  `code_write`, ein Commit je Lauf), ein Projekt einen Standard-Ordner haben. Die Felder auf den Seiten und die
-  Admin-Einstellungen (Grenze je Datei, Code je Person sperren) folgen mit dem Auto-Save.
+  `code_write`, ein Commit je Lauf), ein Projekt einen Standard-Ordner haben – Felder *Ordner (Code)* und
+  *Standard-Ordner für Code* auf den Seiten, mit Auto-Save.
+- **Admin → Code:** Grenze je Datei (0–300 MB) und je Person Code, GitLab und Nextcloud ein oder aus, mit Auto-Save.
+  Texte in Einstellungen und Admin sagen jetzt „Code“ bzw. „Code-Session“ statt „Cowork“.
 
 ### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
 - **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim

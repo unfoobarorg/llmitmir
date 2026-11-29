@@ -266,11 +266,13 @@
   - **Konflikte**: Eine vorhandene Datei überschreibt das Modell nur, wenn es sie gelesen hat. Hat sie sich seitdem
     geändert, fragt eine Karte: *Neu lesen und Änderung neu anwenden*, *Als Kopie speichern* oder *Überschreiben*.
     Geplante Aufgaben speichern immer eine Kopie (`Name (Konflikt LLMitMir JJJJ-MM-TT HH-MM).ext`).
-  - **Grenzen**: höchstens 50 MB je Datei (große Dateien wie Videos gehören in die Nextcloud); der Admin kann Code oder
-    einzelne Arten je Person sperren (Einstellung `code` in der Konfiguration, Oberfläche folgt).
+  - **Grenzen**: höchstens 50 MB je Datei (große Dateien wie Videos gehören in die Nextcloud). Unter *Admin → Code*
+    stellt der Admin die Grenze ein (0–300 MB; ganz aufheben fragt nach) und schaltet je Person Code, GitLab und
+    Nextcloud ein oder aus – wer Code nicht nutzen darf, sieht den Schalter Chat | Code nicht.
   - **Projekte und Aufgaben**: Ein Projekt kann einen Standard-Ordner haben (`code_env`), eine geplante Aufgabe einen
     Ordner (`env`, nur die Eigentümerin bzw. der Eigentümer; Schreiben braucht die Freigabe `code_write`, bei GitLab ein
-    Commit je Lauf). Felder dafür auf den Seiten folgen; `task_save` kennt `ordner` schon.
+    Commit je Lauf). Auf der Aufgabenseite heißt das Feld *Ordner (Code)*, auf der Projektseite *Standard-Ordner für
+    Code*; beide speichern automatisch. Im Chat legt `task_save` den Ordner mit `ordner` fest.
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
   statt die Aufgabe abzulehnen.

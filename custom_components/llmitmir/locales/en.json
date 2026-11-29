@@ -2804,5 +2804,9 @@
   "Code gibt es nur in der Expertenansicht. Der Arbeitsbereich bleibt immer erlaubt.": "Code exists only in the expert view. The workspace always stays allowed.",
   "Grenze je Datei für Code aufheben": "remove the file size limit for Code",
   "Die Grenze je Datei ist eine Zahl in MB.": "The file limit is a number in MB.",
-  "Die Grenze je Datei liegt zwischen 0 und {x} MB.": "The file limit is between 0 and {x} MB."
+  "Die Grenze je Datei liegt zwischen 0 und {x} MB.": "The file limit is between 0 and {x} MB.",
+  "Standard-Ordner für Code": "Default folder for Code",
+  "Neue Code-Sessions in diesem Projekt starten in diesem Ordner; im Chat lässt er sich wechseln.": "New code sessions in this project start in this folder; it can be changed in the chat.",
+  "Ordner (Code)": "Folder (Code)",
+  "Die Läufe arbeiten in diesem GitLab- oder Nextcloud-Ordner, mit dessen CLAUDE.md. Bei GitLab wird jeder Lauf ein Commit. Zum Schreiben „Datei schreiben“ (code_write) unter den Freigaben anhaken; bei Konflikten legt der Lauf eine Kopie an.": "The runs work in this GitLab or Nextcloud folder, with its CLAUDE.md. With GitLab every run becomes one commit. To write, tick “Write file” (code_write) under the approvals; on conflicts the run creates a copy."
 }

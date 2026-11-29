@@ -99,7 +99,7 @@ Assistant bleibt und die Regeln (Ordnergrenze, Konflikte, Commit) im Code durchg
 
 - Gegen ein echtes GitLab prüfen: Antwort bei veraltetem `last_commit_id`, Kopf `X-Gitlab-Last-Commit-Id` bei `HEAD`,
   `move` ohne Inhalt behält die Datei.
-- Admin-Oberfläche für `config["code"]` und die Felder „Ordner“ auf Aufgaben- und Projektseite (nach dem Auto-Save).
+- (Erledigt 29.11.2026: Admin → Code und die Felder „Ordner“ auf Aufgaben- und Projektseite.)
 - Später: Klon in der Werkbank für Code-Projekte mit Befehlen (Option 2 als Ergänzung, eigener ADR), GitHub und Gitea.
 
 ## Weitere Informationen

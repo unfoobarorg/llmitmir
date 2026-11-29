@@ -3,7 +3,8 @@ import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, fmtTime, daysText, confirmDialog, safeElement } from "./ui";
 import { switchCss, switchEl } from "./switch";
-import { store, navigate, isSimple } from "./api";
+import { store, navigate, isSimple, codeVisible } from "./api";
+import "./envpick";
 import { t, tb } from "./i18n";
 import { defaultLabel } from "./modelpick";
 import { draftNew, draftProject, type SendDetail } from "./composer";
@@ -247,6 +248,9 @@ export class ProjectPage extends StoreElement {
           .value=${p.instructions || ""} @input=${(e: any) => this.set("instructions", e.target.value)}></textarea>
       </div>
       <div class="side">
+        ${!simple && codeVisible() ? html`<div class="card"><h3>${icon("code", 18)} ${t("Standard-Ordner für Code")}</h3>
+          <div class="hint" style="margin-bottom:8px">${t("Neue Code-Sessions in diesem Projekt starten in diesem Ordner; im Chat lässt er sich wechseln.")}</div>
+          <lm-env-pick .env=${p.code_env || null} @env=${(e: CustomEvent) => this.set("code_env", e.detail?.art && e.detail.art !== "arbeitsbereich" ? e.detail : null)}></lm-env-pick></div>` : nothing}
         <div class="card"><h3>${icon("mdi:palette-outline", 18)} ${t("Farbe")}</h3>
           <div class="sw">${COLORS.map(k => html`<button class=${p.color === k ? "on" : ""} style="background:var(--lm-c-${k})"
             title=${colorLabel(k)} aria-label=${colorLabel(k)} aria-pressed=${p.color === k}

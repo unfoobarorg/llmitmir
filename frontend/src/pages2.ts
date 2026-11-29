@@ -2,7 +2,8 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, md, fmtTime, fmtDuration, confirmDialog, copyText, safeElement } from "./ui";
-import { store, navigate, isSimple } from "./api";
+import { store, navigate, isSimple, codeVisible } from "./api";
+import "./envpick";
 import { t, tb, dateLocale } from "./i18n";
 import { defaultLabel } from "./modelpick";
 import { taskUsageCard, taskUsageCss } from "./taskusage";
@@ -237,6 +238,13 @@ export class TaskPage extends StoreElement {
     this.setShare(this.shareUsers().map((u: any) => (u.user_id === uid ? { ...u, [key]: on } : u)));
   }
   private set(k: string, v: any) { this.edit({ ...this.d, [k]: v }); }
+  /** LLMitMir Code: Ordner, in dem die Läufe arbeiten (GitLab/Nextcloud). Ändert nur die Eigentümerin bzw. der Eigentümer. */
+  private envCard(x: any) {
+    return html`<div class="card"><b>${icon("code", 16)} ${t("Ordner (Code)")}</b>
+      <div class="hint" style="margin:4px 0 10px">${t("Die Läufe arbeiten in diesem GitLab- oder Nextcloud-Ordner, mit dessen CLAUDE.md. Bei GitLab wird jeder Lauf ein Commit. Zum Schreiben „Datei schreiben“ (code_write) unter den Freigaben anhaken; bei Konflikten legt der Lauf eine Kopie an.")}</div>
+      <lm-env-pick .env=${x.env || null} @env=${(e: CustomEvent) => this.set("env", e.detail?.art && e.detail.art !== "arbeitsbereich" ? e.detail : null)}></lm-env-pick></div>`;
+  }
+
   /** Einen von jemand anderem geänderten Auftrag bestätigen oder verwerfen (nur, wem die Aufgabe gehört). */
   private async approve(ok: boolean) {
     try { await store.api.ws("task/approve", { task_id: this.d.id, approve: ok }); await store.load(); this.dirty = false; this.reload();
@@ -482,6 +490,7 @@ export class TaskPage extends StoreElement {
             return html`<label title=${viaWb ? t("Freigegeben durch „Braucht die Werkbank“") : ""}><input type="checkbox" ?disabled=${viaWb} .checked=${viaWb || (x.allow_write || []).includes(n)}
             @change=${(e: any) => { const set = new Set(x.allow_write || []); e.target.checked ? set.add(n) : set.delete(n); this.set("allow_write", [...set]); }}>${icon(v.icon, 16)} ${tb(v.label)}</label>`; })}</div></div>
         ${!x.shared ? this.credCard(x) : nothing}
+        ${!x.shared && !x.tile && !simple && codeVisible() ? this.envCard(x) : nothing}
         <div class="card"><label class="row" style="gap:10px">${switchEl((x.requires || []).includes("werkbank"), (on) => this.set("requires", on ? ["werkbank"] : []))}<b>${t("Braucht die Werkbank")}</b></label>
           <div class="hint" style="margin:4px 0 8px">${t("Für Schritte mit Befehlen, Python-Skripten, Office-Dateien oder Whisper. Gibt „Befehl ausführen“ frei. Ohne Werkbank läuft die Aufgabe nur teilweise.")}</div>
           ${(x.requires || []).includes("werkbank") ? html`<textarea rows="2" placeholder=${t("Was geht ohne Werkbank nicht? (z. B. Sprachnachrichten abschreiben)")} .value=${x.requires_note || ""}
