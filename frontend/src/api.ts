@@ -187,9 +187,16 @@ export class Store extends EventTarget {
         const full = this.chats.get(e.chat.id);
         if (full) {
           Object.assign(full, { title: e.chat.title, status: e.chat.status, model: e.chat.model, model_auto: e.chat.model_auto, pinned: e.chat.pinned, project_id: e.chat.project_id, tools: e.chat.tools, internal_only: e.chat.internal_only });
+          if (e.chat.automode) full.automode = { ...(full.automode || {}), on: e.chat.automode.mode === "auto", paused: !!e.chat.automode.paused };
           // Teilaufgabe: ihr Stand kommt mit der Zusammenfassung (die Karte im Hauptchat und die Leiste lesen ihn)
           if (full.sub && e.chat.sub_status) full.sub.status = e.chat.sub_status;
         }
+        break;
+      }
+      case "automode": {
+        // Auto-Modus hat nachgefragt oder pausiert (Notbremse): Moduswahl und Abzeichen nachziehen
+        const c = this.chats.get(e.chat_id);
+        if (c) c.automode = { ...(c.automode || {}), on: e.mode === "auto", paused: !!e.paused };
         break;
       }
       case "queued": {

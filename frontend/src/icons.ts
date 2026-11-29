@@ -69,6 +69,9 @@ export {
   mdiKeyOutline,
   mdiConnection,
   mdiShieldCheckOutline,
+  mdiLightningBoltOutline,   // Auto-Modus
+  mdiHandBackRightOutline,
+  mdiPauseCircleOutline,
   mdiLockOutline,
   mdiMagnify,
   mdiPaletteOutline,
