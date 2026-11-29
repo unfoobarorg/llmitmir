@@ -36,7 +36,9 @@ installierbar ist und geplante Aufgaben weiter lesen können (solange entsperrt)
 
 - **Konto:** das persönliche Konto der Person, nur über einen Konnektor des Admins (Typ Matrix, feste Adresse). Wer ihn
   nutzen darf, legt ein Schalter am Konnektor fest: *Nur diese Personen* (leer = niemand, Voreinstellung) oder *Alle
-  Personen* (mit Rückfrage). Kein freier Zugang dieses Typs.
+  Personen* (mit Rückfrage). Der Schalter gilt für **alle Konnektoren**, nicht nur für Matrix (vom Projektinhaber
+  bestätigt am 29.11.2026). Ältere Konnektoren ohne Liste stehen auf *Alle Personen*. Der Server prüft ihn beim
+  Verbinden und bei jeder Nutzung. Kein freier Zugang dieses Typs.
 - **Anmeldung:** eigenes Gerät „LLMitMir“ über den Device-Code-Ablauf des Anmeldedienstes. Gespeichert werden Refresh-Token
   und Gerät, kein Passwort. Abmelden in der Kontoverwaltung sperrt LLMitMir sofort aus; Löschen des Zugangs meldet ab.
 - **Bestätigung des Geräts:** Die Person gibt den Sicherheitsschlüssel (oder die -phrase) einmal ein. LLMitMir entschlüsselt
