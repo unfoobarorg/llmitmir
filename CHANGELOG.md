@@ -4,6 +4,25 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### GitLab-Zugänge werden geprüft
+- **Ablaufdatum und Rechte aus GitLab:** Die Prüfung eines Bearer-Tokens, der mit `glpat-` beginnt, dessen Servername „gitlab“ enthält (oder der in der
+  Expertenansicht als *GitLab-Token* markiert ist), fragt bei der GitLab-Instanz nach Gültigkeit, Ablaufdatum und Rechten
+  (`/api/v4/personal_access_tokens/self`; ältere Instanzen: `/api/v4/user`). Das Ablaufdatum wird als *Gültig bis*
+  übernommen, sodass die Liste zwei Wochen vorher warnt. Fehlt dem Token *read_api* (oder *api*), ist er abgelaufen oder
+  zurückgezogen, steht das verständlich in der Meldung.
+- **Eigener Typ „GitLab“** in der Typ-Auswahl der Zugänge (einfache und Expertenansicht): nur Adresse des GitLab-Servers und Token,
+  dazu der Hinweis, wo man den Token erzeugt. Er wird immer als GitLab geprüft – ohne Haken, Vorsatz oder Servernamen. Bearer-Tokens
+  mit Haken bleiben unverändert; neue Bearer-Zugänge zeigen den Haken nicht mehr (dafür gibt es den Typ GitLab).
+- **Neuer Zugang ohne Adresse oder Token** wird nicht angelegt (Hinweis „Bitte … ausfüllen“); Ablaufdaten stehen als TT.MM.JJJJ.
+- Die Prüfung läuft wie bei den anderen Zugängen nach dem Speichern, auf Knopfdruck und wenn ein Werkzeug abgelehnt wird.
+  Die GitLab-Adresse ist frei einstellbar (auch mit Unterpfad); Weiterleitungen folgt die Prüfung nicht, jede Anfrage hat
+  eine Zeitgrenze.
+- **Ergebnis als Popup:** Nach dem Anlegen eines Zugangs, nach „Übernehmen“ eines neuen Passworts oder Tokens (nach der Rückfrage)
+  und bei „Jetzt prüfen“ öffnet sich ein Fenster mit dem Ergebnis (nicht bei Name oder Notiz, nicht beim Tippen der Adresse – dann zeigt
+  die Liste den neuen Stand): grün und kurz, wenn alles stimmt; gelb, wenn der Zugang bald abläuft; rot mit Grund und nächstem Schritt, wenn er
+  nicht funktioniert (z. B. fehlendes Recht, abgelehnter Token, Adresse falsch). Es liegt über allen Popups, schließt mit „Schließen“,
+  Escape oder Klick daneben. „Alle prüfen“ bleibt bei der Liste, damit nicht mehrere Fenster aufgehen.
+
 ### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
 - **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim
   Verlassen des Feldes. Unten steht acht Sekunden lang „Gespeichert · … [Rückgängig]“, mit Zähler bei mehreren Änderungen.
