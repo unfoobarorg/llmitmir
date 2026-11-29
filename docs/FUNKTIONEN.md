@@ -532,6 +532,17 @@
   weiter zu versuchen (`credcheck.py`). Beim Postfach nennt die Meldung die Stufe, an der es hängt (DNS, Port, TLS oder
   Anmeldung), statt nur „TimeoutError“; ist Port 993 gesperrt, versucht LLMitMir 143 mit STARTTLS – beim Prüfen wie
   beim Abrufen der Mails.
+  - **Popup mit dem Ergebnis:** Nach dem Anlegen eines Zugangs, nach „Übernehmen“ eines neuen Passworts oder Tokens und bei „Jetzt prüfen“ öffnet sich ein Fenster (Auto-Save von Name, Notiz oder Adresse zeigt keins – die Liste zeigt den neuen Stand): grün und kurz
+    bei Erfolg, gelb bei bald ablaufendem Zugang, rot mit Grund und nächstem Schritt bei einem Fehler. Es schließt mit
+    „Schließen“, Escape oder Klick daneben. „Alle prüfen“ zeigt kein Fenster, nur die Liste (`frontend/src/checkdialog.ts`).
+  - **GitLab-Tokens** (am einfachsten der Typ **GitLab** in der Typ-Auswahl, in beiden Ansichten: nur Adresse und Token. Beim Typ Bearer-Token
+    erkennt LLMitMir sie am Vorsatz `glpat-`, an einem Servernamen mit „gitlab“ oder am Haken *GitLab-Token*, den nur bereits vorhandene Bearer-Zugänge in der Expertenansicht zeigen; neue wählen den Typ GitLab):
+    Die Prüfung fragt `GET /api/v4/personal_access_tokens/self` (Personal-, Project- und Group-Access-Tokens, GitLab ab
+    15.5; bei älteren Instanzen genügt `/api/v4/user` für die Gültigkeit) und liest **Ablaufdatum und Rechte** aus. Das
+    Ablaufdatum wird als *Gültig bis* übernommen – die Liste warnt dann zwei Wochen vorher; die Meldung nennt auch die Rechte
+    und sagt verständlich, wenn *read_api* (oder *api*) fehlt, ein Token zurückgezogen oder abgelaufen ist. Die Adresse der
+    GitLab-Instanz ist frei (Feld *URL*, auch mit Unterpfad); der Token geht nur an diese Adresse, Weiterleitungen folgt die
+    Prüfung nicht, jede Anfrage hat eine Zeitgrenze von 20 Sekunden.
 - **Nutzungslimits in Prozent** (wie in der Claude-Desktop-App): Das Menü am Ring neben dem Eingabefeld und
   *Einstellungen → Verbrauch* zeigen je Limit einen Balken mit „23 % verbraucht“ und wann es zurücksetzt – *Diese Stunde*
   und *Heute* (das, was zuerst ausgeht: persönliches Tageskontingent oder die Rate-Limits des Schlüssels aus den
