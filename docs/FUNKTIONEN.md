@@ -350,7 +350,7 @@
   den Skill dann unter *Skills → Zentrale Skills* – nur lesend, mit ihren Aufgaben dazu. Die Verknüpfung entsteht nur im
   Einrichtungs-Chat und nur zu einem Skill mit aktivem Vorschlag; zieht der Admin den Vorschlag zurück, laufen bestehende
   Aufgaben weiter; schaltet er den Skill aus oder löscht ihn, meldet der Lauf das im Bericht.
-- **Rollen & Teams** (Grundlage, Admin-Seiten folgen; Vorgabe: aus): Der Admin legt die Organisation als Baum an –
+- **Rollen & Teams** (*Admin → Rollen & Teams*, Vorgabe: aus): Der Admin legt die Organisation als Baum an –
   Teams unter Gruppen (eine Ebene *Geschäftsführung* ist vorbereitet). Jede Einheit hat Mitglieder und eine oder mehrere
   **Leitungen**, je als *Leitung* oder *Stellvertretung* (gleichberechtigt; auch Doppelspitzen und fusionierte Gruppen).
   Jede Person hat höchstens eine Stammeinheit; weitere Zugehörigkeiten gehen über **freie Rollen**. Die festen Rollen

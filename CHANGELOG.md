@@ -15,8 +15,13 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Pflichtaufgaben:** geplante Aufgaben je Rolle, zentral definiert, bei der Person nicht änderbar; sie laufen als die Person,
   nur mit Modellen des Hauptanbieters, und warten auf Einrichtung, bis die Person ihren eigenen Zugang zuordnet
   (`task/role_credentials`). Eigenes Tagesbudget über ein aufgebrauchtes Kontingent hinaus.
-- Technik: `org.py`, `roletasks.py` (HA-frei, getestet), WebSocket `admin/org`, `admin/org_save` (mit Stand und Rückfrage bei
-  heiklen Änderungen), Datenblatt `docs/ROLLEN.md`. Die Admin-Seiten folgen mit dem Auto-Save.
+- **Admin → Rollen & Teams** (Expertenansicht): Teams und Gruppen mit Leitungen und Mitgliedern, Rollen umbenennen und
+  beschreiben, freie Rollen, Pflichtaufgaben; an zentralen Skills „Gilt für“. Speichert automatisch mit „Rückgängig“;
+  Einschalten, Einheit löschen, Leitung ändern und Schreibrechte einer Pflichtaufgabe fragen nach.
+- **Für die Person** (beide Ansichten): *Einstellungen → Allgemein → Meine Organisation*, Pflichtaufgaben mit Schloss unter
+  *Geplant* (nur lesen, eigenen Zugang zuordnen), rollenbasierte Skills unter *Skills*.
+- Technik: `org.py`, `roletasks.py` (HA-frei, getestet), Bereiche `org` und `role_tasks` von `admin/save` (Version,
+  Rückfrage), `orgadmin.ts`, `roletask.ts`, Datenblatt `docs/ROLLEN.md`.
 
 ### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
 - **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim

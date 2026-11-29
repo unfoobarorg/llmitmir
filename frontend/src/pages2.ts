@@ -12,6 +12,7 @@ import { openFileViewer } from "./viewer";
 import { schedulePresets, runsPerDay } from "./pages3";
 import { switchCss, switchEl } from "./switch";
 import { ObjectSaver } from "./objsave";
+import { roleChip, roleTaskPage } from "./roletask";
 
 const LS_TILES = "llmitmir.tasks.tiles";
 const showTileTasks = () => { try { return localStorage.getItem(LS_TILES) === "1"; } catch { return false; } };
@@ -115,7 +116,7 @@ export class Tasks extends StoreElement {
         ${limitHit(tasks).map((x: any) => x.name).join(", ")}. ${t("Öffne die Aufgabe und gib sie für mehr Modellaufrufe frei – dann hat ein Lauf bis zu 150 statt 60.")}</div></div>` : nothing}
       ${this.suggestions()}
       <div class="list">${tasks.length ? tasks.map((x: any) => html`<div class="item task ${x.limit_hit && !x.heavy ? "bad" : ""}" @click=${() => navigate(`/task/${x.id}`)}>
-        ${icon("task")}<div class="grow"><div class="row" style="flex-wrap:wrap"><span class="clamp2">${x.name}</span>${x.imported && !x.enabled ? html`<span class="chip warn">${t("importiert – prüfen")}</span>` : nothing}
+        ${icon("task")}<div class="grow"><div class="row" style="flex-wrap:wrap"><span class="clamp2">${x.name}</span>${roleChip(x)}${x.imported && !x.enabled ? html`<span class="chip warn">${t("importiert – prüfen")}</span>` : nothing}
           ${x.central_skill_id ? html`<span class="chip" title=${t("Nach einem Vorschlag des Admins eingerichtet – beruht auf einem zentralen Skill")}>${icon("skill", 13)} ${x.central_skill_name || t("zentraler Skill fehlt")}</span>` : nothing}
           ${x.heavy ? html`<span class="chip" title=${t("Besonders aufwändig: bis zu 150 Modellaufrufe je Lauf")}>${icon("list", 13)} ${t("150 Modellaufrufe")}</span>` : nothing}
           ${x.limit_hit && !x.heavy ? html`<span class="chip err" title=${t("Ein Lauf hat das Limit von 60 Modellaufrufen erreicht – die Aufgabe lässt sich für 150 freigeben")}>${icon("alert", 13)} ${t("Limit erreicht")}</span>` : nothing}
@@ -128,7 +129,7 @@ export class Tasks extends StoreElement {
         <span class="st-wide">${this.status(x)}</span>
         <button class="iconbtn" title=${t("Jetzt ausführen")} @click=${async (e: Event) => { e.stopPropagation(); const r = await store.api.ws("task/run_now", { task_id: x.id });
           store.notify(r.position > 0 ? t("In der Warteschlange (Platz {n})", { n: r.position }) : t("Läuft bereits oder wartet schon")); }}>${icon("play")}</button>
-        ${switchEl(!!x.enabled, async (v) => { await store.api.ws("task/save", { task: { ...x, enabled: v } }); }, { stop: true, label: `${x.name || ""} ${t("Aktiv")}`.trim() })}
+        ${x.locked ? nothing : switchEl(!!x.enabled, async (v) => { await store.api.ws("task/save", { task: { ...x, enabled: v } }); }, { stop: true, label: `${x.name || ""} ${t("Aktiv")}`.trim() })}
       </div>`) : html`<div class="hint">${isSimple() ? t("Noch keine geplanten Aufgaben.") : t("Noch keine geplanten Aufgaben. Lege eine an oder importiere sie aus Claude (Einstellungen → Import aus Claude).")}</div>`}</div>
       ${tiles.length && showTileTasks() ? this.tileRows(tiles) : nothing}</div>`;
   }
@@ -392,6 +393,7 @@ export class TaskPage extends StoreElement {
   render() {
     const x = this.d; if (!x) return nothing;
     if (x.tile) return this.tileTask(x);
+    if (x.locked) return roleTaskPage(x);   // Pflichtaufgabe (roletask.ts): nur lesen, eigene Zugänge zuordnen
     if (x.shared && !x.can_edit) return this.readOnly(x);
     const d = store.data; const s = x.schedule || {};
     // confirm: always asks; dashboard_update belongs to the tasks of dashboard tiles only
@@ -529,9 +531,10 @@ export class Skills extends StoreElement {
         <p class="hint">${t("Diese Skills gehören zu einer Verbindung eines Konnektors. Du öffnest und änderst sie über den Konnektor – so bleiben Verbindung und Skill zusammen.")}</p>
         <div class="list">${kn.map((s: any) => ownedItem("skill", s.name, s.description, s.connection_id))}</div>` : nothing}
       ${zs.length ? html`<h3 class="sub">${icon("shield", 16)} ${t("Zentrale Skills")}</h3>
-        <p class="hint">${t("Diese Skills stellt der Admin bereit. Du siehst sie, weil eine deiner geplanten Aufgaben auf ihnen beruht – ändern kann sie nur der Admin.")}</p>
+        <p class="hint">${t("Diese Skills stellt der Admin bereit. Du siehst sie, weil eine deiner geplanten Aufgaben auf ihnen beruht oder weil sie für deine Rolle gelten – ändern kann sie nur der Admin.")}</p>
         <div class="list">${zs.map((s: any) => html`<div class="item" @click=${() => navigate(`/skill/${s.id}/central`)}>
-          ${icon("skill")}<div class="grow"><div class="ellipsis">${s.name}</div><div class="hint clamp2">${s.description || t("Für: {x}", { x: s.tasks.join(", ") })}</div></div>
+          ${icon("skill")}<div class="grow"><div class="ellipsis">${s.name}</div><div class="hint clamp2">${s.description || (s.tasks.length ? t("Für: {x}", { x: s.tasks.join(", ") }) : "")}</div></div>
+          ${(s.roles || []).map((r: string) => html`<span class="chip" title=${t("Gilt für deine Rolle")}>${tb(r)}</span>`)}
           <span class="chip">${icon("lock", 13)} ${t("zentral")}</span></div>`)}</div>` : nothing}</div>`;
   }
 }
@@ -567,11 +570,12 @@ export class CentralSkillPage extends StoreElement {
       <div class="hint">${t("Diesen Skill siehst du nicht (mehr) – er gehört zu keiner deiner geplanten Aufgaben, oder der Admin hat ihn ausgeschaltet.")}</div></div>`;
     const tasks = (store.data?.tasks || []).filter((x: any) => x.central_skill_id === s.id && !x.shared);
     return html`<div class="page"><div class="row">${back}<h1 class="grow">${s.name}</h1><span class="chip">${icon("lock", 13)} ${t("zentral")}</span></div>
-      <div class="banner">${icon("shield")}<div>${t("Diesen Skill stellt der Admin für alle bereit. Du kannst ihn ansehen, aber nicht ändern. Was deine Aufgabe genau tun soll, legst du in ihrem Auftrag fest.")}</div></div>
+      <div class="banner">${icon("shield")}<div>${s.roles?.length ? t("Diesen Skill gibt der Admin für deine Rolle vor ({roles}). Du kannst ihn ansehen, aber nicht ändern oder ausschalten.", { roles: s.roles.map((r: string) => tb(r)).join(", ") })
+        : t("Diesen Skill stellt der Admin für alle bereit. Du kannst ihn ansehen, aber nicht ändern. Was deine Aufgabe genau tun soll, legst du in ihrem Auftrag fest.")}</div></div>
       <div class="form">
         ${s.description ? html`<div class="card"><b>${t("Beschreibung")}</b><div class="hint" style="margin-top:6px;color:var(--lm-text)">${s.description}</div></div>` : nothing}
-        <div class="card"><b>${t("Deine Aufgaben mit diesem Skill")}</b><div class="list" style="margin-top:8px">${tasks.map((x: any) => html`<div class="item task" @click=${() => navigate(`/task/${x.id}`)}>
-          ${icon("task")}<div class="grow"><div class="ellipsis">${x.name}</div><div class="hint">${tb(x.schedule_text)}</div></div>${icon("right", 18)}</div>`)}</div></div>
+        ${tasks.length ? html`<div class="card"><b>${t("Deine Aufgaben mit diesem Skill")}</b><div class="list" style="margin-top:8px">${tasks.map((x: any) => html`<div class="item task" @click=${() => navigate(`/task/${x.id}`)}>
+          ${icon("task")}<div class="grow"><div class="ellipsis">${x.name}</div><div class="hint">${tb(x.schedule_text)}</div></div>${icon("right", 18)}</div>`)}</div></div>` : nothing}
         <div><b>${t("Anleitung")}</b><div class="preview md" style="margin-top:8px">${md(s.body || "")}</div></div></div></div>`;
   }
 }

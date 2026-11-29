@@ -1615,6 +1615,8 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "central_skills": cfg.get("central_skills") or [], "skill_policies": cfg.get("skill_policies") or [],
         "skill_presets": SK.PRESETS,
         "cred_scopes": _cred_scopes(m, users),
+        # Rollen & Teams (org.py) und Pflichtaufgaben (roletasks.py) – Bereiche „org“ und „role_tasks“ von admin/save
+        "org": m.org(), "role_tasks": m.role_defs(), "org_info": _org_info(m, users),
     }
 
 
@@ -1670,9 +1672,15 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         by = (cfg.get(CR.REVISIONS) or {}).get(old[0], {}).get("by") or ""
         u = await hass.auth.async_get_user(by) if by else None
         raise CR.Conflict(old[0], u.name if u and by != user.id else "")
-    if not msg.get("confirmed") and (what := CR.admin_sensitive(cfg, c, user.id)):
+    # Rollen & Teams: Organisation, Rollen an zentralen Skills und Pflichtaufgaben vorab prüfen (ADR-0013)
+    plan = _org_plan(m, c, await _users(hass)) if {"org", "role_tasks", "central_skills"} & set(c) else None
+    if not msg.get("confirmed") and (what := CR.admin_sensitive(cfg, c, user.id) + (plan["confirm"] if plan else [])):
         raise CR.NeedsConfirm(what)
     cfg_before = AU.config_snapshot(cfg)  # welche Bereiche sich ändern, kommt ins Zugriffsprotokoll (nur die Namen)
+    if plan and "org" in c:
+        cfg["org"] = plan["org"]
+    if plan and "role_tasks" in c:
+        cfg["role_tasks"] = plan["role_tasks"]
     if "provider" in c:
         p = c["provider"]
         if not str(p.get("base_url") or "").startswith("http"):
@@ -1776,11 +1784,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     if "central_skills" in c or "skill_policies" in c:
         before = SK.config_hash(cfg)
         if "central_skills" in c:
+            # Rollen schon in _org_plan geprüft; eine Pflichtaufgabe, die einen gelöschten Skill nutzt, ebenfalls
             cfg["central_skills"] = SK.clean_central(c["central_skills"], ORG.role_ids(m.org()))
-            used = {s["id"] for s in cfg["central_skills"]}
-            gone = [d["name"] for d in m.role_defs() if d.get("central_skill_id") and d["central_skill_id"] not in used]
-            if gone:
-                raise ValueError(f"Die Pflichtaufgabe „{gone[0]}“ nutzt diesen zentralen Skill – erst dort lösen.")
         if "skill_policies" in c:
             cfg["skill_policies"] = SK.clean_policies(c["skill_policies"])
         recheck = SK.config_hash(cfg) != before
@@ -1820,7 +1825,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     if changed:
         # Admin-Einstellungen (Sperren, Aufbewahrung, Export, Konnektoren, Richtlinien …): wer wann welchen Bereich
         _audit_admin(hass, m, user, "admin_undo" if msg.get("undo") else "admin_save", changed)
-    if "allowed_users" in c:  # Zugriff geändert: Pflichtaufgaben kommen dazu oder entfallen (roletasks.py)
+    if {"allowed_users", "org", "role_tasks"} & set(c):
+        # Zugriff, Organisation oder Pflichtaufgaben geändert: Pflichtaufgaben bei allen Betroffenen angleichen
         await m.sync_all_role_tasks()
     for uid in list(m.subscribers):
         m.emit(uid, {"type": "meta", "section": "all"})
@@ -1831,68 +1837,41 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
 
 
 # ---------------------------------------------------------------- Rollen & Teams (org.py, roletasks.py, ADR-0013)
-async def _admin_org_view(m, users) -> dict:
+def _org_info(m, users) -> dict:
+    """Zusatz zur Admin-Ansicht: Rollen zum Zuweisen, Hinweise (Einheit ohne Leitung, Personen ohne Zugriff), Zugangsarten."""
     org = m.org()
     allowed = {u.id for u in users if m.allowed(u)}
-    names = {u.id: u.name for u in users}
-    return {"org": org, "role_tasks": m.role_defs(), "rev": int(org.get("rev") or 0),
-            "people": sorted(({"id": u.id, "name": u.name, "allowed": u.id in allowed, "active": u.is_active}
-                              for u in users), key=lambda x: x["name"].casefold()),
-            "roles": [{"id": r, "name": ORG.role_name(org, r), "builtin": r in ORG.BUILTIN or r == ORG.ROLE_ALL}
+    return {"roles": [{"id": r, "name": ORG.role_name(org, r), "builtin": r in ORG.BUILTIN or r == ORG.ROLE_ALL}
                       for r in [ORG.ROLE_ALL, *ORG.BUILTIN, *sorted(set(org.get("roles") or {}) - set(ORG.BUILTIN))]],
-            "warnings": ORG.warnings(org, allowed, names),
-            "central_skills": [{"id": s["id"], "name": s["name"], "roles": s.get("roles") or []}
-                               for s in m.config.data.get("central_skills") or []],
-            "credential_types": {k: v["label"] for k, v in C.TYPES.items()}}
+            "warnings": ORG.warnings(org, allowed, {u.id: u.name for u in users}),
+            "credential_types": {k: v["label"] for k, v in C.TYPES.items()},
+            "levels": list(ORG.LEVELS), "kinds": list(ORG.KINDS)}
 
 
-@command(_t("admin/org"), admin=True)
-async def ws_admin_org(hass, conn, msg, m, user, st):
-    """Organisation, Rollen und Pflichtaufgaben für die Admin-Seite (mit Hinweisen und Stand ``rev``)."""
-    return await _admin_org_view(m, await _users(hass))
-
-
-@command(_t("admin/org_save") | {vol.Optional("org"): dict, vol.Optional("role_tasks"): list,
-                                 vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool}, admin=True)
-async def ws_admin_org_save(hass, conn, msg, m, user, st):
-    """Organisation und/oder Pflichtaufgaben speichern. ``base``: der Stand, den die Oberfläche kennt – hat inzwischen
-    jemand anderes gespeichert, wird abgelehnt. Heikle Änderungen (einschalten, Einheit löschen, Leitung ändern,
-    Schreibrechte einer Pflichtaufgabe) kommen erst mit ``confirmed`` durch; sonst ``{"confirm": [...]}``."""
+def _org_plan(m, c: dict, users) -> dict:
+    """Organisation, zentrale Skills (Rollen) und Pflichtaufgaben aus einem admin/save prüfen, **bevor** etwas geändert
+    wird. Ergebnis: geprüfte Organisation und Pflichtaufgaben und die heiklen Änderungen (Rückfrage)."""
     cfg = m.config.data
-    users = await _users(hass)
     cur = m.org()
-    rev = int(cur.get("rev") or 0)
-    if msg.get("base") is not None and msg["base"] != rev:
-        raise ValueError("Jemand hat Rollen & Teams inzwischen geändert – bitte neu laden.")
-    new_org = ORG.clean(msg["org"], {u.id for u in users}, old=cur) if "org" in msg else cur
+    new_org = ORG.clean(c["org"], {u.id for u in users}, old=cur) if "org" in c else cur
     rids = ORG.role_ids(new_org)
-    for s in cfg.get("central_skills") or []:
+    skills = SK.clean_central(c["central_skills"], rids) if "central_skills" in c else (cfg.get("central_skills") or [])
+    for s in skills:
         bad = [r for r in s.get("roles") or [] if r not in rids]
         if bad:
             raise ValueError(f"Der zentrale Skill „{s['name']}“ nutzt die Rolle „{ORG.role_name(cur, bad[0])}“ – erst dort entfernen.")
     old_defs = m.role_defs()
-    defs = RTK.clean(msg["role_tasks"] if "role_tasks" in msg else old_defs, role_ids=rids,
-                     skill_ids={s["id"] for s in cfg.get("central_skills") or []},
+    defs = RTK.clean(c["role_tasks"] if "role_tasks" in c else old_defs, role_ids=rids, skill_ids={s["id"] for s in skills},
                      is_external=lambda k: PV.is_external(k) or m.is_external(k), cred_types=set(C.TYPES), old=old_defs)
-    confirm = ORG.changes_needing_confirm(cur, new_org) if "org" in msg else []
+    confirm = ORG.changes_needing_confirm(cur, new_org) if "org" in c else []
     prev = {d["id"]: d for d in old_defs}
     for d in defs:
         added = sorted(set(d["allow_write"]) - set((prev.get(d["id"]) or {}).get("allow_write") or []))
         if added:
             confirm.append(f"Pflichtaufgabe „{d['name']}“ darf ohne Rückfrage: {', '.join(added)}")
-    if confirm and not msg.get("confirmed"):
-        return {"confirm": confirm}
-    new_org["rev"] = rev + 1
-    cfg["org"] = new_org
-    cfg["role_tasks"] = defs
-    await m.config.async_save()
-    what = [x for x in ("org", "role_tasks") if x in msg]
-    m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="admin_org_save",
-                   target={"object": AU.clip(", ".join(what) or "org", 120)}, outcome="ok", decision="rule")
-    await m.sync_all_role_tasks()
-    for uid in list(m.subscribers):
-        m.emit(uid, {"type": "meta", "section": "all"})
-    return await _admin_org_view(m, users)
+    return {"org": new_org, "role_tasks": defs, "confirm": confirm}
+
+
 ADMIN_AUDIT_WINDOW = 60.0   # so lange zählen weitere Auto-Saves desselben Admins im selben Bereich als ein Eintrag
 RECHECK_DELAY = 30.0        # Skill-Neuprüfung erst, wenn eine Weile nichts mehr geändert wurde
 

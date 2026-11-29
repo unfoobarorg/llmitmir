@@ -1,6 +1,8 @@
 // Icons bundled into the panel (keeps the bundle small).
 export {
   mdiApplicationCogOutline,
+  mdiSitemapOutline,
+  mdiAccountMultipleOutline,
   mdiDragVertical,
   mdiSort,
   mdiShieldLockOutline,

@@ -17,6 +17,7 @@ import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 import { fieldLabel } from "./connectors";
+import { orgSection, orgUiStart, rolePicker, type OrgHost, type OrgUi } from "./orgadmin";
 
 /** Geheimnisfeld: zeigt „•••“ für gespeicherte Werte; gespeichert wird erst mit „Übernehmen“ (mit Rückfrage). */
 const secret = (value: string, change: (v: string) => void, placeholder = t("nicht gesetzt"), clearable = false) =>
@@ -52,6 +53,8 @@ export class AdminPage extends StoreElement {
   @state() private knDrag = -1;             // gerade gezogene Kachel
   /** Geöffneter zentraler Skill in der Kachel-Übersicht (Index), -1 = Übersicht. */
   @state() private zsOpen = -1;
+  /** Rollen & Teams (orgadmin.ts): geöffnete Einheit, Rolle, Pflichtaufgabe. */
+  @state() private orgUi: OrgUi = orgUiStart();
   static styles = [base, settingsCss, extraCss, taskUsageCss, css`
     .kntiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; padding: 14px 16px; }
     .kntile { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 12px; border: 1px solid var(--lm-line); border-radius: 12px;
@@ -678,6 +681,12 @@ export class AdminPage extends StoreElement {
 
   // ================================================================ Skills
   private skills() { return html`${this.centralSkillsGroup()}${this.skillPoliciesGroup()}`; }
+
+  // ================================================================ Rollen & Teams (orgadmin.ts)
+  private orgHost(): OrgHost {
+    return { a: this.a, set: (k, v, o) => this.set(k, v, o), ui: this.orgUi, setUi: (p) => { this.orgUi = { ...this.orgUi, ...p }; },
+      models: store.data?.models || [], tools: store.data?.tools || {} };
+  }
   /** Zentrale Skills: gelten für alle, in der Oberfläche der Personen unsichtbar (skillcheck.py).
    *  Übersicht als Kacheln wie bei den Konnektoren; ein Klick öffnet den Skill zum Bearbeiten. */
   private centralSkillsGroup() {
@@ -715,6 +724,9 @@ export class AdminPage extends StoreElement {
           <label class="f"><span>${t("Gilt")}</span><select @change=${(e: any) => set({ mode: e.target.value })}>
             <option value="always" ?selected=${x.mode !== "on_demand"}>${t("immer aktiv")}</option><option value="on_demand" ?selected=${x.mode === "on_demand"}>${t("bei Bedarf")}</option></select></label></div>
         ${x.mode === "on_demand" ? html`<label class="f"><span>${t("Beschreibung: wann der Skill gilt")}</span><input .value=${x.description || ""} @input=${(e: any) => set({ description: e.target.value })}></label>` : nothing}
+        ${this.a.org?.enabled ? html`<div class="f"><span>${t("Gilt für")}</span>
+          ${rolePicker(this.a.org_info?.roles || [], x.roles?.length ? x.roles : ["all"], (next) => set({ roles: next.includes("all") || !next.length ? [] : next }))}
+          <span class="hint">${t("Für bestimmte Rollen: Die Personen sehen den Skill dann unter „Skills“, können ihn aber nicht ändern.")}</span></div>` : nothing}
         <label class="f"><span>${t("Anleitung (Markdown)")}</span><textarea rows="12" class="code" .value=${x.body || ""} @input=${(e: any) => set({ body: e.target.value })}></textarea></label>
         ${this.suggestionEditor(x, i)}</div>`)}`;
   }
@@ -903,6 +915,7 @@ export class AdminPage extends StoreElement {
       { id: "costs", label: t("Externe Modelle & Kosten"), icon: "euro" },
       { id: "credentials", label: t("Zugänge & Konnektoren"), icon: "key", sep: true },
       { id: "skills", label: t("Skills"), icon: "skill" },
+      { id: "org", label: t("Rollen & Teams"), icon: "mdi:sitemap-outline", badge: a.org?.enabled && a.org_info?.warnings?.length ? "!" : null },
       { id: "werkbank", label: t("Werkbank"), icon: "mdi:console" },
       { id: "notifications", label: t("Benachrichtigungen"), icon: "bell" },
       { id: "services", label: t("Weitere Dienste"), icon: "mdi:application-cog-outline" },
@@ -928,6 +941,7 @@ export class AdminPage extends StoreElement {
       costs: [t("Externe Modelle & Kosten"), t("Kostenpflichtige Modelle: Preise, wer sie nutzen darf und wie viel."), () => this.costs()],
       credentials: [t("Zugänge & Konnektoren"), t("Wie Personen andere Systeme anbinden und was mit ihren Daten passieren darf."), () => this.credentials()],
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
+      org: [t("Rollen & Teams"), t("Wer in welchem Team arbeitet, wer leitet – und welche Vorgaben für welche Rolle gelten."), () => orgSection(this.orgHost())],
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],
       notifications: [t("Benachrichtigungen"), t("Welches Handy zu welcher Person gehört."), () => this.notifications()],
       services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe, Dashboards und Chatsuche."), () => this.services()],

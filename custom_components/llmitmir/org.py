@@ -46,7 +46,7 @@ _ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 
 
 def empty() -> dict:
-    return {"enabled": False, "rev": 0, "labels": dict(DEFAULT_LABELS), "units": {},
+    return {"enabled": False, "labels": dict(DEFAULT_LABELS), "units": {},
             "roles": {r: {"name": DEFAULT_ROLE_NAMES[r], "description": ""} for r in BUILTIN}}
 
 
@@ -80,7 +80,6 @@ def clean(raw: Any, known: set[str] | None = None, old: dict | None = None) -> d
     old = old if isinstance(old, dict) else {}
     out = empty()
     out["enabled"] = bool(raw.get("enabled"))
-    out["rev"] = int(old.get("rev") or 0)
     labels = raw.get("labels") if isinstance(raw.get("labels"), dict) else {}
     out["labels"] = {lv: _clip(labels.get(lv), 40) or DEFAULT_LABELS[lv] for lv in LEVELS}
 

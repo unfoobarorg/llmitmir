@@ -17,6 +17,7 @@ import { ensureConsent, externalCss, externalExplanation, fmtEur } from "./exter
 import "./secretfield";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
+import { orgGroup } from "./roletask";
 
 import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, switchRow, choices, cards, more, itemCard, type NavItem } from "./setui";
 
@@ -233,7 +234,8 @@ export class SettingsPage extends StoreElement {
         ${switchRow(t("Mit Enter senden"), t("Umschalt+Enter macht eine neue Zeile. Auf Touch-Geräten ist Enter immer ein Zeilenumbruch."),
           s.send_on_enter !== false, (on) => this.set("send_on_enter", on))}
         ${simple ? nothing : switchRow(t("Gedanken der Modelle anzeigen"), t("Zeigt, wie das Modell überlegt, bevor es antwortet (eingeklappt)."),
-          s.show_reasoning !== false, (on) => this.set("show_reasoning", on))}`)}`;
+          s.show_reasoning !== false, (on) => this.set("show_reasoning", on))}`)}
+      ${orgGroup()}`;
   }
 
   private vorgabe(role: "chat" | "agent" | "sub") {
