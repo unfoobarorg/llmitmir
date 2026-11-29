@@ -4,6 +4,24 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Nachricht schreiben und Schreibstil lernen (Expertenansicht)
+- **Nachricht schreiben:** Ein Popup entwirft aus einem Prompt eine Mail oder lässt sie selbst schreiben. Das Promptfeld
+  bleibt offen, der Entwurf ist bearbeitbar; Knöpfe *Ablehnen*, *Neu generieren*, *Kopieren* und *Annehmen + Versenden*.
+  Gesendet wird erst nach 10 Sekunden mit *Rückgängig*; der Entwurf übersteht ein Neuladen. Zu öffnen an jeder Antwort im
+  Chat, an gelesenen Mails (*Antworten* mit Absender und „Re:“) und in der Seitenleiste.
+- **Sicher senden:** Das Modell schreibt nur den Entwurf (ohne Werkzeuge, internes Modell) und sendet nie. Beim Senden
+  gelten dieselben Regeln wie beim Werkzeug `mail_send` (Zugang mit Schreibrecht, „nur lesen“ sperrt), dazu ein Eintrag
+  im Zugriffsprotokoll ohne Inhalt.
+- **Schreibstil lernen:** Im Chat „Lerne meinen Schreibstil“ – LLMitMir sammelt eigene Texte (gesendete Mails mehrerer
+  Zugänge, Dateien, Nextcloud-Ordner, eingefügte Texte), entfernt Zitate, Signaturen und Kontaktdaten, nennt Menge und
+  Aufwand, wertet in Stufen je Textart aus und zeigt drei Probetexte. Gespeichert wird nach Bestätigung ein persönlicher
+  Skill „Mein Schreibstil“, nur für interne Modelle. Rohtexte werden nie gespeichert.
+- **Lernen aus Korrekturen** (an, abschaltbar): Ändert man einen Entwurf stark, merkt sich LLMitMir die Beobachtung (nicht
+  den Text) am Stilprofil; die nächsten Entwürfe berücksichtigen sie.
+- Technik: `styleprofile.py`, `messages.py`, Werkzeuge `style_collect`, `style_analyze`, `style_profile_save`,
+  WebSocket `message/options`, `message/generate`, `message/send`, `style/get`, `style/observation_delete`,
+  `style/learn`; Bauteil `lm-message`; ADR 0015. Admin-Schalter und Stilprofil-Seite folgen.
+
 ### Globale Suche statt Seite „Chats“, Farbmarken
 - **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
   sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,
