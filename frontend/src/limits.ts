@@ -5,6 +5,7 @@ import { store } from "./api";
 import { t, dateLocale, isDe } from "./i18n";
 import { fmtNum } from "./ui";
 import { fmtEur } from "./external";
+import { contextMax } from "./ctxsize";
 
 export interface Limit {
   id: "hour" | "day" | "month" | "context" | "taskday" | "calls";
@@ -112,9 +113,9 @@ export function userLimits(u: any = store.data?.usage, e: any = store.data?.exte
   return out.map(l => ({ ...l, frac: Math.max(0, Math.min(1, l.frac || 0)) }));
 }
 
-/** Füllstand des Kontexts eines Chats. */
-export function contextLimit(cu: any, fallbackMax = 0): Limit | null {
-  const max = cu?.context_max || fallbackMax;
+/** Füllstand des Kontexts eines Chats, gerechnet gegen das gerade gewählte Modell (`ctxsize.ts`). */
+export function contextLimit(cu: any, model: string, modelMax = 0): Limit | null {
+  const max = contextMax(cu, model, modelMax);
   if (!cu || !max) return null;
   return { id: "context", label: t("Kontext"), frac: Math.min(1, (cu.context || 0) / max), details: [t("{a} von {b} Tokens", { a: fmtNum(cu.context || 0), b: fmtNum(max) })] };
 }
