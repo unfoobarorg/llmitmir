@@ -11,6 +11,8 @@ import type { SendDetail } from "./composer";
 import "./composer";
 import "./connectors";
 import { stepAsk, stepReached, stepBannerCss } from "./stepbanner";
+import "./splitview";    // Seitenbereich rechts (Split-Screen)
+import "./sessionrail";  // erster Reiter: Session Rail
 
 /** Frage nach mehr Modellaufrufen (Werkzeug „more_steps“). */
 const isStepAsk = (p: any) => p.tool === "more_steps" || !!p.steps;
@@ -117,7 +119,6 @@ export class ChatView extends LitElement {
   @property() chatId = "";
   @property({ type: Boolean }) narrow = false;
   @state() private openSteps = new Set<string>();
-  @state() private panel = false;
   @state() private editTitle = false;
   @state() private now = Date.now();
   @state() private hideHint = "";
@@ -248,20 +249,9 @@ export class ChatView extends LitElement {
     .jump { position: absolute; top: -46px; left: 50%; transform: translateX(-50%); }
     .jump .btn { border-radius: 999px; background: var(--lm-panel); box-shadow: var(--lm-shadow); font-size: 13px; padding: 6px 14px; min-height: 32px; }
     .note { text-align: center; font-size: 11.5px; color: var(--lm-faint); margin-top: 6px; }
-    aside { width: 320px; border-left: 1px solid var(--lm-line); background: var(--lm-bg); overflow-y: auto; padding: 14px; flex: none;
-      display: grid; align-content: start; gap: 14px; }
-    aside h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
-    .prog { display: grid; gap: 6px; }
-    .prog div { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
-    .prog .done { color: var(--lm-muted); text-decoration: line-through; text-decoration-color: var(--lm-faint); }
     .spin { width: 16px; height: 16px; border: 2px solid var(--lm-accent-soft); border-top-color: var(--lm-accent); border-radius: 50%;
       animation: rot .8s linear infinite; flex: none; margin-top: 1px; }
     @keyframes rot { to { transform: rotate(360deg); } }
-    .fl { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 9px; cursor: pointer; font-size: 13px; }
-    .fl:hover { background: var(--lm-hover); }
-    .sheet { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.3); display: flex; justify-content: flex-end; animation: fadeIn .15s;
-      padding-top: var(--safe-area-inset-top, 0px); padding-bottom: var(--safe-area-inset-bottom, 0px); }
-    .sheet aside { width: min(360px, 88vw); height: 100%; border: 0; box-shadow: -10px 0 40px rgba(0,0,0,.2); background: var(--lm-bg); }
     .empty { text-align: center; color: var(--lm-muted); padding: 60px 20px; }
     /* simple view: messenger-style bubbles */
     :host { --lm-me: color-mix(in srgb, var(--lm-accent) 16%, var(--lm-panel)); }
@@ -868,34 +858,6 @@ export class ChatView extends LitElement {
     });
   }
 
-  private side(chat: any) {
-    const files = store.chatFiles.get(chat.parent_id || chat.id) || [];
-    const prog = chat.progress || [];
-    // a finished run must not keep spinning: without a live run, a step marked "laeuft" is shown as done
-    const live = !!store.runs[chat.id] || chat.status === "running";
-    const status = (p: any) => (p.status === "laeuft" && !live ? "erledigt" : p.status);
-    const proj = (store.data?.projects || []).find((p: any) => p.id === chat.project_id);
-    const u = chat.usage || {};
-    return html`<aside>
-      ${this.narrow ? html`<div class="row"><b class="grow">${t("Details")}</b><button class="iconbtn" @click=${() => (this.panel = false)}>${icon("close")}</button></div>` : nothing}
-      <div><h3>${icon("list", 18)} ${t("Fortschritt")}</h3>
-        ${prog.length ? html`<div class="prog">${prog.map((p: any) => { const st = status(p); return html`<div>
-          ${st === "erledigt" ? html`<span class="ok">${icon("check", 18)}</span>` : st === "laeuft" ? html`<span class="spin"></span>`
-            : st === "fehler" ? html`<span class="err">${icon("alert", 18)}</span>` : html`<span class="muted">${icon("mdi:circle-outline", 18)}</span>`}
-          <span class=${st === "erledigt" ? "done" : ""}>${p.text}</span></div>`; })}</div>`
-          : html`<div class="hint">${t("Der Plan erscheint hier, sobald das Modell ihn anlegt.")}</div>`}</div>
-      <div><h3>${icon("file", 18)} ${t("Dateien")}</h3>
-        ${files.length ? files.map((f: any) => html`<div class="fl" @click=${() => this.openFile(f.name)}>${icon("file", 18)}<span class="grow ellipsis">${f.name}</span>
-          <span class="muted" style="font-size:11.5px">${fmtNum(f.size)} B</span>${icon("download", 16)}</div>`) : html`<div class="hint">${t("Noch keine Dateien.")}</div>`}</div>
-      <div><h3>${icon("info", 18)} ${t("Info")}</h3><div class="hint" style="display:grid;gap:4px">
-        ${proj ? html`<span>${t("Projekte")}: <a href="#" @click=${(e: Event) => { e.preventDefault(); navigate(`/project/${proj.id}`); }}>${proj.name}</a></span>` : nothing}
-        <span>${t("Modell")}: ${modelName(chat.model)}${chat.model_auto ? ` (${t("automatisch gewählt")})` : ""}</span>
-        <span>${t("Anfragen: {r} · Tokens: {n}", { r: u.requests || 0, n: fmtNum((u.prompt || 0) + (u.completion || 0)) })}</span>
-        ${this.subsOf(chat).length ? html`<span>${t("Mit Teilaufgaben")}: ${fmtNum(this.subsOf(chat).reduce((n: number, c: any) => n + (c.usage?.prompt || 0) + (c.usage?.completion || 0), (u.prompt || 0) + (u.completion || 0)))} ${t("Tokens")}</span>` : nothing}
-        <span>${t("Erstellt: {x}", { x: fmtTime(chat.created) })}</span></div></div>
-    </aside>`;
-  }
-
   private async rename(v: string) {
     this.editTitle = false;
     if (v.trim() && v !== this.chat.title) await store.api.ws("chat/update", { chat_id: this.chatId, title: v.trim() });
@@ -927,7 +889,7 @@ export class ChatView extends LitElement {
         ${files.length ? html`<lm-menu direction="down" align="right"><button slot="trigger" class="btn ghost" title=${t("Dateien")}>${icon("file", 18)}${this.narrow ? "" : ` ${t("Dateien")}`} <span class="chip">${files.length}</span></button>
           <div class="mh">${t("Dateien in diesem Chat")}</div>
           ${files.map((f: any) => html`<button class="mi" data-close @click=${() => this.openFile(f.name)}>${icon("file", 18)}<span class="grow ellipsis">${f.name}</span>${icon("download", 16)}</button>`)}</lm-menu>` : nothing}
-        ${isWork && this.narrow && !simple ? html`<button class="iconbtn" @click=${() => (this.panel = true)} title=${t("Details")}>${icon("panel")}</button>` : nothing}
+        ${simple ? nothing : html`<lm-side-buttons .chat=${chat}></lm-side-buttons>`}
         <lm-menu direction="down" align="right"><button slot="trigger" class="iconbtn">${icon("dots")}</button>
           ${chat.kind !== "task_run" ? html`<button class="mi" data-close @click=${() => navigate(`/voice/${chat.id}`)}>${icon("voice", 18)} ${t("Im Gespräch sprechen")}</button>` : nothing}
           <button class="mi" data-close @click=${() => (this.editTitle = true)}>${icon("edit", 18)} ${t("Umbenennen")}</button>
@@ -962,7 +924,6 @@ export class ChatView extends LitElement {
           : ext().any_access && chatLock(chat) ? t("Interne Daten im Chat – externe Modelle sind hier gesperrt.") : t("KI kann Fehler machen. Wichtiges bitte prüfen.")}</div>
       </div>
     </div>
-    ${isWork && !simple && !this.narrow ? this.side(chat) : nothing}
-    ${isWork && !simple && this.narrow && this.panel ? html`<div class="sheet" @click=${(e: Event) => e.target === e.currentTarget && (this.panel = false)}>${this.side(chat)}</div>` : nothing}`;
+    ${simple ? nothing : html`<lm-split-side .chat=${chat} .narrow=${this.narrow}></lm-split-side>`}`;
   }
 }

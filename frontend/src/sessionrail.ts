@@ -1,0 +1,227 @@
+// Session Rail: der erste Reiter des Seitenbereichs (splitview.ts). Abschnitte untereinander, aufklappbar:
+// Kontext (Tokens nach Art, absteigend), Geladene Skills, bei Cowork Fortschritt und Dateien, dann Info.
+// Die Zahlen misst der Server bei jeder Modellanfrage (custom_components/llmitmir/ctxparts.py, chat.ctx).
+import { LitElement, css, html, nothing } from "lit";
+import { property } from "lit/decorators.js";
+import { base, icon, fmtNum, fmtTime, safeElement } from "./ui";
+import { store, navigate } from "./api";
+import { t, tb } from "./i18n";
+import { modelById, modelName } from "./modelpick";
+import { openFileViewer } from "./viewer";
+import { fmtPct } from "./limits";
+import { ctxView, skillGroups, skillRoute, sideKind, type CtxView } from "./splitlogic";
+import { registerSideTab, side } from "./splitview";
+
+/** Name und Farbe je Art (Schlüssel aus ctxparts.KINDS). */
+export function kindLabel(kind: string): string {
+  const names: Record<string, string> = {
+    system: t("Systemprompt"), admin: t("Vorgaben des Admins"), skills_index: t("Skill-Verzeichnis"),
+    memory: t("Persönliche Hinweise"), project: t("Projekt"), creds: t("Zugänge"), tools: t("Werkzeuge"),
+    history: t("Verlauf"), tool_results: t("Werkzeugergebnisse"), skills: t("Geladene Skills"),
+    files: t("Anhänge und Bilder"), summary: t("Zusammenfassung"),
+  };
+  return names[kind] || kind;
+}
+const KIND_COLOR: Record<string, string> = {
+  system: "gray", admin: "red", skills_index: "purple", memory: "pink", project: "orange", creds: "brown",
+  tools: "teal", history: "blue", tool_results: "cyan", skills: "indigo", files: "yellow", summary: "green",
+};
+const color = (kind: string) => `var(--lm-c-${KIND_COLOR[kind] || "gray"}, var(--lm-muted))`;
+
+@safeElement("lm-session-rail")
+export class SessionRail extends LitElement {
+  @property({ attribute: false }) chat: any = null;
+  @property({ attribute: false }) target: { value: any; seq: number } | null = null;
+  private seenSeq = 0;
+  private _on = () => this.requestUpdate();
+
+  static styles = [base, css`
+    :host { display: block; padding: 0 10px 16px; }
+    .sec { border-top: 1px solid var(--lm-line); }
+    .sec:first-child { border-top: 0; }
+    .sh { display: flex; align-items: center; gap: 8px; width: 100%; padding: 11px 6px; border: 0; background: none; color: var(--lm-text);
+      font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: left; border-radius: 9px; }
+    .sh:hover { background: var(--lm-hover); }
+    .sh:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: -2px; }
+    .sh .sum { margin-left: auto; font-weight: 450; font-size: 12px; color: var(--lm-muted); }
+    .sh .chev { color: var(--lm-faint); flex: none; }
+    .sb { padding: 0 6px 12px; display: grid; gap: 8px; font-size: 13px; }
+    .bar { position: relative; display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--lm-hover); }
+    .bar span { height: 100%; min-width: 2px; }
+    .trim { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--lm-text); opacity: .55; }
+    .rows { display: grid; gap: 2px; }
+    .r { display: flex; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 7px; min-height: 26px; }
+    .r .dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
+    .r .n { margin-left: auto; color: var(--lm-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .r .p { width: 3.6em; text-align: right; color: var(--lm-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    button.r { border: 0; background: none; color: inherit; font: inherit; width: 100%; text-align: left; cursor: pointer; }
+    button.r:hover, a.r:hover { background: var(--lm-hover); }
+    .sub { padding-left: 21px; font-size: 12.5px; color: var(--lm-muted); }
+    .free .dot { background: var(--lm-hover); border: 1px solid var(--lm-line); }
+    .note { font-size: 12px; color: var(--lm-muted); line-height: 1.45; display: flex; gap: 6px; align-items: flex-start; }
+    .note.warn { color: var(--lm-warn); }
+    .note svg { flex: none; margin-top: 1px; }
+    .gh { font-size: 11.5px; color: var(--lm-faint); font-weight: 550; padding: 4px 4px 0; }
+    a.r { color: inherit; text-decoration: none; cursor: pointer; }
+    .chip { font-size: 11px; padding: 1px 7px; }
+    .chip.warn { color: var(--lm-warn); }
+    .gone { color: var(--lm-faint); }
+    .prog { display: grid; gap: 6px; }
+    .prog div { display: flex; gap: 8px; align-items: flex-start; line-height: 1.4; overflow-wrap: anywhere; }
+    .prog .done { color: var(--lm-muted); text-decoration: line-through; text-decoration-color: var(--lm-faint); }
+    .ok { color: var(--lm-ok); } .err { color: var(--lm-err); }
+    .spin { width: 16px; height: 16px; border: 2px solid var(--lm-accent-soft); border-top-color: var(--lm-accent); border-radius: 50%;
+      animation: rot .8s linear infinite; flex: none; margin-top: 1px; }
+    @keyframes rot { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+    .info { display: grid; gap: 4px; color: var(--lm-muted); font-size: 12.5px; }
+  `];
+
+  connectedCallback() { super.connectedCallback(); side.addEventListener("change", this._on); store.addEventListener("change", this._on); }
+  disconnectedCallback() { super.disconnectedCallback(); side.removeEventListener("change", this._on); store.removeEventListener("change", this._on); }
+
+  private reveal = "";
+
+  willUpdate() {
+    // openSide("rail", "context") u. ä.: den genannten Abschnitt aufklappen und zeigen (einmal je Aufruf)
+    const tg = this.target;
+    if (tg && tg.seq !== this.seenSeq) {
+      this.seenSeq = tg.seq;
+      if (typeof tg.value === "string") {
+        this.reveal = tg.value;
+        if (!side.sectionOpen(`rail:${tg.value}`)) side.setSection(`rail:${tg.value}`, true);
+      }
+    }
+  }
+
+  updated() {
+    if (!this.reveal) return;
+    const el = this.renderRoot.querySelector(`[data-sec="${this.reveal}"]`) as HTMLElement | null;
+    this.reveal = "";
+    el?.scrollIntoView?.({ block: "nearest" });
+  }
+
+  private section(key: string, ic: string, title: string, sum: unknown, body: () => unknown) {
+    const k = `rail:${key}`, open = side.sectionOpen(k);
+    return html`<div class="sec" data-sec=${key}>
+      <button class="sh" aria-expanded=${open ? "true" : "false"} @click=${() => side.setSection(k, !open)}>
+        ${icon(ic, 18)}<span>${title}</span>${sum ? html`<span class="sum">${sum}</span>` : nothing}
+        <span class="chev">${icon(open ? "down" : "right", 16)}</span></button>
+      ${open ? html`<div class="sb">${body()}</div>` : nothing}</div>`;
+  }
+
+  // ---------------------------------------------------------------- Kontext
+  private view(): CtxView | null {
+    const chat = this.chat;
+    return ctxView(chat?.ctx, chat?.model || "", (modelById(chat?.model || "") as any)?.context || chat?.usage?.context_max || 0);
+  }
+
+  private context(v: CtxView | null) {
+    const chat = this.chat;
+    if (!v) return html`<div class="note">${icon("info", 15)}<span>${t("Erscheint nach der ersten Antwort.")}</span></div>`;
+    const toolsOpen = side.sectionOpen("rail:context-tools");
+    const groups = store.data?.tool_groups || {};
+    const tools = Array.isArray(chat.ctx?.tools) ? chat.ctx.tools : [];
+    const tr = chat.ctx?.trimmed || {};
+    return html`
+      <div class="r" style="padding:0 4px;min-height:0"><span>${t("{a} von {b} Tokens", { a: fmtNum(v.used), b: fmtNum(v.max) })}</span>
+        <span class="n ellipsis">${modelName(chat.model)}</span></div>
+      <div class="bar" role="img" aria-label=${t("{a} von {b} Tokens belegt", { a: fmtNum(v.used), b: fmtNum(v.max) })}>
+        ${v.rows.map(r => html`<span style="width:${(r.frac * 100).toFixed(2)}%;background:${color(r.kind)}" title=${kindLabel(r.kind)}></span>`)}
+        <i class="trim" style="left:75%" title=${t("Ab hier kürzt LLMitMir den Verlauf")}></i></div>
+      <div class="rows">
+        ${v.rows.map(r => r.kind === "tools" && tools.length ? html`
+          <button class="r" aria-expanded=${toolsOpen ? "true" : "false"} @click=${() => side.setSection("rail:context-tools", !toolsOpen)}>
+            <span class="dot" style="background:${color(r.kind)}"></span><span class="ellipsis">${kindLabel(r.kind)}</span>
+            ${icon(toolsOpen ? "down" : "right", 14)}<span class="n">${fmtNum(r.tokens)}</span><span class="p">${fmtPct(r.frac)}</span></button>
+          ${toolsOpen ? tools.map((g: any) => html`<div class="r sub"><span class="grow ellipsis">${tb(groups[g.group]?.label) || g.group}</span>
+            <span class="n">${fmtNum(g.tokens)}</span><span class="p">${fmtPct(v.max ? g.tokens / v.max : 0)}</span></div>`) : nothing}`
+          : html`<div class="r"><span class="dot" style="background:${color(r.kind)}"></span><span class="ellipsis">${kindLabel(r.kind)}</span>
+            <span class="n">${fmtNum(r.tokens)}</span><span class="p">${fmtPct(r.frac)}</span></div>`)}
+        <div class="r free"><span class="dot"></span><span>${t("Frei")}</span><span class="n">${fmtNum(v.free)}</span>
+          <span class="p">${fmtPct(v.max ? v.free / v.max : 0)}</span></div>
+      </div>
+      <div class="note">${icon("info", 15)}<span>${t("Ab {p} ({n} Tokens) kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.", { p: fmtPct(0.75), n: fmtNum(v.trimAt) })}</span></div>
+      ${tr.shortened || tr.dropped ? html`<div class="note warn">${icon("alert", 15)}<span>${t("Bei der letzten Anfrage gekürzt:")}
+        ${[tr.shortened ? t("{n} alte Werkzeugergebnisse gekürzt", { n: tr.shortened }) : "",
+           tr.dropped ? t("{n} ältere Nachrichten weggelassen", { n: tr.dropped }) : ""].filter(Boolean).join(", ")}</span></div>` : nothing}
+      ${v.otherModel ? html`<div class="note">${icon("info", 15)}<span>${t("Gemessen mit {a}, gerechnet mit der Größe von {b}.", { a: modelName(chat.ctx.model), b: modelName(chat.model) })}</span></div>` : nothing}
+      ${v.willTrim ? html`<div class="note warn">${icon("alert", 15)}<span>${t("Wird bei der nächsten Antwort gekürzt.")}</span></div>` : nothing}
+      ${v.estimated ? html`<div class="note">${icon("info", 15)}<span>${t("Geschätzt – der Anbieter hat keine Tokens gemeldet.")}</span></div>` : nothing}`;
+  }
+
+  // ---------------------------------------------------------------- Skills
+  private skills() {
+    const g = skillGroups(this.chat?.ctx);
+    if (!g.always.length && !g.loaded.length) return html`<div class="note">${icon("info", 15)}<span>${this.chat?.ctx ? t("In diesem Chat ist noch kein Skill geladen.") : t("Erscheint nach der ersten Antwort.")}</span></div>`;
+    const row = (s: any) => {
+      const route = skillRoute(s);
+      const inner = html`<span class="grow ellipsis ${s.state === "weg" ? "gone" : ""}">${s.name}</span>
+        ${s.state === "gekuerzt" ? html`<span class="chip warn">${t("gekürzt")}</span>` : s.state === "weg" ? html`<span class="chip">${t("nicht mehr im Kontext")}</span>` : nothing}
+        ${s.tokens ? html`<span class="n">${fmtNum(s.tokens)}</span>` : nothing}`;
+      return route ? html`<a class="r" href="#" title=${t("Skill öffnen")} @click=${(e: Event) => { e.preventDefault(); navigate(route); }}>${inner}</a>`
+        : html`<div class="r">${inner}</div>`;
+    };
+    return html`
+      ${g.always.length ? html`<div class="gh">${t("Immer aktiv (vom Admin)")}</div><div class="rows">${g.always.map(row)}</div>` : nothing}
+      ${g.loaded.length ? html`<div class="gh">${t("In diesem Chat geladen")}</div><div class="rows">${g.loaded.map(row)}</div>` : nothing}`;
+  }
+
+  // ---------------------------------------------------------------- Cowork: Fortschritt, Dateien
+  private progress() {
+    const chat = this.chat, prog = chat.progress || [];
+    // ein beendeter Lauf dreht nicht weiter: ohne Lauf gilt ein Schritt „laeuft“ als erledigt
+    const live = !!store.runs[chat.id] || chat.status === "running";
+    const status = (p: any) => (p.status === "laeuft" && !live ? "erledigt" : p.status);
+    return prog.length ? html`<div class="prog">${prog.map((p: any) => { const st = status(p); return html`<div>
+        ${st === "erledigt" ? html`<span class="ok">${icon("check", 18)}</span>` : st === "laeuft" ? html`<span class="spin"></span>`
+          : st === "fehler" ? html`<span class="err">${icon("alert", 18)}</span>` : html`<span class="muted">${icon("mdi:circle-outline", 18)}</span>`}
+        <span class=${st === "erledigt" ? "done" : ""}>${p.text}</span></div>`; })}</div>`
+      : html`<div class="hint">${t("Der Plan erscheint hier, sobald das Modell ihn anlegt.")}</div>`;
+  }
+
+  private files(files: any[]) {
+    const owner = this.chat.parent_id || this.chat.id;
+    return files.length ? html`<div class="rows">${files.map((f: any) => html`<button class="r" @click=${() => openFileViewer("chat", owner, f.name)}>
+        ${icon("file", 16)}<span class="grow ellipsis">${f.name}</span><span class="n" style="font-size:11.5px">${fmtNum(f.size)} B</span>${icon("download", 15)}</button>`)}</div>`
+      : html`<div class="hint">${t("Noch keine Dateien.")}</div>`;
+  }
+
+  // ---------------------------------------------------------------- Info
+  private info() {
+    const chat = this.chat, u = chat.usage || {};
+    const proj = (store.data?.projects || []).find((p: any) => p.id === chat.project_id);
+    const subs = (store.data?.chats || []).filter((c: any) => c.parent_id === chat.id);
+    const tok = (x: any) => (x?.prompt || 0) + (x?.completion || 0);
+    return html`<div class="info">
+      ${proj ? html`<span>${t("Projekte")}: <a href="#" @click=${(e: Event) => { e.preventDefault(); navigate(`/project/${proj.id}`); }}>${proj.name}</a></span>` : nothing}
+      <span>${t("Modell")}: ${modelName(chat.model)}${chat.model_auto ? ` (${t("automatisch gewählt")})` : ""}</span>
+      <span>${t("Anfragen: {r} · Tokens: {n}", { r: u.requests || 0, n: fmtNum(tok(u)) })}</span>
+      ${subs.length ? html`<span>${t("Mit Teilaufgaben")}: ${fmtNum(subs.reduce((n: number, c: any) => n + tok(c.usage), tok(u)))} ${t("Tokens")}</span>` : nothing}
+      <span>${t("Erstellt: {x}", { x: fmtTime(chat.created) })}</span></div>`;
+  }
+
+  render() {
+    const chat = this.chat;
+    if (!chat) return nothing;
+    const v = this.view();
+    const sk = skillGroups(chat.ctx);
+    const nSkills = sk.always.length + sk.loaded.filter((s: any) => s.state !== "weg").length;
+    const work = sideKind(chat) === "work";
+    const files = work ? store.chatFiles.get(chat.parent_id || chat.id) || [] : [];
+    const prog = chat.progress || [];
+    const done = prog.filter((p: any) => p.status === "erledigt").length;
+    return html`
+      ${this.section("context", "gauge", t("Kontext"), v ? t("{p} belegt", { p: fmtPct(v.frac) }) : "", () => this.context(v))}
+      ${this.section("skills", "mdi:school-outline", t("Geladene Skills"), nSkills ? String(nSkills) : "", () => this.skills())}
+      ${work ? this.section("progress", "list", t("Fortschritt"), prog.length ? `${done}/${prog.length}` : "", () => this.progress()) : nothing}
+      ${work ? this.section("files", "file", t("Dateien"), files.length ? String(files.length) : "", () => this.files(files)) : nothing}
+      ${this.section("info", "info", t("Info"), "", () => this.info())}`;
+  }
+}
+
+registerSideTab({
+  id: "rail", icon: "panel", order: 10, label: () => t("Session Rail"),
+  when: () => true,
+  render: (chat, c) => html`<lm-session-rail .chat=${chat} .target=${c.target}></lm-session-rail>`,
+});

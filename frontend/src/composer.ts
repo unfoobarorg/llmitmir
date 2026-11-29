@@ -3,6 +3,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
 import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeElement } from "./ui";
 import { store, navigate } from "./api";
+import { openSide } from "./splitview";
 import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limitsCss, showAbsolute, usedFrac, userLimits } from "./limits";
 import { t, tb, dateLocale } from "./i18n";
 import { speechLocale } from "./sttplan";
@@ -304,7 +305,7 @@ export class Composer extends LitElement {
     const u = store.data?.usage || {};
     const abs = showAbsolute();
     const ls = userLimits();
-    const ctx = contextLimit(this.chatUsage, this.modelInfo.context || 0);
+    const ctx = contextLimit(this.chatUsage, this.modelInfo.context || 0, this.model);
     const calls = this.busy ? stepsLimit(this.runSteps) : null;
     const tok = (x: any) => (x?.prompt || 0) + (x?.completion || 0);
     const stat = (label: string, x: any) => html`<span class="nl">${label}</span>
@@ -313,6 +314,7 @@ export class Composer extends LitElement {
       ${ctx || calls ? html`<div class="mh">${t("Dieser Chat")}</div><div class="lims">
         ${ctx ? limitRow(ctx, { abs, right: t("{p} belegt", { p: fmtPct(ctx.frac) }), note: t("Wird es voll, kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.") }) : nothing}
         ${calls ? limitRow(calls, { abs, note: t("Wird es knapp, fragt LLMitMir, wie es weitergehen soll.") }) : nothing}</div>` : nothing}
+      ${ctx && !this.simple ? html`<button class="mi more" data-close @click=${() => openSide("rail", "context", this)}>${icon("panel", 16)}<span class="grow">${t("Kontext im Detail")}</span></button>` : nothing}
       <div class="mh">${t("Nutzungslimits")}</div>
       ${ls.length ? html`<div class="lims">${ls.map(l => limitRow(l, { abs }))}</div>`
         : html`<div class="hint">${u.has_key === false ? t("Noch kein API-Schlüssel hinterlegt.") : t("Für dich gilt kein Tageskontingent. Die Limits des Schlüssels erscheinen nach der ersten Anfrage.")}</div>`}
@@ -427,7 +429,7 @@ export class Composer extends LitElement {
     const busy = this.busy;
     const proj = (store.data?.projects || []).find((p: any) => p.id === this.projectId);
     const qf = usedFrac(userLimits());
-    const ctx = contextLimit(this.chatUsage, this.modelInfo.context || 0);
+    const ctx = contextLimit(this.chatUsage, this.modelInfo.context || 0, this.model);
     const secs = this.rec ? Math.floor((Date.now() - this.recStart) / 1000) : 0;
     return html`${this.limitHint()}${this.busyHint()}${this.emergencyHint()}<div class="box ${this.big ? "big" : ""} ${this.drag ? "drag" : ""}"
         @dragover=${(e: DragEvent) => { e.preventDefault(); this.drag = true; }} @dragleave=${() => (this.drag = false)}

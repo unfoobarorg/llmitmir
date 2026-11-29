@@ -113,8 +113,10 @@ export function userLimits(u: any = store.data?.usage, e: any = store.data?.exte
 }
 
 /** Füllstand des Kontexts eines Chats. */
-export function contextLimit(cu: any, fallbackMax = 0): Limit | null {
-  const max = cu?.context_max || fallbackMax;
+export function contextLimit(cu: any, fallbackMax = 0, model?: string): Limit | null {
+  // Nach einem Modellwechsel gilt die Größe des gewählten Modells, nicht die des Modells der letzten Anfrage.
+  const switched = !!model && !!cu?.context_model && cu.context_model !== model && fallbackMax > 0;
+  const max = (switched ? fallbackMax : cu?.context_max) || fallbackMax;
   if (!cu || !max) return null;
   return { id: "context", label: t("Kontext"), frac: Math.min(1, (cu.context || 0) / max), details: [t("{a} von {b} Tokens", { a: fmtNum(cu.context || 0), b: fmtNum(max) })] };
 }
