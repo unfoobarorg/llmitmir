@@ -380,6 +380,14 @@
   nur über den Reiter *Konnektoren* (Backend: `via_connector`, im Chat lehnen `credential_*` und `skill_*` sie ab). So
   bleiben Verbindung, Zugang und Skill zusammen. Die alten Adressen `/skills`, `/credentials` und `/connectors` führen auf
   die passenden Reiter.
+- **Menü ⋯ je Zugang** (Reiter *Zugänge*, beide Ansichten): ganz rechts in jeder Kachel drei Punkte (`lm-menu`) mit
+  *Umbenennen* (direkt in der Kachel, Enter speichert, Escape bricht ab), *Duplizieren* und *Löschen*. Ein Klick auf die Kachel
+  selbst öffnet wie bisher den ganzen Zugang. *Duplizieren* kopiert Typ, Adresse, Benutzer, Art, Dienste, erlaubte Server,
+  Notiz, Ablaufdatum und die Freigabe für externe Modelle, aber **keine Passwörter und Tokens** und keine Verknüpfungen
+  (Skills, Projekte, Aufgaben); der Name wird „X (Kopie)“, die Kopie öffnet sich zum Eintragen der Geheimnisse. Bei
+  *Löschen* fragt LLMitMir nach und nennt, wenn der Zugang noch benutzt wird, die Skills, Projekte und Aufgaben, die den
+  Verweis verlieren (nicht rückgängig zu machen). Die Kopie eines GitLab-Zugangs bleibt GitLab (ohne das „Gültig bis“ des alten Tokens, das die Prüfung des neuen liest). Zugänge von Konnektoren haben kein Menü. Server: `credential/rename`,
+  `credential/duplicate` (`credentials.py`: `clean_name`, `copy_name`, `duplicate`), Liste der Nutzer: `credmenu.ts`.
 - **Konnektoren** (Reiter *Konnektoren*, eingerichtet unter *Admin → Zugänge & Konnektoren*, dort als Kacheln – ein
   Klick öffnet den Konnektor zum Bearbeiten, *Reihenfolge ändern* sortiert sie per Ziehen oder Pfeilen; in dieser
   Reihenfolge sehen alle Personen sie): vom Admin vorbereitete Anbindungen nach dem Vorbild von Claude und Copilot.

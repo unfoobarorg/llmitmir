@@ -996,6 +996,28 @@ async def ws_cred_delete(hass, conn, msg, m, user, st):
     return {"ok": True}
 
 
+@command(_t("credential/rename") | {vol.Required("credential_id"): str, vol.Required("name"): str})
+async def ws_cred_rename(hass, conn, msg, m, user, st):
+    """Menü ⋯ der Zugangsliste: nur den Namen ändern (nicht über credential/save – der verlangt bei einer Kopie
+    ohne Passwort erst ein neues)."""
+    old = st.meta["credentials"].get(msg["credential_id"])
+    _guard_connector_item(m, old, "Der Zugang", False)
+    cred = await M.rename_credential(m, user.id, st, msg["credential_id"], msg["name"])
+    CR.obj_bump(cred, cred, user.id)
+    await st.async_save_meta()
+    return mask_credential(cred, C.secret_fields(cred))
+
+
+@command(_t("credential/duplicate") | {vol.Required("credential_id"): str})
+async def ws_cred_duplicate(hass, conn, msg, m, user, st):
+    """Menü ⋯ der Zugangsliste: Kopie ohne Geheimnisse; die Oberfläche öffnet sie zum Eintragen des neuen Passworts."""
+    _guard_connector_item(m, st.meta["credentials"].get(msg["credential_id"]), "Der Zugang", False)
+    cred = await M.duplicate_credential(m, user.id, st, msg["credential_id"])
+    CR.obj_bump(cred, None, user.id)
+    await st.async_save_meta()
+    return mask_credential(cred, C.secret_fields(cred))
+
+
 @command(_t("credential/check") | {vol.Required("credential_id"): str})
 async def ws_cred_check(hass, conn, msg, m, user, st):
     """Prueft einen Zugang mit einer harmlosen Leseanfrage und merkt sich das Ergebnis (rot in der Liste)."""
