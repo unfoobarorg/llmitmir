@@ -15,6 +15,7 @@ import "./monitoring";
 import "./connectors";
 import "./plugins";
 import "./voice";
+import { projectOpen, toggleProject as foldProject } from "./fold";
 
 const LS = "llmitmir.sidebar";
 
@@ -238,9 +239,17 @@ export class LLMitMirPanel extends LitElement {
   }
 
   @state() private openProjects: Set<string> = (() => { try { return new Set(JSON.parse(localStorage.getItem("llmitmir.openProjects") || "[]")); } catch { return new Set(); } })();
+  /** Zugeklappt, obwohl der aktuelle Chat darin liegt (nur bis zum Neuladen). */
+  @state() private closedProjects: Set<string> = new Set();
+  /** Projekt des aktuellen Chats oder der offenen Projektseite. */
+  private currentProject(): string {
+    const d = store.data; const cur = this.path[0] === "chat" ? this.path[1] : "";
+    return this.path[0] === "project" ? this.path[1] : (d?.chats?.find((c: any) => c.id === cur)?.project_id || "");
+  }
   private toggleProject(id: string) {
-    const s = new Set(this.openProjects); s.has(id) ? s.delete(id) : s.add(id); this.openProjects = s;
-    try { localStorage.setItem("llmitmir.openProjects", JSON.stringify([...s])); } catch { /* ignore */ }
+    const f = foldProject(id, { opened: this.openProjects, closed: this.closedProjects }, this.currentProject());
+    this.openProjects = f.opened; this.closedProjects = f.closed;
+    try { localStorage.setItem("llmitmir.openProjects", JSON.stringify([...f.opened])); } catch { /* ignore */ }
   }
 
   // ---------------------------------------------------------------- Chats verschieben (Ziehen und langes Halten)
@@ -431,7 +440,7 @@ export class LLMitMirPanel extends LitElement {
       const la = chatsOf(a.id)[0]?.updated || a.updated || 0, lb = chatsOf(b.id)[0]?.updated || b.updated || 0; return lb - la; });
     return html`<div class="rh">${t("Projekte")}</div>
       ${sorted.map((p: any) => {
-        const open = this.openProjects.has(p.id) || p.id === curProj;
+        const open = projectOpen(p.id, { opened: this.openProjects, closed: this.closedProjects }, curProj);
         const list = chatsOf(p.id);
         return html`<div class="pj ${p.id === curProj && this.path[0] === "project" ? "on" : ""} ${this.drag?.over === p.id ? "drop" : ""}"
             data-drop=${p.id} title=${t("Chat hierher ziehen")}>
