@@ -76,7 +76,8 @@ export class AdminPage extends StoreElement {
         providers: a.providers.map((p: any) => ({ id: p.id, enabled: p.enabled, mode: p.mode, key: p.key, endpoint: p.endpoint, extra_models: p.extra_models })),
         model_access: a.model_access, billing: a.billing, dashboards: a.dashboards, credentials_policy: a.credentials_policy,
         subchats: a.subchats ? { defaults: a.subchats.defaults, users: a.subchats.users, neigung: a.subchats.neigung, small_auto: a.subchats.small_auto, small_below: a.subchats.small_below } : undefined,
-        central_skills: a.central_skills, skill_policies: a.skill_policies, connectors: a.connectors, idm: a.idm } });
+        central_skills: a.central_skills, skill_policies: a.skill_policies, connectors: a.connectors, idm: a.idm,
+        search_index: { limit: a.search_index?.limit } } });
       this.dirty = false; store.notify(t("Gespeichert"));
       window.dispatchEvent(new CustomEvent("llmitmir-admin-saved"));
       if (store.data) await store.load();
@@ -830,7 +831,30 @@ export class AdminPage extends StoreElement {
             @input=${(e: any) => this.set("dashboards", { ...a.dashboards, tile_budget: Number(e.target.value) })}>`)}
         ${row(t("Gleichzeitige Kachel-Läufe"), t("Eigene Warteschlange neben den geplanten Aufgaben. Mehr gleichzeitige Läufe teilen sich die Limits des Anbieters."),
           html`<select style="min-width:80px" @change=${(e: any) => this.set("dashboards", { ...a.dashboards, tile_parallel: Number(e.target.value) })}>
-            ${[1, 2, 3].map(n => html`<option value=${n} ?selected=${(a.dashboards?.tile_parallel || 1) === n}>${n}</option>`)}</select>`)}`)}`;
+            ${[1, 2, 3].map(n => html`<option value=${n} ?selected=${(a.dashboards?.tile_parallel || 1) === n}>${n}</option>`)}</select>`)}`)}
+      ${this.searchIndexGroup()}`;
+  }
+
+  /** Chatsuche: Größe des Suchindex im Arbeitsspeicher (search.py) und „Jetzt aufräumen“. */
+  private searchIndexGroup() {
+    const si = this.a.search_index || {};
+    const mb = ((si.bytes || 0) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 });
+    return group(t("Chatsuche"), html`
+      ${row(t("Suchindex: höchstens so viele Chats im Arbeitsspeicher"),
+        t("Für alle Personen zusammen. Der Index macht die Suche in Chatinhalten schnell, braucht aber Arbeitsspeicher. 0 = kein Index: Jede Suche liest dann die jüngsten 400 Chats von der Platte (langsamer, ältere Chats werden nicht durchsucht)."),
+        html`<input class="short" type="number" min="0" max="100000" step="500" .value=${String(si.limit ?? 5000)}
+          @input=${(e: any) => this.set("search_index", { ...si, limit: Number(e.target.value) })}>`)}
+      ${row(t("Belegung"), t("Wer {m} Minuten nicht gesucht hat, fällt von selbst heraus. „Jetzt aufräumen“ kürzt sofort auf die gespeicherte Höchstzahl – die am längsten nicht Suchenden zuerst.", { m: si.idle_minutes ?? 30 }),
+        html`<div class="row" style="gap:10px;flex-wrap:wrap"><span class="hint">${t("Chats im Index: {n} · Personen: {p} · etwa {mb} MB", { n: si.chats ?? 0, p: si.people ?? 0, mb })}</span>
+          <button class="btn" @click=${() => this.trimIndex()}>${icon("trash", 16)} ${t("Jetzt aufräumen")}</button></div>`)}`);
+  }
+  private async trimIndex() {
+    if (this.dirty) { store.notify(t("Bitte erst speichern – aufgeräumt wird auf die gespeicherte Höchstzahl.")); return; }
+    try {
+      const r = await store.api.ws("admin/search_index_trim");
+      this.a = { ...this.a, search_index: r };
+      store.notify(t("{n} Chats aus dem Suchindex entfernt", { n: r.removed }));
+    } catch (e: any) { store.notify(e.message); }
   }
 
   // ================================================================ Rahmen
@@ -874,7 +898,7 @@ export class AdminPage extends StoreElement {
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],
       notifications: [t("Benachrichtigungen"), t("Welches Handy zu welcher Person gehört."), () => this.notifications()],
-      services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe und Dashboards."), () => this.services()],
+      services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe, Dashboards und Chatsuche."), () => this.services()],
       monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jedes Cowork und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<lm-monitoring embedded></lm-monitoring>`],
     };
     const [heading, lead, body] = meta[active];

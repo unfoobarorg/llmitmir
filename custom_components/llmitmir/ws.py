@@ -22,7 +22,8 @@ from . import mcp as MCP
 from . import auditexport as AX
 from . import idm as IDM
 from . import dashboards as DB
-from . import chatsearch as CS
+from . import colors as CO
+from . import search as SE
 from . import credcheck as CK
 from . import credentials as C
 from . import ctxlimit as CL
@@ -413,7 +414,7 @@ async def ws_chat_create(hass, conn, msg, m, user, st):
 @command(_t("chat/update") | {vol.Required("chat_id"): str, vol.Optional("title"): str, vol.Optional("pinned"): bool,
                                vol.Optional("project_id"): vol.Any(str, None), vol.Optional("model"): str,
                                vol.Optional("tools"): vol.Any([str], None), vol.Optional("no_thinking"): bool,
-                               vol.Optional("sub_melden"): bool})
+                               vol.Optional("sub_melden"): bool, vol.Optional("color"): vol.Any(str, None)})
 async def ws_chat_update(hass, conn, msg, m, user, st):
     chat = await st.async_get_chat(msg["chat_id"])
     if not chat:
@@ -425,6 +426,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
             chat[k] = msg[k][:120] if k == "title" else msg[k]
     if "title" in msg:
         chat["title_auto"] = False  # selbst benannt: LLMitMir schreibt den Titel nicht mehr neu (chattitle)
+    if "color" in msg:
+        chat["color"] = CO.clean(msg["color"])   # Farbmarke (colors.py), "" = keine
     if "sub_melden" in msg and chat.get("sub") is not None:
         chat["sub"]["melden"] = bool(msg["sub_melden"])  # „Ergebnisse an den Hauptchat melden“
     await st.async_save_chat(chat, keep_updated=True)  # moving/renaming does not make a chat "new"
@@ -475,24 +478,95 @@ async def ws_chat_delete_many(hass, conn, msg, m, user, st):
     return {"ok": True, "deleted": deleted}
 
 
-@command(_t("chat/search") | {vol.Required("text"): str, vol.Optional("limit", default=20): int})
-async def ws_chat_search(hass, conn, msg, m, user, st):
-    """Volltextsuche über die eigenen Chatnachrichten (Titel und Inhalt).
+def _search_index(m) -> SE.ChatIndex:
+    """Der Suchindex mit der aktuellen Höchstzahl des Admins."""
+    idx = m.chat_index
+    idx.limit = SE.clean_limit((m.config.data.get("search_index") or {}).get("limit"))
+    return idx
 
-    Durchsucht werden die jüngsten Chats, höchstens ``chatsearch.MAX_CHATS``. Je Chat kommen höchstens
-    drei Treffer mit einem Ausschnitt zurück – genug, um die Stelle wiederzuerkennen.
+
+async def _search_docs(hass, m, user_id: str, st, metas: list[dict]) -> list:
+    """Einträge der Chats ``metas`` für die Suche: aus dem Index, fehlende oder geänderte werden gelesen.
+
+    Ohne Index (Höchstzahl 0) werden die jüngsten ``SE.FALLBACK_CHATS`` je Suche von der Platte gelesen.
     """
-    q = CS.clean_query(msg["text"])
-    if len(q) < 2:
-        return {"query": q, "chats": []}
-    limit = max(1, min(int(msg.get("limit") or 20), 50))
-    metas = sorted(st.meta["chats"].values(), key=lambda c: c.get("updated") or 0, reverse=True)
-    loaded = []
-    for meta in metas[:CS.MAX_CHATS]:
-        chat = await st.async_get_chat(meta["id"])
-        if chat:
-            loaded.append(chat)
-    return {"query": q, "chats": CS.rank(loaded, q)[:limit]}
+    idx = _search_index(m)
+    meta_of = st.meta["chats"]
+
+    def doc(chat):
+        return SE.make_doc(chat, meta_of.get(chat.get("id")))
+
+    if not idx.enabled:
+        newest = sorted(metas, key=lambda c: c.get("updated") or 0, reverse=True)[:SE.FALLBACK_CHATS]
+        return await st.async_read_chats([c["id"] for c in newest], doc)
+    todo, _covered = idx.plan(user_id, list(meta_of.values()))
+    fresh = await st.async_read_chats(todo, doc) if todo else []
+    for d in fresh:
+        idx.put_doc(user_id, d)
+    have = {d.id: d for d in idx.docs(user_id)}
+    have.update({d.id: d for d in fresh})   # falls der Index inzwischen für eine andere Person Platz gemacht hat
+    return [have[c["id"]] for c in metas if c.get("id") in have]
+
+
+@command(_t("search") | {vol.Required("text"): str, vol.Optional("tab", default="all"): vol.In(SE.TABS),
+                         vol.Optional("filters", default={}): dict,
+                         vol.Optional("sort", default="relevance"): vol.In(SE.SORTS),
+                         vol.Optional("limit", default=30): int})
+async def ws_search(hass, conn, msg, m, user, st):
+    """Globale Suche (Popup): Chats mit Inhalt, Projekte und geplante Aufgaben – die relevantesten zuerst.
+
+    Syntax, Bewertung und Index stehen in ``search.py``. Ohne Suchtext, aber mit Filter (``/farbe:blau``) kommt
+    alles, was zum Filter passt. Zu Chats kommen bis zu drei Ausschnitte mit markierten Treffern.
+    """
+    q = SE.parse(msg["text"])
+    filters = SE.clean_filters(msg["filters"])
+    tab = msg["tab"]
+    limit = max(1, min(int(msg.get("limit") or 30), SE.MAX_RESULTS))
+    out = {"query": q.text, "items": [], "searched": 0, "total": 0, "indexed": _search_index(m).enabled}
+    if q.empty and not filters:
+        return out
+    now_ = time.time()
+    items: list[dict] = []
+    if tab not in ("projects", "artifacts"):
+        metas = [c for c in st.meta["chats"].values() if SE.chat_passes(c, tab, filters)]
+        if q.empty:   # nur Filter: alles, was passt – ohne Index und ohne Dateien zu lesen
+            docs = [SE.Doc(c["id"], (), "", "", c.get("updated") or 0) for c in metas if c.get("id")]
+            ranked = SE.rank(q, docs, now_)
+        else:
+            docs = await _search_docs(hass, m, user.id, st, metas)
+            ranked = await hass.async_add_executor_job(SE.rank, q, docs, now_)
+        out["searched"], out["total"] = len(docs), len(metas)
+        for s, title_hit, d in ranked[:SE.MAX_RESULTS * 2]:
+            c = st.meta["chats"].get(d.id) or {}
+            items.append({"type": "chat", "id": d.id, "title": c.get("title") or "", "kind": c.get("kind") or "",
+                          "tab": SE.chat_tab(c), "updated": c.get("updated") or 0, "score": round(s, 3),
+                          "title_hit": title_hit, "project_id": c.get("project_id"), "color": CO.clean(c.get("color")),
+                          "model": c.get("model") or "", "tile_id": c.get("tile_id"), "parent_id": c.get("parent_id"),
+                          "status": c.get("status"), "hits": []})
+    if tab in ("all", "projects"):
+        docs = [SE.project_doc(p) for p in st.meta["projects"].values() if SE.item_passes(p, "project", tab, filters)]
+        for s, title_hit, d in SE.rank(q, docs, now_):
+            p = st.meta["projects"][d.id]
+            items.append({"type": "project", "id": d.id, "title": p.get("name") or "", "updated": d.updated,
+                          "score": round(s, 3), "title_hit": title_hit, "color": CO.clean(p.get("color")),
+                          "icon": p.get("icon") or ""})
+    if tab in ("all", "scheduled"):
+        tasks = {t["id"]: t for t in await _tasks_view(m, user) if SE.item_passes(t, "task", tab, filters)}
+        for s, title_hit, d in SE.rank(q, [SE.task_doc(t) for t in tasks.values()], now_):
+            t = tasks[d.id]
+            items.append({"type": "task", "id": d.id, "title": t.get("name") or "", "updated": d.updated,
+                          "score": round(s, 3), "title_hit": title_hit, "schedule_text": t.get("schedule_text") or "",
+                          "enabled": t.get("enabled", True), "shared": bool(t.get("shared"))})
+    items = SE.sort_items(items, msg["sort"])[:limit]
+    # Ausschnitte nur für die Chats, die tatsächlich angezeigt werden (in einem Rutsch, im Thread)
+    want = [x["id"] for x in items if x["type"] == "chat"]
+    if want and not q.empty:
+        found = dict(await st.async_read_chats(want, lambda chat: (chat.get("id"), SE.chat_hits(chat, q))))
+        for x in items:
+            if x["type"] == "chat":
+                x["hits"] = found.get(x["id"]) or []
+    out["items"] = items
+    return out
 
 
 @command(_t("chat/send") | {vol.Required("chat_id"): str, vol.Required("text"): str,
@@ -591,6 +665,8 @@ async def ws_project_save(hass, conn, msg, m, user, st):
         proj["auto"] = old["auto"]
     if not str(proj.get("name") or "").strip():
         raise ValueError("Name fehlt")
+    if "color" in proj:
+        proj["color"] = CO.clean(proj.get("color"))   # Farbmarke (colors.py), "" = keine
     # Lebensdauer der Chats und Coworks dieses Projekts (0 = unbegrenzt, ohne Angabe 7 Tage)
     proj["retention_days"] = RT.clean_days(proj.get("retention_days"))
     st.meta["projects"][pid] = proj
@@ -1372,6 +1448,7 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "learned_context": CL.view((cfg.get("models") or {}).get("context_learned"), time.time()), "models_live": m.models_for_users(all_known=True),
         "auto_models": {r: MS.pick(m.live_models(), r) or "" for r in MS.ROLES},
         "search": cfg.get("search"),
+        "search_index": _search_index(m).stats(),
         "speech": {"enabled": SP.enabled(cfg), "installed": SP.available()},
         "werkbank": {"url": (cfg.get("werkbank") or {}).get("url", ""), "token": MASK if (cfg.get("werkbank") or {}).get("token") else ""},
         "users": [{"id": u.id, "name": u.name, "is_admin": u.is_admin, "is_active": u.is_active,
@@ -1585,6 +1662,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         if "export" in a_new:
             a_old["export"] = AX.clean(a_new["export"], a_old.get("export"))
         cfg["audit"] = a_old
+    if "search_index" in c:
+        # Höchstzahl des Suchindex; kleiner gestellt wird erst beim nächsten Suchen oder mit „Jetzt aufräumen“ gekürzt
+        cfg["search_index"] = {"limit": SE.clean_limit((c["search_index"] or {}).get("limit"))}
     if "models" in c:
         mm = dict(cfg.get("models") or {})
         for k in ("enabled", "defaults", "context", "auto_enable_new"):
@@ -1602,6 +1682,13 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     if recheck:  # Richtlinien oder zentrale Skills geändert: alle Skills neu prüfen (im Hintergrund)
         SK.start(m, SK.recheck_all(m), "llmitmir skill recheck")
     return _admin_view(m, await _users(hass), await _devices(hass, m))
+
+
+@command(_t("admin/search_index_trim"), admin=True)
+async def ws_admin_search_index_trim(hass, conn, msg, m, user, st):
+    """Knopf „Jetzt aufräumen“: den Suchindex sofort auf die eingestellte Höchstzahl kürzen (0 = ganz leeren)."""
+    removed = _search_index(m).trim()
+    return {"removed": removed, **m.chat_index.stats()}
 
 
 @command(_t("admin/provider_refresh") | {vol.Required("provider_id"): vol.In(list(PV.EXTERNAL))}, admin=True)

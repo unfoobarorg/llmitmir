@@ -217,7 +217,7 @@ async def _idle(m, cid: str) -> bool:
     return m.active_run(cid) is None and cid not in m.sub_bg_tasks
 
 
-async def test_second_level_reports_only_to_its_parent(hass, llmitmir, hass_admin_user):
+async def test_second_level_reports_only_to_its_parent(hass, llmitmir, hass_admin_user, hass_ws_client):
     m = llmitmir["manager"]
     _setup(m)
     user, uid = hass_admin_user, hass_admin_user.id
@@ -277,6 +277,12 @@ async def test_second_level_reports_only_to_its_parent(hass, llmitmir, hass_admi
     for cid in (b["id"], c["id"]):
         await _until(lambda cid=cid: _idle(m, cid))
     assert m.sub_slots.busy(uid) == 0
+    # die globale Suche findet auch Teilaufgaben beider Ebenen, mit ihrem Elternchat
+    client = await hass_ws_client(hass)
+    found = await _ok(client, "search", text="Preise")
+    hits = {x["id"]: x for x in found["items"] if x["type"] == "chat"}
+    assert c["id"] in hits and hits[c["id"]]["parent_id"] == b["id"]
+    assert b["id"] in hits and hits[b["id"]]["parent_id"] == a["id"]
 
 
 async def test_stop_holds_only_the_own_run_and_stop_all_the_tree(hass, llmitmir, hass_admin_user):

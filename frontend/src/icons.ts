@@ -71,6 +71,7 @@ export {
   mdiShieldCheckOutline,
   mdiLockOutline,
   mdiMagnify,
+  mdiPaletteOutline,
   mdiMenu,
   mdiMicrophoneOff,
   mdiMicrophoneOutline,
