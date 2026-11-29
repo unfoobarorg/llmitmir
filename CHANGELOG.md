@@ -22,6 +22,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   die Liste den neuen Stand): grün und kurz, wenn alles stimmt; gelb, wenn der Zugang bald abläuft; rot mit Grund und nächstem Schritt, wenn er
   nicht funktioniert (z. B. fehlendes Recht, abgelehnter Token, Adresse falsch). Es liegt über allen Popups, schließt mit „Schließen“,
   Escape oder Klick daneben. „Alle prüfen“ bleibt bei der Liste, damit nicht mehrere Fenster aufgehen.
+  Solange die Prüfung läuft, steht dort „Bitte kurz warten“; das Fenster geht nie von selbst zu, auch nicht durch einen Rest-Klick oder eine Taste von vorher.
 
 ### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
 - **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim

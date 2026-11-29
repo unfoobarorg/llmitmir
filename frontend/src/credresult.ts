@@ -33,7 +33,7 @@ export function nextStep(check: { status?: number | null; message?: string }): s
 export function outcome(check: { ok?: boolean; message?: string; status?: number | null } | null | undefined,
                         expiry?: { date?: string; expired?: boolean; soon?: boolean } | null): Outcome {
   if (!check) return { level: "wait", title: t("Prüfe den Zugang …"), reason: t("LLMitMir meldet sich mit einer harmlosen Leseanfrage an – sie liest nichts und ändert nichts."),
-    next: t("Du kannst das Fenster schließen; das Ergebnis steht danach in der Liste.") };
+    next: t("Bitte kurz warten – das Ergebnis erscheint gleich hier.") };
   const reason = tb(check.message);
   if (!check.ok) return { level: "err", title: t("Der Zugang funktioniert nicht"), reason, next: nextStep(check) };
   if (expiry?.date && (expiry.expired || expiry.soon))
