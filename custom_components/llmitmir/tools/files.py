@@ -87,7 +87,7 @@ async def transcribe_audio(ctx, name: str, data: bytes) -> str:
     if not key:
         return "Fehler: Kein Schlüssel für die Spracherkennung vorhanden."
     try:
-        text = await ctx.manager.provider.transcribe(key, data, name, model, ctx.hass.config.language)
+        text = await ctx.manager.provider.transcribe(key, data, name, model, ctx.manager.speech_lang(ctx.user_id))
     except Exception as e:  # noqa: BLE001
         return f"Fehler: Spracherkennung fehlgeschlagen ({e})"
     ctx.store.add_usage(0, 0)

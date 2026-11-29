@@ -1282,6 +1282,9 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
     if "language" in s:
         # Sprache der Oberfläche: „auto“ folgt dem Profil in Home Assistant (i18n.py)
         cur["language"] = I18N.clean_choice(s["language"])
+    if "speech_lang" in s:
+        # Sprache beim Sprechen: eigene Wahl, unabhängig von der Oberfläche; „auto“ = selbst erkennen
+        cur["speech_lang"] = I18N.clean_speech(s["speech_lang"])
     if "ui_lang" in s:
         # die Sprache, die das Panel tatsächlich zeigt – für Push-Nachrichten, Sprachausgabe und den Systemprompt
         ui = I18N.clean_ui(s["ui_lang"])

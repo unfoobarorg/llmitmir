@@ -11,9 +11,12 @@
 - **Sprache: Deutsch oder Englisch**: Unter *Einstellungen → Allgemein → Sprache* wählt jede Person Deutsch, English
   oder „Automatisch“ (folgt der Sprache ihres Profils in Home Assistant; eine Sprache, die LLMitMir nicht kennt, wird
   Englisch). Nach dem Speichern lädt die Seite einmal neu. Die Wahl gilt für die ganze Oberfläche samt Datum und Zahlen,
-  für Fehlermeldungen und Hinweise des Servers, Push-Nachrichten (Freigaben, Ergebnisse geplanter Aufgaben), die
-  Spracheingabe und das Sprachgespräch; die Modelle antworten in dieser Sprache, solange die Person nicht selbst in einer
-  anderen schreibt. Die Anleitung zur Werkbank gibt es auf Englisch in [WERKBANK.en.md](WERKBANK.en.md). Inhalte, die
+  für Fehlermeldungen und Hinweise des Servers, Push-Nachrichten (Freigaben, Ergebnisse geplanter Aufgaben) und die
+  Stimme im Sprachgespräch; die Modelle antworten in dieser Sprache, solange die Person nicht selbst in einer
+  anderen schreibt. **Sprache beim Sprechen** ist eine eigene Einstellung daneben, unabhängig von der Oberfläche:
+  „Automatisch erkennen“ (Standard; die Spracherkennung hört selbst, welche Sprache gesprochen wird) oder eine feste
+  Sprache (Deutsch, English, Français, Español, Italiano, Nederlands, Polski, Türkçe). Sie gilt für die Spracheingabe,
+  das Gespräch mit dem Roboter und Tonaufnahmen als Anhang. Die Anleitung zur Werkbank gibt es auf Englisch in [WERKBANK.en.md](WERKBANK.en.md). Inhalte, die
   jemand selbst geschrieben hat (Skills, Aufträge, Namen), bleiben, wie sie sind.
 - **Einstellungen wie bei Claude**: Persönliche Einstellungen und Admin-Einstellungen sind in Bereiche geteilt – links die
   Liste, rechts Gruppen aus Zeilen mit kurzer Erklärung und Schalter, Auswahl oder Eingabefeld; längere Erklärungen stehen
@@ -34,7 +37,8 @@
   Zeilen eingeklappt und aufklappbar), Anhängen (Bilder, PDFs, Texte, **Tonaufnahmen** –
   sie werden mit derselben Spracherkennung wie die Spracheingabe abgeschrieben; zwei Anhänge mit demselben Namen
   bleiben beide erhalten, der zweite heißt dann `image (2).png`) und **Spracheingabe**
-  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung). Stehen in der Seitenleiste mehr als
+  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; lange Diktate gehen in Stücken von
+  höchstens 4 Minuten an den Anbieter, ein kurzes Limit des Anbieters wird abgewartet). Stehen in der Seitenleiste mehr als
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.
   Die Suche über der Liste findet auf Wunsch **auch in den Nachrichten** („Auch in Nachrichten suchen“) und zeigt je
   Treffer einen Ausschnitt – so lässt sich eine Zahl oder ein Name wiederfinden, ohne sich an den Chat-Titel zu erinnern.
@@ -100,6 +104,8 @@
   änderbar). Zwanzig Sekunden nach dem letzten Wort geht er in Bereitschaft und reagiert nur noch auf Äußerungen mit
   seinem Namen am Anfang oder Ende („Robo, wie spät ist es?“); alles andere – Radio, Mitfahrende – lässt er
   vorbeiziehen. Der Name wird großzügig erkannt, weil die Spracherkennung ihn selten zweimal gleich schreibt.
+  Läuft im Raum dauernd etwas, prüft er in Bereitschaft seltener (bis alle 8 Sekunden), um das Limit der
+  Spracherkennung beim Anbieter zu schonen; Zwischenabschriften werden bei langen Äußerungen ebenfalls seltener.
   *Jederzeit unterbrechen:* Das Mikrofon bleibt offen, auch während der Roboter spricht oder arbeitet. „Stopp“ (auch
   „Halt“, „Warte“, „Hör auf“ …) oder der Rufname unterbrechen ihn; anderes Gesagtes gilt dann nicht ihm.
   *Sagen, was er tut:* Bei längerer Arbeit sagt er jeden neuen Schritt an („Jetzt schaue ich in den Kalender.“) und
