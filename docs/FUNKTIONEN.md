@@ -84,6 +84,11 @@
   auf ein Projekt (oder den aufgeklappten Bereich eines Projekts) ziehen; beim Ziehen leuchtet das Ziel auf, und ein Chat
   lässt sich so auch in „Ohne Projekt“ zurückholen. Auf dem Handy öffnet langes Halten auf einem Chat die Projektauswahl –
   Scrollen und Tippen verschieben nie etwas.
+- **Sektionen in der Seitenleiste** (Expertenansicht): Mit dem „+“ neben *Sektionen* legst du Gruppen an, in die Projekte und
+  Chats ohne Projekt kommen. Sektionen sind nur für dich sichtbar, nicht verschachtelt, haben einen Namen und eine Farbe,
+  lassen sich nach oben und unten verschieben und merken sich, ob sie auf- oder zugeklappt sind (auf allen Geräten). Einsortiert
+  wird per Ziehen mit der Maus, über das Menü *In Sektion verschieben* (Chats und Projekte) oder auf dem Handy durch langes
+  Halten. Chats in einem Projekt stehen mit ihrem Projekt in dessen Sektion. Löschst du eine Sektion, bleibt ihr Inhalt erhalten.
 - **Chat-Titel aus dem Inhalt**: Beim Absenden steht zunächst der Anfang der Nachricht in der Seitenleiste. Ist die erste
   Antwort fertig, schreibt ein sparsames Modell (Rolle „Teilaufgabe“, ohne Denkphase, im Hintergrund) einen kurzen Titel
   aus dem Verlauf – 2 bis 5 Wörter, das konkrete Thema wie eine Überschrift („Kündigung Fitnessstudio“ statt „Kannst du
