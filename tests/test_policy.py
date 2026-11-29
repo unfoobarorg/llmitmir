@@ -75,3 +75,29 @@ def test_task_credential_lists_accept_names_and_ids():
     assert P.clean_cred_allow(None, creds) == []
     with pytest.raises(ValueError, match="gibt es nicht"):
         P.clean_cred_allow(["Bank"], creds)
+
+
+def test_credentials_bring_the_tool_groups_they_need():
+    assert P.cred_groups({"type": "webdav"}) == {"dav"}
+    assert P.cred_groups({"type": "bearer"}) == {"http"}
+    assert P.cred_groups({"type": "bearer"}, mcp=True) == {"http", "mcp"}
+    assert P.cred_groups({"type": "imap"}) == {"mail"}
+    assert P.cred_groups({"type": "other"}) == set()
+    assert P.cred_groups({"type": "other", "fields": {"url": "https://x.example", "token": "t"}}) == {"http"}
+    assert P.cred_groups({"type": "ews", "services": ["calendar"]}) == {"ews"}
+    gwdg = {"type": "gwdg", "fields": {"username": "a@gwdg.de"}, "services": ["mail", "calendar"]}
+    assert P.cred_groups(gwdg) == {"mail", "ews"}
+    old = {"type": "gwdg", "fields": {"url": "https://davmail.gwdg.de:1080/users/a@gwdg.de/calendar/"}, "services": ["calendar"]}
+    assert P.cred_groups(old) == {"dav"}  # ältere GWDG-Zugänge laufen über CalDAV
+
+
+def test_a_project_switches_on_the_tools_of_its_credentials_and_its_always_allow():
+    creds = {"k1": {"id": "k1", "type": "webdav"}, "k2": {"id": "k2", "type": "bearer"}}
+    assert P.project_groups(None, creds) == set()
+    proj = {"credentials": ["k1", "k2", "weg"]}
+    assert P.project_groups(proj, creds) == {"dav", "http"}           # unbekannte Zugänge zählen nicht
+    assert P.project_groups(proj, creds, {"k2"}) == {"dav", "http", "mcp"}
+    assert P.project_groups(proj, {"k1": creds["k1"]}) == {"dav"}     # hier nicht nutzbar: keine Werkzeuge dafür
+    assert P.grant_group(proj, "werkbank") and not P.grant_group(proj, "werkbank")
+    assert proj["grant_groups"] == ["werkbank"]
+    assert P.project_groups(proj, {}) == {"werkbank"}

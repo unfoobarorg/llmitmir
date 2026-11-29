@@ -39,6 +39,8 @@ MAX_CONNECTIONS = 10          # Verbindungen je Person und Konnektor
 FLOW_TIMEOUT = 20 * 60        # so lange wartet LLMitMir auf die Anmeldung im Login Flow
 FLOW_INTERVAL = 3             # Sekunden zwischen zwei Abfragen
 INSTRUCTIONS_MAX = 8000
+MAX_CUSTOM_FIELDS = 20        # Felder eines Konnektors vom Typ Sonstiges
+FIELD_RE = re.compile(r"^[A-Za-z0-9_]{1,40}$")  # wie in {{cred:Zugang:feld}}
 
 
 def _clip(v: Any, n: int) -> str:
@@ -52,11 +54,84 @@ def _cid(raw: dict, i: int) -> str:
     return f"kn{i}-" + hashlib.sha1(json.dumps(raw, sort_keys=True, default=str).encode()).hexdigest()[:6]
 
 
-def user_fields(typ: str, fixed: dict) -> list[str]:
-    """Felder, die die Person selbst einträgt: alle Felder des Typs, die der Admin nicht fest vorgibt."""
+def _type_fields(typ: str) -> list[str]:
+    """Felder eines Typs, die eine Person überhaupt sieht (ohne automatisch gesetzte und veraltete)."""
     spec = C.TYPES.get(typ) or {}
     hidden = set(spec.get("hidden") or []) | set(spec.get("obsolete") or [])
-    return [f for f in spec.get("fields") or [] if f not in fixed and f not in hidden]
+    return [f for f in spec.get("fields") or [] if f not in hidden]
+
+
+def fields_of(k: dict) -> list[str]:
+    """Alle Felder, die der Konnektor verwendet (fest vorgegeben oder von der Person eingetragen).
+
+    Typ Sonstiges: die Felder, die der Admin anlegt (ältere Konnektoren ohne Liste: die festen Felder).
+    Andere Typen: die Felder des Typs ohne die, die der Admin als „nicht verwendet“ abgeschaltet hat."""
+    if k.get("type") == "other":
+        custom = k.get("custom_fields")
+        if custom is None:
+            return [f for f in k.get("fixed") or {} if FIELD_RE.match(str(f))]
+        return [f["name"] for f in custom]
+    off = set(k.get("disabled") or [])
+    return [f for f in _type_fields(k.get("type") or "") if f not in off]
+
+
+def user_fields(k: dict | str, fixed: dict | None = None) -> list[str]:
+    """Felder, die die Person selbst einträgt: alle verwendeten Felder, die der Admin nicht fest vorgibt.
+
+    Aufruf mit dem Konnektor oder (älter) mit Typ und festen Feldern."""
+    if isinstance(k, str):
+        k = {"type": k, "fixed": fixed or {}}
+    fx = k.get("fixed") or {}
+    return [f for f in fields_of(k) if f not in fx]
+
+
+def secret_of(k: dict) -> set[str]:
+    """Geheime Felder: die des Typs, beim Typ Sonstiges die, die der Admin als geheim markiert."""
+    if k.get("type") == "other":
+        return {f["name"] for f in k.get("custom_fields") or [] if f.get("secret")}
+    return set((C.TYPES.get(k.get("type") or "") or {}).get("secret") or [])
+
+
+def labels_of(k: dict) -> dict[str, str]:
+    """Beschriftungen der Felder: die des Typs, beim Typ Sonstiges die des Admins."""
+    labels = dict((C.TYPES.get(k.get("type") or "") or {}).get("labels") or {})
+    for f in k.get("custom_fields") or []:
+        if f.get("label"):
+            labels[f["name"]] = f["label"]
+    return labels
+
+
+def _stale(k: dict, fields: dict) -> list[str]:
+    """Felder eines Zugangs, die der Konnektor nicht (mehr) verwendet – sie fliegen beim Angleichen raus."""
+    if k.get("type") == "other":
+        keep = set(fields_of(k))
+        return [f for f in fields if f not in keep]
+    off = set(k.get("disabled") or [])
+    return [f for f in fields if f in off]
+
+
+def _clean_custom(raw: Any, fixed: Any, name: str) -> list[dict]:
+    """Felder eines Konnektors vom Typ Sonstiges: Name (für {{cred:Zugang:name}}), Beschriftung, geheim ja/nein."""
+    if not isinstance(raw, list):
+        # ältere Konnektoren: nur feste Felder, keine Liste – daraus die Felder machen
+        raw = [{"name": f} for f in (fixed or {}) if FIELD_RE.match(str(f))] if isinstance(fixed, dict) else []
+    out: list[dict] = []
+    seen: set[str] = set()
+    for f in raw:
+        if not isinstance(f, dict):
+            continue
+        n = str(f.get("name") or "").strip()
+        if not n:
+            continue  # leere Zeile im Formular
+        if not FIELD_RE.match(n):
+            raise ValueError(f"„{name}“: Feldname „{n[:40]}“ – bitte nur Buchstaben, Ziffern und _ verwenden.")
+        if n.casefold() in seen:
+            raise ValueError(f"„{name}“: Das Feld „{n}“ gibt es doppelt.")
+        seen.add(n.casefold())
+        out.append({"name": n, "label": _clip(f.get("label"), 80), "secret": bool(f.get("secret"))})
+    if len(out) > MAX_CUSTOM_FIELDS:
+        raise ValueError(f"„{name}“: Höchstens {MAX_CUSTOM_FIELDS} Felder.")
+    return out
 
 
 def clean(raw: Any) -> list[dict]:
@@ -76,20 +151,40 @@ def clean(raw: Any) -> list[dict]:
         if typ not in C.TYPES:
             raise ValueError(f"„{name}“: unbekannter Typ (möglich: {', '.join(C.TYPES)}).")
         spec = C.TYPES[typ]
-        secret = set(spec.get("secret") or [])
+        custom: list[dict] = []
+        disabled: list[str] = []
+        if typ == "other":
+            # Sonstiges: der Admin legt die Felder selbst an – sonst hätte die Person nichts einzutragen
+            custom = _clean_custom(k.get("custom_fields"), k.get("fixed"), name)
+            if not custom:
+                raise ValueError(f"„{name}“: Lege beim Typ Sonstiges mindestens ein Feld an.")
+            secret = {f["name"] for f in custom if f["secret"]}
+            allowed = [f["name"] for f in custom]
+        else:
+            # Felder, die dieser Konnektor nicht braucht: die Person sieht sie nicht, die Prüfung verlangt sie nicht
+            off = {str(f) for f in k.get("disabled") or []} if isinstance(k.get("disabled"), list) else set()
+            disabled = [f for f in _type_fields(typ) if f in off]
+            secret = set(spec.get("secret") or [])
+            allowed = [f for f in _type_fields(typ) if f not in off]
+            if not allowed:
+                raise ValueError(f"„{name}“: Mindestens ein Feld muss verwendet werden.")
         fixed = {}
         for f, v in (k.get("fixed") or {}).items():
             v = _clip(v, 500)
-            if not v:
+            if not v or f in disabled:
                 continue
             if f in secret:
                 raise ValueError(f"„{name}“: das geheime Feld „{f}“ trägt jede Person selbst ein.")
-            if f not in spec.get("fields", []) and typ != "other":
+            if f not in allowed and f not in spec.get("fields", []):
                 raise ValueError(f"„{name}“: Feld „{f}“ gibt es beim Typ {spec['label']} nicht.")
+            if f not in allowed:
+                continue  # Feld des Typs, das nicht mehr verwendet wird
             fixed[str(f)[:60]] = v
         login = k.get("login") if k.get("login") in LOGINS else LOGIN_FORM
         if login == LOGIN_NEXTCLOUD and (typ != "webdav" or not fixed.get("url")):
             raise ValueError(f"„{name}“: Der Nextcloud Login Flow braucht den Typ Nextcloud/WebDAV mit fester Adresse.")
+        if login == LOGIN_NEXTCLOUD and {"username", "password"} & set(disabled):
+            raise ValueError(f"„{name}“: Der Nextcloud Login Flow braucht die Felder Benutzername und Passwort.")
         mcp = None
         if k.get("mcp"):
             from . import mcp as MCP
@@ -97,6 +192,8 @@ def clean(raw: Any) -> list[dict]:
             if typ not in MCP.TYPES or not str(fixed.get("url") or "").startswith("https://"):
                 raise ValueError(f"„{name}“: Ein MCP-Server braucht den Typ Bearer-Token, API-Key oder Basic Auth und eine "
                                  "feste https-Adresse.")
+            if secret & set(disabled):
+                raise ValueError(f"„{name}“: Ein MCP-Server braucht das geheime Feld des Typs.")
             mcp = {"tools": MCP.clean_tools((k.get("mcp") or {}).get("tools") if isinstance(k.get("mcp"), dict) else [])}
         services = None
         if spec.get("services"):
@@ -104,7 +201,7 @@ def clean(raw: Any) -> list[dict]:
             if not services:
                 raise ValueError(f"„{name}“: wähl aus, wofür der Konnektor gilt.")
         out.append({"id": _cid(k, i), "name": name, "type": typ, "description": _clip(k.get("description"), 500),
-                    "fixed": fixed, "login": login, "hosts": C.clean_hosts(k.get("hosts") or []),
+                    "fixed": fixed, "disabled": disabled, "custom_fields": custom, "login": login, "hosts": C.clean_hosts(k.get("hosts") or []),
                     "services": services, "instructions": _clip(k.get("instructions"), INSTRUCTIONS_MAX),
                     # Einrichtungsanleitung für den geführten Chat (nur das Modell im Einrichtungs-Chat sieht sie)
                     "setup": _clip(k.get("setup"), INSTRUCTIONS_MAX),
@@ -139,7 +236,9 @@ def locked(cred: dict, cfg: dict) -> bool:
 def public_view(k: dict) -> dict:
     """Was jede Person vom Konnektor sieht (ohne Anleitung für das Modell)."""
     return {"id": k["id"], "name": k["name"], "type": k["type"], "description": k.get("description", ""),
-            "login": k["login"], "fixed": dict(k.get("fixed") or {}), "user_fields": user_fields(k["type"], k.get("fixed") or {}),
+            "login": k["login"], "fixed": dict(k.get("fixed") or {}), "user_fields": user_fields(k),
+            "secret": sorted(secret_of(k)), "labels": {f["name"]: f["label"] for f in k.get("custom_fields") or [] if f.get("label")},
+            "disabled": list(k.get("disabled") or []),
             "services": k.get("services"), "has_setup": bool(k.get("setup")),
             # Datenregeln: Personen sehen, dass es welche gibt und wofür (Name und Bereich), nicht als Schalter
             "rules": [{"name": r["name"], "scope": r.get("scope", "")} for r in k.get("rules") or [] if r.get("enabled", True)],
@@ -149,25 +248,43 @@ def public_view(k: dict) -> dict:
 
 def connection_raw(k: dict, fields: dict, existing: dict | None = None, name: str | None = None) -> dict:
     """Eingabe für ``manage.build_credential``: feste Felder des Konnektors, eigene Felder der Person."""
-    own = {f: str(v) for f, v in (fields or {}).items() if f in user_fields(k["type"], k.get("fixed") or {})}
+    own = {f: str(v) for f, v in (fields or {}).items() if f in user_fields(k)}
     raw = {"id": (existing or {}).get("id"), "name": name or (existing or {}).get("name") or k["name"], "type": k["type"],
            "fields": {**own, **(k.get("fixed") or {})}, "scope": "dedicated", "hosts": list(k.get("hosts") or []),
            "notes": (existing or {}).get("notes") or f"Verbunden über den Konnektor „{k['name']}“."}
     if k.get("services") is not None:
         raw["services"] = list(k["services"])
+    if k["type"] == "other":
+        raw["secret_fields"] = sorted(secret_of(k))
+    stale = _stale(k, (existing or {}).get("fields") or {})
+    if stale:
+        raw["remove_fields"] = stale
     return raw
 
 
 def enforce(cred: dict, k: dict) -> bool:
     """Feste Felder, Server, Art und Dienste des Konnektors am Zugang durchsetzen. True, wenn sich etwas änderte."""
-    before = json.dumps([cred.get("fields"), cred.get("hosts"), cred.get("scope"), cred.get("services")], sort_keys=True)
-    cred["fields"] = {**(cred.get("fields") or {}), **(k.get("fixed") or {})}
+    def state() -> str:
+        return json.dumps([cred.get("fields"), cred.get("hosts"), cred.get("scope"), cred.get("services"),
+                           cred.get("secret_fields"), cred.get("unused_fields")], sort_keys=True)
+
+    before = state()
+    fields = {**(cred.get("fields") or {}), **(k.get("fixed") or {})}
+    for f in _stale(k, fields):
+        fields.pop(f, None)  # Feld, das der Konnektor nicht (mehr) verwendet
+    cred["fields"] = fields
+    if k["type"] == "other":
+        cred["secret_fields"] = sorted(secret_of(k))
+    if k.get("disabled"):
+        cred["unused_fields"] = list(k["disabled"])  # die Prüfung verlangt sie dann nicht (credcheck.py)
+    else:
+        cred.pop("unused_fields", None)
     cred["hosts"] = list(k.get("hosts") or [])
     cred["scope"] = "dedicated"
     if k.get("services") is not None:
         cred["services"] = list(k["services"])
         cred["access"] = {s: (cred.get("access") or {}).get(s, "read") for s in k["services"]}
-    return json.dumps([cred.get("fields"), cred.get("hosts"), cred.get("scope"), cred.get("services")], sort_keys=True) != before
+    return state() != before
 
 
 def sync(meta: dict, cfg: dict) -> int:
@@ -241,8 +358,10 @@ def options_text(cred: dict) -> str:
 def setup_prompt(k: dict, cred: dict | None, skill: dict | None, person: str) -> str:
     """Abschnitt im Systemprompt des geführten Einrichtungs-Chats."""
     spec = C.TYPES.get(k["type"]) or {}
-    labels = spec.get("labels") or {}
-    own = [labels.get(f, f) for f in user_fields(k["type"], k.get("fixed") or {})]
+    labels = labels_of(k)
+    secret = secret_of(k)
+    own = [labels.get(f, f) + (f" (Feld `{f}`)" if k["type"] == "other" else "") + (" – geheim" if f in secret else "")
+           for f in user_fields(k)]
     fixed = [f"{labels.get(f, f)} = {v}" for f, v in (k.get("fixed") or {}).items()]
     lines = [
         f"## Einrichtung des Konnektors „{k['name']}“",
@@ -265,7 +384,9 @@ def setup_prompt(k: dict, cred: dict | None, skill: dict | None, person: str) ->
         "4. Fasse zum Schluss in zwei, drei Sätzen zusammen, was eingerichtet ist. Zugang und Skill findet die Person "
         "später auf der Seite „Plugins → Konnektoren“.",
         f"Die Person trägt selbst ein: {', '.join(own) or 'nichts (Anmeldung im Browser)'}."
-        + (f" Fest vorgegeben vom Admin: {'; '.join(fixed)}." if fixed else ""),
+        + (f" Fest vorgegeben vom Admin: {'; '.join(fixed)}." if fixed else "")
+        + (f" Nicht verwendet (nicht danach fragen): {', '.join(labels.get(f, f) for f in k['disabled'])}."
+           if k.get("disabled") else ""),
     ]
     if k.get("login") == LOGIN_NEXTCLOUD:
         lines.append("Anmeldung über den Nextcloud Login Flow: Im Formular klickt die Person auf „Mit Nextcloud anmelden“, "

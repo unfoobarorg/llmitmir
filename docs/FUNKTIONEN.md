@@ -11,9 +11,12 @@
 - **Sprache: Deutsch oder Englisch**: Unter *Einstellungen → Allgemein → Sprache* wählt jede Person Deutsch, English
   oder „Automatisch“ (folgt der Sprache ihres Profils in Home Assistant; eine Sprache, die LLMitMir nicht kennt, wird
   Englisch). Nach dem Speichern lädt die Seite einmal neu. Die Wahl gilt für die ganze Oberfläche samt Datum und Zahlen,
-  für Fehlermeldungen und Hinweise des Servers, Push-Nachrichten (Freigaben, Ergebnisse geplanter Aufgaben), die
-  Spracheingabe und das Sprachgespräch; die Modelle antworten in dieser Sprache, solange die Person nicht selbst in einer
-  anderen schreibt. Die Anleitung zur Werkbank gibt es auf Englisch in [WERKBANK.en.md](WERKBANK.en.md). Inhalte, die
+  für Fehlermeldungen und Hinweise des Servers, Push-Nachrichten (Freigaben, Ergebnisse geplanter Aufgaben) und die
+  Stimme im Sprachgespräch; die Modelle antworten in dieser Sprache, solange die Person nicht selbst in einer
+  anderen schreibt. **Sprache beim Sprechen** ist eine eigene Einstellung daneben, unabhängig von der Oberfläche:
+  „Automatisch erkennen“ (Standard; die Spracherkennung hört selbst, welche Sprache gesprochen wird) oder eine feste
+  Sprache (Deutsch, English, Français, Español, Italiano, Nederlands, Polski, Türkçe). Sie gilt für die Spracheingabe,
+  das Gespräch mit dem Roboter und Tonaufnahmen als Anhang. Die Anleitung zur Werkbank gibt es auf Englisch in [WERKBANK.en.md](WERKBANK.en.md). Inhalte, die
   jemand selbst geschrieben hat (Skills, Aufträge, Namen), bleiben, wie sie sind.
 - **Einstellungen wie bei Claude**: Persönliche Einstellungen und Admin-Einstellungen sind in Bereiche geteilt – links die
   Liste, rechts Gruppen aus Zeilen mit kurzer Erklärung und Schalter, Auswahl oder Eingabefeld; längere Erklärungen stehen
@@ -34,10 +37,18 @@
   Zeilen eingeklappt und aufklappbar), Anhängen (Bilder, PDFs, Texte, **Tonaufnahmen** –
   sie werden mit derselben Spracherkennung wie die Spracheingabe abgeschrieben; zwei Anhänge mit demselben Namen
   bleiben beide erhalten, der zweite heißt dann `image (2).png`) und **Spracheingabe**
-  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung). Stehen in der Seitenleiste mehr als
+  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; lange Diktate gehen in Stücken von
+  höchstens 4 Minuten an den Anbieter, ein kurzes Limit des Anbieters wird abgewartet). Stehen in der Seitenleiste mehr als
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.
   Die Suche über der Liste findet auf Wunsch **auch in den Nachrichten** („Auch in Nachrichten suchen“) und zeigt je
   Treffer einen Ausschnitt – so lässt sich eine Zahl oder ein Name wiederfinden, ohne sich an den Chat-Titel zu erinnern.
+- **Chat-Titel aus dem Inhalt**: Beim Absenden steht zunächst der Anfang der Nachricht in der Seitenleiste. Ist die erste
+  Antwort fertig, schreibt ein sparsames Modell (Rolle „Teilaufgabe“, ohne Denkphase, im Hintergrund) einen kurzen Titel
+  aus dem Verlauf – 2 bis 5 Wörter, das konkrete Thema wie eine Überschrift („Kündigung Fitnessstudio“ statt „Kannst du
+  mir bei einem Brief helfen“), in der Sprache des Gesprächs. Nach der vierten Nachricht wird der Titel einmal
+  nachgeschärft, weil sich das Thema oft erst dann zeigt. Selbst umbenannte Chats, geplante Aufgaben, Einrichtungs-Chats
+  und Teilaufgaben behalten ihren Titel. Ältere Chats, deren Titel noch der Anfang der ersten Nachricht ist, bekommen
+  beim nächsten Lauf einen neuen. Schlägt der Aufruf fehl, bleibt der bisherige Titel stehen.
 - **Teilaufgaben (Unterchats)**: Ein Chat oder Cowork kann Teilaufgaben haben – eigene Chats mit eigenem Verlauf, die in
   der Seitenleiste leicht eingerückt unter ihrem Hauptchat stehen, mit Symbol und Status-Punkt (läuft, wartet, fertig,
   Fehler); ein Pfeil am Hauptchat klappt sie ein und aus. Unter jeder Antwort legt *Als Teilaufgabe weiterarbeiten* eine
@@ -93,6 +104,8 @@
   änderbar). Zwanzig Sekunden nach dem letzten Wort geht er in Bereitschaft und reagiert nur noch auf Äußerungen mit
   seinem Namen am Anfang oder Ende („Robo, wie spät ist es?“); alles andere – Radio, Mitfahrende – lässt er
   vorbeiziehen. Der Name wird großzügig erkannt, weil die Spracherkennung ihn selten zweimal gleich schreibt.
+  Läuft im Raum dauernd etwas, prüft er in Bereitschaft seltener (bis alle 8 Sekunden), um das Limit der
+  Spracherkennung beim Anbieter zu schonen; Zwischenabschriften werden bei langen Äußerungen ebenfalls seltener.
   *Jederzeit unterbrechen:* Das Mikrofon bleibt offen, auch während der Roboter spricht oder arbeitet. „Stopp“ (auch
   „Halt“, „Warte“, „Hör auf“ …) oder der Rufname unterbrechen ihn; anderes Gesagtes gilt dann nicht ihm.
   *Sagen, was er tut:* Bei längerer Arbeit sagt er jeden neuen Schritt an („Jetzt schaue ich in den Kalender.“) und
@@ -217,6 +230,11 @@
     freigegeben sind. Modell-Kacheln laufen mit den Zugängen der Eigentümer*in – „für alle“ geht bei ihnen nur als
     *ansehen*, und ändert jemand anderes die Beschreibung, läuft die Kachel erst wieder, wenn die Eigentümer*in bestätigt.
 - **Projekte**: Anweisungen, Dateien, Zugänge (dem Projekt zugeordnete Zugänge sind darin vorab erlaubt), Skills, Modelle und Freigaben als Kontext für Chats, Coworks und Aufgaben.
+  In Chats und Coworks eines Projekts sind die **Werkzeuge seiner Zugänge gleich eingeschaltet** (z. B. „Nextcloud / WebDAV / CalDAV“ für
+  einen Nextcloud-Zugang, „HTTP-Anfragen“ für einen Token, „E-Mail“ und „Exchange (EWS)“ je nach Dienst, „Konnektoren (MCP)“ für einen
+  MCP-Konnektor) – kein neuer Chat fragt dafür erneut. **„Immer erlauben“** für eine Werkzeuggruppe gilt in einem Projekt-Chat für das
+  ganze Projekt (Teilaufgaben: nur für sich); die Projektseite zeigt diese Gruppen unter *Werkzeuge & Freigaben* und nimmt sie mit einem
+  Klick zurück. Was das Projekt dort ausgeschaltet hat, bleibt aus; schreibende Aktionen fragen weiter wie eingestellt.
 - **Lebensdauer**: Chats und Coworks können sich nach einer Frist selbst löschen – je Projekt eine eigene Frist, für
   alles außerhalb eines Projekts eine Frist in den Einstellungen der Person. Standardmäßig ist das aus; wer es
   einschaltet, bekommt 30 Tage vorgeschlagen, jede andere Zahl (bis 3650) geht auch. Gezählt ab der letzten Benutzung,
@@ -230,6 +248,17 @@
   Laufs, vor persönlichen Hinweisen und Projekt-Anweisungen und mit Vorrang vor ihnen, vor eigenen Skills und vor Bitten im
   Chat (Stilrichtlinien, Gebote und Verbote). *Bei Bedarf* steht mit „(zentral)“ in der Skill-Liste des Modells und wird mit
   `skill_load` geladen. Eigene Skills mit dem Namen eines zentralen Skills lassen sich weder anlegen noch importieren.
+  Die Übersicht zeigt die zentralen Skills als Kacheln; ein Klick öffnet einen Skill zum Bearbeiten.
+- **Geplante Aufgaben vorschlagen:** Am zentralen Skill legt der Admin mit *Als geplante Aufgabe vorschlagen* einen
+  Vorschlag an – Titel, Kurzbeschreibung, vorgeschlagener Auftrag, Hinweise für die Einrichtung (was erfragt und angepasst
+  werden soll), Zeitplan und Benachrichtigung. Der Vorschlag steht bei allen Personen unter *Geplant → Vorschläge* (jede
+  kann ihn für sich ausblenden). **Einrichten** öffnet einen geführten Chat: Das Modell lädt den Skill, erklärt die Aufgabe
+  und fragt Schritt für Schritt nach Anpassungen, Zugängen, Freigaben, Zeitplan und Benachrichtigung; am Ende legt es die
+  Aufgabe mit `task_save` (`zentraler_skill`) an, und die Person bestätigt die Änderungskarte. So eingerichtete Aufgaben
+  tragen den zentralen Skill (Chip unter *Geplant*, Hinweis auf der Aufgabe), jeder Lauf lädt ihn zuerst. Die Person sieht
+  den Skill dann unter *Skills → Zentrale Skills* – nur lesend, mit ihren Aufgaben dazu. Die Verknüpfung entsteht nur im
+  Einrichtungs-Chat und nur zu einem Skill mit aktivem Vorschlag; zieht der Admin den Vorschlag zurück, laufen bestehende
+  Aufgaben weiter; schaltet er den Skill aus oder löscht ihn, meldet der Lauf das im Bericht.
 - **Skill-Richtlinien** (*Admin → Skill-Richtlinien*): Prüfungen für alle eigenen Skills – Muster (regulärer Ausdruck),
   Höchstlänge, verbotene Server, Geheimnisse im Klartext oder ein Prüfauftrag in Worten an ein Modell des Hauptanbieters
   (nie extern; der Skill gilt dabei als zu prüfender Text). Je Richtlinie eine Aktion: **sperren** (kein Modell sieht den
@@ -257,6 +286,16 @@
   die Anmeldeart, eine **Einrichtungsanleitung für den geführten Chat** und optional eine Anleitung für das Modell fest.
   Jede Person verbindet nur ihr eigenes Konto – **auch mehrfach** (z. B. GitLab mit je einem Token für verschiedene
   Projekte, bis zu 10 Verbindungen je Konnektor); jede Verbindung ist ein eigener Zugang mit eigenem Namen.
+  - **Felder je Konnektor:** Jedes Feld des Typs hat im Admin-Editor eine Kachel mit Schalter. *Fester Wert* gilt für
+    alle, *leer* trägt jede Person selbst ein, *ausgeschaltet* heißt „wird nicht gebraucht“: Die Person sieht das Feld
+    nicht, ein vorhandener Wert fliegt aus ihrem Zugang, und die automatische Prüfung verlangt es nicht (fehlt ihr dadurch
+    ein nötiges Feld, etwa die Adresse beim Bearer-Token, prüft sie nicht, statt „Feld fehlt“ zu melden). Mindestens ein
+    Feld bleibt an; der Nextcloud Login Flow braucht Benutzername und Passwort, ein MCP-Server sein geheimes Feld.
+  - **Typ Sonstiges:** Der Admin legt die Felder selbst an – Feldname (Buchstaben, Ziffern, `_`; das Modell nutzt ihn als
+    `{{cred:Zugang:feldname}}`), Beschriftung für die Personen, *geheim* ja/nein und optional einen festen Wert (nicht bei
+    geheimen Feldern). Ohne mindestens ein Feld lässt sich der Konnektor nicht speichern. Ältere Konnektoren dieses Typs
+    übernehmen ihre festen Felder als Felder. Heißt ein Feld `url`, ist sein Server automatisch erlaubt; sonst gehören die
+    Server unter *Weitere erlaubte Server*. Eine automatische Prüfung gibt es für diesen Typ nicht.
   - **Geführte Einrichtung:** „Konnektor einrichten“ öffnet einen eigenen Chat. Das Modell folgt der Einrichtungsanleitung
     des Admins, stellt immer nur eine Frage und hilft bei Problemen. Sobald die Anmeldedaten bereit sind, zeigt es mit
     `konnektor_verbinden` ein **Formular im Chat**: Passwort oder Token gehen direkt an LLMitMir, das Modell sieht sie nie.
@@ -288,8 +327,8 @@
   `readOnlyHint`). Die Liste ist **eingefroren**: Beschreibungen und Parameter stammen aus der Freigabe, nicht vom Server –
   neue oder veränderte Werkzeuge gelten erst nach erneutem Abrufen und Freigeben (Schutz vor eingeschleusten Texten).
   Jede Person verbindet den Konnektor mit ihrem eigenen Token. Die Werkzeuge heißen `mcp_<Konnektor>_<Werkzeug>`, stehen
-  in der Werkzeuggruppe „Konnektoren (MCP)“ (im Chat und Cowork nach Rückfrage einschalten, in Aufgaben über deren
-  Werkzeuge) und laufen durch Freigabe je Agent (der Zugang des Konnektors), Schreib-Freigaben, Datenregeln und
+  in der Werkzeuggruppe „Konnektoren (MCP)“ (im Chat und Cowork nach Rückfrage einschalten, in einem Projekt mit dem
+  Zugang des Konnektors gleich eingeschaltet, in Aufgaben über deren Werkzeuge) und laufen durch Freigabe je Agent (der Zugang des Konnektors), Schreib-Freigaben, Datenregeln und
   Zugriffsprotokoll; an den Server gehen nur Argumente aus dem eingefrorenen Schema. Anmeldung per OAuth folgt später.
 - **Datenregeln je Konnektor** (*Admin → Konnektoren → Datenregeln*): Regel = Geltungsbereich (Pfad oder Ordner mit `*`
   und `**`, z. B. `/Gruppen/Finanzen/**`; leer = ganzer Konnektor; Pfade werden vor dem Vergleich vereinheitlicht – dekodiert, ohne `.`/`..`, mit und ohne WebDAV-Präfix wie `files/<Name>/` – und lässt sich ein Pfad nicht sicher bestimmen, gilt die Regel) + **Anweisung in Worten** + für welche Modelle (nur
@@ -348,7 +387,9 @@
 - **Postfach über EWS:** Bei einem Exchange-Zugang laufen auch die `mail_*`-Werkzeuge über EWS – so beschreibt die
   GWDG den Zugang für Exchange-Konten (Apple Mail, „manuell konfigurieren“); IMAP nennt sie nur als eingeschränkte
   Alternative. Ordner, Nachrichten, Senden, Zustände und Verschieben sind dieselben Werkzeuge wie bei IMAP; der
-  MIME-Inhalt kommt als base64 und geht durch denselben Parser, Text und Anhänge verhalten sich also gleich. Gmail,
+  MIME-Inhalt kommt als base64 und geht durch denselben Parser, Text und Anhänge verhalten sich also gleich. Gesendet
+  wird eine MIME-Datei mit CRLF-Zeilenenden (Exchange liest nackte LF falsch). Anhänge in signierten oder verschachtelten
+  Nachrichten werden gefunden, angehängte Nachrichten als `.eml` gespeichert. Gmail,
   Posteo und Co. bleiben bei IMAP/SMTP.
 - **Ordner über den ganzen Baum:** `mail_folders` listet jeden Ordner mit vollem Pfad, Trennzeichen, Ordner-ID und
   Zählern – bei IMAP über `LIST "" "*"`, bei Exchange aus der `ParentFolderId`-Kette. Optional `baum: true` für eine
