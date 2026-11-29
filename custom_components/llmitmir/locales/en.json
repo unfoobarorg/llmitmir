@@ -2621,6 +2621,8 @@
   "titel:heizung": "title:heating",
   "zeit": "time",
   "{n} Chats aus dem Suchindex entfernt": "{n} chats removed from the search index",
+  "Ungespeicherte Änderungen verwerfen?": "Discard unsaved changes?",
+  "Weiter bearbeiten": "Keep editing",
   "Chats im Index: {n} · Personen: {p} · etwa {mb} MB": "Chats in the index: {n} · people: {p} · about {mb} MB",
   "Version": "Version",
   "leitet an einen kommerziellen Anbieter weiter": "forwards to a commercial provider",
