@@ -268,6 +268,16 @@
   die Anmeldeart, eine **Einrichtungsanleitung für den geführten Chat** und optional eine Anleitung für das Modell fest.
   Jede Person verbindet nur ihr eigenes Konto – **auch mehrfach** (z. B. GitLab mit je einem Token für verschiedene
   Projekte, bis zu 10 Verbindungen je Konnektor); jede Verbindung ist ein eigener Zugang mit eigenem Namen.
+  - **Felder je Konnektor:** Jedes Feld des Typs hat im Admin-Editor eine Kachel mit Schalter. *Fester Wert* gilt für
+    alle, *leer* trägt jede Person selbst ein, *ausgeschaltet* heißt „wird nicht gebraucht“: Die Person sieht das Feld
+    nicht, ein vorhandener Wert fliegt aus ihrem Zugang, und die automatische Prüfung verlangt es nicht (fehlt ihr dadurch
+    ein nötiges Feld, etwa die Adresse beim Bearer-Token, prüft sie nicht, statt „Feld fehlt“ zu melden). Mindestens ein
+    Feld bleibt an; der Nextcloud Login Flow braucht Benutzername und Passwort, ein MCP-Server sein geheimes Feld.
+  - **Typ Sonstiges:** Der Admin legt die Felder selbst an – Feldname (Buchstaben, Ziffern, `_`; das Modell nutzt ihn als
+    `{{cred:Zugang:feldname}}`), Beschriftung für die Personen, *geheim* ja/nein und optional einen festen Wert (nicht bei
+    geheimen Feldern). Ohne mindestens ein Feld lässt sich der Konnektor nicht speichern. Ältere Konnektoren dieses Typs
+    übernehmen ihre festen Felder als Felder. Heißt ein Feld `url`, ist sein Server automatisch erlaubt; sonst gehören die
+    Server unter *Weitere erlaubte Server*. Eine automatische Prüfung gibt es für diesen Typ nicht.
   - **Geführte Einrichtung:** „Konnektor einrichten“ öffnet einen eigenen Chat. Das Modell folgt der Einrichtungsanleitung
     des Admins, stellt immer nur eine Frage und hilft bei Problemen. Sobald die Anmeldedaten bereit sind, zeigt es mit
     `konnektor_verbinden` ein **Formular im Chat**: Passwort oder Token gehen direkt an LLMitMir, das Modell sieht sie nie.

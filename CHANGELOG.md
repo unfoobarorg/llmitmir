@@ -14,6 +14,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Zentrale Skills* (nur lesen). Jeder Lauf lädt ihn zuerst; fehlt er, steht das im Bericht.
 - **Admin-Übersicht der zentralen Skills als Kacheln** wie bei den Konnektoren; ein Klick öffnet den Skill zum Bearbeiten.
 
+### Konnektoren: Felder abschalten, Typ Sonstiges nutzbar
+- **Nicht gebrauchte Felder abschalten:** Im Admin-Editor eines Konnektors hat jedes Feld einen Schalter. Ausgeschaltete
+  Felder sieht die Person beim Verbinden nicht, und die automatische Prüfung verlangt sie nicht mehr – vorher musste sie
+  leer gelassene Felder ausfüllen oder bekam „Feld fehlt“.
+- **Typ Sonstiges (Schlüssel/Wert):** Der Admin legt die Felder jetzt selbst an (Name, Beschriftung, geheim, optional
+  fester Wert). Vorher hatte die Person beim Verbinden kein einziges Feld zum Eintragen.
+- Ohne automatische Prüfung zeigt das Formular „Gespeichert“ statt „Die Anmeldung funktioniert“; sind alle Felder fest
+  vorgegeben, sagt es, dass nichts einzutragen ist.
+
 ### Behoben
 - **Mail-Anhänge mit 0 Byte** (Exchange und IMAP):
   - *Senden über Exchange (EWS):* Die MIME-Datei ging mit Pythons nackten LF-Zeilenenden an Exchange; Exchange liest

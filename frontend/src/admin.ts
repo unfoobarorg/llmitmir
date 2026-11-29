@@ -58,7 +58,10 @@ export class AdminPage extends StoreElement {
     .kntile .kmove { display: flex; flex-direction: column; gap: 2px; align-self: center; }
     .kntile .kmove .iconbtn { width: 28px; height: 28px; }
     .kntile .kmove .iconbtn[disabled] { opacity: .3; }
-    .kform { display: grid; gap: 12px; }`];
+    .kform { display: grid; gap: 12px; }
+    .kfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px; align-items: start; }
+    .kfield { border: 1px solid var(--lm-line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; background: var(--lm-bg); }
+    .kfield.off { opacity: .65; }`];
   connectedCallback() { super.connectedCallback(); this.load(); }
   private async load() { try { this.a = await store.api.ws("admin/get"); this.dirty = false; } catch (e: any) { store.notify(e.message); } }
   private set(k: string, v: any) { this.a = { ...this.a, [k]: v }; this.dirty = true; }
@@ -460,9 +463,6 @@ export class AdminPage extends StoreElement {
   /** Einen Konnektor bearbeiten (aus der Kachel-Übersicht geöffnet). Gespeichert wird wie alles andere über die Speicherleiste. */
   private connectorEditor(x: any, i: number, types: Record<string, any>) {
     const ty = types[x.type] || { fields: [], secret: [] };
-    const sec = new Set<string>(ty.secret || []);
-    const hidden = new Set<string>([...(ty.hidden || []), ...(ty.obsolete || [])]);
-    const fs: string[] = (ty.fields || []).filter((f: string) => !sec.has(f) && !hidden.has(f));
     const drop = async () => {
       if (!(await confirmDialog(t("Konnektor {name} entfernen? Die Zugänge der Personen dazu werden gesperrt (nach dem Speichern).", { name: `„${x.name || "?"}“` }), t("Entfernen")))) return;
       this.dropItem("connectors", i); this.knOpen = -1;
@@ -473,7 +473,8 @@ export class AdminPage extends StoreElement {
         <button class="btn ghost danger" @click=${drop}>${icon("trash", 16)} ${t("Entfernen")}</button></div></div>
       ${pad(html`<div class="kform">
         <div class="two"><label class="f"><span>${t("Name")}</span><input placeholder=${t("z. B. {x}", { x: "GitLab" })} .value=${x.name || ""} @input=${(e: any) => this.setList("connectors", i, { name: e.target.value })}></label>
-          <label class="f"><span>${t("Typ")}</span><select @change=${(e: any) => this.setList("connectors", i, { type: e.target.value, fixed: {}, login: "form" })}>
+          <label class="f"><span>${t("Typ")}</span><select @change=${(e: any) => this.setList("connectors", i, { type: e.target.value, fixed: {}, login: "form", disabled: [],
+              custom_fields: e.target.value === "other" ? [{ name: "", label: "", secret: false }] : [] })}>
             ${Object.entries(types).map(([k, v]: any) => html`<option value=${k} ?selected=${x.type === k}>${tb(v.label)}</option>`)}</select></label></div>
         <label class="f"><span>${t("Beschreibung für die Personen")}</span><input .value=${x.description || ""} @input=${(e: any) => this.setList("connectors", i, { description: e.target.value })}></label>
         <div class="two"><label class="f"><span>${t("Anmeldung")}</span><select @change=${(e: any) => this.setList("connectors", i, { login: e.target.value })}>
@@ -481,9 +482,7 @@ export class AdminPage extends StoreElement {
             ${x.type === "webdav" ? html`<option value="nextcloud_flow" ?selected=${x.login === "nextcloud_flow"}>${t("Nextcloud Login Flow")}</option>` : nothing}</select></label>
           <label class="f"><span>${t("Weitere erlaubte Server")}</span><input placeholder=${t("Komma-getrennt, auch *.example.org")} .value=${(x.hosts || []).join(", ")}
             @change=${(e: any) => this.setList("connectors", i, { hosts: e.target.value.split(/[\s,;]+/).map((h: string) => h.trim()).filter(Boolean) })}></label></div>
-        ${fs.length ? html`<div class="two">${fs.map(f => html`<label class="f"><span>${fieldLabel(x.type, f)} <span class="hint">(${t("fest; leer = trägt die Person ein")})</span></span>
-          <input .value=${(x.fixed || {})[f] || ""} placeholder=${(ty.placeholders || {})[f] || ""}
-            @input=${(e: any) => this.setList("connectors", i, { fixed: { ...(x.fixed || {}), [f]: e.target.value } })}></label>`)}</div>` : nothing}
+        ${x.type === "other" ? this.customFieldsEditor(x, i) : this.typeFieldsEditor(x, i, ty)}
         ${Object.keys(ty.services || {}).length ? html`<div class="f"><span class="hint">${t("Wofür der Konnektor gilt (ob lesen oder auch schreiben, wählt jede Person beim Verbinden)")}</span>
           <div class="row" style="flex-wrap:wrap;gap:12px">${Object.entries(ty.services).map(([k, l]: any) => html`<label class="row hint" style="gap:6px">
           <input type="checkbox" style="width:auto" .checked=${(x.services || ty.default_services || []).includes(k)}
@@ -496,6 +495,62 @@ export class AdminPage extends StoreElement {
           @input=${(e: any) => this.setList("connectors", i, { instructions: e.target.value })}></textarea></label>
         ${["bearer", "header", "basic"].includes(x.type) ? this.mcpEditor(x, i) : nothing}
         ${this.rulesEditor(x, i)}</div>`)}`;
+  }
+  /** Felder eines Konnektors mit festem Typ: je Feld fester Wert, „trägt die Person ein“ oder „nicht verwendet“. */
+  private typeFieldsEditor(x: any, i: number, ty: any) {
+    const sec = new Set<string>(ty.secret || []);
+    const hidden = new Set<string>([...(ty.hidden || []), ...(ty.obsolete || [])]);
+    const all: string[] = (ty.fields || []).filter((f: string) => !hidden.has(f));
+    if (!all.length) return nothing;
+    const off = new Set<string>(x.disabled || []);
+    const use = (f: string, on: boolean) => {
+      const next = new Set(off); on ? next.delete(f) : next.add(f);
+      const fixed = { ...(x.fixed || {}) }; if (!on) delete fixed[f];
+      this.setList("connectors", i, { disabled: all.filter(g => next.has(g)), fixed });
+    };
+    return html`<div class="f"><span>${t("Felder")}</span>
+      <span class="hint">${t("Fester Wert: gilt für alle. Leer: trägt jede Person selbst ein. Ausgeschaltet: wird nicht gebraucht – die Person sieht das Feld nicht und die Prüfung verlangt es nicht.")}</span>
+      <div class="kfields">${all.map(f => {
+        const on = !off.has(f);
+        return html`<div class="kfield ${on ? "" : "off"}">
+          <div class="row" style="gap:8px">${toggle(on, (v) => use(f, v), { label: t("{name} verwenden", { name: fieldLabel(x.type, f) }) })}
+            <b class="grow">${fieldLabel(x.type, f)}</b>${sec.has(f) ? html`<span class="chip">${icon("lock", 12)} ${t("geheim")}</span>` : nothing}</div>
+          ${!on ? html`<span class="hint">${t("Nicht verwendet")}</span>`
+            : sec.has(f) ? html`<span class="hint">${t("Trägt jede Person selbst ein")}</span>`
+            : html`<input .value=${(x.fixed || {})[f] || ""} placeholder=${(ty.placeholders || {})[f] || t("leer = trägt die Person ein")}
+                @input=${(e: any) => this.setList("connectors", i, { fixed: { ...(x.fixed || {}), [f]: e.target.value } })}>`}</div>`;
+      })}</div></div>`;
+  }
+  /** Felder eines Konnektors vom Typ Sonstiges: der Admin legt sie selbst an (Name, Beschriftung, geheim, fester Wert). */
+  private customFieldsEditor(x: any, i: number) {
+    // ältere Konnektoren ohne Liste: die festen Felder sind die Felder
+    const cf: any[] = Array.isArray(x.custom_fields) ? x.custom_fields
+      : Object.keys(x.fixed || {}).map(n => ({ name: n, label: "", secret: false }));
+    const save = (list: any[], fixed: Record<string, string>) => this.setList("connectors", i, { custom_fields: list, fixed });
+    const upd = (j: number, patch: any) => {
+      const old = cf[j]; const fixed: Record<string, string> = { ...(x.fixed || {}) };
+      const nf = { ...old, ...patch };
+      if (patch.name !== undefined && old.name !== nf.name && old.name in fixed) { if (nf.name) fixed[nf.name] = fixed[old.name]; delete fixed[old.name]; }
+      if (nf.secret) delete fixed[nf.name];
+      save(cf.map((c, k) => (k === j ? nf : c)), fixed);
+    };
+    const drop = (j: number) => { const fixed = { ...(x.fixed || {}) }; delete fixed[cf[j].name]; save(cf.filter((_, k) => k !== j), fixed); };
+    return html`<div class="f"><span>${t("Felder")}</span>
+      <span class="hint">${t("Lege die Felder an, die jede Person beim Verbinden einträgt. Mit festem Wert gilt das Feld für alle. Das Modell nutzt die Felder über {{cred:Zugang:feldname}} – geheime Felder sieht es nie.")}
+        ${t("Heißt ein Feld url, ist sein Server automatisch erlaubt; andere Server trägst du oben unter „Weitere erlaubte Server“ ein.")}</span>
+      <div class="kfields">${cf.map((c, j) => html`<div class="kfield">
+        <div class="two"><label class="f"><span>${t("Feldname")}</span><input .value=${c.name || ""} placeholder="api_key"
+            @input=${(e: any) => upd(j, { name: e.target.value.replace(/\W+/g, "_").slice(0, 40) })}></label>
+          <label class="f"><span>${t("Beschriftung für die Personen")}</span><input .value=${c.label || ""} placeholder=${t("z. B. {x}", { x: "API-Schlüssel" })}
+            @input=${(e: any) => upd(j, { label: e.target.value })}></label></div>
+        ${c.secret ? html`<span class="hint">${t("Trägt jede Person selbst ein")}</span>`
+          : html`<input .value=${(x.fixed || {})[c.name] || ""} ?disabled=${!c.name} placeholder=${t("Fester Wert (leer = trägt die Person ein)")}
+              @input=${(e: any) => this.setList("connectors", i, { fixed: { ...(x.fixed || {}), [c.name]: e.target.value } })}>`}
+        <div class="row" style="gap:8px"><label class="row hint" style="gap:6px"><input type="checkbox" style="width:auto" .checked=${!!c.secret}
+            @change=${(e: any) => upd(j, { secret: e.target.checked })}> ${icon("lock", 12)} ${t("geheim (Passwort, Token, Schlüssel)")}</label><span class="grow"></span>
+          <button class="iconbtn" title=${t("Feld entfernen")} @click=${() => drop(j)}>${icon("trash", 16)}</button></div></div>`)}
+        <button class="btn ghost" @click=${() => save([...cf, { name: "", label: "", secret: false }], { ...(x.fixed || {}) })}>${icon("plus", 16)} ${t("Feld hinzufügen")}</button></div>
+      ${cf.some(c => c.name) ? nothing : html`<span class="hint" style="color:var(--lm-err)">${t("Lege mindestens ein Feld an – sonst hat die Person nichts einzutragen.")}</span>`}</div>`;
   }
   /** MCP-Server (mcp.py): Werkzeuge abrufen und einzeln freigeben – die Liste wird eingefroren. */
   private mcpEditor(x: any, i: number) {
