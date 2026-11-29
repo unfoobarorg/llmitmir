@@ -189,12 +189,12 @@ async def ws_style_get(hass, conn, msg, m, user, st):
             "stil_lernen": STY.enabled(m.config.data)}
 
 
-@command(_t("style/observation_delete") | {vol.Required("id"): str})
+@command(_t("style/observation_delete") | {vol.Required("observation_id"): str})
 async def ws_style_observation_delete(hass, conn, msg, m, user, st):
     prof = SP.find_profile(st.meta["skills"])
     if prof is None:
         raise ValueError("Es gibt kein Stilprofil.")
-    prof[SP.OBS_KEY] = SP.remove_observation(SP.observations(prof), msg["id"])
+    prof[SP.OBS_KEY] = SP.remove_observation(SP.observations(prof), msg["observation_id"])
     await st.async_save_meta()
     m.emit(user.id, {"type": "meta", "section": "skills"})
     return {"ok": True, "beobachtungen": prof[SP.OBS_KEY]}
