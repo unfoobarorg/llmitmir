@@ -28,6 +28,18 @@
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
   *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche) und *Monitoring*.
   Ungespeicherte Änderungen bleiben beim Wechsel der Bereiche erhalten; eine Leiste unten bietet Speichern und Verwerfen.
+- **Schalter statt Häkchen**: Ein/Aus-Einstellungen (Admin-Portal, Einstellungen, Projekte, Aufgaben, Skills, Spracheinstellungen,
+  Protokoll-Seite) sind Schalter. Sie sind eine einzige Komponente (`frontend/src/switch.ts`): ein Knopf mit `role="switch"` und
+  `aria-checked`, per Tab erreichbar, mit Leertaste oder Enter bedienbar, in Hell und Dunkel lesbar. Lehnt die Seite eine Änderung ab
+  (fehlende Zustimmung, Speichern scheitert), springt der Schalter zurück. Häkchen bleiben dort, wo mehrere Einträge aus einer Liste
+  gewählt werden, in Filtern oder beim Bestätigen: Ereignisarten im Protokoll, „Auch in Nachrichten suchen“, Freigaben je Person
+  (*sehen/bearbeiten/Benachrichtigung*), Schreibrechte je Werkzeug eines Skills, „Verwenden für“ bei Zugängen, Zugänge je Kachel,
+  Zustimmung zu externen Modellen. Noch nicht umgestellt (nächste Runde): „Ergebnisse an den Hauptchat melden“ im Chat und die Option
+  „externe Modelle“ im Konnektor-Assistenten.
+- **Versionsnummer**: In jeder Ansicht, einfach und Experte, steht die Version von LLMitMir dezent grau unten links im Hauptfenster (rechts neben der Seitenleiste).
+- **Herkunft der Modelle**: Unter *Admin → Modelle → Verfügbare Modelle* nennt eine Spalte *Herkunft* den Anbieter jedes Modells
+  (Name des Hauptanbieters; bei Modellen, die er an kommerzielle Anbieter weiterleitet, mit Hinweis). Unter *Admin → Externe Modelle & Kosten*
+  steht der Anbieter (Foundry, Anthropic) bei jedem Modell als Marke.
 - **Dateien ansehen statt nur herunterladen**: Erzeugte Dateien und Anhänge öffnen sich in einem eigenen Betrachter im
   Panel – Bilder, PDFs (seitenweise, als Bild gerendert), Texte, Ton, Video sowie **Word- und Excel-Dateien** (Absätze
   und Tabellen als lesbarer Ausschnitt, ohne Makros und ohne Formeln). Das funktioniert im Browser und in den mobilen
@@ -233,6 +245,16 @@
   als zu lang ab, liest LLMitMir die echte Grenze aus der Fehlermeldung (vLLM, SGLang, OpenAI), merkt sie sich 30 Tage
   (auch unter einem Admin-Wert), kürzt und fragt bis zu dreimal je Lauf neu (`ctxlimit.py`). Nennt der Server keine Zahl,
   kürzt LLMitMir bei jedem Versuch stärker.
+- **Abgelehnte Parameter je Modell**: Lehnt ein Modell einen Parameter ab (etwa `temperature` bei GPT-Modellen mit
+  Denkphase, HTTP 400 „Unsupported value“), liest LLMitMir aus der Fehlermeldung, welcher gemeint ist, fragt sofort ohne
+  ihn noch einmal und lässt ihn für dieses Modell 30 Tage weg (`params.py`; `max_tokens` zieht zu
+  `max_completion_tokens` um). Nachrichten, Werkzeuge und Modell fasst LLMitMir dabei nie an. Kommt eine Ablehnung
+  mitten im Stream statt als HTTP-Status, endet der Lauf gleich, statt minutenlang neu zu versuchen.
+- **Fehler enden sauber**: Scheitert eine Anfrage endgültig, steht die Meldung sofort im Chat („Das hat nicht
+  geklappt.“), der Lauf ist beendet und die nächste Nachricht wird ganz normal beantwortet. Das gilt auch, wenn ein
+  Modell nur nachdenkt und keine Antwort schreibt (eigene Meldung, wenn sein Token-Limit dabei voll war), wenn es nach
+  den ersten Tokens 5 Minuten nichts mehr sendet (`STALL_AFTER`) und wenn die Verbindung mitten in der Antwort abreißt
+  (kein stiller Neuversuch, der alles doppelt zeigen würde).
 - **Dashboards**: farbige Übersichten aus Kacheln auf einem Raster wie ein Handy-Startbildschirm (12 Spalten, auf dem
   Tablet 6, auf dem Handy 4 – das rechnet die Oberfläche selbst um). Kacheltypen: Kennzahl mit Verlauf, Diagramm (Linie,
   Fläche, Balken, Donut), Warnungen, Tabelle, Liste mit Status, Fortschritt, 5×5-Risikomatrix, Messuhr, 3D-Szene aus
@@ -464,6 +486,9 @@
   Werkzeug scheitert, weil der Token abgelaufen ist. Ohne Ablaufdatum ändert sich nichts.
 - **Freigaben ohne Warten**: Bleibt eine Freigabe unbeantwortet, lässt sich einstellen, dass LLMitMir nach 5, 15 oder 60
   Minuten *ohne diese Aktion weitermacht* – sie auslässt, den Rest erledigt und im Ergebnis nennt, was fehlt.
+- **Weiterschreiben statt antworten**: Schreibt die Person eine neue Nachricht, während Freigaben oder Rückfragen offen
+  sind, gelten diese als *Ohne sie weitermachen*. Das gilt für alle offenen Karten dieses Chats (im Hauptchat auch für
+  die seiner Teilaufgaben), in beiden Ansichten und in jedem offenen Tab. Die neue Nachricht kommt danach wie gewohnt dran.
 - **Freigaben aufs Handy**: Wartet eine Freigabe, kommt eine Push-Nachricht mit Chat, Werkzeug und – bei einem Befehl –
   dessen ersten Zeilen. Sie kommt auch dann, wenn das Panel gerade offen ist: Ein offenes Panel heißt nicht, dass die
   Person hinsieht (Tablet zu Hause, Handy unterwegs), und eine veraltete Verbindung darf die Meldung nicht dauerhaft

@@ -3,6 +3,7 @@ import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, fmtTime, safeElement } from "./ui";
 import { store, navigate } from "./api";
+import { switchCss, switchEl } from "./switch";
 import { t, tb } from "./i18n";
 import { AGENT_KINDS, MODEL_CLASSES, RANGES, agentLabel, credsText, outcomeText, shortId, targetText, toCsv } from "./auditview";
 
@@ -42,7 +43,7 @@ export class MonitoringPage extends StoreElement {
   @state() private busy = false;
   @state() private retention = 180;
   @state() private retDirty = false;
-  static styles = [base, styles];
+  static styles = [base, styles, switchCss];
   connectedCallback() { super.connectedCallback(); this.load(); }
 
   private async load() {
@@ -100,8 +101,8 @@ export class MonitoringPage extends StoreElement {
         ${sel("agent_kind", Object.entries(AGENT_KINDS).map(([k, v]) => [k, t(v.label)] as [string, string]), t("jede Agenten-Art"))}
         <input type="text" placeholder=${t("Zugang")} .value=${f.cred || ""} @change=${(e: any) => this.setF("cred", e.target.value.trim())}>
         <input type="text" placeholder=${t("Server")} .value=${f.host || ""} @change=${(e: any) => this.setF("host", e.target.value.trim())}>
-        <label class="cb"><input type="checkbox" .checked=${!!f.only_creds} @change=${(e: any) => this.setF("only_creds", e.target.checked)}> ${t("nur mit Zugang")}</label>
-        <label class="cb"><input type="checkbox" .checked=${!!f.write} @change=${(e: any) => this.setF("write", e.target.checked)}> ${t("nur schreibend")}</label>
+        <label class="cb">${switchEl(!!f.only_creds, (on) => this.setF("only_creds", on))} ${t("nur mit Zugang")}</label>
+        <label class="cb">${switchEl(!!f.write, (on) => this.setF("write", on))} ${t("nur schreibend")}</label>
         ${f.agent_tree ? html`<span class="chip">${icon("robot", 13)} ${agentLabel(f.agent_tree, r?.agents?.[f.agent_tree])} (${t("mit Teilaufgaben")})
           <button class="iconbtn" title=${t("Filter entfernen")} @click=${() => this.setF("agent_tree", "")}>${icon("close", 13)}</button></span>` : nothing}
         <span class="grow"></span>
@@ -197,18 +198,18 @@ export class MonitoringPage extends StoreElement {
           <select @change=${async (e: any) => { this.rv = { ...this.rv, user: e.target.value, cred: "" }; }}>
             <option value="">${t("Person wählen")}</option>${c.users.map((u: any) => html`<option value=${u.id} ?selected=${this.rv.user === u.id}>${u.name}</option>`)}</select>
           <input type="text" placeholder=${t("Zugangs-ID (leer = alle Zugänge)")} .value=${this.rv.cred} @input=${(e: any) => (this.rv = { ...this.rv, cred: e.target.value.trim() })}>
-          <label class="cb"><input type="checkbox" .checked=${this.rv.projects} @change=${(e: any) => (this.rv = { ...this.rv, projects: e.target.checked })}> ${t("auch Vorab-Freigaben in Projekten")}</label>
+          <label class="cb">${switchEl(!!this.rv.projects, (on) => { this.rv = { ...this.rv, projects: on }; })} ${t("auch Vorab-Freigaben in Projekten")}</label>
           <button class="btn danger" ?disabled=${!this.rv.user} @click=${() => this.revoke()}>${t("Entziehen")}</button></div>
         <div class="hint">${t("Die Zugangs-ID steht im Reiter „Agenten“ und in den Zugriffen (Filter „Zugang“ nimmt auch den Namen).")}</div></section>
       <section><h2>${icon("upload", 18)} ${t("Export in Drittsysteme")}</h2>
         <div class="hint" style="margin-bottom:8px">${t("Jedes Ereignis geht zusätzlich an die gewählten Ziele – dieselben Metadaten wie hier, nie Inhalte.")}</div>
         <div class="card" style="display:grid;gap:8px">
-          <label class="cb"><input type="checkbox" .checked=${!!wh.enabled} @change=${(e: any) => this.setExp("webhook.enabled", e.target.checked)}> <b>${t("Webhook (JSON per POST)")}</b></label>
+          <label class="cb">${switchEl(!!wh.enabled, (on) => this.setExp("webhook.enabled", on))} <b>${t("Webhook (JSON per POST)")}</b></label>
           <div class="filters"><input type="text" style="min-width:260px" placeholder="https://siem.example.org/llmitmir" .value=${wh.url || ""} @input=${(e: any) => this.setExp("webhook.url", e.target.value)}>
             <input type="text" placeholder=${t("Header (Authorization)")} .value=${wh.header || ""} @input=${(e: any) => this.setExp("webhook.header", e.target.value)}>
             <input type="password" autocomplete="off" placeholder=${t("Token (optional)")} .value=${wh.token || ""} @focus=${(e: any) => { if (e.target.value === "•••") e.target.value = ""; }}
               @input=${(e: any) => this.setExp("webhook.token", e.target.value)}></div>${st("webhook")}
-          <label class="cb"><input type="checkbox" .checked=${!!sl.enabled} @change=${(e: any) => this.setExp("syslog.enabled", e.target.checked)}> <b>${t("Syslog (RFC 5424)")}</b></label>
+          <label class="cb">${switchEl(!!sl.enabled, (on) => this.setExp("syslog.enabled", on))} <b>${t("Syslog (RFC 5424)")}</b></label>
           <div class="filters"><input type="text" placeholder=${t("Server")} .value=${sl.host || ""} @input=${(e: any) => this.setExp("syslog.host", e.target.value)}>
             <input type="text" style="width:90px" placeholder=${t("Port")} .value=${String(sl.port || "")} @input=${(e: any) => this.setExp("syslog.port", e.target.value)}>
             <select @change=${(e: any) => this.setExp("syslog.protocol", e.target.value)}>${["udp", "tcp", "tls"].map(p => html`<option value=${p} ?selected=${(sl.protocol || "udp") === p}>${p.toUpperCase()}</option>`)}</select></div>${st("syslog")}

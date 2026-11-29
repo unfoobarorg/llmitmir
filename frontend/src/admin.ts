@@ -301,6 +301,9 @@ export class AdminPage extends StoreElement {
     const enabled = new Set(a.models.enabled || []);
     const defs = a.models.defaults || {};
     const live: Record<string, any> = Object.fromEntries((a.models_live || []).map((m: any) => [m.id, m]));
+    // Herkunft: Diese Liste kommt vom Hauptanbieter (Admin → Anbieter & Schlüssel); externe Modelle leitet er weiter.
+    const mainName = a.provider?.name || t("Hauptanbieter");
+    const origin = (m: any) => html`<span class="chip" title=${a.provider?.base_url || ""}>${mainName}</span>${m.external ? html`<div class="hint">${t("leitet an einen kommerziellen Anbieter weiter")}</div>` : nothing}`;
     const roles: [string, string, string][] = [["chat", t("Chats"), t("Normale Unterhaltungen.")], ["agent", t("Coworks und Aufgaben"), t("Längere Arbeit mit Werkzeugen.")],
       ["vision", t("Bilder und Scans lesen"), t("Wenn ein Bild, ein Scan oder ein PDF gelesen werden muss.")], ["sub", t("Teilaufgaben"), t("Sparsames Modell für abgezweigte Teilarbeit.")]];
     return html`
@@ -312,11 +315,12 @@ export class AdminPage extends StoreElement {
           a.models.auto_enable_new !== false, (on) => this.set("models", { ...a.models, auto_enable_new: on }))}
         ${pad(more(t("„Automatisch“ nimmt das am besten geeignete freigegebene Modell, das gerade nicht überlastet ist: Die Liste samt Auslastung wird alle drei Minuten neu geladen (zählt bei SAIA nicht zum Limit), neu erschienene Modelle werden anhand ihrer Vorgänger eingeschätzt. Hängt ein Modell im Chat, empfiehlt LLMitMir einen Wechsel; geplante Aufgaben mit automatischem Modell wechseln selbst.")))}`,
         { desc: t("Vorgaben für alle Personen; sie können in ihren Einstellungen eigene wählen.") })}
-      ${group(t("Verfügbare Modelle"), html`<div class="tw"><table><tr><th>${t("Frei")}</th><th>${t("Modell")}</th><th>${t("Auslastung")}</th>
+      ${group(t("Verfügbare Modelle"), html`<div class="tw"><table><tr><th>${t("Frei")}</th><th>${t("Modell")}</th><th>${t("Herkunft")}</th><th>${t("Auslastung")}</th>
           <th title=${t("Eignung 0–100 für Chat / Cowork & Aufgaben / Bilder / Teilaufgaben")}>${t("Eignung")}</th><th>${t("Fähigkeiten")}</th><th>${t("Kontext")}</th></tr>
         ${known.map((m: any) => { const lv = live[m.id] || m; const l = load(lv); const q = lv.quality || {};
           return html`<tr><td>${toggle(enabled.has(m.id), (on) => { const s = new Set(enabled); on ? s.add(m.id) : s.delete(m.id); this.set("models", { ...a.models, enabled: [...s] }); }, { label: m.name })}</td>
             <td>${m.name}${lv.new ? html` <span class="chip accent">neu</span>` : nothing}${m.external ? html` <span class="chip warn" title=${t("Der Anbieter leitet dieses Modell an einen kommerziellen Anbieter weiter")}>${icon("external", 12)} extern</span>` : nothing}<div class="hint">${m.id}${m.gone ? t(" · nicht mehr angeboten") : m.status !== "ready" && m.status ? ` · ${m.status}` : ""}</div></td>
+            <td>${origin(m)}</td>
             <td class="hint"><span class="row" style="gap:6px;flex-wrap:nowrap">${loadDot(lv)}${l ? l.text : "–"}</span></td>
             <td class="hint" style="white-space:nowrap">${q.chat || "–"} / ${q.agent || "–"} / ${q.vision || "–"} / ${q.sub || "–"}</td>
             <td class="hint">${(m.input || []).join(", ")} → ${(m.output || []).join(", ")}</td>
@@ -339,7 +343,7 @@ export class AdminPage extends StoreElement {
     };
     return group(t("Externe Modelle des Hauptanbieters"), html`<div class="tw"><table class="matrix"><tr><th>${t("Modell")}</th>${users.map((u: any) => html`<th>${u.name}</th>`)}</tr>
         ${models.map((m: any) => html`<tr><td>${m.name}<div class="hint">${m.id}</div></td>
-          ${users.map((u: any) => html`<td><input type="checkbox" .checked=${(acc[m.id] || []).includes(u.id)} @change=${(e: any) => setAcc(m.id, u.id, e.target.checked)}></td>`)}</tr>`)}</table></div>
+          ${users.map((u: any) => html`<td>${toggle((acc[m.id] || []).includes(u.id), (on) => setAcc(m.id, u.id, on), { label: `${u.name}: ${m.name}` })}</td>`)}</tr>`)}</table></div>
       ${pad(more(t("LLMitMir behandelt sie wie die kostenpflichtigen externen Modelle: nie automatisch gewählt, nur für hier angehakte Personen, erst nach deren Zustimmung, Zugänge nur mit Freigabe für externe Modelle, Projekte lassen sich sperren. Kosten bucht LLMitMir für sie nicht – wie und zu welchem Preis der Anbieter sie einkauft, ist nicht bekannt; sie zählen zum normalen Kontingent.")))}`,
       { desc: t("Laufen nicht im Rechenzentrum des Anbieters, sondern werden an kommerzielle Anbieter weitergeleitet. Wer darf sie nutzen?") });
   }
@@ -369,10 +373,10 @@ export class AdminPage extends StoreElement {
     return group(t("Preise und Freigaben"), html`
       <div class="tw"><table class="matrix"><tr><th>${t("Modell")}</th><th class="num">${t("Lesen €/Mio.")}</th><th class="num">${t("Schreiben €/Mio.")}</th>${users.map((u: any) => html`<th>${u.name}</th>`)}</tr>
         ${sorted.map((m: any) => { const ov = (b.prices || {})[m.key] || {}; const p = m.price;
-          return html`<tr><td>${m.name}<div class="hint">${m.provider_name} · ${m.id}${p ? "" : html` · <span style="color:var(--lm-err)">${t("Preis fehlt")}</span>`}</div></td>
+          return html`<tr><td>${m.name}<div class="hint"><span class="chip">${m.provider_name}</span> ${m.id}${p ? "" : html` · <span style="color:var(--lm-err)">${t("Preis fehlt")}</span>`}</div></td>
             <td class="num"><input style="width:84px" inputmode="decimal" placeholder=${p ? decStr(p.in) : "?"} .value=${ov.in != null ? decStr(ov.in) : ""} @input=${(e: any) => setPrice(m.key, "in", e.target.value)}></td>
             <td class="num"><input style="width:84px" inputmode="decimal" placeholder=${p ? decStr(p.out) : "?"} .value=${ov.out != null ? decStr(ov.out) : ""} @input=${(e: any) => setPrice(m.key, "out", e.target.value)}></td>
-            ${users.map((u: any) => html`<td><input type="checkbox" .checked=${(acc[m.key] || []).includes(u.id)} @change=${(e: any) => setAcc(m.key, u.id, e.target.checked)}></td>`)}</tr>`; })}</table></div>
+            ${users.map((u: any) => html`<td>${toggle((acc[m.key] || []).includes(u.id), (on) => setAcc(m.key, u.id, on), { label: `${u.name}: ${m.name}` })}</td>`)}</tr>`; })}</table></div>
       ${row(t("Umrechnungskurs USD → EUR"), t("Für die Anthropic-Listenpreise."), html`<input class="short" inputmode="decimal" .value=${decStr(b.usd_eur ?? 0.86)}
           @input=${(e: any) => this.set("billing", { ...b, usd_eur: e.target.value.replace(",", ".") })}>`)}
       ${row(t("Ersatzmodell für Notfälle"), t("Für die einfache Ansicht und geplante Aufgaben."), html`<select @change=${(e: any) => this.set("billing", { ...b, fallback_model: e.target.value })}>
@@ -485,9 +489,8 @@ export class AdminPage extends StoreElement {
             @change=${(e: any) => this.setList("connectors", i, { hosts: e.target.value.split(/[\s,;]+/).map((h: string) => h.trim()).filter(Boolean) })}></label></div>
         ${x.type === "other" ? this.customFieldsEditor(x, i) : this.typeFieldsEditor(x, i, ty)}
         ${Object.keys(ty.services || {}).length ? html`<div class="f"><span class="hint">${t("Wofür der Konnektor gilt (ob lesen oder auch schreiben, wählt jede Person beim Verbinden)")}</span>
-          <div class="row" style="flex-wrap:wrap;gap:12px">${Object.entries(ty.services).map(([k, l]: any) => html`<label class="row hint" style="gap:6px">
-          <input type="checkbox" style="width:auto" .checked=${(x.services || ty.default_services || []).includes(k)}
-            @change=${(e: any) => { const cur = new Set<string>(x.services || ty.default_services || []); e.target.checked ? cur.add(k) : cur.delete(k); this.setList("connectors", i, { services: [...cur] }); }}> ${l}</label>`)}</div></div>` : nothing}
+          <div class="row" style="flex-wrap:wrap;gap:12px">${Object.entries(ty.services).map(([k, l]: any) => html`<label class="row hint" style="gap:8px">
+          ${toggle((x.services || ty.default_services || []).includes(k), (on) => { const cur = new Set<string>(x.services || ty.default_services || []); on ? cur.add(k) : cur.delete(k); this.setList("connectors", i, { services: [...cur] }); })} ${l}</label>`)}</div></div>` : nothing}
         <label class="f"><span>${icon("chat", 14)} ${t("Einrichtungsanleitung für den geführten Chat")} <span class="hint">(${t("empfohlen")})</span></span>
           <textarea rows="7" placeholder=${t("Schritt für Schritt, z. B.:\n1. In GitLab oben rechts auf dein Profilbild → Einstellungen → Access Tokens.\n2. Name „LLMitMir“, Ablaufdatum in einem Jahr, Rolle Reporter, Scope read_api.\n3. Token kopieren – er wird nur einmal angezeigt.\nFrag auch, für welches Projekt der Zugang gedacht ist, und schlag einen passenden Skill vor.")}
             .value=${x.setup || ""} @input=${(e: any) => this.setList("connectors", i, { setup: e.target.value })}></textarea>
@@ -547,8 +550,8 @@ export class AdminPage extends StoreElement {
         ${c.secret ? html`<span class="hint">${t("Trägt jede Person selbst ein")}</span>`
           : html`<input .value=${(x.fixed || {})[c.name] || ""} ?disabled=${!c.name} placeholder=${t("Fester Wert (leer = trägt die Person ein)")}
               @input=${(e: any) => this.setList("connectors", i, { fixed: { ...(x.fixed || {}), [c.name]: e.target.value } })}>`}
-        <div class="row" style="gap:8px"><label class="row hint" style="gap:6px"><input type="checkbox" style="width:auto" .checked=${!!c.secret}
-            @change=${(e: any) => upd(j, { secret: e.target.checked })}> ${icon("lock", 12)} ${t("geheim (Passwort, Token, Schlüssel)")}</label><span class="grow"></span>
+        <div class="row" style="gap:8px"><label class="row hint" style="gap:6px">${toggle(!!c.secret, (on) => upd(j, { secret: on }), { label: t("geheim (Passwort, Token, Schlüssel)") })}
+            ${icon("lock", 12)} ${t("geheim (Passwort, Token, Schlüssel)")}</label><span class="grow"></span>
           <button class="iconbtn" title=${t("Feld entfernen")} @click=${() => drop(j)}>${icon("trash", 16)}</button></div></div>`)}
         <button class="btn ghost" @click=${() => save([...cf, { name: "", label: "", secret: false }], { ...(x.fixed || {}) })}>${icon("plus", 16)} ${t("Feld hinzufügen")}</button></div>
       ${cf.some(c => c.name) ? nothing : html`<span class="hint" style="color:var(--lm-err)">${t("Lege mindestens ein Feld an – sonst hat die Person nichts einzutragen.")}</span>`}</div>`;
@@ -576,11 +579,10 @@ export class AdminPage extends StoreElement {
         <div class="row" style="flex-wrap:wrap;gap:6px"><input type="password" autocomplete="off" style="flex:1;min-width:160px" placeholder=${t("Dein Token nur für den Abruf (wird nicht gespeichert)")}
           .value=${this.mcpSecret[i] || ""} @input=${(e: any) => (this.mcpSecret = { ...this.mcpSecret, [i]: e.target.value })}>
           <button class="btn" ?disabled=${this.mcpBusy === i || !x.fixed?.url} @click=${fetchTools}>${icon("retry", 15)} ${t("Werkzeuge abrufen")}</button></div>
-        ${tools.length ? html`<div class="tw"><table><tr><th>frei</th><th>${t("Werkzeug")}</th><th>schreibt</th></tr>
-          ${tools.map((tl: any, j: number) => html`<tr><td><input type="checkbox" .checked=${tl.enabled !== false}
-              @change=${(e: any) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, enabled: e.target.checked } : u)))}></td>
+        ${tools.length ? html`<div class="tw"><table><tr><th>${t("Frei")}</th><th>${t("Werkzeug")}</th><th>${t("schreibt")}</th></tr>
+          ${tools.map((tl: any, j: number) => html`<tr><td>${toggle(tl.enabled !== false, (on) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, enabled: on } : u))), { label: `${tl.name}: ${t("Frei")}` })}</td>
             <td><b>${tl.name}</b><div class="hint">${tl.description}</div></td>
-            <td><input type="checkbox" .checked=${!!tl.write} @change=${(e: any) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, write: e.target.checked } : u)))}></td></tr>`)}</table></div>`
+            <td>${toggle(!!tl.write, (on) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, write: on } : u))), { label: `${tl.name}: ${t("schreibt")}` })}</td></tr>`)}</table></div>`
           : html`<div class="hint">${t("Noch keine Werkzeuge abgerufen.")}</div>`}</div>` : nothing}`;
   }
   /** Datenregeln eines Konnektors (datarules.py): Bereich, Anweisung in Worten, für welche Modelle. */

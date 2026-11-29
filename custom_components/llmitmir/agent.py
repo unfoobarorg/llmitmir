@@ -48,14 +48,14 @@ from . import voice as VO
 from .claude_client import ClaudeClient
 from .claude_client import available as claude_available
 from .const import (AUTO, DEFAULT_CONTEXT, EFFORT_AGENT, EFFORT_CHAT, EXT_MODELS_REFRESH, FALLBACK_AFTER, MODEL_POLL_SECONDS, NEW_MODEL_DAYS, SLOW_AFTER_INTERACTIVE, SLOW_AFTER_TASK, SLOW_AFTER_VOICE,
-                    SLOW_MEMORY, FAST_FIRST_TOKEN, KEY_PER_USER_ADMIN, KEY_PER_USER_OWN, KEY_SHARED, KIND_CHAT, KIND_COWORK,
+                    SLOW_MEMORY, STALL_AFTER, FAST_FIRST_TOKEN, KEY_PER_USER_ADMIN, KEY_PER_USER_OWN, KEY_SHARED, KIND_CHAT, KIND_COWORK,
                     KIND_TASK_RUN, KNOWN_CONTEXT, MAX_STEPS_CHAT, MAX_STEPS_CHAT_SIMPLE, MAX_STEPS_COWORK,
                     MAX_STEPS_TASK_HEAVY, MAX_STEPS_SUB, SUB_PARALLEL, SUB_PER_RUN, MAX_STEPS_TILE, MAX_STEPS_TILE_HEAVY,
                     ORIGIN_DASHBOARD,
                     MAX_STEPS_MORE, MAX_STEPS_MORE_LOTS, MORE_STEPS, STEPS_LEFT, PERM_ALLOW, PERM_ASK, PERM_DENY,
                     PRESETS, RETRY_INTERACTIVE_MAX_WAIT, RETRY_TASK_MAX_WAIT, TASK_KEY_SAME, TASK_USAGE_DAYS,
                     PROGRESS_NUDGE_STEPS, TOOL_RESULT_MAX_CHARS, WRAPUP_STEPS)
-from .provider import ModelSwitch, Provider, ProviderError, QuotaExhausted, StreamAccumulator, guard_stream
+from .provider import ModelSwitch, Provider, ProviderError, QuotaExhausted, StreamAccumulator, empty_answer, guard_stream
 from .storage import BillingStore, ConfigStore, EwsStore, UserStore, new_id, now
 from .tools import GROUPS, REGISTRY, Tool, as_text, finish_progress, load_all
 
@@ -667,6 +667,9 @@ class Manager:
         if self._provider is None or url != self._provider_url:
             self._provider = Provider(self.session, url)
             self._provider_url = url
+            # abgelehnte Parameter je Modell (params.py) überdauern Neustarts, wie die gelernte Kontextgrenze
+            self._provider.params_store = lambda: self.config.data.setdefault("models", {}).setdefault("params_unsupported", {})
+            self._provider.on_params_learned = self.config.async_save
         return self._provider
 
     @property
@@ -1160,6 +1163,9 @@ class Manager:
             raise ValueError("Chat nicht gefunden")
         if amend and voice:
             text = await self._amend(user, st, chat, text)
+        # Offene Freigaben und Rückfragen hat die Person übergangen: ohne sie weiter, statt bis zu einer Stunde zu
+        # warten. Die neue Nachricht kommt danach wie gewohnt dran (in allen Ansichten und offenen Tabs gleich).
+        self.skip_open_permissions(user.id, chat_id)
         msg = {"id": new_id("m"), "role": "user", "content": text, "created": now(), "attachments": attachments or []}
         if voice:
             msg["voice"] = True  # gesprochen statt getippt: die Antwort wird vorgelesen (voice.py)
@@ -1568,6 +1574,7 @@ class Manager:
                     last_emit, pend_c, pend_r = 0.0, "", ""
                     try:
                         async for chunk in guard_stream(stream, run.cancel, run.switch, on_slow=on_slow, on_first=on_first,
+                                                         stall_timeout=STALL_AFTER,
                                                          first_timeout=(SLOW_AFTER_VOICE if spoken else SLOW_AFTER_INTERACTIVE) if interactive else SLOW_AFTER_TASK):
                             c_d, r_d = acc.feed(chunk)
                             pend_c += c_d
@@ -1625,6 +1632,10 @@ class Manager:
                     if (acc.claude or {}).get("stop_reason") == "refusal" and not content:
                         amsg["content"] = content = I18N.t("_Das Modell hat diese Anfrage aus Sicherheitsgründen abgelehnt._", ctx.lang)
                 calls = [] if final else acc.calls()  # tool calls on the last step are ignored
+                if not content and not calls and not final and not run.cancel.is_set():
+                    # Nur Gedanken, keine Antwort (oder das Token-Limit war schon beim Nachdenken voll): Vorher endete
+                    # der Lauf still als „fertig“, im Chat stand nur „Gedanken“. Jetzt mit Meldung und „Erneut versuchen“.
+                    amsg["error"] = I18N.t(empty_answer(think, acc.finish_reason), ctx.lang)
                 if final:
                     wrapped = True
                     if wrap_note:
@@ -1677,34 +1688,46 @@ class Manager:
             if isinstance(e, (QuotaExhausted, ProviderError)):
                 self.emit_models()  # a blocked key may unlock emergency models
             if interactive and not PV.is_external(chat.get("model") or ""):
-                offer = self._offer(user.id, st, chat)
+                try:
+                    offer = self._offer(user.id, st, chat)
+                except Exception:  # noqa: BLE001 - nur ein Angebot; die Fehlermeldung muss trotzdem ankommen
+                    _LOGGER.debug("Run %s: Angebot externer Modelle nicht ermittelt", run.id, exc_info=True)
         except Exception as e:  # noqa: BLE001
             _LOGGER.exception("run failed")
             final_status, error = "error", f"{type(e).__name__}: {e}"
         finally:
-            if error:
-                chat["messages"].append({"id": new_id("m"), "role": "assistant", "created": now(), "content": "",
-                                         "error": error, **({"offer": offer} if offer else {})})
-            # drop a dangling empty streaming message
-            chat["messages"] = [m for m in chat["messages"] if not (m.get("streaming") and not m.get("content"))]
-            # Nachträge von Teilaufgaben, die während des Laufs kamen, gehören jetzt in den Verlauf
-            for pend in chat.pop("sub_results_pending", None) or []:
-                chat["messages"].append(pend)
-                self.emit(user.id, {"type": "message", "chat_id": chat["id"], "message": pend})
-            if chat.get("progress"):
-                # the run is over: nothing may keep spinning. Normally the list is closed (open steps count as done,
-                # failed ones stay failed); after a stop or an error the running step goes back to open.
-                chat["progress"] = (finish_progress(chat["progress"]) if final_status == "done" else
-                                    [dict(p, status="offen") if p.get("status") == "laeuft" else p for p in chat["progress"]])
-                self.emit(user.id, {"type": "progress", "chat_id": chat["id"], "items": chat["progress"]})
-            chat["status"] = final_status if final_status != "done" else "idle"
-            chat["last_run"] = {"status": final_status, "error": error, "finished": now(), "started": run.started,
-                                "steps": steps, "limit_hit": limit_hit}
-            await st.async_save_chat(chat)
-            await self._status(run, final_status, {"error": error} if error else {})
-            self.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
-            self.runs.pop(run.id, None)
-            self._runs_changed()
+            try:
+                if error:
+                    emsg = {"id": new_id("m"), "role": "assistant", "created": now(), "content": "",
+                            "error": error, **({"offer": offer} if offer else {})}
+                    chat["messages"].append(emsg)
+                    # Die offene Ansicht muss die Meldung sehen: Vorher kam nur „Lauf beendet“ an, die leere Antwort
+                    # verschwand, und der Chat sah aus, als nähme er keine Nachricht mehr an.
+                    self.emit(user.id, {"type": "message", "chat_id": chat["id"], "message": emsg})
+                # drop a dangling empty streaming message
+                chat["messages"] = [m for m in chat["messages"] if not (m.get("streaming") and not m.get("content"))]
+                # Nachträge von Teilaufgaben, die während des Laufs kamen, gehören jetzt in den Verlauf
+                for pend in chat.pop("sub_results_pending", None) or []:
+                    chat["messages"].append(pend)
+                    self.emit(user.id, {"type": "message", "chat_id": chat["id"], "message": pend})
+                if chat.get("progress"):
+                    # the run is over: nothing may keep spinning. Normally the list is closed (open steps count as done,
+                    # failed ones stay failed); after a stop or an error the running step goes back to open.
+                    chat["progress"] = (finish_progress(chat["progress"]) if final_status == "done" else
+                                        [dict(p, status="offen") if p.get("status") == "laeuft" else p for p in chat["progress"]])
+                    self.emit(user.id, {"type": "progress", "chat_id": chat["id"], "items": chat["progress"]})
+                chat["status"] = final_status if final_status != "done" else "idle"
+                chat["last_run"] = {"status": final_status, "error": error, "finished": now(), "started": run.started,
+                                    "steps": steps, "limit_hit": limit_hit}
+                await st.async_save_chat(chat)
+            except Exception:  # noqa: BLE001 - was immer hier scheitert: der Lauf muss trotzdem enden
+                _LOGGER.exception("Run %s: Abschluss nicht vollständig gespeichert", run.id)
+            finally:
+                # Lauf freigeben – sonst zeigt die Ansicht ihn weiter als laufend und die Eingabe bleibt besetzt
+                self.runs.pop(run.id, None)
+                self._runs_changed()
+                await self._status(run, final_status, {"error": error} if error else {})
+                self.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
             if is_sub:
                 try:
                     await self._sub_finished(user, st, chat, final_status, error, limit_hit or wrapped, limit_error, steps)
@@ -2157,6 +2180,17 @@ class Manager:
                 await self._sub_permission_done(run, main, sub)
             except Exception:  # noqa: BLE001 - nur Anzeige
                 _LOGGER.debug("Teilaufgabe: Status nach Freigabe nicht zurückgesetzt", exc_info=True)
+
+    def skip_open_permissions(self, user_id: str, chat_id: str) -> int:
+        """Alle offenen Freigaben dieses Chats (im Hauptchat auch die seiner Teilaufgaben) mit „Ohne sie weitermachen“
+        beantworten. Liefert, wie viele es waren."""
+        n = 0
+        for pid in SC.open_for_message(self.permissions, user_id, chat_id):
+            if self.answer_permission(user_id, pid, SC.NEW_MESSAGE_ANSWER):
+                n += 1
+        if n:
+            _LOGGER.info("Chat %s: neue Nachricht, %d offene Freigabe(n) ohne die Aktion weiter", chat_id, n)
+        return n
 
     def answer_permission(self, user_id: str, pid: str, decision: str) -> bool:
         item = self.permissions.get(pid)
