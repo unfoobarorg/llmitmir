@@ -36,6 +36,7 @@ const MAP: Record<string, string> = {
   calendarEdit: mdi.mdiCalendarEdit, calendarPlus: mdi.mdiCalendarPlus, contact: mdi.mdiAccountBoxOutline,
   up: mdi.mdiArrowUp, arrowDown: mdi.mdiArrowDown, euro: mdi.mdiCurrencyEur, shield: mdi.mdiShieldAlertOutline,
   share: mdi.mdiShareVariantOutline, plugins: mdi.mdiPuzzleOutline, dashboard: mdi.mdiViewDashboardOutline, voice: mdi.mdiAccountVoice, micOff: mdi.mdiMicrophoneOff, hangup: mdi.mdiPhoneHangup,
+  compose: mdi.mdiFileDocumentEditOutline,   // „Nachricht schreiben“ (message.ts), überall dasselbe Icon
 };
 
 export function mdiPath(name: string): string {

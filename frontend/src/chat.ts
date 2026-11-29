@@ -11,6 +11,8 @@ import type { SendDetail } from "./composer";
 import "./composer";
 import "./connectors";
 import { stepAsk, stepReached, stepBannerCss } from "./stepbanner";
+import { openMessage } from "./message";
+import { chatContext, mailContext } from "./messagelogic";
 
 /** Frage nach mehr Modellaufrufen (Werkzeug „more_steps“). */
 const isStepAsk = (p: any) => p.tool === "more_steps" || !!p.steps;
@@ -187,6 +189,7 @@ export class ChatView extends LitElement {
     .step + .step, .step + .detail, .detail + .step { border-top: 1px solid var(--lm-line); }
     .step:hover { background: var(--lm-hover); }
     .step .srow { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .step .srow .reply { width: 28px; height: 28px; margin: -4px -4px -4px 0; }
     .step .lbl { font-weight: 520; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .step .arg { color: var(--lm-muted); min-width: 0; }
     .step .via { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 8px; border-radius: 999px;
       background: var(--lm-accent-soft); color: var(--lm-accent); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -522,13 +525,16 @@ export class ChatView extends LitElement {
     // „Befehl ausführen“ allein sagt nichts: darunter die ersten Zeilen des Befehls (wie Claude Code es zeigt).
     const prev = !open && m.name === "shell" ? cmdPreview(a) : [];
     const st = m.status;
+    const reply = mailContext(m, this.chatId);   // gelesene Mail: direkt antworten (Popup „Nachricht schreiben“)
     return html`<div class="step" @click=${() => { const s = new Set(this.openSteps); open ? s.delete(m.id) : s.add(m.id); this.openSteps = s; }}>
         <div class="srow">${icon(m.icon || "tools", 18)}<span class="lbl">${tb(m.label) || m.name}</span>
         ${m.connector ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: m.connector })}>${icon("share", 12)} ${m.connector}</span>` : nothing}
         <span class="arg ellipsis">${argText ? `· ${String(argText).slice(0, 80)}` : ""}</span>
         <span class="st">${st === "running" ? html`<span class="spin"></span>` : st === "ok" ? html`<span class="ok">${icon("check", 16)}</span>`
           : st === "denied" ? html`<span class="den">${icon("lock", 16)}</span>` : html`<span class="err">${icon("alert", 16)}</span>`}
-          ${m.ms ? (m.ms > 1000 ? fmtSec(m.ms / 1000) : m.ms + " ms") : ""}${icon(open ? "down" : "right", 16)}</span></div>
+          ${m.ms ? (m.ms > 1000 ? fmtSec(m.ms / 1000) : m.ms + " ms") : ""}${icon(open ? "down" : "right", 16)}</span>
+        ${reply ? html`<button class="iconbtn reply" title=${t("Antworten")} aria-label=${t("Antworten")}
+          @click=${(e: Event) => { e.stopPropagation(); openMessage(reply); }}>${icon("compose", 16)}</button>` : nothing}</div>
         ${prev.length ? html`<div class="prev">${prev.map(l => html`<div>${l}</div>`)}</div>` : nothing}</div>
       ${m.change ? html`<div class="chgd">${changeView(m.change, st)}</div>` : nothing}
       ${open ? html`<div class="detail">${m.change ? nothing : html`<b>${t("Eingabe")}</b><pre>${JSON.stringify(m.args || {}, null, 2)}</pre>`}
@@ -567,6 +573,7 @@ export class ChatView extends LitElement {
           <button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Erneut versuchen")}</button></div>` : nothing}
         ${(m.content || m.error) && !streaming ? html`<div class="meta">
           ${m.content ? html`<button class="iconbtn" title=${t("Kopieren")} @click=${() => copyText(m.content)}>${icon("copy", 16)}</button>` : nothing}
+          ${m.content && chat.kind !== "task_run" ? html`<button class="iconbtn" title=${t("Nachricht schreiben")} @click=${() => openMessage(chatContext(chat, m.content))}>${icon("compose", 16)}</button>` : nothing}
           ${last && !run ? html`<button class="iconbtn" title=${t("Erneut versuchen")} @click=${() => this.retry()}>${icon("retry", 16)}</button>` : nothing}
           ${m.content && chat.kind !== "task_run" ? html`<button class="iconbtn" title=${t("Als Teilaufgabe weiterarbeiten")} @click=${() => this.branch(m)}>${icon("subtask", 16)}</button>` : nothing}
           <span>${(store.data?.models || []).find((x: any) => x.id === m.model)?.name || m.model || ""}${isExternal(m.model) ? ` · ${t("extern")}` : ""}${m.usage?.completion ? ` · ${fmtNum(m.usage.completion)} ${t("Tokens")}` : ""} · ${fmtTime(m.created)}</span></div>` : nothing}
