@@ -2805,5 +2805,7 @@
   "Zu viele Kopien dieses Zugangs": "Too many copies of this credential",
   "Für LLMitMir bitte einen **eigenen Zugang** verwenden, der im Zielsystem in deinem Nutzerkontext läuft (z. B. ein App-Passwort oder ein eigener Token mit minimalen Rechten). Nicht deine persönlichen Anmeldedaten und keine zentralen Systemzugänge – die nur im Notfall und nur, wenn der Admin es erlaubt.": "Please use a **separate credential** for LLMitMir that runs in your user context on the target system (e.g. an app password or a dedicated token with minimal rights). Not your personal sign-in data and no central system credentials – those only in an emergency and only if the admin allows it.",
   "zu klein für diesen Chat": "too small for this chat",
-  "Der bisherige Verlauf passt nicht ganz hinein – beim Wechsel schlägt LLMitMir passende Modelle vor oder fasst zusammen.": "The history so far does not fully fit – when you switch, LLMitMir suggests fitting models or summarizes."
+  "Der bisherige Verlauf passt nicht ganz hinein – beim Wechsel schlägt LLMitMir passende Modelle vor oder fasst zusammen.": "The history so far does not fully fit – when you switch, LLMitMir suggests fitting models or summarizes.",
+  "Vor einem Modellwechsel auf viele Tokens hinweisen": "Point out many tokens before switching models",
+  "Wechselst du mitten im Chat auf ein kostenloses Modell, sagt LLMitMir, wie viel Verlauf es mitliest. Bei kostenpflichtigen Modellen und wenn der Chat zu lang ist, fragt LLMitMir immer.": "If you switch to a free model in the middle of a chat, LLMitMir tells you how much history it reads. For paid models and when the chat is too long, LLMitMir always asks."
 }

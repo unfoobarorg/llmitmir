@@ -29,7 +29,11 @@ export async function confirmSwitch(chatId: string, modelId: string): Promise<{ 
   if (!r) return null;
   if (r.quiet) {
     if (store.data?.settings) store.data.settings.switch_quiet = true;
-    store.api.ws("settings/save", { settings: { switch_quiet: true } }).catch((e: any) => store.notify(String(e.message || e)));
+    // ohne „base“: keine Versionsprüfung; die neue Version übernehmen, damit die Einstellungsseite danach nicht
+    // „in einem anderen Fenster geändert“ meldet. Zurücksetzen: Einstellungen → Allgemein → Bedienung.
+    store.api.ws("settings/save", { settings: { switch_quiet: true } })
+      .then((x: any) => { if (store.data?.settings && x?.rev != null) store.data.settings.rev = x.rev; })
+      .catch((e: any) => store.notify(String(e.message || e)));
   }
   return { model: r.model, reminded: r.model === modelId && isExternal(modelId) };
 }
