@@ -57,7 +57,9 @@ def clean_tools(raw: Any) -> list[dict]:
         seen.add(name)
         out.append({"name": name, "description": str(t.get("description") or "")[:DESC_MAX],
                     "input_schema": _schema(t.get("input_schema") or t.get("inputSchema")),
-                    "write": bool(t.get("write")), "enabled": t.get("enabled", True) is not False})
+                    "write": bool(t.get("write")), "enabled": t.get("enabled", True) is not False,
+                    # für den Auto-Modus freigegeben (automode.py): ohne diesen Haken fragt ein Schreibwerkzeug immer
+                    "auto": bool(t.get("write")) and t.get("auto") is True})
     if len(out) > MAX_TOOLS:
         raise ValueError(f"Höchstens {MAX_TOOLS} Werkzeuge je MCP-Server.")
     return out

@@ -34,6 +34,7 @@ from . import notifydevices as ND
 from . import pricing as PR
 from . import retention as RT
 from . import subchats as SC
+from . import automode as AM
 from . import providers as PV
 from . import sharing as SH
 from . import taskedit as TE
@@ -204,6 +205,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "version": VERSION,
         "user": {"id": user.id, "name": user.name, "is_admin": user.is_admin},
         "view": m.view(user.id),
+        "automode_allowed": m.automode_allowed(user.id),  # Auto-Modus (automode.py), nur in der Expertenansicht
         "provider": {"name": (m.config.data.get("provider") or {}).get("name"), "preset": (m.config.data.get("provider") or {}).get("preset"),
                      "hint": m.preset().get("hint", "")},
         "key_mode": m.config.data.get("key_mode"),
@@ -441,6 +443,27 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
                 await st.async_save_chat(sub, keep_updated=True)
                 m.emit(user.id, {"type": "chat", "chat": st.chat_summary(sub)})
     return st.chat_summary(chat)
+
+
+@command(_t("chat/automode") | {vol.Required("chat_id"): str, vol.Required("on"): bool,
+                                 vol.Optional("confirmed", default=False): bool})
+async def ws_chat_automode(hass, conn, msg, m, user, st):
+    """Auto-Modus eines Chats ein- oder ausschalten (automode.py, ADR 0012). Einschalten ist heikel: nur mit
+    ``confirmed``. Teilaufgaben folgen ihrem Hauptchat, geplante Aufgaben kennen ihn nicht."""
+    chat = await st.async_get_chat(msg["chat_id"])
+    if not chat:
+        raise ValueError("Chat nicht gefunden")
+    if msg["on"]:
+        if not m.automode_allowed(user.id) or m.simple(user.id):
+            raise ValueError("Der Auto-Modus ist für dich nicht freigegeben.")
+        if chat.get("kind") not in (KIND_CHAT, KIND_COWORK) or SC.is_sub(chat):
+            raise ValueError("Den Auto-Modus gibt es nur in Chats und Coworks – Teilaufgaben folgen ihrem Hauptchat.")
+        if not msg["confirmed"]:
+            raise ValueError("Bitte bestätigen: Im Auto-Modus handelt LLMitMir ohne zu fragen.")
+    AM.set_mode(chat, msg["on"])
+    await st.async_save_chat(chat, keep_updated=True)
+    m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+    return AM.summary(chat)
 
 
 @command(_t("chat/seen") | {vol.Required("chat_id"): str})
@@ -1441,6 +1464,7 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "models": cfg.get("models"), "known_context": KNOWN_CONTEXT,
         "learned_context": CL.view((cfg.get("models") or {}).get("context_learned"), time.time()), "models_live": m.models_for_users(all_known=True),
         "auto_models": {r: MS.pick(m.live_models(), r) or "" for r in MS.ROLES},
+        "automode": AM.clean_cfg(cfg.get("automode")),
         "search": cfg.get("search"),
         "search_index": _search_index(m).stats(),
         "speech": {"enabled": SP.enabled(cfg), "installed": SP.available()},
@@ -1563,6 +1587,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
             cfg[k] = c[k]
     if "views" in c:
         cfg["views"] = V.clean(c["views"])
+    if "automode" in c:
+        cfg["automode"] = AM.clean_cfg(c["automode"])  # Auto-Modus je Person (automode.py, ADR 0012)
     if "speech" in c:
         cfg["speech"] = {"enabled": bool((c["speech"] or {}).get("enabled"))}
     if "notify_devices" in c:

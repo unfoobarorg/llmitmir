@@ -23,6 +23,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.util.file import write_utf8_file_atomic
 
+from . import automode as AM
 from . import datalock as DL
 from . import subchats as SC
 from . import policy as P
@@ -305,6 +306,7 @@ class UserStore:
                                         "updated", "pinned", "status", "usage", "tools", "last_seen", "voice",
                                         "no_thinking", "tile_id", "connector_setup", "task_setup", "color")} | SC.summary_fields(chat) | {
             "messages": len(chat.get("messages") or []), "queued": len(chat.get("queued") or []),
+            "automode": AM.summary(chat),  # Auto-Modus des Chats (automode.py)
             # interne Daten im Verlauf: externe Modelle gesperrt (datalock.py)
             DL.KEY: DL.summary(chat)}
 
