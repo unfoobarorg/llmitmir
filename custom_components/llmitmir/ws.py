@@ -249,7 +249,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "cred_policy": {"allow_central": M.allow_central(m), "scopes": P.SCOPE_LABELS, "tips": P.TYPE_TIPS,
                         "hint": P.GENERAL_HINT, "free_credentials": CN.free_allowed(m.config.data)},
         # Konnektoren (connectors.py): was der Admin vorbereitet hat – ohne die Anleitung für das Modell
-        "connectors": [CN.public_view(k) for k in CN.enabled(m.config.data)],
+        "connectors": [CN.public_view(k) for k in CN.enabled(m.config.data) if CN.allowed_for(k, user.id)],
     }
 
 
@@ -728,7 +728,15 @@ async def _check_one(m, st, user_id: str, cid: str) -> dict | None:
     c = st.meta["credentials"].get(cid)
     if not c:
         return None
-    res = await CK.check_credential(m.session, c)
+    if c.get("type") == "matrix":
+        # Matrix: Prüfung nur mit entsperrtem Tresor (whoami mit frischem Token); gesperrt ist kein Fehler
+        try:
+            r = await m.matrix.check(user_id, c, m.session, st.async_save_meta)
+        except (ValueError, PermissionError, aiohttp.ClientError, asyncio.TimeoutError) as e:
+            r = {"ok": False, "message": str(e)[:300] or type(e).__name__}
+        res = {**CK._result(r["ok"], r["message"]), **({"locked": True} if r.get("locked") else {})}
+    else:
+        res = await CK.check_credential(m.session, c)
     c = st.meta["credentials"].get(cid)  # waehrend der Pruefung geloescht oder ersetzt?
     if not c:
         return None
@@ -750,9 +758,9 @@ async def ws_cred_save(hass, conn, msg, m, user, st):
 
 
 # ---------------------------------------------------------------- Konnektoren (connectors.py)
-def _connector(m, cid: str) -> dict:
+def _connector(m, cid: str, user_id: str | None = None) -> dict:
     k = CN.by_id(m.config.data, cid)
-    if not k or not k.get("enabled", True):
+    if not k or not k.get("enabled", True) or (user_id is not None and not CN.allowed_for(k, user_id)):
         raise ValueError("Diesen Konnektor gibt es nicht (mehr).")
     return k
 
@@ -802,7 +810,9 @@ async def _connect(hass, m, user_id: str, st, k: dict, fields: dict, credential_
 async def ws_connector_connect(hass, conn, msg, m, user, st):
     """Konnektor mit den eigenen Anmeldedaten verbinden – neu (``credential_id`` leer, auch mehrfach) oder eine bestehende
     Verbindung erneuern. Feste Felder setzt der Konnektor. ``check`` wartet auf die Prüfung (Assistent)."""
-    k = _connector(m, msg["connector_id"])
+    k = _connector(m, msg["connector_id"], user.id)
+    if k["login"] == CN.LOGIN_MATRIX:
+        raise ValueError("Matrix verbindest du mit „Mit Matrix anmelden“ (Geräte-Anmeldung), nicht mit einem Formular.")
     form = _form(m, user.id, msg.get("permission_id"))
     cred = await _connect(hass, m, user.id, st, k, msg.get("fields") or {}, msg.get("credential_id"), msg.get("name"),
                           check=msg["check"])
@@ -821,7 +831,7 @@ async def ws_connector_options(hass, conn, msg, m, user, st):
     c = st.meta["credentials"].get(msg["credential_id"])
     if not c or not c.get("connector_id"):
         raise ValueError("Diese Verbindung gibt es nicht (mehr).")
-    k = _connector(m, c["connector_id"])
+    k = _connector(m, c["connector_id"], user.id)
     form = _form(m, user.id, msg.get("permission_id"))
     c.update(CN.clean_options(k, c, msg))
     if str(msg.get("name") or "").strip():
@@ -848,7 +858,7 @@ async def ws_connector_disconnect(hass, conn, msg, m, user, st):
 @command(_t("connector/setup_chat") | {vol.Required("connector_id"): str, vol.Optional("credential_id"): vol.Any(str, None)})
 async def ws_connector_setup_chat(hass, conn, msg, m, user, st):
     """Geführte Einrichtung: eigener Chat, in dem das Modell nach der Anleitung des Admins Schritt für Schritt hilft."""
-    k = _connector(m, msg["connector_id"])
+    k = _connector(m, msg["connector_id"], user.id)
     existing = _connection(st, k, msg.get("credential_id"))
     chat = await m.create_chat(user.id, KIND_CHAT, None, None, tools=["web"])
     chat["connector_setup"] = {"connector_id": k["id"], "credential_id": (existing or {}).get("id")}
@@ -866,7 +876,7 @@ async def ws_connector_setup_chat(hass, conn, msg, m, user, st):
                                        vol.Optional("permission_id"): vol.Any(str, None)})
 async def ws_connector_flow_start(hass, conn, msg, m, user, st):
     """Nextcloud Login Flow v2: Anmeldeseite öffnen lassen, im Hintergrund auf das App-Passwort warten."""
-    k = _connector(m, msg["connector_id"])
+    k = _connector(m, msg["connector_id"], user.id)
     if k["login"] != CN.LOGIN_NEXTCLOUD:
         raise ValueError("Dieser Konnektor wird mit einem Formular verbunden.")
     _connection(st, k, msg.get("credential_id"))
@@ -919,6 +929,190 @@ async def ws_connector_flow_status(hass, conn, msg, m, user, st):
     if c:
         out["credential"] = mask_credential(c, C.secret_fields(c))
     return out
+
+
+# ---------------------------------------------------------------- Matrix (matrix_auth.py, matrix_client.py)
+MATRIX_FLOW_MAX = 30 * 60  # so lange wartet LLMitMir auf die Bestätigung im Browser und die Einrichtung
+
+
+def _matrix_cred(st, cid: str) -> dict:
+    c = st.meta["credentials"].get(cid)
+    if not c or c.get("type") != "matrix":
+        raise ValueError("Matrix-Zugang nicht gefunden.")
+    return c
+
+
+def _matrix_flow(m, user_id: str, fid: str) -> dict:
+    flow = m.matrix.flows.get(fid)
+    if not flow or flow["user"] != user_id:
+        raise ValueError("Unbekannte Matrix-Anmeldung.")
+    return flow
+
+
+@command(_t("matrix/login_start") | {vol.Required("connector_id"): str, vol.Optional("credential_id"): vol.Any(str, None),
+                                     vol.Optional("name"): vol.Any(str, None)})
+async def ws_matrix_login_start(hass, conn, msg, m, user, st):
+    """Geräte-Anmeldung beginnen: Code und Link für den Browser, im Hintergrund auf die Bestätigung warten."""
+    from . import matrix_auth as MA
+
+    k = _connector(m, msg["connector_id"], user.id)
+    if k["login"] != CN.LOGIN_MATRIX:
+        raise ValueError("Dieser Konnektor ist kein Matrix-Konnektor.")
+    existing = _connection(st, k, msg.get("credential_id"))
+    if existing is None and len(CN.connections_of(st.meta["credentials"], k["id"])) >= CN.MAX_CONNECTIONS:
+        raise ValueError(f"Höchstens {CN.MAX_CONNECTIONS} Verbindungen je Konnektor.")
+    for fid in [f for f, x in m.matrix.flows.items() if now() - x["started"] > MATRIX_FLOW_MAX]:
+        m.matrix.flows.pop(fid, None)
+    base = MA.homeserver_base(k["fixed"]["url"])
+    try:
+        meta = await m.matrix.auth_meta(m.session, base)
+        client_id = await MA.register(m.session, meta, MA.CLIENT_URI)
+        device_id = MA.new_device_id()
+        info = await MA.device_start(m.session, meta, client_id, device_id)
+    except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+        raise ValueError(f"Der Matrix-Server ist nicht erreichbar ({type(e).__name__}).") from e
+    fid = new_id("mx")
+    m.matrix.flows[fid] = {"user": user.id, "connector_id": k["id"], "credential_id": (existing or {}).get("id"),
+                           "name": msg.get("name"), "status": "waiting", "started": now(), "base": base, "meta": meta,
+                           "client_id": client_id, "device_id": device_id, "info": info}
+    hass.async_create_background_task(_matrix_flow_run(m, user.id, fid), f"llmitmir matrix login {fid}")
+    return {"flow_id": fid, "user_code": info["user_code"], "verification_uri": info["verification_uri"],
+            "verification_uri_complete": info["verification_uri_complete"], "expires_at": info["expires_at"]}
+
+
+async def _matrix_flow_run(m, user_id: str, fid: str) -> None:
+    from . import matrix_auth as MA
+    from . import matrix_client as MX
+
+    flow = m.matrix.flows[fid]
+    info = flow["info"]
+    interval = info["interval"]
+    try:
+        while time.time() < info["expires_at"]:
+            await asyncio.sleep(interval)
+            if flow.get("status") != "waiting":
+                return  # abgebrochen
+            try:
+                tokens = await MA.device_poll(m.session, flow["meta"], flow["client_id"], info["device_code"])
+            except MA.Pending as p:
+                interval += 5 if p.slow_down else 0
+                continue
+            except (aiohttp.ClientError, asyncio.TimeoutError):
+                continue  # kurz nicht erreichbar: weiter warten
+            who = await MX.Api(m.session, flow["base"], tokens["access_token"]).get("/_matrix/client/v3/account/whoami")
+            if who.get("device_id") not in (None, flow["device_id"]):
+                raise ValueError("Der Server hat ein anderes Gerät angemeldet als angefragt – abgebrochen.")
+            flow.update(status="confirmed", tokens=tokens, user_id=str(who.get("user_id") or ""))
+            break
+        else:
+            flow["status"] = "expired"
+    except Exception as e:  # noqa: BLE001 - die Person soll den Grund sehen
+        flow.update(status="error", error=f"{e}"[:300])
+    m.emit(user_id, {"type": "matrix_flow", "flow_id": fid, "status": flow["status"]})
+
+
+@command(_t("matrix/login_status") | {vol.Required("flow_id"): str, vol.Optional("cancel"): bool})
+async def ws_matrix_login_status(hass, conn, msg, m, user, st):
+    flow = _matrix_flow(m, user.id, msg["flow_id"])
+    if msg.get("cancel") and flow["status"] in ("waiting", "confirmed"):
+        flow.update(status="cancelled", tokens=None)
+    return {k: flow.get(k) for k in ("status", "error", "user_id", "credential_id")}
+
+
+@command(_t("matrix/setup") | {vol.Required("flow_id"): str, vol.Required("passphrase"): str,
+                               vol.Required("recovery_key"): str})
+async def ws_matrix_setup(hass, conn, msg, m, user, st):
+    """Nach der Bestätigung im Browser: Entsperr-Kennwort festlegen, Sicherheitsschlüssel einmal eingeben.
+
+    Legt den Zugang an (oder erneuert eine Verbindung), kreuzsigniert das LLMitMir-Gerät und liest die Schlüsselsicherung
+    ein. Der Sicherheitsschlüssel wird nicht gespeichert."""
+    from . import matrix_vault as MV
+
+    flow = _matrix_flow(m, user.id, msg["flow_id"])
+    if flow["status"] != "confirmed" or not flow.get("tokens"):
+        raise ValueError("Die Anmeldung ist noch nicht bestätigt (oder abgelaufen).")
+    MV.check_passphrase(msg["passphrase"])
+    k = _connector(m, flow["connector_id"], user.id)
+    creds = st.meta["credentials"]
+    existing = creds.get(flow.get("credential_id") or "")
+    if existing is not None:
+        await m.matrix.forget(user.id, existing, m.session, st.base)  # altes Gerät abmelden, alten Speicher löschen
+    name = CN.unique_name(creds, str(flow.get("name") or "").strip()[:80] or (existing or {}).get("name") or k["name"],
+                          (existing or {}).get("id"))
+    cred = dict(existing or {"id": new_id("k"), "created": now(), "notes": f"Verbunden über den Konnektor „{k['name']}“."},
+                name=name, type="matrix", connector_id=k["id"])
+    cred["fields"] = {"url": flow["base"], "auth_url": flow["meta"]["issuer"], "user_id": flow["user_id"],
+                      "device_id": flow["device_id"], "client_id": flow["client_id"]}
+    CN.enforce(cred, k)
+    cred.setdefault("rooms", [])
+    try:
+        res = await m.matrix.setup(user.id, cred, m.session, st.base, flow["tokens"], msg["passphrase"],
+                                   msg["recovery_key"])
+    except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+        raise ValueError(f"Der Matrix-Server ist nicht erreichbar ({type(e).__name__}).") from e
+    cred.pop("check", None)
+    cred["updated"] = now()
+    creds[cred["id"]] = cred
+    await st.async_save_meta()
+    flow.update(status="done", tokens=None, credential_id=cred["id"])
+    m.emit(user.id, {"type": "meta", "section": "credentials"})
+    return {"credential": mask_credential(cred, C.secret_fields(cred)), **res}
+
+
+@command(_t("matrix/unlock") | {vol.Required("credential_id"): str, vol.Required("passphrase"): str})
+async def ws_matrix_unlock(hass, conn, msg, m, user, st):
+    c = _matrix_cred(st, msg["credential_id"])
+    await m.matrix.unlock(user.id, c, msg["passphrase"])
+    m.emit(user.id, {"type": "matrix_lock", "id": c["id"], "unlocked": True})
+    hass.async_create_task(_check_one(m, st, user.id, c["id"]))
+    return {"unlocked": True}
+
+
+@command(_t("matrix/lock") | {vol.Required("credential_id"): str})
+async def ws_matrix_lock(hass, conn, msg, m, user, st):
+    c = _matrix_cred(st, msg["credential_id"])
+    await m.matrix.lock(user.id, c["id"])
+    m.emit(user.id, {"type": "matrix_lock", "id": c["id"], "unlocked": False})
+    return {"unlocked": False}
+
+
+@command(_t("matrix/status"))
+async def ws_matrix_status(hass, conn, msg, m, user, st):
+    return {cid: {"unlocked": m.matrix.unlocked(user.id, cid), "rooms": len(c.get("rooms") or [])}
+            for cid, c in st.meta["credentials"].items() if c.get("type") == "matrix"}
+
+
+@command(_t("matrix/rooms") | {vol.Required("credential_id"): str})
+async def ws_matrix_rooms(hass, conn, msg, m, user, st):
+    """Alle Räume des Kontos zur Auswahl (nur entsperrt): Name, verschlüsselt, Mitglieder, freigegeben ja/nein."""
+    c = _matrix_cred(st, msg["credential_id"])
+    try:
+        client = await m.matrix.client(user.id, c, m.session, st.base, st.async_save_meta)
+    except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+        raise ValueError(f"Der Matrix-Server ist nicht erreichbar ({type(e).__name__}).") from e
+    allowed = {r["id"] for r in c.get("rooms") or [] if isinstance(r, dict)}
+    rows = [{"id": rid, "name": r.display_name, "alias": r.canonical_alias or "", "encrypted": bool(r.encrypted),
+             "members": r.member_count, "allowed": rid in allowed} for rid, r in (client.rooms or {}).items()]
+    return {"rooms": sorted(rows, key=lambda r: (not r["allowed"], r["name"].casefold()))}
+
+
+@command(_t("matrix/rooms_save") | {vol.Required("credential_id"): str, vol.Required("rooms"): [str]})
+async def ws_matrix_rooms_save(hass, conn, msg, m, user, st):
+    """Freigegebene Räume speichern (opt-in). Namen kommen vom Server, solange entsperrt; sonst bleiben die alten."""
+    c = _matrix_cred(st, msg["credential_id"])
+    wanted = list(dict.fromkeys(str(r).strip() for r in msg["rooms"] if str(r).strip().startswith("!")))[:200]
+    old = {r["id"]: r for r in c.get("rooms") or [] if isinstance(r, dict)}
+    known = {}
+    if m.matrix.unlocked(user.id, c["id"]):
+        client = await m.matrix.client(user.id, c, m.session, st.base, st.async_save_meta)
+        known = {rid: {"id": rid, "name": r.display_name, "alias": r.canonical_alias or ""}
+                 for rid, r in (client.rooms or {}).items()}
+    c["rooms"] = [known.get(rid) or old.get(rid) or {"id": rid, "name": rid} for rid in wanted
+                  if rid in known or rid in old]
+    c["updated"] = now()
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "credentials"})
+    return {"rooms": c["rooms"]}
 
 
 @command(_t("credential/reveal") | {vol.Required("credential_id"): str})

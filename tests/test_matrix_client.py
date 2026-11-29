@@ -1,0 +1,302 @@
+"""Matrix (matrix_client.py, tools/matrix.py): Aufbereitung, Raumauswahl, Sperre, Einrichtung und Werkzeuge.
+
+Ohne Server und ohne echtes Konto: Die Einrichtung läuft mit echtem matrix-nio-Speicher (Olm-Konto, Raumschlüssel) in
+einem Testordner, die Antworten des Servers kommen aus Attrappen."""
+from __future__ import annotations
+
+import asyncio
+import os
+import pathlib
+
+import pytest
+from _lm import load, load_all_tools
+
+K = load("matrix_keys")
+V = load("matrix_vault")
+MX = load("matrix_client")
+load_all_tools()
+T = load("tools.matrix")
+
+USER = "@test:example.org"
+FAST = {"n": 2 ** 10, "r": 8, "p": 1}
+
+
+def _ev(body="hallo", **extra):
+    content = {"msgtype": "m.text", "body": body, **extra}
+    return {"type": "m.room.message", "event_id": "$e1", "sender": "@anna:example.org", "origin_server_ts": 1764400000000,
+            "content": content}
+
+
+# ------------------------------------------------------------------ Aufbereitung
+def test_format_event_variants():
+    out = MX.format_event(_ev(), "Anna")
+    assert out["text"] == "hallo" and out["von"] == "Anna (@anna:example.org)" and out["zeit"].startswith("2025-11-29")
+    reply = MX.format_event(_ev("> <@bob:example.org> alt\n> zweite\n\nneu",
+                                **{"m.relates_to": {"m.in_reply_to": {"event_id": "$alt"}}}))
+    assert reply["text"] == "neu" and reply["antwort_auf"] == "$alt"
+    edit = MX.format_event(_ev("* neu", **{"m.new_content": {"msgtype": "m.text", "body": "neu"},
+                                           "m.relates_to": {"rel_type": "m.replace", "event_id": "$e0"}}))
+    assert edit == {**edit, "text": "neu", "bearbeitet": "$e0"}
+    f = MX.format_event({**_ev(), "content": {"msgtype": "m.file", "body": "plan.pdf", "info": {"size": 1234}}})
+    assert f["datei"] == {"name": "plan.pdf", "art": "file", "groesse": 1234} and f["text"] == ""
+    assert MX.format_event(_ev("winkt", msgtype="m.emote"))["text"] == "* winkt"
+    assert MX.format_event(_ev(**{"m.relates_to": {"rel_type": "m.thread", "event_id": "$root"}}))["thread"] == "$root"
+    assert MX.format_event({**_ev(), "content": {}})["text"] == "(gelöscht)"
+    assert MX.format_event({**_ev(), "type": "m.room.encrypted"})["text"] == MX.UNDECRYPTABLE
+    assert MX.format_event({**_ev(), "type": "m.room.member"}) is None
+
+
+def test_resolve_room_only_among_allowed():
+    cred = {"name": "Matrix", "rooms": [{"id": "!a:example.org", "name": "Team"}, {"id": "!b:example.org", "name": "Kaffee"},
+                                         {"id": "!c:example.org", "name": "team"}]}
+    assert MX.resolve_room("!b:example.org", cred)["name"] == "Kaffee"
+    assert MX.resolve_room("kaffee", cred)["id"] == "!b:example.org"
+    assert MX.resolve_room("Neuer Name", cred, {"!b:example.org": "Neuer Name"})["id"] == "!b:example.org"
+    with pytest.raises(MX.MatrixError, match="Mehrere"):
+        MX.resolve_room("Team", cred)
+    with pytest.raises(MX.MatrixError, match="nicht freigegeben"):
+        MX.resolve_room("!geheim:example.org", cred)
+    with pytest.raises(MX.MatrixError, match="noch kein Raum"):
+        MX.resolve_room("Team", {"name": "Matrix", "rooms": []})
+
+
+def test_helpers():
+    assert MX.clamp("7", 50, 500) == 7 and MX.clamp(None, 50, 500) == 50 and MX.clamp(9999, 50, 500) == 500
+    assert MX.search_words(" Plan  B ") == ["plan", "b"]
+    assert MX.match({"text": "Der Plan B steht", "von": "Anna"}, ["plan", "anna"])
+    assert MX.message_content("hi", "$x") == {"msgtype": "m.text", "body": "hi",
+                                               "m.relates_to": {"m.in_reply_to": {"event_id": "$x"}}}
+    with pytest.raises(MX.MatrixError):
+        MX.message_content("  ")
+
+
+# ------------------------------------------------------------------ Sperre und Einrichtung
+def _cred(**fields):
+    return {"id": "kmx", "name": "Matrix Arbeit", "type": "matrix", "rooms": [],
+            "fields": {"url": "https://matrix.example.org", "auth_url": "https://auth.example.org/", "user_id": USER,
+                       "device_id": "LLMITMIRAB", "client_id": "C1", **fields}}
+
+
+def test_unlock_and_lock(monkeypatch):
+    monkeypatch.setattr(V, "SCRYPT", FAST)
+    hub = MX.Hub()
+    salt, pk = V.new_secrets()
+    key = V.derive("richtig-und-lang", salt, FAST)
+    cred = _cred(vault=V.seal(key, salt, {"access_token": "a", "refresh_token": "r", "expires_at": 9e12,
+                                          "pickle_key": pk}, MX.bind("u1", "kmx"), FAST))
+    with pytest.raises(V.WrongPassphrase):
+        asyncio.run(hub.unlock("u1", cred, "falsch-und-lang"))
+    with pytest.raises(V.WrongPassphrase):  # anderer Person gehört der Tresor nicht
+        asyncio.run(hub.unlock("u2", cred, "richtig-und-lang"))
+    asyncio.run(hub.unlock("u1", cred, "richtig-und-lang"))
+    assert hub.unlocked("u1", "kmx") and not hub.unlocked("u2", "kmx")
+    asyncio.run(hub.lock("u1", "kmx"))
+    assert not hub.unlocked("u1", "kmx")
+
+    async def save():
+        pass
+
+    with pytest.raises(V.Locked, match="gesperrt"):
+        asyncio.run(hub.client("u1", cred, None, "/nirgends", save))
+
+
+class _FakeApi:
+    """Antworten des Homeservers für die Einrichtung (Account-Data, Geräte, Signaturen, Sicherung)."""
+
+    state: dict = {}
+
+    def __init__(self, session, base, token):
+        self.s = _FakeApi.state
+
+    async def account_data(self, user_id):
+        return self.s["account_data"]
+
+    async def keys_query(self, user_id):
+        dev = dict(self.s["device"])
+        if self.s.get("uploaded"):
+            sig = self.s["uploaded"][USER]["LLMITMIRAB"]["signatures"][USER]
+            dev["signatures"] = {USER: {**dev.get("signatures", {}).get(USER, {}), **sig}}
+        pub = K.ed25519_public(self.s["ssk"])
+        return {"device_keys": {USER: {"LLMITMIRAB": dev}},
+                "self_signing_keys": {USER: {"usage": ["self_signing"], "keys": {f"ed25519:{pub}": pub}}}}
+
+    async def upload_signatures(self, body):
+        self.s["uploaded"] = body
+
+    async def get(self, path, ok404=False):
+        if path.endswith("/room_keys/version"):
+            return {"algorithm": K.BACKUP_ALGORITHM, "version": "3", "auth_data": {"public_key": self.s["backup_pub"]}}
+        assert "version=3" in path
+        return self.s["backup_keys"]
+
+
+def test_setup_cross_signs_imports_backup_and_encrypts_store(monkeypatch, tmp_path: pathlib.Path):
+    import vodozemac
+
+    monkeypatch.setattr(V, "SCRYPT", FAST)
+    monkeypatch.setattr(MX, "Api", _FakeApi)
+
+    async def no_keys(client):
+        pass
+
+    monkeypatch.setattr(MX.Hub, "_keys", staticmethod(no_keys))
+    hub = MX.Hub()
+    cred = _cred()
+
+    # Testkonto: Schlüsselspeicher, Kreuzsignierung und Sicherung mit einem Raumschlüssel
+    ssss, ssk = os.urandom(32), K.b64encode(os.urandom(32))
+    backup = vodozemac.Curve25519SecretKey()
+    dec = vodozemac.PkDecryption.from_key(backup)
+    check = K.encrypt_secret(ssss, "", "\x00" * 32, os.urandom(16))
+    outbound = vodozemac.GroupSession()
+    exported = vodozemac.InboundGroupSession(outbound.session_key).export_at(0).to_base64()
+    payload = {"algorithm": K.MEGOLM_ALGORITHM, "sender_key": "SENDERCURVE", "session_key": exported,
+               "sender_claimed_keys": {"ed25519": "SENDERED"}, "forwarding_curve25519_key_chain": []}
+    m = vodozemac.PkEncryption.from_key(dec.public_key).encrypt(__import__("json").dumps(payload).encode())
+    _FakeApi.state = {
+        "ssk": ssk, "backup_pub": dec.public_key.to_base64(),
+        "account_data": {
+            "m.secret_storage.default_key": {"key": "k1"},
+            "m.secret_storage.key.k1": {"algorithm": K.SSSS_ALGORITHM, "iv": check["iv"], "mac": check["mac"]},
+            K.SECRET_SELF_SIGNING: {"encrypted": {"k1": K.encrypt_secret(ssss, K.SECRET_SELF_SIGNING, ssk, os.urandom(16))}},
+            K.SECRET_BACKUP: {"encrypted": {"k1": K.encrypt_secret(ssss, K.SECRET_BACKUP, K.b64encode(backup.to_bytes()),
+                                                                     os.urandom(16))}}},
+        "backup_keys": {"rooms": {"!raum:example.org": {"sessions": {outbound.session_id: {"session_data": {
+            "ephemeral": K.b64encode(m.ephemeral_key), "ciphertext": K.b64encode(m.ciphertext), "mac": K.b64encode(m.mac)}}}}}},
+    }
+
+    # Die Geräteschlüssel meldet der „Server“ so, wie nio sie erzeugt (erst nach dem Anlegen des Clients bekannt)
+    real_new = MX.Hub._new_client
+
+    def new_client(self, user_id, cred_, base, data):
+        client = real_new(self, user_id, cred_, base, data)
+        ik = client.olm.account.identity_keys
+        _FakeApi.state["device"] = {"user_id": USER, "device_id": "LLMITMIRAB", "algorithms": [K.MEGOLM_ALGORITHM],
+                                    "keys": {"ed25519:LLMITMIRAB": ik["ed25519"], "curve25519:LLMITMIRAB": ik["curve25519"]}}
+        return client
+
+    monkeypatch.setattr(MX.Hub, "_new_client", new_client)
+    tokens = {"access_token": "ACCESS-TEST-4711", "refresh_token": "REFRESH-TEST-4711", "expires_at": 9e12}
+    res = asyncio.run(hub.setup("u1", cred, None, str(tmp_path), tokens, "richtig-und-lang",
+                                K.encode_recovery_key(ssss)))
+    assert res == {"verified": True, "imported": 1, "failed": 0}
+    assert "ACCESS-TEST" not in cred["fields"]["vault"] and "REFRESH-TEST" not in cred["fields"]["vault"]
+
+    # Auf der Platte: kein Raumschlüssel und kein Token im Klartext
+    raw = b"".join(p.read_bytes() for p in tmp_path.rglob("*") if p.is_file())
+    assert b"REFRESH-TEST" not in raw and b"ACCESS-TEST" not in raw
+    assert exported.encode() not in raw and exported[:40].encode() not in raw
+
+    # Nach Sperren und Entsperren lädt nio den Speicher mit dem Schlüssel aus dem Tresor – der Raumschlüssel ist da
+    asyncio.run(hub.lock("u1", "kmx"))
+    asyncio.run(hub.unlock("u1", cred, "richtig-und-lang"))
+    client = real_new(hub, "u1", cred, str(tmp_path), hub.vaults.get("u1", "kmx")["data"])
+    assert client.olm.inbound_group_store.get("!raum:example.org", "SENDERCURVE", outbound.session_id) is not None
+    asyncio.run(client.close())
+
+    # Falscher Sicherheitsschlüssel: nichts bleibt zurück (kein Tresor offen, kein Speicher)
+    hub2, cred2 = MX.Hub(), dict(_cred(), id="kmy")
+    with pytest.raises(K.MatrixKeyError, match="passt nicht"):
+        asyncio.run(hub2.setup("u1", cred2, None, str(tmp_path), tokens, "richtig-und-lang",
+                               K.encode_recovery_key(os.urandom(32))))
+    assert not hub2.unlocked("u1", "kmy") and not (tmp_path / "matrix" / "kmy").exists()
+
+
+# ------------------------------------------------------------------ Werkzeuge
+class _Client:
+    def __init__(self, rooms, chunk=None):
+        self.rooms, self.chunk, self.sent = rooms, chunk or [], []
+
+    async def room_messages(self, room_id, start="", limit=10):
+        from nio import RoomMessagesResponse
+
+        return RoomMessagesResponse(room_id=room_id, chunk=self.chunk, start=start or "s0", end="")
+
+    async def room_send(self, room_id, typ, content, ignore_unverified_devices=False):
+        from nio import RoomSendResponse
+
+        self.sent.append((room_id, content, ignore_unverified_devices))
+        return RoomSendResponse("$neu", room_id)
+
+
+class _Ctx:
+    def __init__(self, cred, client):
+        self.creds, self.allowed_creds, self.user_id = {cred["id"]: cred}, None, "u1"
+        self.session = None
+        hub = type("H", (), {})()
+
+        async def get(user_id, cred_, session, base, save):
+            return client
+
+        hub.client = get
+        self.manager = type("M", (), {"matrix": hub})()
+        self.store = type("S", (), {"base": "/x", "async_save_meta": None})()
+
+
+def _rooms():
+    from nio.rooms import MatrixRoom
+
+    team = MatrixRoom("!a:example.org", USER, encrypted=True)
+    team.name = "Team"
+    other = MatrixRoom("!b:example.org", USER)
+    other.name = "Privat"
+    return {"!a:example.org": team, "!b:example.org": other}
+
+
+def test_tools_read_search_send():
+    from nio import Event
+
+    cred = {**_cred(), "rooms": [{"id": "!a:example.org", "name": "Team"}]}
+    chunk = [Event.parse_event({**_ev("Plan B steht"), "room_id": "!a:example.org"}),
+             Event.parse_event({**_ev("Mittag?"), "event_id": "$e2", "room_id": "!a:example.org"})]
+    client = _Client(_rooms(), chunk)
+    ctx = _Ctx(cred, client)
+    rooms = asyncio.run(T.matrix_rooms(ctx, {"zugang": "Matrix Arbeit"}))
+    assert [r["name"] for r in rooms["raeume"]] == ["Team"] and rooms["nicht_freigegeben"] == 1
+    assert rooms["raeume"][0]["verschluesselt"] is True
+    read = asyncio.run(T.matrix_read(ctx, {"zugang": "Matrix Arbeit", "raum": "Team", "anzahl": 5}))
+    assert [n["text"] for n in read["nachrichten"]] == ["Mittag?", "Plan B steht"]  # älteste zuerst
+    hits = asyncio.run(T.matrix_search(ctx, {"zugang": "Matrix Arbeit", "suche": "plan"}))
+    assert [h["text"] for h in hits["treffer"]] == ["Plan B steht"]
+    assert "nicht freigegeben" in asyncio.run(T._safe(T.matrix_read)(ctx, {"zugang": "Matrix Arbeit", "raum": "Privat"}))
+    sent = asyncio.run(T.matrix_send(ctx, {"zugang": "Matrix Arbeit", "raum": "!a:example.org", "text": "Danke!"}))
+    assert sent["event_id"] == "$neu" and client.sent[0][1]["body"] == "Danke!"
+    ro = _Ctx({**cred, "readonly": True}, client)
+    assert "nur lesen" in asyncio.run(T._safe(T.matrix_send)(ro, {"zugang": "Matrix Arbeit", "raum": "Team", "text": "x"}))
+    assert T.matrix_send.__name__ == "matrix_send"
+    tools = load("tools")
+    assert tools.REGISTRY["matrix_send"].write is True and not tools.REGISTRY["matrix_read"].write
+
+
+# ------------------------------------------------------------------ Konnektor, Zugangstyp, Formular
+def test_matrix_connector_and_credential_rules():
+    CN = load("connectors")
+    C = load("credentials")
+    M = load("manage")
+    k = CN.clean([{"name": "Matrix Arbeit", "type": "matrix", "fixed": {"url": "https://matrix.example.org/"},
+                   "login": "form", "users": ["u1", "u1", " "]}])[0]
+    assert k["login"] == CN.LOGIN_MATRIX and k["fixed"] == {"url": "https://matrix.example.org"} and k["users"] == ["u1"]
+    assert CN.user_fields(k) == []  # die Person trägt nichts ein – Anmeldung im Browser
+    assert CN.allowed_for(k, "u1") and not CN.allowed_for(k, "u2")
+    assert CN.allowed_for({**k, "users": []}, "u2")  # ohne Liste: alle
+    with pytest.raises(ValueError, match="https"):
+        CN.clean([{"name": "M", "type": "matrix", "fixed": {"url": "http://matrix.example.org"}}])
+    with pytest.raises(ValueError, match="nur beim Typ Matrix"):
+        CN.clean([{"name": "W", "type": "bearer", "fixed": {"url": "https://x.example"}, "login": CN.LOGIN_MATRIX}])
+    cred = {**_cred(vault="GEHEIMTEXT"), "connector_id": k["id"]}
+    CN.enforce(cred, k)
+    assert cred["scope"] == "personal" and cred["fields"]["user_id"] == USER
+    assert set(C.auto_hosts(cred)) == {"matrix.example.org", "auth.example.org"}
+    assert "vault" in C.secret_fields(cred) and "GEHEIMTEXT" in C.secret_values({"kmx": cred})
+    with pytest.raises(PermissionError, match="matrix_"):
+        C.resolve_placeholders("{{cred:Matrix Arbeit:vault}}", {"kmx": cred})
+    seen = C.describe_for_model({"kmx": {**cred, "rooms": [{"id": "!a:example.org", "name": "Team"}]}})[0]
+    assert seen["raeume"] == ["Team"] and set(seen["felder"]) <= {"url", "user_id"} and "matrix_send" in seen["nutzung"]
+    # Formular: kein neuer Matrix-Zugang, bestehender behält Konto, Gerät und Tresor
+    with pytest.raises(ValueError, match="Konnektor"):
+        M.matrix_guard(None, {"type": "matrix", "name": "x", "fields": {"url": "https://evil.example"}})
+    kept = M.matrix_guard(cred, {"id": "kmx", "type": "matrix", "name": "Neu", "fields": {"user_id": "@x:evil"}})
+    assert "fields" not in kept and kept["name"] == "Neu"
+    with pytest.raises(ValueError, match="anderen Typ"):
+        M.matrix_guard(cred, {"id": "kmx", "type": "bearer"})
+    assert M.matrix_guard(None, {"type": "bearer"}) == {"type": "bearer"}

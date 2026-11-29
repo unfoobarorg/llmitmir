@@ -27,6 +27,7 @@ from . import datalock as DL
 from . import mcp as MCP
 from . import auditexport as AX
 from . import maintenance as MT
+from . import matrix_client as MXC
 from . import claude_convert as CC
 from . import credcheck as CK
 from . import dashboards as DB
@@ -69,7 +70,8 @@ CHAT_GROUPS = {"web", "files", "skills", "ha"}
 # be answerable (also right after installation, with no settings touched). Writes still need approval.
 # "llmitmir" (self-knowledge, read-only) is not in GROUPS, so it never shows up as a choice in the UI.
 ALWAYS_GROUPS = {"ha", "llmitmir"}
-COWORK_GROUPS = {"web", "ha", "dav", "ews", "mail", "http", "files", "notify", "skills", "progress", "werkbank"}
+COWORK_GROUPS = {"web", "ha", "dav", "ews", "mail", "matrix", "http", "files", "notify", "skills", "progress",
+                 "werkbank"}
 
 
 class AccessDenied(Exception):
@@ -151,6 +153,8 @@ class Manager:
         self._titling: set[str] = set()  # Chats, deren Titel gerade geschrieben wird (_auto_title)
         # Nextcloud Login Flow (connectors.py): Flow-ID -> Zustand (wartet, verbunden, Fehler)
         self.flows: dict[str, dict] = {}
+        # Matrix (matrix_client.py): entsperrte Zugänge und ihre Verbindungen – nur im Arbeitsspeicher
+        self.matrix = MXC.Hub()
         # Zugriffsprotokoll (audit.py): welcher Agent mit welchem Zugang worauf – nur Metadaten, nur für Admins
         self.audit = AU.AuditService(hass, hass.config.path(".storage", AU.AUDIT_DIR), self.audit_retention)
         self.audit.exporter = self.export_events
@@ -2310,6 +2314,8 @@ class ToolContext:
             g -= {"dav"}
         if not any(C.access(c, "mail") for c in self.creds.values()):
             g.discard("mail")  # E-Mail nur mit einem Zugang, der ins Postfach darf
+        if not any(c.get("type") == "matrix" for c in self.creds.values()):
+            g.discard("matrix")  # Matrix nur mit einem Matrix-Zugang
         if self.manager.werkbank is None:
             g.discard("werkbank")
         if self.mcp_tools():

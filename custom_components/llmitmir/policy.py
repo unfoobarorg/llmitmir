@@ -46,6 +46,8 @@ TYPE_TIPS = {
     "telegram": "Einen eigenen Bot über @BotFather anlegen, der nur für LLMitMir da ist.",
     "imap": "Wenn möglich ein App-Passwort für LLMitMir statt des Postfach-Passworts verwenden.",
     "ews": "Wenn der Server es erlaubt, ein eigenes Konto oder App-Passwort für LLMitMir verwenden.",
+    "matrix": "Matrix läuft mit deinem eigenen Konto als eigenes Gerät „LLMitMir“ – nur über den Konnektor des Admins. "
+              "Das Gerät kannst du jederzeit in der Kontoverwaltung deines Matrix-Servers abmelden.",
     "gwdg": "Die GWDG kennt keine App-Passwörter für Exchange – hier geht es nur mit den persönlichen Zugangsdaten. "
             "Dann bitte „Meine persönlichen Zugangsdaten“ wählen.",
     "other": "Einen eigenen Zugang nur für LLMitMir anlegen, im Nutzerkontext und mit minimalen Rechten.",
@@ -168,6 +170,7 @@ TYPE_GROUPS: dict[str, frozenset[str]] = {
     "header": frozenset({"http"}),
     "telegram": frozenset({"http"}),
     "imap": frozenset({"mail"}),
+    "matrix": frozenset({"matrix"}),
 }
 
 

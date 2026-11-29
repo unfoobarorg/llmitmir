@@ -32,8 +32,9 @@ from typing import Any
 from . import credentials as C
 from . import datarules as DR
 
-LOGIN_FORM, LOGIN_NEXTCLOUD = "form", "nextcloud_flow"
-LOGINS = (LOGIN_FORM, LOGIN_NEXTCLOUD)
+LOGIN_FORM, LOGIN_NEXTCLOUD, LOGIN_MATRIX = "form", "nextcloud_flow", "matrix_device"
+LOGINS = (LOGIN_FORM, LOGIN_NEXTCLOUD, LOGIN_MATRIX)
+MAX_USERS = 200
 MAX_CONNECTORS = 30
 MAX_CONNECTIONS = 10          # Verbindungen je Person und Konnektor
 FLOW_TIMEOUT = 20 * 60        # so lange wartet LLMitMir auf die Anmeldung im Login Flow
@@ -183,6 +184,14 @@ def clean(raw: Any) -> list[dict]:
         login = k.get("login") if k.get("login") in LOGINS else LOGIN_FORM
         if login == LOGIN_NEXTCLOUD and (typ != "webdav" or not fixed.get("url")):
             raise ValueError(f"„{name}“: Der Nextcloud Login Flow braucht den Typ Nextcloud/WebDAV mit fester Adresse.")
+        if typ == "matrix":
+            # Matrix gibt es nur mit Geräte-Anmeldung (kein Formular für Tokens) und fester https-Adresse des Servers
+            login = LOGIN_MATRIX
+            if not str(fixed.get("url") or "").startswith("https://"):
+                raise ValueError(f"„{name}“: Ein Matrix-Konnektor braucht die feste https-Adresse des Matrix-Servers.")
+            fixed = {"url": fixed["url"].rstrip("/")}
+        elif login == LOGIN_MATRIX:
+            raise ValueError(f"„{name}“: Die Matrix-Anmeldung gibt es nur beim Typ Matrix.")
         if login == LOGIN_NEXTCLOUD and {"username", "password"} & set(disabled):
             raise ValueError(f"„{name}“: Der Nextcloud Login Flow braucht die Felder Benutzername und Passwort.")
         mcp = None
@@ -206,10 +215,26 @@ def clean(raw: Any) -> list[dict]:
                     # Einrichtungsanleitung für den geführten Chat (nur das Modell im Einrichtungs-Chat sieht sie)
                     "setup": _clip(k.get("setup"), INSTRUCTIONS_MAX),
                     "rules": DR.clean_rules(k.get("rules"), name), "mcp": mcp,
+                    # wer den Konnektor verbinden darf (HA-Personen-IDs); leer = alle (Matrix: siehe allowed_for)
+                    "users": _users(k.get("users")),
                     "enabled": k.get("enabled", True) is not False})
     if len(out) > MAX_CONNECTORS:
         raise ValueError(f"Höchstens {MAX_CONNECTORS} Konnektoren.")
     return out
+
+
+def _users(raw: Any) -> list[str]:
+    items = raw if isinstance(raw, list) else []
+    out = [str(u).strip()[:64] for u in items if str(u or "").strip()]
+    if len(out) > MAX_USERS:
+        raise ValueError(f"Höchstens {MAX_USERS} Personen je Konnektor.")
+    return list(dict.fromkeys(out))
+
+
+def allowed_for(k: dict, user_id: str) -> bool:
+    """Darf diese Person den Konnektor verbinden? Ohne Personenliste: alle."""
+    users = k.get("users") or []
+    return not users or user_id in users
 
 
 def by_id(cfg: dict, cid: str | None) -> dict | None:
@@ -280,7 +305,8 @@ def enforce(cred: dict, k: dict) -> bool:
     else:
         cred.pop("unused_fields", None)
     cred["hosts"] = list(k.get("hosts") or [])
-    cred["scope"] = "dedicated"
+    # Matrix läuft über das persönliche Konto der Person (vom Admin mit dem Konnektor freigegeben), sonst eigener Zugang
+    cred["scope"] = "personal" if k["type"] == "matrix" else "dedicated"
     if k.get("services") is not None:
         cred["services"] = list(k["services"])
         cred["access"] = {s: (cred.get("access") or {}).get(s, "read") for s in k["services"]}
@@ -388,6 +414,11 @@ def setup_prompt(k: dict, cred: dict | None, skill: dict | None, person: str) ->
         + (f" Nicht verwendet (nicht danach fragen): {', '.join(labels.get(f, f) for f in k['disabled'])}."
            if k.get("disabled") else ""),
     ]
+    if k.get("login") == LOGIN_MATRIX:
+        lines.append("Anmeldung mit dem Matrix-Konto: Im Formular klickt die Person auf „Mit Matrix anmelden“, öffnet den "
+                     "Link und bestätigt den Code mit ihrem Konto. Danach gibt sie einmal den Sicherheitsschlüssel aus "
+                     "Element ein (Element: Einstellungen → Sicherheit → Sicherung) und legt ein Entsperr-Kennwort fest. "
+                     "Beides nie in den Chat. Danach wählt sie die Räume, die LLMitMir sehen darf.")
     if k.get("login") == LOGIN_NEXTCLOUD:
         lines.append("Anmeldung über den Nextcloud Login Flow: Im Formular klickt die Person auf „Mit Nextcloud anmelden“, "
                      "meldet sich im neuen Fenster an und erlaubt den Zugriff; LLMitMir bekommt ein eigenes App-Passwort.")

@@ -1,0 +1,400 @@
+"""Matrix: Verbindung je Zugang (matrix-nio), Einrichtung, Sperre und Aufbereitung der Nachrichten.
+
+``Hub`` hält pro Person und Zugang höchstens einen nio-Client – und nur, solange der Zugang entsperrt ist. Gesperrt heißt:
+kein Token, kein ``pickle_key`` im Arbeitsspeicher, kein Lesen, kein Senden. matrix-nio wird erst beim ersten Gebrauch
+geladen, damit Home Assistant auch ohne das Paket startet.
+
+Lesen verändert nichts beim Server: keine Lesebestätigung, kein „schreibt gerade“, Anwesenheit „offline“.
+Die Aufbereitung der Ereignisse (``format_event``, ``resolve_room``, ``match``) arbeitet auf einfachen Daten und ist
+ohne Netz testbar.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import shutil
+import urllib.parse
+from datetime import datetime
+from typing import Any, Awaitable, Callable
+
+from . import matrix_auth as MA
+from . import matrix_keys as MK
+from . import matrix_vault as MV
+
+TIMEOUT = 30
+READ_DEFAULT, READ_MAX = 50, 500
+SEARCH_DEFAULT, SEARCH_HITS = 200, 50
+# Erster Abgleich: je Raum nur das Neueste, Mitglieder erst bei Bedarf, keine Anwesenheit
+SYNC_FILTER = {"room": {"timeline": {"limit": 1}, "state": {"lazy_load_members": True}},
+               "presence": {"not_types": ["*"]}, "account_data": {"not_types": ["*"]}}
+UNDECRYPTABLE = "🔒 nicht entschlüsselbar (Schlüssel fehlt – kam die Nachricht vor der Einrichtung, ohne Sicherung?)"
+
+
+class MatrixError(ValueError):
+    """Fehler, der so wie er ist an das Modell bzw. die Person geht."""
+
+
+def bind(user_id: str, cred_id: str) -> str:
+    return f"{user_id}/{cred_id}"
+
+
+def store_dir(base: str, cred_id: str) -> str:
+    return os.path.join(base, "matrix", cred_id)
+
+
+# ------------------------------------------------------------------ Aufbereitung (ohne Netz testbar)
+def allowed_rooms(cred: dict) -> list[dict]:
+    """Die freigegebenen Räume des Zugangs ([{id, name}]). Leer = nichts freigegeben (opt-in)."""
+    return [r for r in cred.get("rooms") or [] if isinstance(r, dict) and r.get("id")]
+
+
+def resolve_room(wanted: str, cred: dict, names: dict[str, str] | None = None) -> dict:
+    """Raum aus der Angabe des Modells: Raum-ID, Adresse (#…) oder Name – nur unter den freigegebenen Räumen."""
+    rooms = allowed_rooms(cred)
+    if not rooms:
+        raise MatrixError(f"Im Matrix-Zugang „{cred.get('name')}“ ist noch kein Raum freigegeben. Die Person wählt die "
+                          "Räume auf der Seite „Plugins → Zugänge“ aus.")
+    w = str(wanted or "").strip()
+    names = names or {}
+    for r in rooms:
+        if w == r["id"] or (r.get("alias") and w == r["alias"]):
+            return r
+    low = w.casefold()
+    hits = [r for r in rooms if low in {str(r.get("name") or "").casefold(), str(names.get(r["id"]) or "").casefold()}]
+    if len(hits) == 1:
+        return hits[0]
+    listed = ", ".join(f"„{names.get(r['id']) or r.get('name') or r['id']}“" for r in rooms)
+    if len(hits) > 1:
+        raise MatrixError(f"Mehrere Räume heißen „{w}“ – bitte die Raum-ID angeben. Freigegeben: {listed}")
+    raise MatrixError(f"Der Raum „{w}“ ist nicht freigegeben oder unbekannt. Freigegeben: {listed}")
+
+
+def _local_time(ts_ms: Any) -> str:
+    try:
+        return datetime.fromtimestamp(int(ts_ms) / 1000).astimezone().isoformat(timespec="minutes")
+    except (TypeError, ValueError, OSError):
+        return ""
+
+
+def strip_reply_fallback(body: str) -> str:
+    """Zitat der beantworteten Nachricht („> <@a:b> …“ und Leerzeile) vorn abschneiden."""
+    lines = str(body or "").split("\n")
+    i = 0
+    while i < len(lines) and lines[i].startswith(">"):
+        i += 1
+    if i and i < len(lines) and lines[i] == "":
+        return "\n".join(lines[i + 1:])
+    return str(body or "")
+
+
+def format_event(source: dict, sender_name: str = "", encrypted_unreadable: bool = False) -> dict | None:
+    """Ein Raumereignis für das Modell. Nur Nachrichten; Zustandsänderungen und Reaktionen fallen weg (None)."""
+    typ = source.get("type")
+    out = {"id": source.get("event_id"), "zeit": _local_time(source.get("origin_server_ts")),
+           "von": f"{sender_name} ({source.get('sender')})" if sender_name and sender_name != source.get("sender")
+           else str(source.get("sender") or "")}
+    if encrypted_unreadable or typ == "m.room.encrypted":
+        return {**out, "text": UNDECRYPTABLE}
+    if typ not in ("m.room.message", "m.sticker"):
+        return None
+    content = source.get("content") or {}
+    if not content:
+        return {**out, "text": "(gelöscht)"}
+    rel = content.get("m.relates_to") or {}
+    if rel.get("rel_type") == "m.replace":
+        new = content.get("m.new_content") or {}
+        return {**out, "text": str(new.get("body") or strip_reply_fallback(content.get("body", "")).lstrip("* ")),
+                "bearbeitet": rel.get("event_id")}
+    msgtype = content.get("msgtype") or ("m.sticker" if typ == "m.sticker" else "")
+    body = str(content.get("body") or "")
+    if msgtype in ("m.file", "m.image", "m.video", "m.audio", "m.sticker"):
+        out["datei"] = {"name": str(content.get("filename") or body)[:200], "art": msgtype.split(".")[-1],
+                        "groesse": (content.get("info") or {}).get("size")}
+        out["text"] = str(content.get("body") or "") if content.get("filename") and body != content.get("filename") else ""
+    else:
+        out["text"] = strip_reply_fallback(body) if (rel.get("m.in_reply_to") or {}).get("event_id") else body
+    if msgtype == "m.emote":
+        out["text"] = f"* {out['text']}"
+    if (rel.get("m.in_reply_to") or {}).get("event_id"):
+        out["antwort_auf"] = rel["m.in_reply_to"]["event_id"]
+    if rel.get("rel_type") == "m.thread":
+        out["thread"] = rel.get("event_id")
+    return out
+
+
+def match(item: dict, words: list[str]) -> bool:
+    text = " ".join(str(x) for x in (item.get("text"), item.get("von"), (item.get("datei") or {}).get("name")) if x)
+    low = text.casefold()
+    return all(w in low for w in words)
+
+
+def search_words(query: str) -> list[str]:
+    words = [w.casefold() for w in str(query or "").split() if w.strip()]
+    if not words:
+        raise MatrixError("Suchbegriff fehlt.")
+    return words
+
+
+def clamp(value: Any, default: int, maximum: int) -> int:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(1, min(n, maximum))
+
+
+def message_content(text: str, reply_to: str | None = None) -> dict:
+    body = str(text or "").strip()
+    if not body:
+        raise MatrixError("Der Nachrichtentext fehlt.")
+    content: dict = {"msgtype": "m.text", "body": body}
+    if reply_to:
+        content["m.relates_to"] = {"m.in_reply_to": {"event_id": str(reply_to)}}
+    return content
+
+
+# ------------------------------------------------------------------ Verbindung
+SaveFn = Callable[[], Awaitable[None]]
+
+
+class Hub:
+    """Entsperrte Matrix-Zugänge und ihre nio-Clients (im Arbeitsspeicher)."""
+
+    def __init__(self) -> None:
+        self.vaults = MV.Vaults()
+        self._clients: dict[tuple[str, str], Any] = {}
+        self._locks: dict[tuple[str, str], asyncio.Lock] = {}
+        self._meta: dict[str, dict] = {}  # Anmeldedienst je Homeserver (auth_metadata), nur zwischengespeichert
+        self.flows: dict[str, dict] = {}  # laufende Geräte-Anmeldungen (ws.py)
+
+    def lock_of(self, user_id: str, cred_id: str) -> asyncio.Lock:
+        return self._locks.setdefault((user_id, cred_id), asyncio.Lock())
+
+    def unlocked(self, user_id: str, cred_id: str) -> bool:
+        return self.vaults.unlocked(user_id, cred_id)
+
+    async def auth_meta(self, session, base: str) -> dict:
+        if base not in self._meta:
+            self._meta[base] = await MA.discover(session, base)
+        return self._meta[base]
+
+    # -------------------------------------------------------------- Sperre
+    async def unlock(self, user_id: str, cred: dict, passphrase: str) -> None:
+        vault = (cred.get("fields") or {}).get("vault")
+        if not vault:
+            raise MatrixError("Dieser Matrix-Zugang ist noch nicht eingerichtet.")
+        salt, params = MV.salt_of(vault)
+        key = await asyncio.to_thread(MV.derive, passphrase, salt, params)
+        data = MV.open_(key, vault, bind(user_id, cred["id"]))
+        self.vaults.put(user_id, cred["id"], key, data)
+
+    async def lock(self, user_id: str, cred_id: str) -> None:
+        client = self._clients.pop((user_id, cred_id), None)
+        if client is not None:
+            try:
+                await client.close()
+            except Exception:  # noqa: BLE001 – Sperren muss immer gehen
+                pass
+        self.vaults.drop(user_id, cred_id)
+
+    async def lock_all(self) -> None:
+        for user_id, cred_id in list(self._clients):
+            await self.lock(user_id, cred_id)
+        self.vaults = MV.Vaults()
+
+    async def forget(self, user_id: str, cred: dict, session, base: str) -> None:
+        """Zugang wird gelöscht: Gerät abmelden (wenn entsperrt), Client schließen, Schlüsselspeicher löschen."""
+        if self.unlocked(user_id, cred["id"]):
+            try:
+                f = cred.get("fields") or {}
+                meta = await self.auth_meta(session, f.get("url") or "")
+                await MA.revoke(session, meta, f.get("client_id") or "", self.vaults.get(user_id, cred["id"])["data"])
+            except Exception:  # noqa: BLE001 – Löschen geht auch ohne Abmelden
+                pass
+        await self.lock(user_id, cred["id"])
+        await asyncio.to_thread(shutil.rmtree, store_dir(base, cred["id"]), True)
+
+    # -------------------------------------------------------------- Tokens
+    async def _tokens(self, user_id: str, cred: dict, session, save: SaveFn, force: bool = False) -> str:
+        v = self.vaults.get(user_id, cred["id"], cred.get("name", ""))
+        data = v["data"]
+        if force or MA.needs_refresh(data):
+            f = cred.get("fields") or {}
+            meta = await self.auth_meta(session, f["url"])
+            new = await MA.refresh(session, meta, f.get("client_id") or "", data)
+            data.update(new)
+            salt, params = MV.salt_of(f["vault"])
+            f["vault"] = MV.seal(v["key"], salt, data, bind(user_id, cred["id"]), params)
+            await save()  # der alte Refresh-Token gilt nicht mehr – der neue muss sofort auf die Platte
+            client = self._clients.get((user_id, cred["id"]))
+            if client is not None:
+                client.access_token = data["access_token"]
+        return data["access_token"]
+
+    # -------------------------------------------------------------- Client
+    def _new_client(self, user_id: str, cred: dict, base: str, data: dict):
+        from nio import AsyncClient, AsyncClientConfig
+
+        f = cred.get("fields") or {}
+        path = store_dir(base, cred["id"])
+        os.makedirs(path, exist_ok=True)
+        cfg = AsyncClientConfig(store_sync_tokens=True, encryption_enabled=True, pickle_key=data["pickle_key"],
+                                request_timeout=TIMEOUT)
+        client = AsyncClient(f["url"], f["user_id"], device_id=f["device_id"], store_path=path, config=cfg)
+        client.restore_login(f["user_id"], f["device_id"], data["access_token"])
+        return client
+
+    async def client(self, user_id: str, cred: dict, session, base: str, save: SaveFn):
+        """Fertiger nio-Client: entsperrt, Token frisch, einmal abgeglichen. Gesperrt → ``matrix_vault.Locked``."""
+        if cred.get("type") != "matrix":
+            raise MatrixError(f"„{cred.get('name')}“ ist kein Matrix-Zugang.")
+        key = (user_id, cred["id"])
+        async with self.lock_of(user_id, cred["id"]):
+            token = await self._tokens(user_id, cred, session, save)
+            client = self._clients.get(key)
+            if client is None:
+                data = self.vaults.get(user_id, cred["id"], cred.get("name", ""))["data"]
+                client = await asyncio.to_thread(self._new_client, user_id, cred, base, data)
+                self._clients[key] = client
+            client.access_token = token
+            await self._sync(user_id, cred, client, session, save)
+            return client
+
+    async def _sync(self, user_id: str, cred: dict, client, session, save: SaveFn) -> None:
+        from nio import SyncResponse
+
+        for attempt in (1, 2):
+            resp = await client.sync(timeout=0, sync_filter=SYNC_FILTER, set_presence="offline",
+                                     full_state=not client.next_batch)
+            if isinstance(resp, SyncResponse):
+                break
+            if attempt == 1 and getattr(resp, "status_code", "") in ("M_UNKNOWN_TOKEN", "M_MISSING_TOKEN"):
+                client.access_token = await self._tokens(user_id, cred, session, save, force=True)
+                continue
+            raise MatrixError(f"Abgleich mit dem Matrix-Server fehlgeschlagen: {getattr(resp, 'message', resp)}")
+        await self._keys(client)
+
+    @staticmethod
+    async def _keys(client) -> None:
+        """Was matrix-nio sonst in ``sync_forever`` erledigt: Schlüssel hochladen, abfragen, anfordern, verschicken."""
+        if client.should_upload_keys:
+            await client.keys_upload()
+        if client.should_query_keys:
+            await client.keys_query()
+        if client.should_claim_keys:
+            await client.keys_claim(client.get_users_for_key_claiming())
+        await client.send_to_device_messages()
+
+    # -------------------------------------------------------------- Einrichtung
+    async def setup(self, user_id: str, cred: dict, session, base: str, tokens: dict, passphrase: str,
+                    recovery: str) -> dict:
+        """Nach der Geräte-Anmeldung: Tresor anlegen, Schlüssel hochladen, Gerät kreuzsignieren, Sicherung einlesen.
+
+        ``cred`` hat schon url, user_id, device_id, client_id. Der Sicherheitsschlüssel (``recovery``) bleibt nur in
+        dieser Funktion. Ergebnis: {"verified": bool, "imported": n, "failed": n}; ``cred["fields"]["vault"]`` ist gesetzt.
+        """
+        MV.check_passphrase(passphrase)
+        salt, pickle_key = MV.new_secrets()
+        key = await asyncio.to_thread(MV.derive, passphrase, salt)
+        data = {**tokens, "pickle_key": pickle_key}
+        cred.setdefault("fields", {})["vault"] = MV.seal(key, salt, data, bind(user_id, cred["id"]))
+        self.vaults.put(user_id, cred["id"], key, data)
+        try:
+            client = await asyncio.to_thread(self._new_client, user_id, cred, base, data)
+            self._clients[(user_id, cred["id"])] = client
+            await self._keys(client)
+            api = Api(session, cred["fields"]["url"], data["access_token"])
+            uid, did = cred["fields"]["user_id"], cred["fields"]["device_id"]
+            ad = await api.account_data(uid)
+            secrets_ = MK.open_secrets(recovery, ad)
+            recovery = ""  # noqa: F841 – ab hier nicht mehr gebraucht
+            query = await api.keys_query(uid)
+            body = MK.sign_device(secrets_[MK.SECRET_SELF_SIGNING], query, uid, did, client.olm.account.identity_keys)
+            await api.upload_signatures(body)
+            imported = failed = 0
+            if secrets_.get(MK.SECRET_BACKUP):
+                imported, failed = await self._import_backup(client, api, secrets_[MK.SECRET_BACKUP])
+            verified = MK.device_cross_signed(await api.keys_query(uid), uid, did)
+            return {"verified": verified, "imported": imported, "failed": failed}
+        except Exception:
+            await self.lock(user_id, cred["id"])
+            await asyncio.to_thread(shutil.rmtree, store_dir(base, cred["id"]), True)
+            raise
+
+    @staticmethod
+    async def _import_backup(client, api: "Api", private_b64: str) -> tuple[int, int]:
+        from nio.crypto.sessions import InboundGroupSession
+
+        version = await api.get("/_matrix/client/v3/room_keys/version")
+        MK.backup_check(private_b64, version)
+        keys = await api.get("/_matrix/client/v3/room_keys/keys?version=" + urllib.parse.quote(str(version["version"])))
+        sessions, failed = MK.backup_sessions(private_b64, keys)
+        imported = 0
+        for s in sessions:
+            try:
+                ses = InboundGroupSession.import_session(s["session_key"], (s.get("sender_claimed_keys") or {}).get(
+                    "ed25519", ""), s["sender_key"], s["room_id"], s.get("forwarding_curve25519_key_chain") or [])
+            except Exception:  # noqa: BLE001 – ein kaputter Eintrag hält die anderen nicht auf
+                failed += 1
+                continue
+            if client.olm.inbound_group_store.add(ses):
+                client.olm.save_inbound_group_session(ses)
+            imported += 1
+        return imported, failed
+
+    async def check(self, user_id: str, cred: dict, session, save: SaveFn) -> dict:
+        """Prüfung für die Seite „Zugänge“: gesperrt (kein Fehler) oder ``whoami`` mit frischem Token."""
+        if not self.unlocked(user_id, cred["id"]):
+            return {"ok": True, "message": "Gesperrt – zum Prüfen entsperren", "locked": True}
+        token = await self._tokens(user_id, cred, session, save)
+        who = await Api(session, cred["fields"]["url"], token).get("/_matrix/client/v3/account/whoami")
+        f = cred.get("fields") or {}
+        if who.get("user_id") != f.get("user_id") or who.get("device_id") not in (None, f.get("device_id")):
+            return {"ok": False, "message": "Der Server meldet ein anderes Konto oder Gerät – bitte neu verbinden."}
+        return {"ok": True, "message": f"Angemeldet als {who.get('user_id')}, Gerät {f.get('device_id')}"}
+
+
+class Api:
+    """Die wenigen Client-Server-Aufrufe, die matrix-nio nicht hat. Token im Header, keine Weiterleitungen."""
+
+    def __init__(self, session, base: str, token: str) -> None:
+        self.session, self.base, self.token = session, base.rstrip("/"), token
+
+    async def _call(self, method: str, path: str, body: dict | None = None, ok404: bool = False) -> dict:
+        async with self.session.request(method, self.base + path, json=body, allow_redirects=False, timeout=TIMEOUT,
+                                        headers={"Authorization": f"Bearer {self.token}"}) as r:
+            try:
+                data = await r.json(content_type=None)
+            except ValueError:
+                data = {}
+            if r.status == 404 and ok404:
+                return {}
+            if r.status != 200:
+                err = (data or {}).get("error") or (data or {}).get("errcode") or ""
+                raise MatrixError(f"Matrix-Server: HTTP {r.status}{' – ' + str(err)[:200] if err else ''}")
+            return data if isinstance(data, dict) else {}
+
+    async def get(self, path: str, ok404: bool = False) -> dict:
+        return await self._call("GET", path, ok404=ok404)
+
+    async def account_data(self, user_id: str) -> dict:
+        """Die Account-Data-Einträge für Secret Storage (fehlende bleiben weg)."""
+        u = urllib.parse.quote(user_id)
+        out: dict = {}
+        for typ in ("m.secret_storage.default_key", MK.SECRET_SELF_SIGNING, MK.SECRET_BACKUP):
+            out[typ] = await self.get(f"/_matrix/client/v3/user/{u}/account_data/{typ}", ok404=True)
+        kid = (out.get("m.secret_storage.default_key") or {}).get("key")
+        if kid:
+            out[f"m.secret_storage.key.{kid}"] = await self.get(
+                f"/_matrix/client/v3/user/{u}/account_data/m.secret_storage.key.{urllib.parse.quote(str(kid))}", ok404=True)
+        return {k: v for k, v in out.items() if v}
+
+    async def keys_query(self, user_id: str) -> dict:
+        return await self._call("POST", "/_matrix/client/v3/keys/query", {"device_keys": {user_id: []}})
+
+    async def upload_signatures(self, body: dict) -> None:
+        res = await self._call("POST", "/_matrix/client/v3/keys/signatures/upload", body)
+        if res.get("failures"):
+            raise MatrixError("Der Server hat die Kreuzsignierung des LLMitMir-Geräts abgelehnt.")
+
+
