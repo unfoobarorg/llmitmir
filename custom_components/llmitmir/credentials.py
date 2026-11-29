@@ -658,6 +658,11 @@ def duplicate(old: dict, new_id: str, name: str, ts: Any) -> dict:
     Passwort und Token trägt die Person neu ein. Keine Verknüpfungen (Skills, Projekte, Aufgaben), keine Prüfung, keine
     Nutzungszähler. Das „Gültig bis“ eines GitLab-Zugangs gehört zum alten Token und bleibt weg (die Prüfung liest das des neuen).
     Eine Kopie eines Konnektor-Zugangs gibt es nicht (er gehört zur Verbindung)."""
+    if old.get("type") == "matrix":
+        # Konto, Gerät und Client-ID sind nicht geheim, gehören aber zum Gerät „LLMitMir“ und seinem Tresor – eine Kopie
+        # wäre dasselbe Gerät ohne Schlüssel. Ein weiteres Gerät entsteht nur über eine neue Anmeldung beim Konnektor.
+        raise ValueError("Einen Matrix-Zugang kann man nicht kopieren – verbinde den Konnektor ein weiteres Mal "
+                         "(neues Gerät, eigene Anmeldung).")
     if old.get("connector_id"):
         raise ValueError("Der Zugang gehört zu einem Konnektor und lässt sich nicht kopieren.")
     secret = secret_fields(old)

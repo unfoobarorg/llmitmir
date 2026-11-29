@@ -16,6 +16,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Sicherheitsschlüssel und Entsperr-Kennwort, dann die Räume (jeder Haken speichert sofort, mit „Rückgängig“). An der
   Verbindung: gesperrt/entsperrt, Entsperren, Sperren, Räume, „Jetzt prüfen“ mit dem Prüf-Popup. Im Admin: Anmeldeart
   fest, „Wer darf verbinden?“ je Konnektor (leer = alle). Im Formular für freie Zugänge gibt es den Typ Matrix nicht.
+- **Menü ⋯ an der Matrix-Verbindung**: Umbenennen, „Weiteres Gerät verbinden“ (statt Duplizieren – eine Kopie wäre
+  dasselbe Gerät ohne Schlüssel, das Backend lehnt sie ab) und Trennen (meldet das Gerät ab).
 - Neue Abhängigkeit `matrix-nio[e2e]` 0.26 (mit `vodozemac`).
 
 ### Zugänge: Menü ⋯ in jeder Kachel

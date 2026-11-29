@@ -4,7 +4,8 @@
 // Element und ein eigenes Entsperr-Kennwort. 3. Räume wählen. Danach geht es im Formular des Konnektors mit den Rechten weiter.
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { StoreElement, base, icon, safeElement, copyText } from "./ui";
+import { StoreElement, base, icon, safeElement, copyText, menuItemStyles } from "./ui";
+import { nextName } from "./credmenu";
 import { store } from "./api";
 import { t, tb } from "./i18n";
 import { AutoSave } from "./autosave";
@@ -232,7 +233,9 @@ export class MatrixRooms extends StoreElement {
   }
 }
 
-/** Zustand einer Matrix-Verbindung auf der Seite der Konnektoren: gesperrt/entsperrt, Entsperren, Sperren, Räume, Prüfen. */
+/** Zustand einer Matrix-Verbindung auf der Seite der Konnektoren: gesperrt/entsperrt, Entsperren, Sperren, Räume, Prüfen.
+ *  Menü ⋯ wie in der Zugangsliste: Umbenennen, „Weiteres Gerät verbinden“ statt Duplizieren (eine Kopie wäre dasselbe Gerät
+ *  ohne Schlüssel – das Backend lehnt sie ab), Trennen. Die beiden letzten meldet es als matrix-new / matrix-disconnect. */
 @safeElement("lm-matrix-status")
 export class MatrixStatus extends StoreElement {
   @property({ attribute: false }) credential: any = null;
@@ -240,7 +243,9 @@ export class MatrixStatus extends StoreElement {
   @state() private pass = "";
   @state() private busy = false;
   @state() private showRooms = false;
-  static styles = [base, css_];
+  @state() private renaming = false;
+  static styles = [base, css_, menuItemStyles, css`.top { display: flex; gap: 8px; align-items: center; } .top .grow { min-width: 0; }
+    .top input { max-width: 260px; }`];
 
   connectedCallback() { super.connectedCallback(); void this.refresh(); }
   private async refresh() {
@@ -256,6 +261,19 @@ export class MatrixStatus extends StoreElement {
     } catch (e: any) { store.notify(tb(e.message)); }
     this.busy = false;
   }
+  private fire(name: string) { this.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true })); }
+  private startRename() {
+    this.renaming = true;
+    this.updateComplete.then(() => { const i = this.renderRoot.querySelector("input.rn") as HTMLInputElement | null; i?.focus(); i?.select(); });
+  }
+  private async finishRename(value: string, save: boolean) {
+    if (!this.renaming) return;   // Enter und der folgende Fokusverlust speichern nur einmal
+    this.renaming = false;
+    const name = nextName(this.credential.name || "", value);
+    if (!save || name === null) return;
+    try { await store.api.ws("credential/rename", { credential_id: this.credential.id, name, via_connector: true }); await store.load(); store.notify(t("Umbenannt")); }
+    catch (e: any) { store.notify(tb(String(e?.message || e))); }
+  }
   private async lock() {
     this.busy = true;
     try { await store.api.ws("matrix/lock", { credential_id: this.credential.id }); this.unlocked = false; this.showRooms = false; store.notify(t("Gesperrt")); }
@@ -268,7 +286,18 @@ export class MatrixStatus extends StoreElement {
     const n = (c.rooms || []).length;
     if (this.unlocked === null) return nothing;
     return html`<div class="mx">
-      <div class="hint">${icon("mdi:forum-outline", 13)} ${c.fields?.user_id || ""} · ${n === 1 ? t("1 Raum freigegeben") : t("{n} Räume freigegeben", { n })}</div>
+      <div class="top"><div class="hint grow ellipsis">${icon("mdi:forum-outline", 13)} ${c.fields?.user_id || ""} · ${n === 1 ? t("1 Raum freigegeben") : t("{n} Räume freigegeben", { n })}</div>
+        <lm-menu direction="down" align="right"><button slot="trigger" class="iconbtn" title=${t("Mehr")} aria-label=${t("Mehr")}>${icon("dots", 18)}</button>
+          <button class="mi" data-close @click=${() => this.startRename()}>${icon("edit", 18)} ${t("Umbenennen")}</button>
+          <button class="mi" data-close title=${t("Eine Kopie gibt es bei Matrix nicht: Jede Verbindung ist ein eigenes Gerät mit eigener Anmeldung.")}
+            @click=${() => this.fire("matrix-new")}>${icon("plus", 18)} ${t("Weiteres Gerät verbinden")}</button>
+          <div class="msep"></div>
+          <button class="mi" style="color:var(--lm-err)" data-close @click=${() => this.fire("matrix-disconnect")}>${icon("trash", 18)} ${t("Trennen")}</button>
+        </lm-menu></div>
+      ${this.renaming ? html`<input class="rn" .value=${c.name || ""} maxlength="80" aria-label=${t("Umbenennen")}
+          @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") this.finishRename((e.target as HTMLInputElement).value, true);
+            else if (e.key === "Escape") { e.preventDefault(); this.finishRename("", false); } }}
+          @blur=${(e: Event) => this.finishRename((e.target as HTMLInputElement).value, true)}>` : nothing}
       ${this.unlocked ? html`<div class="status"><span class="chip ok">${icon("mdi:lock-open-variant-outline", 12)} ${t("entsperrt")}</span>
           <button class="btn" @click=${() => (this.showRooms = !this.showRooms)}>${icon("mdi:forum-outline", 14)} ${t("Räume")}</button>
           <button class="btn" ?disabled=${this.busy} @click=${() => check(c)}>${icon("shield", 14)} ${t("Jetzt prüfen")}</button>

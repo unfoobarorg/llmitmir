@@ -300,3 +300,18 @@ def test_matrix_connector_and_credential_rules():
     with pytest.raises(ValueError, match="anderen Typ"):
         M.matrix_guard(cred, {"id": "kmx", "type": "bearer"})
     assert M.matrix_guard(None, {"type": "bearer"}) == {"type": "bearer"}
+
+
+def test_matrix_credential_is_never_copied():
+    """Menü ⋯ „Duplizieren“: Ein Matrix-Zugang wird nie kopiert – auch nicht ohne Konnektor (Gerät und Tresor gehören zusammen)."""
+    C = load("credentials")
+    cred = {**_cred(vault="GEHEIMTEXT"), "connector_id": "kmx", "rooms": [{"id": "!a:example.org", "name": "Team"}]}
+    with pytest.raises(ValueError, match="Matrix-Zugang kann man nicht kopieren"):
+        C.duplicate(cred, "k2", "Kopie", 1.0)
+    loose = {k: v for k, v in cred.items() if k != "connector_id"}
+    with pytest.raises(ValueError, match="Matrix-Zugang kann man nicht kopieren"):
+        C.duplicate(loose, "k2", "Kopie", 1.0)
+    # andere Typen werden weiter ohne Geheimnis kopiert
+    copy = C.duplicate({"id": "b1", "name": "API", "type": "bearer", "fields": {"url": "https://x.example", "token": "geheim-123"}},
+                       "k3", "API (Kopie)", 1.0)
+    assert copy["fields"] == {"url": "https://x.example"}

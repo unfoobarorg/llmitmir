@@ -1190,12 +1190,14 @@ async def ws_cred_delete(hass, conn, msg, m, user, st):
     return {"ok": True}
 
 
-@command(_t("credential/rename") | {vol.Required("credential_id"): str, vol.Required("name"): str})
+@command(_t("credential/rename") | {vol.Required("credential_id"): str, vol.Required("name"): str,
+                                     vol.Optional("via_connector", default=False): bool})
 async def ws_cred_rename(hass, conn, msg, m, user, st):
     """Menü ⋯ der Zugangsliste: nur den Namen ändern (nicht über credential/save – der verlangt bei einer Kopie
     ohne Passwort erst ein neues)."""
     old = st.meta["credentials"].get(msg["credential_id"])
-    _guard_connector_item(m, old, "Der Zugang", False)
+    # Verbindungen eines Konnektors (z. B. Matrix) benennt man auf der Seite „Konnektoren“ um (via_connector)
+    _guard_connector_item(m, old, "Der Zugang", msg["via_connector"])
     cred = await M.rename_credential(m, user.id, st, msg["credential_id"], msg["name"])
     CR.obj_bump(cred, cred, user.id)
     await st.async_save_meta()

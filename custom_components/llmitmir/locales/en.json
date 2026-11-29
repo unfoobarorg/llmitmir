@@ -2847,5 +2847,8 @@
   "{n} Räume freigegeben": "{n} rooms shared",
   "entsperrt": "unlocked",
   "Entsperren": "Unlock",
-  "Nach jedem Neustart von Home Assistant gesperrt. Solange gesperrt, liest und sendet LLMitMir nichts in Matrix – auch geplante Aufgaben nicht.": "Locked after every Home Assistant restart. While locked, LLMitMir reads and sends nothing in Matrix – scheduled tasks neither."
+  "Nach jedem Neustart von Home Assistant gesperrt. Solange gesperrt, liest und sendet LLMitMir nichts in Matrix – auch geplante Aufgaben nicht.": "Locked after every Home Assistant restart. While locked, LLMitMir reads and sends nothing in Matrix – scheduled tasks neither.",
+  "Einen Matrix-Zugang kann man nicht kopieren – verbinde den Konnektor ein weiteres Mal (neues Gerät, eigene Anmeldung).": "A Matrix credential cannot be copied – connect the connector once more (new device, separate sign-in).",
+  "Eine Kopie gibt es bei Matrix nicht: Jede Verbindung ist ein eigenes Gerät mit eigener Anmeldung.": "Matrix has no copies: every connection is a separate device with its own sign-in.",
+  "Weiteres Gerät verbinden": "Connect another device"
 }

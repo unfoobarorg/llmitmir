@@ -266,7 +266,8 @@ export class ConnectorsPage extends StoreElement {
         ${bad ? html`<span class="chip err" title=${tb(c.check.message)}>${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : html`<span class="chip ok">${icon("check", 13)} ${t("verbunden")}</span>`}</div>
       <div class="hint">${icon("shield", 13)} ${rightsText(c)}${c.external ? ` · ${t("extern frei")}` : ""}${c.valid_until ? ` · ${t("bis")} ${c.valid_until.split("-").reverse().join(".")}` : ""}</div>
       ${bad ? html`<div class="hint" style="color:var(--lm-err)">${tb(c.check.message)}</div>` : nothing}
-      ${isMatrix(c) ? html`<lm-matrix-status .credential=${c}></lm-matrix-status>` : nothing}
+      ${isMatrix(c) ? html`<lm-matrix-status .credential=${c} @matrix-new=${() => (this.open = `${k.id}:new`)}
+          @matrix-disconnect=${() => this.disconnect(k, c)}></lm-matrix-status>` : nothing}
       <div class="sk">${icon("skill", 15)} ${sk ? html`<span class="grow ellipsis">${t("Skill")}: ${sk.name}</span>
           <button class="btn ghost tiny" @click=${() => navigate(`/skill/${sk.id}/connector`)}>${t("Bearbeiten")}</button>`
         : html`<span class="grow hint">${t("Kein Skill")}</span>
