@@ -265,6 +265,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         # Lebensdauer: Standard (aus), Vorschlag beim Einschalten und Obergrenze für Projekt und Einstellungen
         "retention": {"default": RT.DEFAULT_DAYS, "suggest": RT.SUGGEST_DAYS, "max": RT.MAX_DAYS},
         "werkbank": {"configured": m.werkbank is not None},
+        "code_off": CE.rules(m.config.data, user.id)["off"],   # Admin → Code: für diese Person aus
         "maintenance": m.maintenance.view(),
         # Zugänge (policy.py): Arten, Tipps je Typ und ob der Admin zentrale Systemzugänge erlaubt
         "cred_policy": {"allow_central": M.allow_central(m), "scopes": P.SCOPE_LABELS, "tips": P.TYPE_TIPS,
@@ -1620,6 +1621,7 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
         "costs": {u.id: {"months": PR.months(m.billing.ledger, u.id, 12), "limit": m.ext_limit(u.id)} for u in users},
         "sdk": claude_available(),
+        "code": CE.clean_config(cfg.get("code")),   # Admin → Code (codeenv.py)
         "subchats": m.sub_config() | {"code_defaults": m.sub_defaults, "ranges": SC.LIMIT_RANGE,
                                       "neigung_names": list(SC.NEIGUNG)},
         "dashboards": {"tile_budget": (cfg.get("dashboards") or {}).get("tile_budget", TILE_RUN_BUDGET),
@@ -1791,6 +1793,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         except (TypeError, ValueError):
             raise ValueError("Budget und gleichzeitige Läufe sind ganze Zahlen.") from None
         cfg["dashboards"] = {"tile_budget": budget, "tile_parallel": parallel}
+    if "code" in c:
+        # Admin → Code: Grenze je Datei, Code bzw. GitLab/Nextcloud je Person aus
+        cfg["code"] = CE.clean_config(c["code"])
     if "subchats" in c:
         # Admin → Teilaufgaben: Grenzen (Standard und je Person), Regler „Wie gern aufteilen?“, kleine Kontexte
         cfg["subchats"] = SC.clean_config(c["subchats"], m.sub_defaults)

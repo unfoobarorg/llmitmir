@@ -160,6 +160,11 @@ def admin_sensitive(cfg: dict, c: dict, user_id: str) -> list[str]:
         if any(_secret_changed(p.get("key"), (old.get(p.get("id")) or {}).get("key")) for p in c["providers"] or []
                if "key" in p):
             out.append("Schlüssel eines Notfall-Anbieters ändern")
+    if "code" in c:
+        # LLMitMir Code: die Grenze je Datei ganz aufheben lockert den Schutz (große Dateien in Git, ADR-0016)
+        nm, om = (c["code"] or {}).get("max_file_mb"), (cfg.get("code") or {}).get("max_file_mb", 50)
+        if nm not in (None, "") and float(nm or 0) == 0 and float(om or 0) != 0:
+            out.append("Grenze je Datei für Code aufheben")
     if "werkbank" in c:
         nw, ow = c["werkbank"] or {}, cfg.get("werkbank") or {}
         if ow.get("url") and not str(nw.get("url") or "").strip():

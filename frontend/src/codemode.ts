@@ -40,3 +40,21 @@ export function envLabel(env: any, credName = ""): string {
   if (env.art === "gitlab") return `${(env.projekt || "").split("/").pop() || credName}${folder === "/" ? "" : folder}`;
   return `${credName || "Nextcloud"} ${folder}`.trim();
 }
+
+// Admin → Code (admincode.ts): Code bzw. einzelne Arten je Person – reine Logik, ohne Browser getestet.
+export type CodeConfig = { max_file_mb: number; users: Record<string, { off?: boolean; arts_off?: string[] }> };
+
+/** Eine Person umschalten: `what` = "code" (ganz) oder eine Art ("gitlab", "nextcloud"). Nur Abweichungen bleiben. */
+export function toggleCode(cfg: CodeConfig, userId: string, what: string, on: boolean): CodeConfig {
+  const users = { ...(cfg.users || {}) };
+  const u = { ...(users[userId] || {}) };
+  if (what === "code") {
+    if (on) delete u.off; else u.off = true;
+  } else {
+    const arts = new Set(u.arts_off || []);
+    if (on) arts.delete(what); else arts.add(what);
+    if (arts.size) u.arts_off = [...arts].sort(); else delete u.arts_off;
+  }
+  if (Object.keys(u).length) users[userId] = u; else delete users[userId];
+  return { ...cfg, users };
+}

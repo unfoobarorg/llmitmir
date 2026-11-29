@@ -133,7 +133,7 @@ export class MonitoringPage extends StoreElement {
     if (!a) return html`<lm-spark></lm-spark>`;
     const running = new Set(a.running || []);
     const byId = Object.fromEntries((a.agents || []).map((x: any) => [x.id, x]));
-    if (!a.agents.length) return html`<div class="hint">${t("Noch keine Agenten erfasst. Jeder Chat, jedes Cowork, jede Teilaufgabe, geplante Aufgabe und Kachel erscheint hier, sobald sie arbeitet.")}</div>`;
+    if (!a.agents.length) return html`<div class="hint">${t("Noch keine Agenten erfasst. Jeder Chat, jede Code-Session, jede Teilaufgabe, geplante Aufgabe und Kachel erscheint hier, sobald sie arbeitet.")}</div>`;
     return html`<div class="tw"><table>
       <tr><th>${t("Agent")}</th><th>ID</th><th>${t("Person")}</th><th>${t("Zuerst")}</th><th>${t("Zuletzt")}</th><th class="num">${t("Läufe")}</th><th class="num">${t("Aufrufe")}</th><th>${t("Zugänge")}</th><th>${t("Modell")}</th></tr>
       ${a.agents.map((x: any) => html`<tr>
@@ -193,7 +193,7 @@ export class MonitoringPage extends StoreElement {
           : html`<div class="hint">${t("Nichts Auffälliges: keine ungewöhnlich vielen Aufrufe oder Sperren, keine neuen Server, keine nächtliche Aktivität in Chats.")}</div>`}
         <div class="hint">${t("Admins bekommen Auffälligkeiten jeden Morgen um 6:07 als Karte auf der Startseite.")}</div></section>
       <section><h2>${icon("key", 18)} ${t("Freigaben entziehen")}</h2>
-        <div class="hint" style="margin-bottom:8px">${t("Nimmt „für diesen Chat erlaubt“ in allen Chats und Coworks und die Zugangslisten geplanter Aufgaben und Kacheln zurück – für einen Zugang oder alle Zugänge einer Person. Danach fragt LLMitMir wieder nach; Aufgaben nutzen den Zugang erst, wenn die Person ihn neu erlaubt.")}</div>
+        <div class="hint" style="margin-bottom:8px">${t("Nimmt „für diesen Chat erlaubt“ in allen Chats und Code-Sessions und die Zugangslisten geplanter Aufgaben und Kacheln zurück – für einen Zugang oder alle Zugänge einer Person. Danach fragt LLMitMir wieder nach; Aufgaben nutzen den Zugang erst, wenn die Person ihn neu erlaubt.")}</div>
         <div class="filters">
           <select @change=${async (e: any) => { this.rv = { ...this.rv, user: e.target.value, cred: "" }; }}>
             <option value="">${t("Person wählen")}</option>${c.users.map((u: any) => html`<option value=${u.id} ?selected=${this.rv.user === u.id}>${u.name}</option>`)}</select>
@@ -223,7 +223,7 @@ export class MonitoringPage extends StoreElement {
     return html`<div class=${this.embedded ? "embedded" : "page"}>
       ${this.embedded ? nothing : html`<div class="row"><button class="btn ghost" @click=${() => navigate("/admin")}>${icon("back", 16)} ${t("Admin")}</button></div>
       <h1>${icon("shield", 22)} ${t("Monitoring")}</h1>
-      <div class="hint">${t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur für Admins sichtbar. Erfasst werden nur Metadaten: Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis und wer freigegeben hat. Inhalte (Texte, Suchbegriffe, Dateien, Empfänger, Chat-Titel) stehen nie im Protokoll. Jeder Chat, jedes Cowork und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle ihre Läufe derselbe Agent.")}</div>`}
+      <div class="hint">${t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur für Admins sichtbar. Erfasst werden nur Metadaten: Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis und wer freigegeben hat. Inhalte (Texte, Suchbegriffe, Dateien, Empfänger, Chat-Titel) stehen nie im Protokoll. Jeder Chat, jede Code-Session und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle ihre Läufe derselbe Agent.")}</div>`}
       <div class="tabs">${([["events", t("Zugriffe")], ["agents", t("Agenten")], ["control", t("Zentrale")]] as const).map(([k, l]) =>
         html`<button class=${this.tab === k ? "on" : ""} @click=${() => { this.tab = k; this.load(); }}>${l}</button>`)}</div>
       ${this.tab === "events" ? this.eventsTab() : this.tab === "agents" ? this.agentsTab() : this.controlTab()}

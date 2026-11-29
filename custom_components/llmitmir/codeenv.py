@@ -219,6 +219,33 @@ def rules(cfg: dict, user_id: str) -> dict:
             "max_file_mb": mb}
 
 
+MAX_FILE_MB_LIMIT = 300   # mehr nimmt GitLab ohnehin nicht an (Standard-Grenze je Anfrage)
+
+
+def clean_config(value: Any) -> dict:
+    """Admin → Code speichern: Grenze je Datei (0 = keine) und je Person Code bzw. einzelne Arten aus."""
+    v = value if isinstance(value, dict) else {}
+    try:
+        mb = float(v.get("max_file_mb")) if v.get("max_file_mb") not in (None, "") else DEFAULT_MAX_FILE_MB
+    except (TypeError, ValueError) as e:
+        raise ValueError("Die Grenze je Datei ist eine Zahl in MB.") from e
+    if not 0 <= mb <= MAX_FILE_MB_LIMIT:
+        raise ValueError(f"Die Grenze je Datei liegt zwischen 0 und {MAX_FILE_MB_LIMIT} MB.")
+    users = {}
+    for uid, u in (v.get("users") or {}).items():
+        if not isinstance(u, dict):
+            continue
+        entry = {}
+        if u.get("off"):
+            entry["off"] = True
+        arts = sorted({a for a in (u.get("arts_off") or []) if a in (ART_GITLAB, ART_NEXTCLOUD)})
+        if arts:
+            entry["arts_off"] = arts
+        if entry:
+            users[str(uid)[:64]] = entry  # nur Abweichungen speichern
+    return {"max_file_mb": mb, "users": users}
+
+
 # ------------------------------------------------------------------ Pfade
 def inner_path(env: dict, rel: Any) -> str:
     """Pfad relativ zum gewählten Ordner → Pfad ab der Wurzel des Repos bzw. der Nextcloud. Verlässt nie den Ordner."""

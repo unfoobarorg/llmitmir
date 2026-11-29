@@ -17,6 +17,7 @@ import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 import { fieldLabel } from "./connectors";
+import { adminCode } from "./admincode";
 
 /** Geheimnisfeld: zeigt „•••“ für gespeicherte Werte; gespeichert wird erst mit „Übernehmen“ (mit Rückfrage). */
 const secret = (value: string, change: (v: string) => void, placeholder = t("nicht gesetzt"), clearable = false) =>
@@ -255,7 +256,7 @@ export class AdminPage extends StoreElement {
           secret(a.shared_key, (v) => this.set("shared_key", v), "")) : nothing}
         ${a.key_mode === "per_user_admin" ? html`<div class="tw"><table><tr><th>${t("Person")}</th><th>${t("Schlüssel")}</th></tr>${users.map((u: any) => html`<tr><td>${u.name}</td>
           <td>${secret(a.user_keys[u.id], (v) => this.set("user_keys", { ...a.user_keys, [u.id]: v }))}</td></tr>`)}</table></div>` : nothing}`,
-        { desc: t("Mit welchem Schlüssel Chats und Coworks beim Hauptanbieter laufen.") })}
+        { desc: t("Mit welchem Schlüssel Chats und Code-Sessions beim Hauptanbieter laufen.") })}
       ${this.taskKeyGroup()}
       ${this.providersGroup()}`;
   }
@@ -263,8 +264,8 @@ export class AdminPage extends StoreElement {
     const a = this.a; const tm = a.task_key_mode || "same"; const tu = a.task_usage || {};
     return group(t("Schlüssel für geplante Aufgaben"), html`
       ${choices("tkm", [
-        { value: "same", label: t("Gleicher Schlüssel wie für alles andere"), desc: t("Geplante Aufgaben teilen sich die Limits mit Chats und Coworks.") },
-        { value: "shared", label: t("Zentraler Aufgaben-Schlüssel für alle"), desc: t("Alle geplanten Aufgaben aller Personen laufen über einen eigenen Schlüssel – spontane Chats und Coworks behalten ihr volles Kontingent.") },
+        { value: "same", label: t("Gleicher Schlüssel wie für alles andere"), desc: t("Geplante Aufgaben teilen sich die Limits mit Chats und Code-Sessions.") },
+        { value: "shared", label: t("Zentraler Aufgaben-Schlüssel für alle"), desc: t("Alle geplanten Aufgaben aller Personen laufen über einen eigenen Schlüssel – spontane Chats und Code-Sessions behalten ihr volles Kontingent.") },
         { value: "user", label: t("Jede Person entscheidet selbst"), desc: t("Ein Schlüssel für alles, ein eigener Aufgaben-Schlüssel oder der zentrale Aufgaben-Schlüssel (wenn du einen einträgst).") },
         { value: "own", label: t("Jede Person muss einen eigenen Schlüssel verwenden"), desc: t("Kein zentraler Schlüssel für Aufgaben. Wer bereits einen eigenen Schlüssel für Chats hat, darf denselben für alles nutzen – ein gemeinsamer Schlüssel gilt nie für Aufgaben.") },
       ], tm, (k) => this.set("task_key_mode", k))}
@@ -281,7 +282,7 @@ export class AdminPage extends StoreElement {
           todayLabel: t("Alle Aufgaben aller Personen heute"), today: tu.central.today, limits: tu.central.limits, days: tu.central.days }) : nothing}
       ${tu.shared && (tm !== "shared" || !tu.central) ? usageBlock({ title: t("Geplante Aufgaben auf dem gemeinsamen Schlüssel"), label: t("gemeinsamer Schlüssel"),
           todayLabel: t("Alle Aufgaben aller Personen heute"), today: tu.shared.today, limits: tu.shared.limits, days: tu.shared.days,
-          notes: [t("Nur Läufe geplanter Aufgaben; Chats und Coworks auf diesem Schlüssel sind hier nicht mitgezählt.")] }) : nothing}`,
+          notes: [t("Nur Läufe geplanter Aufgaben; Chats und Code-Sessions auf diesem Schlüssel sind hier nicht mitgezählt.")] }) : nothing}`,
       { desc: t("Damit geplante Aufgaben nicht das Kontingent für spontane Chats aufbrauchen.") });
   }
   private setProv(pid: string, patch: any) { this.set("providers", this.a.providers.map((p: any) => (p.id === pid ? { ...p, ...patch } : p))); }
@@ -337,7 +338,7 @@ export class AdminPage extends StoreElement {
     // Herkunft: Diese Liste kommt vom Hauptanbieter (Admin → Anbieter & Schlüssel); externe Modelle leitet er weiter.
     const mainName = a.provider?.name || t("Hauptanbieter");
     const origin = (m: any) => html`<span class="chip" title=${a.provider?.base_url || ""}>${mainName}</span>${m.external ? html`<div class="hint">${t("leitet an einen kommerziellen Anbieter weiter")}</div>` : nothing}`;
-    const roles: [string, string, string][] = [["chat", t("Chats"), t("Normale Unterhaltungen.")], ["agent", t("Coworks und Aufgaben"), t("Längere Arbeit mit Werkzeugen.")],
+    const roles: [string, string, string][] = [["chat", t("Chats"), t("Normale Unterhaltungen.")], ["agent", t("Code und Aufgaben"), t("Längere Arbeit mit Werkzeugen.")],
       ["vision", t("Bilder und Scans lesen"), t("Wenn ein Bild, ein Scan oder ein PDF gelesen werden muss.")], ["sub", t("Teilaufgaben"), t("Sparsames Modell für abgezweigte Teilarbeit.")]];
     return html`
       ${group(t("Standardmodelle"), html`
@@ -349,7 +350,7 @@ export class AdminPage extends StoreElement {
         ${pad(more(t("„Automatisch“ nimmt das am besten geeignete freigegebene Modell, das gerade nicht überlastet ist: Die Liste samt Auslastung wird alle drei Minuten neu geladen (zählt bei SAIA nicht zum Limit), neu erschienene Modelle werden anhand ihrer Vorgänger eingeschätzt. Hängt ein Modell im Chat, empfiehlt LLMitMir einen Wechsel; geplante Aufgaben mit automatischem Modell wechseln selbst.")))}`,
         { desc: t("Vorgaben für alle Personen; sie können in ihren Einstellungen eigene wählen.") })}
       ${group(t("Verfügbare Modelle"), html`<div class="tw"><table><tr><th>${t("Frei")}</th><th>${t("Modell")}</th><th>${t("Herkunft")}</th><th>${t("Auslastung")}</th>
-          <th title=${t("Eignung 0–100 für Chat / Cowork & Aufgaben / Bilder / Teilaufgaben")}>${t("Eignung")}</th><th>${t("Fähigkeiten")}</th><th>${t("Kontext")}</th></tr>
+          <th title=${t("Eignung 0–100 für Chat / Code & Aufgaben / Bilder / Teilaufgaben")}>${t("Eignung")}</th><th>${t("Fähigkeiten")}</th><th>${t("Kontext")}</th></tr>
         ${known.map((m: any) => { const lv = live[m.id] || m; const l = load(lv); const q = lv.quality || {};
           return html`<tr><td>${toggle(enabled.has(m.id), (on) => { const s = new Set(enabled); on ? s.add(m.id) : s.delete(m.id); this.set("models", { ...a.models, enabled: [...s] }); }, { label: m.name })}</td>
             <td>${m.name}${lv.new ? html` <span class="chip accent">neu</span>` : nothing}${m.external ? html` <span class="chip warn" title=${t("Der Anbieter leitet dieses Modell an einen kommerziellen Anbieter weiter")}>${icon("external", 12)} extern</span>` : nothing}<div class="hint">${m.id}${m.gone ? t(" · nicht mehr angeboten") : m.status !== "ready" && m.status ? ` · ${m.status}` : ""}</div></td>
@@ -360,7 +361,7 @@ export class AdminPage extends StoreElement {
             <td><input type="number" style="width:110px" placeholder=${String(a.known_context[m.id] || 128000)} .value=${a.models.context?.[m.id] ?? ""}
               @input=${(e: any) => this.set("models", { ...a.models, context: { ...(a.models.context || {}), [m.id]: e.target.value ? Number(e.target.value) : undefined } })}>
               ${a.learned_context?.[m.id] ? html`<div class="hint" title=${t("Der Server hat eine zu lange Anfrage mit dieser Grenze abgelehnt. LLMitMir rechnet 30 Tage lang höchstens damit.")}>${t("Server:")} ${Number(a.learned_context[m.id]).toLocaleString(dateLocale())}</div>` : nothing}</td></tr>`; })}</table></div>`,
-        { desc: html`${known.length} ${t("Modelle bekannt. Eignung: Chat / Cowork / Bilder / Teilaufgaben (0–100). Kontext leer = Angabe des Anbieters. Lehnt der Server eine Anfrage als zu lang ab, rechnet LLMitMir mit der Grenze, die er nennt (auch unter einem eingetragenen Wert).")}`,
+        { desc: html`${known.length} ${t("Modelle bekannt. Eignung: Chat / Code / Bilder / Teilaufgaben (0–100). Kontext leer = Angabe des Anbieters. Lehnt der Server eine Anfrage als zu lang ab, rechnet LLMitMir mit der Grenze, die er nennt (auch unter einem eingetragenen Wert).")}`,
           aside: html`<button class="btn" @click=${this.refresh} ?disabled=${this.loading}>${this.loading ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Liste laden")}</button>` })}
       ${this.mainExtGroup(users, known)}
       ${this.subchatsGroup(users)}`;
@@ -903,6 +904,7 @@ export class AdminPage extends StoreElement {
       { id: "costs", label: t("Externe Modelle & Kosten"), icon: "euro" },
       { id: "credentials", label: t("Zugänge & Konnektoren"), icon: "key", sep: true },
       { id: "skills", label: t("Skills"), icon: "skill" },
+      { id: "code", label: t("Code"), icon: "code" },
       { id: "werkbank", label: t("Werkbank"), icon: "mdi:console" },
       { id: "notifications", label: t("Benachrichtigungen"), icon: "bell" },
       { id: "services", label: t("Weitere Dienste"), icon: "mdi:application-cog-outline" },
@@ -928,10 +930,12 @@ export class AdminPage extends StoreElement {
       costs: [t("Externe Modelle & Kosten"), t("Kostenpflichtige Modelle: Preise, wer sie nutzen darf und wie viel."), () => this.costs()],
       credentials: [t("Zugänge & Konnektoren"), t("Wie Personen andere Systeme anbinden und was mit ihren Daten passieren darf."), () => this.credentials()],
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
+      code: [t("Code"), t("Arbeit in GitLab- und Nextcloud-Ordnern: wie groß eine Datei sein darf und wer Code nutzt."),
+        () => adminCode(this.a.code, this.users(), (v) => this.set("code", v))],
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],
       notifications: [t("Benachrichtigungen"), t("Welches Handy zu welcher Person gehört."), () => this.notifications()],
       services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe, Dashboards und Chatsuche."), () => this.services()],
-      monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jedes Cowork und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<lm-monitoring embedded></lm-monitoring>`],
+      monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jede Code-Session und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<lm-monitoring embedded></lm-monitoring>`],
     };
     const [heading, lead, body] = meta[active];
     return settingsLayout({ title: t("Admin"), items, active, pick: (id) => this.pick(id), heading, lead, body: body(),

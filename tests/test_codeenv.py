@@ -383,3 +383,16 @@ def test_nextcloud_etag_and_conflict():
     s.rules.insert(0, ("PUT", "neu.md", _Resp(201, headers={"ETag": '"n1"'})))
     assert _run(CODE.code_write(ctx, {"pfad": "unter/neu.md", "inhalt": "x"}))["ok"]
     assert ctx.chat["code_seen"]["Projekte/unter/neu.md"] == "n1"
+
+
+def test_admin_config_and_sensitive_change():
+    cfg = CE.clean_config({"max_file_mb": "20", "users": {"u1": {"off": True, "arts_off": ["gitlab", "x"]},
+                                                          "u2": {"off": False, "arts_off": []}}})
+    assert cfg == {"max_file_mb": 20.0, "users": {"u1": {"off": True, "arts_off": ["gitlab"]}}}
+    assert CE.clean_config(None) == {"max_file_mb": 50.0, "users": {}}
+    for bad in ({"max_file_mb": -1}, {"max_file_mb": 301}, {"max_file_mb": "viel"}):
+        with pytest.raises(ValueError):
+            CE.clean_config(bad)
+    CR = load("configrev")
+    assert "Grenze je Datei für Code aufheben" in CR.admin_sensitive({"code": {"max_file_mb": 50}}, {"code": {"max_file_mb": 0}}, "u")
+    assert not CR.admin_sensitive({"code": {"max_file_mb": 50}}, {"code": {"max_file_mb": 80}}, "u")
