@@ -2,7 +2,12 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
-## Unveröffentlicht
+## 2.3.0 – Chat-Titel aus dem Inhalt, Aufgaben nach Vorschlag des Admins, freiere Konnektoren
+
+Chats bekommen einen kurzen Titel, der ihr Thema benennt. Der Admin kann geplante Aufgaben vorschlagen, die jede Person
+in einem geführten Chat für sich einrichtet. Konnektoren fragen nur noch die Felder ab, die sie wirklich brauchen, und
+der Typ Sonstiges hat eigene Felder. Projekte schalten die Werkzeuge ihrer vorab erlaubten Zugänge gleich ein, und
+Mail-Anhänge kommen wieder vollständig an.
 
 ### Chat-Titel aus dem Inhalt
 - Chats heißen nicht mehr nach den ersten Wörtern der Nachricht: Nach der ersten Antwort schreibt ein sparsames Modell
