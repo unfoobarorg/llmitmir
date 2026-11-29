@@ -320,7 +320,7 @@ export class ProjectPage extends StoreElement {
         ${adv(html`<div class="card"><h3>${icon("key", 18)} ${t("Zugänge")}</h3><div class="chips">
           ${(d.credentials || []).map((c: any) => html`<button class=${(p.credentials || []).includes(c.id) ? "on" : ""} @click=${() => this.toggle("credentials", c.id)}>${c.name}</button>`)}
           ${!(d.credentials || []).length ? html`<span class="hint">${t("Noch keine Zugänge angelegt.")}</span>` : nothing}</div>
-          <div class="hint" style="margin-top:8px">${t("Ausgewählte Zugänge sind in allen Chats, Coworks und Aufgaben dieses Projekts vorab erlaubt. Jeden anderen Zugang muss die Person beim ersten Gebrauch freigeben.")}</div>
+          <div class="hint" style="margin-top:8px">${t("Ausgewählte Zugänge sind in allen Chats, Coworks und Aufgaben dieses Projekts vorab erlaubt; in Chats und Coworks sind auch ihre Werkzeuge gleich eingeschaltet. Jeden anderen Zugang muss die Person beim ersten Gebrauch freigeben.")}</div>
           <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.credentials_only, (on) => this.set("credentials_only", on))} ${t("Nur diese Zugänge erlauben")}</label></div>
         ${d.external?.any_access || p.no_external ? html`<div class="card"><h3>${icon("external", 18)} ${t("Externe Modelle")}</h3>
           <label class="row hint" style="gap:10px">${switchEl(!!p.no_external, (on) => this.set("no_external", on))} ${t("Nie an externe Modelle senden")}</label>
@@ -340,6 +340,9 @@ export class ProjectPage extends StoreElement {
             return html`<button class=${on ? "on" : ""} @click=${() => {
               const all = Object.keys(groups); const cur = new Set(p.tool_groups ?? all); cur.has(g) ? cur.delete(g) : cur.add(g); this.set("tool_groups", [...cur]); }}>${tb(info.label)}</button>`; })}</div>
           <div class="hint" style="margin:6px 0 0">${t("{ha} ist immer dabei; Schaltaktionen fragen wie unten eingestellt nach.", { ha: tb(groups.ha?.label) || "Home Assistant" })}</div>
+          ${(p.grant_groups || []).length ? html`<div class="hint" style="margin:10px 0 6px">${t("In Chats und Coworks ohne Rückfrage eingeschaltet („Immer erlauben“):")}</div>
+            <div class="chips">${(p.grant_groups || []).map((g: string) => html`<button class="on" title=${t("Wieder nachfragen")}
+              @click=${() => this.set("grant_groups", (p.grant_groups || []).filter((x: string) => x !== g))}>${tb(groups[g]?.label) || g} ${icon("close", 13)}</button>`)}</div>` : nothing}
           <div class="hint" style="margin:10px 0 6px">${t("Schreibende Aktionen:")}</div>
           ${writeTools.map(([n, v]: any) => html`<div class="row" style="padding:3px 0;font-size:13px"><span class="grow">${tb(v.label)}</span>
             <select style="width:auto;padding:4px 6px" @change=${(e: any) => this.set("permissions", { ...(p.permissions || {}), [n]: e.target.value })}>
