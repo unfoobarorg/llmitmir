@@ -1382,6 +1382,11 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
     if "retention_days" in s:
         # Lebensdauer der Chats und Coworks außerhalb von Projekten (0 = unbegrenzt)
         cur["retention_days"] = RT.clean_days(s["retention_days"])
+    if "automode_new" in s:
+        # Auto-Modus (ADR 0012): neue Coworks starten im Auto-Modus – nur mit Freigabe des Admins
+        if s["automode_new"] and not m.automode_allowed(user.id):
+            raise ValueError("Der Auto-Modus ist für dich nicht freigegeben.")
+        cur["automode_new"] = bool(s["automode_new"])
     if "sub_mode" in s:
         # Teilaufgaben: aus, nur auf Wunsch oder automatisch (leer = Standard der Ansicht)
         if s["sub_mode"] not in (None, "", *SC.MODES):

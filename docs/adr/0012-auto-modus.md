@@ -96,8 +96,7 @@ Regeln:
 
 - Schnappschüsse der Werkbank-Sandbox vor einem Befehl (Infrastruktur), damit Löschen dort rückholbar wird.
 - Papierkorb für Nextcloud-Kalender: am Server prüfen; bis dahin „unbekannt“.
-- Oberfläche für den Admin (Freigabe je Person, Haken „für Auto“ am MCP-Werkzeug) und „Standard für neue
-  Code-Sessions“ kommen mit dem Auto-Save der Einstellungsseiten.
+- „Standard für neue Code-Sessions“: bis LLMM Code da ist, gilt die Einstellung „Neue Coworks im Auto-Modus starten“.
 - LLMM Code: Regeln für Git-Ordner (committet und unverändert = versioniert) und Push nach der Code-Einstellung.
 - Rückgängig-Knöpfe später: zuerst Nextcloud (Version/Papierkorb), dann Git, dann Mail.
 

@@ -28,7 +28,7 @@ def _call(name: str, args: dict, cid: str = "t1") -> dict:
 async def _setup(hass, hass_ws_client, uid: str, allowed: bool = True):
     admin = await hass_ws_client(hass)
     await _ok(admin, "admin/save", config={"views": {"default": "expert", "users": {}},
-                                           "automode": {"default": False, "users": {uid: allowed}}})
+                                           "automode": {"default": False, "users": {uid: allowed}}}, confirmed=True)
     return admin
 
 
@@ -129,7 +129,7 @@ async def test_not_allowed_or_simple_view_means_normal_cards(hass, llmitmir, has
         await ctx.execute(_call("ha_service", {"domain": "light", "service": "turn_on"}))
     assert "automode" not in ask.call_args.args[1]
     await _ok(admin, "admin/save", config={"views": {"default": "simple", "users": {}},
-                                           "automode": {"default": True, "users": {}}})
+                                           "automode": {"default": True, "users": {}}}, confirmed=True)
     ctx, _chat = _ctx(m, hass_admin_user, st, "am2")
     with patch.object(m, "complete", AsyncMock(side_effect=AssertionError("kein Wächter"))), patch.object(m, "ask_permission", ask):
         await ctx.execute(_call("ha_service", {"domain": "light", "service": "turn_on"}))
@@ -224,3 +224,31 @@ async def test_subtask_cannot_switch_auto_on_itself(hass, llmitmir, hass_ws_clie
     await _tree(st)
     res = await _ws(client, "chat/automode", chat_id="amB", on=True, confirmed=True)
     assert res["success"] is False
+
+
+# ------------------------------------------------------------------ Admin und Einstellungen (Auto-Save)
+async def test_allowing_auto_mode_asks_for_confirmation(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m = llmitmir["manager"]
+    admin = await hass_ws_client(hass)
+    res = await _ws(admin, "admin/save", config={"automode": {"users": {hass_admin_user.id: True}}})
+    assert res["success"] is False and not m.automode_allowed(hass_admin_user.id)  # heikel: erst nach Bestätigung
+    await _ok(admin, "admin/save", config={"automode": {"users": {hass_admin_user.id: True}}}, confirmed=True)
+    assert m.automode_allowed(hass_admin_user.id)
+    view = await _ok(admin, "admin/get")
+    assert view["automode"]["users"] == {hass_admin_user.id: True}
+    await _ok(admin, "admin/save", config={"automode": {"users": {}}})  # wegnehmen ohne Rückfrage
+    assert not m.automode_allowed(hass_admin_user.id)
+
+
+async def test_new_coworks_start_in_auto_mode_when_the_person_wants(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m = llmitmir["manager"]
+    await _setup(hass, hass_ws_client, hass_admin_user.id)
+    client = await hass_ws_client(hass)
+    st = await m.user_store(hass_admin_user.id)
+    res = await _ws(client, "settings/save", settings={"automode_new": True}, base=st.meta["settings"].get("rev") or 0)
+    assert res["success"] is False  # Schutz lockern: Rückfrage
+    await _ok(client, "settings/save", settings={"automode_new": True}, base=st.meta["settings"].get("rev") or 0,
+              confirmed=True)
+    cowork = await _ok(client, "chat/create", kind="cowork")
+    chat = await _ok(client, "chat/create", kind="chat")
+    assert cowork["automode"]["mode"] == "auto" and chat["automode"]["mode"] == "ask"

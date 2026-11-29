@@ -6,9 +6,13 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ### Auto-Modus: handeln ohne zu fragen, Heikles fragt weiter
 - **Moduswahl „Fragen / Auto“** unten neben dem Modell, je Chat oder Cowork (auch beim Start auf der Startseite), nur in der
-  Expertenansicht und nur, wenn der Admin es der Person erlaubt (`automode` in der Konfiguration: Standard für alle,
-  Ausnahme je Person, Hauptschalter – die Einstellungsseite dafür kommt nach dem Auto-Save). Einschalten braucht eine
-  Bestätigung; im Kopf des Chats steht dann *Auto*.
+  Expertenansicht und nur, wenn der Admin es der Person erlaubt. Einschalten braucht eine Bestätigung; im Kopf des Chats
+  steht dann *Auto*.
+- **Admin → Personen → Auto-Modus:** Hauptschalter, „Für alle erlauben“ und Ausnahme je Person; in der MCP-Tabelle eines
+  Konnektors die neue Spalte *Auto* je schreibendem Werkzeug. Wer den Schutz lockert (jemand bekommt Auto, ein
+  MCP-Werkzeug wird für Auto freigegeben), bestätigt das beim Auto-Save.
+- **Einstellungen → Funktionen → Auto-Modus:** „Neue Coworks im Auto-Modus starten“ (mit Rückfrage beim Einschalten;
+  Platzhalter für den späteren Standard neuer Code-Sessions).
 - **Wächter:** Statt der Karte „LLMitMir möchte …“ prüft ein Modell des Hauptanbieters, ob die Aktion zum Auftrag passt.
   Er sieht nur die Nachrichten der Person und den geplanten Aufruf – keine Werkzeug-Ergebnisse. Keine Antwort heißt fragen.
 - **Immer gefragt:** Mails, Termine mit Einladungen/Absagen, Änderungen an LLMitMir selbst, `git push` und Historie

@@ -14,6 +14,7 @@ import werkbankGuide from "../../docs/WERKBANK.md";
 import werkbankGuideEn from "../../docs/WERKBANK.en.md";
 import { taskUsageCard, taskUsageCss } from "./taskusage";
 import { ensureConsent, externalCss, externalExplanation, fmtEur } from "./external";
+import { automodeSettingsGroup } from "./automodeui";
 import "./secretfield";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
@@ -282,6 +283,7 @@ export class SettingsPage extends StoreElement {
           { value: "off", label: t("Aus"), desc: t("Keine Teilaufgaben – alles läuft im Chat selbst. Von Hand abzweigen geht weiterhin.") },
         ], cur, (k) => this.set("sub_mode", k))}`,
         { desc: t("Teilaufgaben arbeiten mit eigenem Kontext und melden nur eine Zusammenfassung zurück. Fragen, die du freigeben musst, erscheinen auch im Hauptchat.") })}
+      ${isSimple() ? nothing : automodeSettingsGroup(s, !!store.data.automode_allowed, (on) => this.set("automode_new", on, true))}
       ${isSimple() ? nothing : group(t("Werkbank"), html`${werkbankInfo(!!store.data.werkbank?.configured, this.guide, () => (this.guide = !this.guide), store.data.user.is_admin)}
         ${store.data.user.is_admin ? pad(html`<div class="hint">${t("URL und Token trägst du hier ein:")} ${link("/admin/werkbank", t("Admin → Werkbank"))}</div>`) : nothing}`,
         { desc: t("Programme ausführen, rechnen und Dateien erstellen – in einer abgeschotteten Sandbox.") })}`;

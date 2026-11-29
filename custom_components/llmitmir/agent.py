@@ -1096,6 +1096,9 @@ class Manager:
                 "progress": [], "tools": tools, DL.KEY: DL.fresh()}
         if voice and kind == KIND_CHAT:
             chat["voice"] = True  # als Sprachgespräch begonnen (Ansicht „Gespräch“); sonst ein normaler Chat
+        if (kind == KIND_COWORK and st.meta["settings"].get("automode_new") and self.automode_allowed(user_id)
+                and not self.simple(user_id)):
+            AM.set_mode(chat, True)  # „Neue Coworks im Auto-Modus starten“ (Einstellungen, ADR 0012)
         await st.async_save_chat(chat)
         self.emit(user_id, {"type": "chat", "chat": st.chat_summary(chat)})
         return chat

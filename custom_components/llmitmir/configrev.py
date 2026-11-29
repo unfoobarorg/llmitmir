@@ -13,6 +13,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from . import automode as AM
+
 REVISIONS = "revisions"  # Schlüssel in der Admin-Konfiguration: {Bereich: {"rev", "by", "at"}}
 MASK = "•••"
 
@@ -173,6 +175,10 @@ def admin_sensitive(cfg: dict, c: dict, user_id: str) -> list[str]:
         new_ids = {k.get("id") for k in c["connectors"] or [] if isinstance(k, dict)}
         if any(k.get("id") not in new_ids for k in cfg.get("connectors") or []):
             out.append("Konnektor entfernen")
+    if "automode" in c and AM.loosened(cfg.get("automode"), c["automode"]):
+        out.append("den Auto-Modus für weitere Personen erlauben")  # Schutz lockern (ADR 0012)
+    if "connectors" in c and AM.mcp_auto_added(cfg.get("connectors"), c["connectors"]):
+        out.append("MCP-Werkzeuge für den Auto-Modus freigeben")
     if "credentials_policy" in c:
         np_, op = c["credentials_policy"] or {}, cfg.get("credentials_policy") or {}
         if op.get("lock_chats", True) is not False and np_.get("lock_chats", True) is False:
@@ -213,6 +219,8 @@ def settings_sensitive(cur: dict, s: dict) -> list[str]:
         out.append("deinen Schlüssel für geplante Aufgaben ändern")
     if "retention_days" in s and shorter_retention(s["retention_days"], cur.get("retention_days")):
         out.append(RETENTION)
+    if s.get("automode_new") is True and not cur.get("automode_new"):
+        out.append("neue Coworks im Auto-Modus starten")  # Schutz lockern (ADR 0012)
     return out
 
 

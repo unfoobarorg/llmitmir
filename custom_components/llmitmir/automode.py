@@ -102,6 +102,29 @@ def allowed(cfg: Any, user_id: str) -> bool:
     return c["users"].get(user_id, c["default"])
 
 
+def loosened(old: Any, new: Any, user_ids: list[str] | None = None) -> bool:
+    """Lockert diese Änderung des Admins den Schutz (bekommt jemand den Auto-Modus, der ihn vorher nicht hatte)?
+    ``user_ids``: alle bekannten Personen; ohne sie zählen die genannten Ausnahmen und der Standard."""
+    o, n = clean_cfg(old), clean_cfg(new)
+    if n["enabled"] and n["default"] and not (o["enabled"] and o["default"]):
+        return True  # Standard „erlaubt“ gilt auch für Personen, die noch niemand kennt
+    ids = set(user_ids or []) | set(o["users"]) | set(n["users"])
+    return any(allowed(n, u) and not allowed(o, u) for u in ids)
+
+
+def mcp_auto_added(old_connectors: Any, new_connectors: Any) -> list[str]:
+    """MCP-Werkzeuge, die der Admin neu für den Auto-Modus freigibt (Haken „Auto“ am Werkzeug des Konnektors)."""
+    def flags(conns: Any) -> set[tuple[str, str]]:
+        out = set()
+        for k in conns if isinstance(conns, list) else []:
+            mcp = k.get("mcp") if isinstance(k, dict) else None
+            for t in (mcp.get("tools") or []) if isinstance(mcp, dict) else []:
+                if isinstance(t, dict) and t.get("auto") is True and t.get("write") and t.get("enabled", True) is not False:
+                    out.add((str(k.get("id") or k.get("name") or ""), str(t.get("name") or "")))
+        return out
+    return sorted(name for _k, name in flags(new_connectors) - flags(old_connectors))
+
+
 def state(chat: dict | None) -> dict:
     """Zustand des Auto-Modus eines Chats (legt ihn nicht an)."""
     st = (chat or {}).get("automode")

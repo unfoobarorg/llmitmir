@@ -2741,5 +2741,21 @@
   "der Aufgabe Schreibrechte geben": "give the task write permissions",
   "die Aufgabe im Notfall extern laufen lassen": "let the task run externally in an emergency",
   "Passwort oder Token des Zugangs ersetzen": "replace the credential's password or token",
-  "den Zugang für externe Modelle freigeben": "release the credential for external models"
+  "den Zugang für externe Modelle freigeben": "release the credential for external models",
+  "Im Auto-Modus ohne Rückfrage (der Wächter prüft weiter)": "Without asking in auto mode (the guard still checks)",
+  "Auto-Modus verfügbar": "Auto mode available",
+  "Hauptschalter. Aus heißt: Niemand kann ihn nutzen, auch nicht mit Ausnahme.": "Master switch. Off means nobody can use it, not even with an exception.",
+  "Für alle erlauben": "Allow for everybody",
+  "Sonst nur für die Personen, die unten „erlaubt“ haben. Gilt auch für Personen, die später dazukommen.": "Otherwise only for the people marked “allowed” below. Also applies to people added later.",
+  "nicht erlaubt": "not allowed",
+  "erlaubt, aber einfache Ansicht": "allowed, but simple view",
+  "Im Auto-Modus handelt LLMitMir ohne Karte; ein Wächter prüft jede schreibende Aktion. Mails, Einladungen, Änderungen an LLMitMir selbst, Git-Push und alles, was sich nicht zurückholen lässt, fragen weiter. Nur in der Expertenansicht; die Person schaltet ihn je Chat ein. Erlauben fragt nach, weil es den Schutz lockert.": "In auto mode LLMitMir acts without a card; a guard checks every writing action. Mails, invitations, changes to LLMitMir itself, git push and anything that cannot be recovered still ask. Expert view only; the person switches it on per chat. Allowing it asks for confirmation because it loosens protection.",
+  "Neue Coworks im Auto-Modus starten": "Start new coworks in auto mode",
+  "Gilt für Coworks, die du neu beginnst. In jedem Chat wählst du unten neben dem Modell „Fragen“ oder „Auto“.": "Applies to coworks you start from now on. In every chat you choose “Ask” or “Auto” next to the model below.",
+  "Was weiter fragt": "What still asks",
+  "Mails und Einladungen, Änderungen an Skills, Aufgaben und Zugängen, Git-Push, MCP-Werkzeuge ohne Freigabe für Auto und alles, was sich nicht zurückholen lässt. Nach 3 Rückfragen in Folge pausiert Auto.": "Mails and invitations, changes to skills, tasks and credentials, git push, MCP tools not released for auto and anything that cannot be recovered. After 3 questions in a row auto pauses.",
+  "LLMitMir handelt ohne zu fragen; ein Wächter prüft, ob die Aktion zu deinem Auftrag passt. Jede Entscheidung steht im Protokoll.": "LLMitMir acts without asking; a guard checks that the action fits your request. Every decision is logged.",
+  "den Auto-Modus für weitere Personen erlauben": "allow auto mode for more people",
+  "MCP-Werkzeuge für den Auto-Modus freigeben": "release MCP tools for auto mode",
+  "neue Coworks im Auto-Modus starten": "start new coworks in auto mode"
 }

@@ -235,3 +235,39 @@ def test_every_write_tool_without_preview_has_a_reversibility_rule():
                if t.write and t.preview is None and n not in AM.KNOWN_TOOLS]
     assert not missing, f"Rückholbarkeit fehlt in automode.py für: {missing}"
     assert AM.KNOWN_TOOLS <= set(tools.REGISTRY), "automode.KNOWN_TOOLS nennt unbekannte Werkzeuge"
+
+
+# ------------------------------------------------------------------ Schutz lockern (Auto-Save, Rückfrage)
+def test_loosened_when_somebody_gains_auto_mode():
+    assert AM.loosened(None, {"default": True})
+    assert AM.loosened({}, {"users": {"u1": True}})
+    assert AM.loosened({"enabled": False, "users": {"u1": True}}, {"enabled": True, "users": {"u1": True}})
+    assert not AM.loosened({"users": {"u1": True}}, {"users": {"u1": False}})       # wegnehmen ist nicht heikel
+    assert not AM.loosened({"default": True}, {"default": True, "users": {"u2": False}})
+    assert not AM.loosened({"default": True}, {"enabled": False, "default": True})
+
+
+def test_mcp_tools_released_for_auto_mode():
+    old = [{"id": "k1", "mcp": {"tools": [{"name": "anlegen", "write": True, "auto": False}]}}]
+    new = [{"id": "k1", "mcp": {"tools": [{"name": "anlegen", "write": True, "auto": True},
+                                          {"name": "lesen", "write": False, "auto": True}]}}]
+    assert AM.mcp_auto_added(old, new) == ["anlegen"]   # nur schreibende zählen
+    assert AM.mcp_auto_added(new, old) == []
+    assert AM.mcp_auto_added(None, [{"id": "k2", "mcp": None}]) == []
+
+
+def test_admin_and_settings_changes_that_loosen_need_confirmation():
+    CR = load("configrev")
+    assert "den Auto-Modus für weitere Personen erlauben" in CR.admin_sensitive({}, {"automode": {"users": {"u1": True}}}, "a")
+    assert CR.admin_sensitive({"automode": {"users": {"u1": True}}}, {"automode": {"users": {}}}, "a") == []
+    conns = [{"id": "k1", "mcp": {"tools": [{"name": "x", "write": True, "auto": True}]}}]
+    assert "MCP-Werkzeuge für den Auto-Modus freigeben" in CR.admin_sensitive({"connectors": []}, {"connectors": conns}, "a")
+    assert CR.settings_sensitive({}, {"automode_new": True}) == ["neue Coworks im Auto-Modus starten"]
+    assert CR.settings_sensitive({"automode_new": True}, {"automode_new": False}) == []
+
+
+def test_mcp_clean_tools_keeps_auto_only_for_write_tools():
+    MCP = load("mcp")
+    out = MCP.clean_tools([{"name": "a", "write": True, "auto": True}, {"name": "b", "write": False, "auto": True},
+                           {"name": "c", "write": True}])
+    assert [(t["name"], t["auto"]) for t in out] == [("a", True), ("b", False), ("c", False)]
