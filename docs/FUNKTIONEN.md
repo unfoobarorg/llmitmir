@@ -34,7 +34,8 @@
   Zeilen eingeklappt und aufklappbar), Anhängen (Bilder, PDFs, Texte, **Tonaufnahmen** –
   sie werden mit derselben Spracherkennung wie die Spracheingabe abgeschrieben; zwei Anhänge mit demselben Namen
   bleiben beide erhalten, der zweite heißt dann `image (2).png`) und **Spracheingabe**
-  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung). Stehen in der Seitenleiste mehr als
+  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; lange Diktate gehen in Stücken von
+  höchstens 4 Minuten an den Anbieter, ein kurzes Limit des Anbieters wird abgewartet). Stehen in der Seitenleiste mehr als
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.
   Die Suche über der Liste findet auf Wunsch **auch in den Nachrichten** („Auch in Nachrichten suchen“) und zeigt je
   Treffer einen Ausschnitt – so lässt sich eine Zahl oder ein Name wiederfinden, ohne sich an den Chat-Titel zu erinnern.
@@ -100,6 +101,8 @@
   änderbar). Zwanzig Sekunden nach dem letzten Wort geht er in Bereitschaft und reagiert nur noch auf Äußerungen mit
   seinem Namen am Anfang oder Ende („Robo, wie spät ist es?“); alles andere – Radio, Mitfahrende – lässt er
   vorbeiziehen. Der Name wird großzügig erkannt, weil die Spracherkennung ihn selten zweimal gleich schreibt.
+  Läuft im Raum dauernd etwas, prüft er in Bereitschaft seltener (bis alle 8 Sekunden), um das Limit der
+  Spracherkennung beim Anbieter zu schonen; Zwischenabschriften werden bei langen Äußerungen ebenfalls seltener.
   *Jederzeit unterbrechen:* Das Mikrofon bleibt offen, auch während der Roboter spricht oder arbeitet. „Stopp“ (auch
   „Halt“, „Warte“, „Hör auf“ …) oder der Rufname unterbrechen ihn; anderes Gesagtes gilt dann nicht ihm.
   *Sagen, was er tut:* Bei längerer Arbeit sagt er jeden neuen Schritt an („Jetzt schaue ich in den Kalender.“) und

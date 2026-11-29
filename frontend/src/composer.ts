@@ -240,10 +240,10 @@ export class Composer extends LitElement {
     clearInterval(this._txTimer);
     this._txTimer = window.setInterval(() => (this.txNow = Date.now()), 500);
     try {
-      const wav = await r.stop();
+      const parts = await r.stop();
       if (run !== this._txRun) return;
-      if (wav.size < 8000) { this.endTranscribing(); return; }
-      const txt = await store.api.transcribe(wav);
+      if (parts.length === 1 && parts[0].size < 8000) { this.endTranscribing(); return; }
+      const txt = await store.api.transcribeParts(parts);
       if (run !== this._txRun) return;  // cancelled meanwhile
       this.endTranscribing();
       if (txt) this.setText((this.text ? this.text.trimEnd() + " " : "") + txt);

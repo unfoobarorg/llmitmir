@@ -2,6 +2,23 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Behoben
+- **Spracherkennung brach bei Last mit „HTTP 429“ ab.** SAIA begrenzt die Abschriften auf 10 je 10 Sekunden *pro
+  Konto* (nicht pro Schlüssel); laufen mehrere Instanzen oder Personen auf demselben Konto, half die eigene Drosselung
+  nicht. Die Spracherkennung wartet ein kurzes Limit jetzt ab (bis 15 Sekunden) und versucht es neu, Serverfehler
+  (5xx) zweimal. Am Limit sagt die Ansicht, wann es wieder geht, statt den Fehlertext des Anbieters zu zeigen.
+- **Ein als 403 gemeldetes Limit sperrt den Schlüssel nicht mehr.** Bisher galt jede 403 im Chat als „Schlüssel
+  abgelehnt“ und legte ihn 15 Minuten still; steht im Text ein Limit, wird jetzt gewartet und neu versucht.
+- **Lange Diktate:** Ab etwa 8,5 Minuten lehnte Home Assistant die Aufnahme ab (mehr als 16 MB, „HTTP 413“). Lange
+  Aufnahmen gehen jetzt in Stücken von höchstens 4 Minuten an die Spracherkennung, geteilt an einer leisen Stelle.
+- **Sprachgespräch spart Abschriften:** Höchstens eine Zwischenabschrift ist unterwegs, bei langen Äußerungen kommen
+  sie seltener (jede schickt die ganze bisherige Aufnahme), und ist der Schlüssel ausgelastet, wird sie ausgelassen
+  statt angestellt – vorher konnte die eigentliche Abschrift dahinter 20 Sekunden warten. Eine Äußerung von 60
+  Sekunden braucht jetzt etwa 8 statt bis zu 50 Anfragen. In Bereitschaft prüft der Roboter seltener (bis alle 8
+  Sekunden), solange niemand seinen Namen sagt, damit ein laufender Fernseher nicht das Tageslimit verbraucht.
+
 ## 2.3.0 – Chat-Titel aus dem Inhalt, Aufgaben nach Vorschlag des Admins, freiere Konnektoren
 
 Chats bekommen einen kurzen Titel, der ihr Thema benennt. Der Admin kann geplante Aufgaben vorschlagen, die jede Person
