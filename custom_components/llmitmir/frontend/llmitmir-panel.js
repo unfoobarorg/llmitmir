@@ -3125,7 +3125,8 @@ run \`docker build -t llmitmir-werkbank-sandbox:latest werkbank/sandbox\` and \`
       @click=${()=>{this.mdlOpen=e.key}}>
       ${e.billed?c("euro",14):e.external?c("external",14):r3(e)}<span class="nm">${e.name}</span>
       ${e.new?s`<span class="chip accent">${r("neu")}</span>`:l}
-      ${e.billed?s`<span class="chip">${e.provider_name}</span>`:e.external?s`<span class="chip warn">${r("extern")}</span>`:l}
+      ${e.billed?s`<span class="chip">${e.provider_name}</span>`:s`<span class="chip" title=${t.provider?.base_url||""}>${t.provider?.name||r("Hauptanbieter")}</span>`}
+      ${!e.billed&&e.external?s`<span class="chip warn" title=${r("leitet an einen kommerziellen Anbieter weiter")}>${r("extern")}</span>`:l}
       ${i?s`<span class="chip">${r("aus")}</span>`:l}
       ${t.models?.defaults&&Object.values(t.models.defaults).includes(e.key)?s`<span class="chip">${r("Standard")}</span>`:l}</button>`}groupsBlock(e){let t=this.mg(),i=M4(t,this.catalog()),a=(V,L)=>this.dropZone(V,L),H=a(null,-1);return s`${W(r("Modellgruppen"),s`<div class="mgs">
       ${i.unassigned.length?s`<div class="mgc una" @dragover=${H.over} @dragleave=${H.leave} @drop=${H.drop}>
@@ -3136,10 +3137,11 @@ run \`docker build -t llmitmir-werkbank-sandbox:latest werkbank/sandbox\` and \`
             <span class="grip" draggable="true" title=${r("Ziehen zum Umsortieren")} @dragstart=${p=>{this.gDrag=o,p.dataTransfer?.setData("text/plain",V.id)}} @dragend=${()=>{this.gDrag=-1}}>${c("mdi:drag-vertical",20)}</span>
             <input class="mgname" aria-label=${r("Name der Gruppe")} .value=${V.name} @input=${p=>this.setMg(c4(this.mg(),V.id,{name:p.target.value}))}>
             <span class="hint">${L.length}</span>
-            <button class="btn ghost" title=${r("Wer darf die Modelle dieser Gruppe nutzen?")} ?disabled=${!L.length} @click=${()=>{this.grpAccess=V.id}}>${c("user",16)} ${r("Wer darf?")}</button>
-            <label class="row hint" style="gap:6px" title=${r("Im Modellmen\xFC des Chats eingeklappt")}>${S1(!!V.collapsed,p=>this.setMg(c4(this.mg(),V.id,{collapsed:p})),{label:r("Eingeklappt")})} ${r("eingeklappt")}</label>
-            <button class="iconbtn" title=${r("Nach oben")} ?disabled=${o===0} @click=${()=>this.setMg(H6(this.mg(),o,o-1),{later:!0})}>${c("up",16)}</button>
-            <button class="iconbtn" title=${r("Gruppe l\xF6schen")} @click=${()=>this.dropGroup(V.id,V.name)}>${c("trash",16)}</button></div>
+            <span class="mgact">
+              <button class="btn ghost" title=${r("Wer darf die Modelle dieser Gruppe nutzen?")} ?disabled=${!L.length} @click=${()=>{this.grpAccess=V.id}}>${c("user",16)} ${r("Wer darf?")}</button>
+              <label class="row hint" style="gap:6px" title=${r("Im Modellmen\xFC des Chats eingeklappt")}>${S1(!!V.collapsed,p=>this.setMg(c4(this.mg(),V.id,{collapsed:p})),{label:r("Eingeklappt")})}<span class="lbl">${r("eingeklappt")}</span></label>
+              <button class="iconbtn" title=${r("Nach oben")} ?disabled=${o===0} @click=${()=>this.setMg(H6(this.mg(),o,o-1),{later:!0})}>${c("up",16)}</button>
+              <button class="iconbtn" title=${r("Gruppe l\xF6schen")} @click=${()=>this.dropGroup(V.id,V.name)}>${c("trash",16)}</button></span></div>
           <div class="mghint"><input placeholder=${r("Hinweis im Modellmen\xFC (optional), z. B. \u201EF\xFCr schwierige Aufgaben\u201C")} .value=${V.hint||""}
             @input=${p=>this.setMg(c4(this.mg(),V.id,{hint:p.target.value}))}></div>
           ${L.length?s`<div class="mgl">${L.map(p=>this.modelRow(p))}</div>`:s`<div class="hint mgempty">${r("Leer \u2013 Modelle hierher ziehen. Leere Gruppen erscheinen im Chat nicht.")}</div>`}</div>`})}
@@ -3354,6 +3356,8 @@ Frag auch, f\xFCr welches Projekt der Zugang gedacht ist, und schlag einen passe
     .mgh .mgname { flex: 1; min-width: 140px; font-weight: 600; border: 1px solid transparent; background: transparent; padding: 4px 6px; border-radius: 8px; color: inherit; font: inherit; font-weight: 600; }
     .mgh .mgname:hover, .mgh .mgname:focus { border-color: var(--lm-line); background: var(--lm-panel); }
     .mgh .grip { cursor: grab; color: var(--lm-faint); display: grid; }
+    .mgh .mgact { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: nowrap; }
+    @media (max-width: 600px) { .mgh .mgact .lbl { display: none; } }
     .mghint { padding: 0 10px 8px; }
     .mghint input { width: 100%; box-sizing: border-box; }
     .mgl { display: grid; padding: 0 6px 6px; }
@@ -3361,7 +3365,8 @@ Frag auch, f\xFCr welches Projekt der Zugang gedacht ist, und schlag einen passe
     .mgr:hover { background: var(--lm-hover); }
     .mgr[draggable="true"] { cursor: grab; }
     .mgr.off { opacity: .55; }
-    .mgr .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mgr { flex-wrap: wrap; row-gap: 4px; }
+    .mgr .nm { flex: 1 1 150px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mgempty { padding: 4px 12px 10px; }
     .mpop { display: grid; gap: 12px; padding: 16px 18px; overflow: auto; }
     .mpop .mph { display: flex; align-items: center; gap: 8px; }

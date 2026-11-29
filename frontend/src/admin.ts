@@ -85,6 +85,8 @@ export class AdminPage extends StoreElement {
     .mgh .mgname { flex: 1; min-width: 140px; font-weight: 600; border: 1px solid transparent; background: transparent; padding: 4px 6px; border-radius: 8px; color: inherit; font: inherit; font-weight: 600; }
     .mgh .mgname:hover, .mgh .mgname:focus { border-color: var(--lm-line); background: var(--lm-panel); }
     .mgh .grip { cursor: grab; color: var(--lm-faint); display: grid; }
+    .mgh .mgact { display: flex; align-items: center; gap: 4px; margin-left: auto; flex-wrap: nowrap; }
+    @media (max-width: 600px) { .mgh .mgact .lbl { display: none; } }
     .mghint { padding: 0 10px 8px; }
     .mghint input { width: 100%; box-sizing: border-box; }
     .mgl { display: grid; padding: 0 6px 6px; }
@@ -92,7 +94,8 @@ export class AdminPage extends StoreElement {
     .mgr:hover { background: var(--lm-hover); }
     .mgr[draggable="true"] { cursor: grab; }
     .mgr.off { opacity: .55; }
-    .mgr .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mgr { flex-wrap: wrap; row-gap: 4px; }
+    .mgr .nm { flex: 1 1 150px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mgempty { padding: 4px 12px 10px; }
     .mpop { display: grid; gap: 12px; padding: 16px 18px; overflow: auto; }
     .mpop .mph { display: flex; align-items: center; gap: 8px; }
@@ -404,7 +407,8 @@ export class AdminPage extends StoreElement {
       @click=${() => { this.mdlOpen = m.key; }}>
       ${m.billed ? icon("euro", 14) : m.external ? icon("external", 14) : loadDot(m)}<span class="nm">${m.name}</span>
       ${m.new ? html`<span class="chip accent">${t("neu")}</span>` : nothing}
-      ${m.billed ? html`<span class="chip">${m.provider_name}</span>` : m.external ? html`<span class="chip warn">${t("extern")}</span>` : nothing}
+      ${m.billed ? html`<span class="chip">${m.provider_name}</span>` : html`<span class="chip" title=${a.provider?.base_url || ""}>${a.provider?.name || t("Hauptanbieter")}</span>`}
+      ${!m.billed && m.external ? html`<span class="chip warn" title=${t("leitet an einen kommerziellen Anbieter weiter")}>${t("extern")}</span>` : nothing}
       ${off ? html`<span class="chip">${t("aus")}</span>` : nothing}
       ${a.models?.defaults && Object.values(a.models.defaults).includes(m.key) ? html`<span class="chip">${t("Standard")}</span>` : nothing}</button>`;
   }
@@ -422,10 +426,11 @@ export class AdminPage extends StoreElement {
             <span class="grip" draggable="true" title=${t("Ziehen zum Umsortieren")} @dragstart=${(e: DragEvent) => { this.gDrag = gi; e.dataTransfer?.setData("text/plain", g.id); }} @dragend=${() => { this.gDrag = -1; }}>${icon("mdi:drag-vertical", 20)}</span>
             <input class="mgname" aria-label=${t("Name der Gruppe")} .value=${g.name} @input=${(e: any) => this.setMg(patchGroup(this.mg(), g.id, { name: e.target.value }))}>
             <span class="hint">${models.length}</span>
-            <button class="btn ghost" title=${t("Wer darf die Modelle dieser Gruppe nutzen?")} ?disabled=${!models.length} @click=${() => { this.grpAccess = g.id; }}>${icon("user", 16)} ${t("Wer darf?")}</button>
-            <label class="row hint" style="gap:6px" title=${t("Im Modellmenü des Chats eingeklappt")}>${toggle(!!g.collapsed, (on) => this.setMg(patchGroup(this.mg(), g.id, { collapsed: on })), { label: t("Eingeklappt") })} ${t("eingeklappt")}</label>
-            <button class="iconbtn" title=${t("Nach oben")} ?disabled=${gi === 0} @click=${() => this.setMg(moveGroup(this.mg(), gi, gi - 1), { later: true })}>${icon("up", 16)}</button>
-            <button class="iconbtn" title=${t("Gruppe löschen")} @click=${() => this.dropGroup(g.id, g.name)}>${icon("trash", 16)}</button></div>
+            <span class="mgact">
+              <button class="btn ghost" title=${t("Wer darf die Modelle dieser Gruppe nutzen?")} ?disabled=${!models.length} @click=${() => { this.grpAccess = g.id; }}>${icon("user", 16)} ${t("Wer darf?")}</button>
+              <label class="row hint" style="gap:6px" title=${t("Im Modellmenü des Chats eingeklappt")}>${toggle(!!g.collapsed, (on) => this.setMg(patchGroup(this.mg(), g.id, { collapsed: on })), { label: t("Eingeklappt") })}<span class="lbl">${t("eingeklappt")}</span></label>
+              <button class="iconbtn" title=${t("Nach oben")} ?disabled=${gi === 0} @click=${() => this.setMg(moveGroup(this.mg(), gi, gi - 1), { later: true })}>${icon("up", 16)}</button>
+              <button class="iconbtn" title=${t("Gruppe löschen")} @click=${() => this.dropGroup(g.id, g.name)}>${icon("trash", 16)}</button></span></div>
           <div class="mghint"><input placeholder=${t("Hinweis im Modellmenü (optional), z. B. „Für schwierige Aufgaben“")} .value=${g.hint || ""}
             @input=${(e: any) => this.setMg(patchGroup(this.mg(), g.id, { hint: e.target.value }))}></div>
           ${models.length ? html`<div class="mgl">${models.map(m => this.modelRow(m))}</div>`
