@@ -55,6 +55,16 @@
   wird erst 30 Sekunden nach der letzten Änderung geprüft, ein Zugang fünf Sekunden danach und nur, wenn sich Adresse,
   Anmeldung oder Geheimnis geändert haben. Persönliche Änderungen stehen nicht im Zugriffsprotokoll. In der einfachen
   Ansicht zeigt die Leiste nur „Gespeichert · Rückgängig“ ohne Zähler.
+- **Einstellungen und Admin als Popup**: Beide öffnen sich wie in der Claude-Desktop-App als Fenster über dem Chat (in jeder
+  Ansicht). Die Seite dahinter bleibt stehen. Schließen über das X oben rechts, mit Escape, mit einem Klick daneben oder mit der
+  Zurück-Taste im Browser bzw. in der Home-Assistant-App; ein Wechsel der Bereiche ist kein eigener Schritt im Verlauf. Auto-Save
+  speichert beim Schließen mit; nur ein getippter, nicht übernommener Schlüssel bzw. ein Passwort führt zur Rückfrage
+  „Ungespeicherte Änderungen verwerfen?“ (Escape im Feld verwirft erst die Eingabe). „Gespeichert · Rückgängig“ erscheint im Popup. Am Desktop ist das Fenster
+  mittig und gleich hoch, auf dem Handy füllt es den Bildschirm. Die Adressen bleiben: Ein Link auf
+  `/llmitmir/settings/<bereich>` oder `/llmitmir/admin/<bereich>` öffnet das Popup über einem neuen Chat. Rückfragen
+  (z. B. „Löschen?“), die Zustimmung zu externen Modellen und Meldungen erscheinen über dem Popup; Escape
+  schließt immer nur das oberste Fenster (auch die Suche mit Strg+K darüber). Technik: gemeinsame Hülle `lm-popup`
+  (`frontend/src/popup.ts`), Adresslogik in `frontend/src/popuproute.ts`.
 - **Schalter statt Häkchen**: Ein/Aus-Einstellungen (Admin-Portal, Einstellungen, Projekte, Aufgaben, Skills, Spracheinstellungen,
   Protokoll-Seite) sind Schalter. Sie sind eine einzige Komponente (`frontend/src/switch.ts`): ein Knopf mit `role="switch"` und
   `aria-checked`, per Tab erreichbar, mit Leertaste oder Enter bedienbar, in Hell und Dunkel lesbar. Lehnt die Seite eine Änderung ab
@@ -376,7 +386,7 @@
   Notiz, Ablaufdatum und die Freigabe für externe Modelle, aber **keine Passwörter und Tokens** und keine Verknüpfungen
   (Skills, Projekte, Aufgaben); der Name wird „X (Kopie)“, die Kopie öffnet sich zum Eintragen der Geheimnisse. Bei
   *Löschen* fragt LLMitMir nach und nennt, wenn der Zugang noch benutzt wird, die Skills, Projekte und Aufgaben, die den
-  Verweis verlieren (nicht rückgängig zu machen). Zugänge von Konnektoren haben kein Menü. Server: `credential/rename`,
+  Verweis verlieren (nicht rückgängig zu machen). Die Kopie eines GitLab-Zugangs bleibt GitLab (ohne das „Gültig bis“ des alten Tokens, das die Prüfung des neuen liest). Zugänge von Konnektoren haben kein Menü. Server: `credential/rename`,
   `credential/duplicate` (`credentials.py`: `clean_name`, `copy_name`, `duplicate`), Liste der Nutzer: `credmenu.ts`.
 - **Konnektoren** (Reiter *Konnektoren*, eingerichtet unter *Admin → Zugänge & Konnektoren*, dort als Kacheln – ein
   Klick öffnet den Konnektor zum Bearbeiten, *Reihenfolge ändern* sortiert sie per Ziehen oder Pfeilen; in dieser
@@ -517,6 +527,17 @@
   weiter zu versuchen (`credcheck.py`). Beim Postfach nennt die Meldung die Stufe, an der es hängt (DNS, Port, TLS oder
   Anmeldung), statt nur „TimeoutError“; ist Port 993 gesperrt, versucht LLMitMir 143 mit STARTTLS – beim Prüfen wie
   beim Abrufen der Mails.
+  - **Popup mit dem Ergebnis:** Nach dem Anlegen eines Zugangs, nach „Übernehmen“ eines neuen Passworts oder Tokens und bei „Jetzt prüfen“ öffnet sich ein Fenster (Auto-Save von Name, Notiz oder Adresse zeigt keins – die Liste zeigt den neuen Stand): grün und kurz
+    bei Erfolg, gelb bei bald ablaufendem Zugang, rot mit Grund und nächstem Schritt bei einem Fehler. Es schließt mit
+    „Schließen“, Escape oder Klick daneben. „Alle prüfen“ zeigt kein Fenster, nur die Liste (`frontend/src/checkdialog.ts`).
+  - **GitLab-Tokens** (am einfachsten der Typ **GitLab** in der Typ-Auswahl, in beiden Ansichten: nur Adresse und Token. Beim Typ Bearer-Token
+    erkennt LLMitMir sie am Vorsatz `glpat-`, an einem Servernamen mit „gitlab“ oder am Haken *GitLab-Token*, den nur bereits vorhandene Bearer-Zugänge in der Expertenansicht zeigen; neue wählen den Typ GitLab):
+    Die Prüfung fragt `GET /api/v4/personal_access_tokens/self` (Personal-, Project- und Group-Access-Tokens, GitLab ab
+    15.5; bei älteren Instanzen genügt `/api/v4/user` für die Gültigkeit) und liest **Ablaufdatum und Rechte** aus. Das
+    Ablaufdatum wird als *Gültig bis* übernommen – die Liste warnt dann zwei Wochen vorher; die Meldung nennt auch die Rechte
+    und sagt verständlich, wenn *read_api* (oder *api*) fehlt, ein Token zurückgezogen oder abgelaufen ist. Die Adresse der
+    GitLab-Instanz ist frei (Feld *URL*, auch mit Unterpfad); der Token geht nur an diese Adresse, Weiterleitungen folgt die
+    Prüfung nicht, jede Anfrage hat eine Zeitgrenze von 20 Sekunden.
 - **Nutzungslimits in Prozent** (wie in der Claude-Desktop-App): Das Menü am Ring neben dem Eingabefeld und
   *Einstellungen → Verbrauch* zeigen je Limit einen Balken mit „23 % verbraucht“ und wann es zurücksetzt – *Diese Stunde*
   und *Heute* (das, was zuerst ausgeht: persönliches Tageskontingent oder die Rate-Limits des Schlüssels aus den

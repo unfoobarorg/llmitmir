@@ -3,12 +3,14 @@ import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, md, fmtTime, fmtDuration, confirmDialog, copyText, safeElement, menuItemStyles } from "./ui";
 import { store, navigate, isSimple } from "./api";
-import { t, tb, dateLocale } from "./i18n";
+import { t, tb } from "./i18n";
 import { defaultLabel } from "./modelpick";
 import { taskUsageCard, taskUsageCss } from "./taskusage";
 import { explainer, explainerCss, more } from "./simple";
 import { ensureConsent, ext, fmtEur, isBilled, isExternal, priceText } from "./external";
 import { openFileViewer } from "./viewer";
+import { showCheckResult } from "./checkdialog";
+import { fmtDay } from "./credresult";
 import { schedulePresets, runsPerDay } from "./pages3";
 import { switchCss, switchEl } from "./switch";
 import { ObjectSaver } from "./objsave";
@@ -690,7 +692,7 @@ function extUseChip(c: any) {
 function expiryChip(c: any) {
   const e = c.expiry;
   if (!e?.date) return nothing;
-  const day = new Date(e.date + "T12:00:00").toLocaleDateString(dateLocale());
+  const day = fmtDay(e.date);
   if (e.expired) return html`<span class="chip err" title=${t("Abgelaufen am {d} – bitte erneuern", { d: day })}>${icon("alert", 13)} ${t("abgelaufen")}</span>`;
   if (e.soon) return html`<span class="chip warn" title=${t("Läuft am {d} ab", { d: day })}>${icon("clock", 13)} ${t("läuft am {d} ab", { d: day })}</span>`;
   return html`<span class="chip" title=${t("Gültig bis {d}", { d: day })}>${icon("clock", 13)} ${t("bis {d}", { d: day })}</span>`;
@@ -834,7 +836,7 @@ export class Credentials extends StoreElement {
             @click=${(e: Event) => e.stopPropagation()}
             @keydown=${(e: KeyboardEvent) => { e.stopPropagation();
               if (e.key === "Enter") this.finishRename(c, (e.target as HTMLInputElement).value, true);
-              else if (e.key === "Escape") this.finishRename(c, "", false); }}
+              else if (e.key === "Escape") { e.preventDefault(); this.finishRename(c, "", false); } }}
             @blur=${(e: Event) => this.finishRename(c, (e.target as HTMLInputElement).value, true)}>` : html`<div class="ellipsis">${c.name}</div>`}<div class="hint ellipsis">${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}${c.fields?.username ? ` · ${c.fields.username}` : ""}</div>
         ${c.check && !c.check.ok ? html`<div class="cred-err">${tb(c.check.message)}</div>` : nothing}</div>
         <div class="tags">
@@ -873,19 +875,28 @@ export class CredentialPage extends StoreElement {
   /** Auto-Save eines vorhandenen Zugangs (objsave.ts). Passwörter und Tokens erst mit „Übernehmen“ (secretDraft). */
   private os = new ObjectSaver(this, {
     get: () => this.d, put: (d) => { this.d = d; },
-    save: (d, o) => store.api.ws("credential/save", { credential: d, ...o, ...(d.connector_id ? { via_connector: true } : {}) }),
+    save: async (d, o) => {
+      const prevAt = (store.data?.credentials || []).find((x: any) => x.id === d.id)?.check?.at;
+      const r = await store.api.ws("credential/save", { credential: d, ...o, ...(d.connector_id ? { via_connector: true } : {}) });
+      // Nach „Übernehmen“ (und der Rückfrage) eines Passworts oder Tokens: Ergebnis der neuen Prüfung als Popup – nur wenn der
+      // Server wirklich neu prüft (Antwort ohne „check“), nicht bei jedem Auto-Save von Name oder Notiz
+      if (this.checkAfterSave) { this.checkAfterSave = false; if (r?.type !== "other" && !r?.check) void showCheckResult(r.id, r.name, prevAt); }
+      return r;
+    },
     reload: () => { void store.load().then(() => this.reload()); },
     label: () => this.d?.name || t("Zugang"),
     validate: (d) => (!d.scope && !d.connector_id ? t("Bitte die Art des Zugangs wählen.") : null),
   });
   /** Getippte, noch nicht übernommene Geheimnisse eines vorhandenen Zugangs. */
   @state() private secretDraft: Record<string, string> = {};
+  /** Das nächste erfolgreiche Speichern kam von „Übernehmen“: danach das Prüf-Popup zeigen. */
+  private checkAfterSave = false;
   disconnectedCallback() { super.disconnectedCallback(); this.os.dispose(); }
   updated(ch: Map<string, any>) { if (ch.has("credId")) void this.os.switching().then(() => this.reload()); }
   private reload() {
     const c = (store.data?.credentials || []).find((x: any) => x.id === this.credId);
     this.d = c ? JSON.parse(JSON.stringify(c)) : { name: "", type: "webdav", fields: {}, notes: "" };
-    this.revealed = null; this.shown = new Set(); this.dirty = !c; this.secretDraft = {};
+    this.revealed = null; this.shown = new Set(); this.dirty = !c; this.secretDraft = {}; this.checkAfterSave = false;
   }
   /** Neuer Stand: ein vorhandener Zugang speichert automatisch, ein neuer erst mit „Zugang anlegen“. */
   private edit(next: any, now = false) { if (this.d?.id) this.os.change(next, now); else { this.d = next; this.dirty = true; } }
@@ -895,6 +906,7 @@ export class CredentialPage extends StoreElement {
   private applySecret(k: string) {
     const v = this.secretDraft[k]; if (!v) return;
     const { [k]: _done, ...rest } = this.secretDraft; this.secretDraft = rest;
+    this.checkAfterSave = true;
     this.edit({ ...this.d, fields: { ...this.d.fields, [k]: v } }, true);
   }
   private async reveal(k: string) {
@@ -904,15 +916,31 @@ export class CredentialPage extends StoreElement {
   }
   private async save() {
     if (!this.d.scope && !this.d.connector_id) { store.notify(t("Bitte die Art des Zugangs wählen.")); return; }
+    // Ein neuer Zugang ohne Adresse oder Token lässt sich nicht prüfen: gar nicht erst anlegen
+    const miss = this.d.id || this.d.connector_id ? "" : ((store.data?.credential_types || {})[this.d.type]?.required || []).find((k: string) => !String(this.d.fields?.[k] ?? "").trim());
+    if (miss) { store.notify(t("Bitte „{f}“ ausfüllen.", { f: this.fieldLabel(miss) })); return; }
+    const prevAt = (store.data?.credentials || []).find((x: any) => x.id === this.d.id)?.check?.at;
     try { const r = await store.api.ws("credential/save", { credential: this.d, ...(this.d.connector_id ? { via_connector: true } : {}) }); this.dirty = false; store.notify(t("Gespeichert")); await store.load();
-      if (this.credId === "new") navigate(`/credential/${r.id}`, true); else this.reload(); } catch (e: any) { store.notify(e.message); }
+      const isNew = this.credId === "new";
+      if (isNew) navigate(`/credential/${r.id}`, true); else this.reload();
+      // Das Fenster nur, wenn der Server den Zugang neu prüft (neu oder Adresse/Anmeldung geändert, dann fehlt das alte Ergebnis) – nicht bei Notiz oder Name
+      if (r.type !== "other" && (isNew || !r.check)) {
+        const level = await showCheckResult(r.id, r.name, prevAt);  // Ergebnis der Prüfung als Popup, sobald es da ist
+        // Neuer Zugang, der funktioniert: nach „Schließen“ zurück in die Übersicht. Bei einem Fehler bleibt die Seite offen.
+        if (isNew && (level === "ok" || level === "warn") && this.credId === r.id) navigate("/plugins/credentials");
+      } else if (isNew) navigate("/plugins/credentials"); } catch (e: any) { store.notify(e.message); }
+  }
+  /** Beschriftung eines Felds wie im Formular (Typ-Beschriftung, sonst Standard). */
+  private fieldLabel(k: string): string {
+    const own = (store.data?.credential_types || {})[this.d?.type]?.labels?.[k];
+    return own ? tb(String(own)) : ({ url: "URL", username: t("Benutzername"), password: t("Passwort"), token: "Token", key: t("Schlüssel"), imap_host: t("IMAP-Server") } as Record<string, string>)[k] || k;
   }
   private async check() {
     if (!this.d?.id) return;
     this.checking = true;
     try { const r = await store.api.ws("credential/check", { credential_id: this.d.id });
       this.d = { ...this.d, check: r }; await store.load();
-      store.notify(r.ok ? t("Zugang funktioniert") : tb(r.message)); }
+      showCheckResult(this.d.id, this.d.name, null, r); }  // statt einer Meldung, die man leicht übersieht
     catch (e: any) { store.notify(e.message); }
     finally { this.checking = false; }
   }
@@ -1006,9 +1034,14 @@ export class CredentialPage extends StoreElement {
           <input placeholder="api.example.org, *.example.org" .value=${(c.hosts || []).join(", ")}
             @change=${(e: any) => this.set("hosts", e.target.value.split(/[\s,;]+/).map((x: string) => x.trim()).filter(Boolean))}>
           <span class="hint">${(c.auto_hosts || []).length ? t("Automatisch aus den Adressen des Zugangs: {hosts}.", { hosts: c.auto_hosts.join(", ") }) + " " : ""}${t("Weitere Server, an die dieser Zugang ohne Rückfrage gehen darf – getrennt durch Komma, auch *.example.org. Für jeden anderen Server fragt LLMitMir vorher nach, geplante Aufgaben lehnen ab.")}</span></label>`}
-        <label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
+        ${c.id && c.type === "bearer" && !c.connector_id && !isSimple() ?  /* nur bei vorhandenen Zugängen; neue wählen den Typ „GitLab“ */ html`<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" style="width:auto;margin-top:3px" .checked=${!!c.gitlab}
+            @change=${(e: any) => this.set("gitlab", e.target.checked)}><span><b>${t("GitLab-Token")}</b><br><span class="hint">${t("Die Prüfung liest bei GitLab Gültigkeit, Ablaufdatum und Rechte des Tokens aus und übernimmt das Ablaufdatum als „Gültig bis“. Tokens mit dem Vorsatz glpat- oder einem Servernamen mit „gitlab“ erkennt LLMitMir auch ohne Haken; die Adresse deiner GitLab-Instanz steht im Feld URL.")}</span></span></label>` : nothing}
+        ${c.type === "gitlab" && !c.connector_id ? (() => { const iso = (store.data?.credentials || []).find((x: any) => x.id === c.id)?.valid_until;
+          return html`<label class="f"><span>${t("Gültig bis")}</span><span class="hint">${iso ? t("{d} – aus GitLab gelesen.", { d: fmtDay(iso) })
+            : t("Wird nach dem Speichern aus GitLab gelesen.")}</span></label>`; })()
+        : html`<label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
           <input type="date" .value=${c.valid_until || ""} @input=${(e: any) => this.set("valid_until", e.target.value)}>
-          <span class="hint">${t("Viele Tokens laufen ab. LLMitMir warnt zwei Wochen vorher in der Liste und nennt den Grund, wenn ein Werkzeug deshalb scheitert.")}</span></label>
+          <span class="hint">${t("Viele Tokens laufen ab. LLMitMir warnt zwei Wochen vorher in der Liste und nennt den Grund, wenn ein Werkzeug deshalb scheitert.")}</span></label>`}
         <label class="f"><span>${t("Notiz")}</span><textarea rows="3" placeholder=${t("Wofür, wo erneuern …")} .value=${c.notes || ""} @input=${(e: any) => this.set("notes", e.target.value)}></textarea></label>
         ${c.id ? html`<div class="card"><b>${icon("shield", 16)} ${t("Funktionieren die Zugangsdaten?")}</b>
           <div class="checkbox ${c.check ? (c.check.ok ? "ok" : "err") : ""}" style="margin-top:8px">

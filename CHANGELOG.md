@@ -12,11 +12,47 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Löschen mit Rückfrage:** Wird der Zugang noch benutzt, nennt sie die Skills, Projekte und Aufgaben, die den Verweis verlieren.
 - Zugänge von Konnektoren haben kein Menü (sie ändert man über den Konnektor).
 - Das ⋯ bleibt in jeder Kachel oben rechts, auch wenn Fehlerzeile und Chips umbrechen.
+- **Passt zu GitLab-Prüfung und Popups:** Die Kopie eines GitLab-Zugangs bleibt ein GitLab-Zugang, ihr „Gültig bis“ (aus dem alten Token gelesen) bleibt weg;
+  trägst du den neuen Token mit „Übernehmen“ ein, erscheint das Prüf-Popup wie gewohnt. In den Einstellungen als Popup schließt Escape bei offenem ⋯-Menü
+  oder beim Umbenennen nur das Menü bzw. das Feld, nicht das ganze Popup.
 - **Behoben – Dialoge im Dunkelmodus:** Rückfragen (z. B. „Zugang löschen?“), die Zustimmung zu externen Modellen, die Rückgängig-Leiste und
   der Dateibetrachter erschienen nach dem ersten Neuladen der Daten hell, auch wenn Home Assistant dunkel war. Der Zustand geht beim Neuladen nicht mehr verloren.
 - **Behoben – Plugins-Seite:** Rechts neben den Reitern *Konnektoren / Skills / Zugänge* erschien ein überflüssiger senkrechter Scrollbalken
   mit Pfeilen (der Reiter ragte 1 px aus dem Kasten). Die Reiterleiste scrollt nur noch waagerecht, wenn der Platz fehlt. Zwischen den Knöpfen
   *Alle prüfen / Neuer Zugang* und dem Hinweis darunter ist wieder Abstand.
+
+### Einstellungen und Admin als Popup
+- **Fenster statt eigener Seite:** *Einstellungen* und *Admin* öffnen sich wie in der Claude-Desktop-App als Popup über dem
+  Chat, in beiden Ansichten. Schließen mit dem X oben rechts, mit Escape, mit einem Klick daneben oder mit der Zurück-Taste;
+  der Chat dahinter bleibt stehen. Am Desktop mittig mit fester Höhe und den Bereichen links, auf dem Handy bildschirmfüllend.
+- **Auto-Save im Popup:** Was noch aussteht, speichert das Schließen mit; „Gespeichert · Rückgängig“ erscheint im Popup. Nur
+  wenn in einem Schlüssel- oder Passwortfeld etwas getippt, aber nicht übernommen ist, fragt LLMitMir „Ungespeicherte
+  Änderungen verwerfen?“. Escape im Feld verwirft erst die Eingabe.
+- **Adressen bleiben:** `/llmitmir/settings/…` und `/llmitmir/admin/…` öffnen das Popup; ein Wechsel der Bereiche legt
+  keinen neuen Eintrag im Verlauf an, Zurück schließt das Popup.
+- **Rückfragen und Meldungen über dem Popup:** Bestätigungen und die Zustimmung zu externen Modellen sind jetzt native
+  Dialoge im Top-Layer (Escape bricht ab und schließt nur sie); Meldungen erscheinen im obersten offenen Popup.
+- Technik: `lm-popup` kann ein X, mittige Lage und eine eigene Höhe; neues Modul `popuproute.ts` mit Test.
+- Ein Popup im Popup (z. B. später das Modell-Popup im Admin) schließt mit X oder Klick daneben nur sich selbst.
+
+### GitLab-Zugänge werden geprüft
+- **Ablaufdatum und Rechte aus GitLab:** Die Prüfung eines Bearer-Tokens, der mit `glpat-` beginnt, dessen Servername „gitlab“ enthält (oder der in der
+  Expertenansicht als *GitLab-Token* markiert ist), fragt bei der GitLab-Instanz nach Gültigkeit, Ablaufdatum und Rechten
+  (`/api/v4/personal_access_tokens/self`; ältere Instanzen: `/api/v4/user`). Das Ablaufdatum wird als *Gültig bis*
+  übernommen, sodass die Liste zwei Wochen vorher warnt. Fehlt dem Token *read_api* (oder *api*), ist er abgelaufen oder
+  zurückgezogen, steht das verständlich in der Meldung.
+- **Eigener Typ „GitLab“** in der Typ-Auswahl der Zugänge (einfache und Expertenansicht): nur Adresse des GitLab-Servers und Token,
+  dazu der Hinweis, wo man den Token erzeugt. Er wird immer als GitLab geprüft – ohne Haken, Vorsatz oder Servernamen. Bearer-Tokens
+  mit Haken bleiben unverändert; neue Bearer-Zugänge zeigen den Haken nicht mehr (dafür gibt es den Typ GitLab).
+- **Neuer Zugang ohne Adresse oder Token** wird nicht angelegt (Hinweis „Bitte … ausfüllen“); Ablaufdaten stehen als TT.MM.JJJJ.
+- Die Prüfung läuft wie bei den anderen Zugängen nach dem Speichern, auf Knopfdruck und wenn ein Werkzeug abgelehnt wird.
+  Die GitLab-Adresse ist frei einstellbar (auch mit Unterpfad); Weiterleitungen folgt die Prüfung nicht, jede Anfrage hat
+  eine Zeitgrenze.
+- **Ergebnis als Popup:** Nach dem Anlegen eines Zugangs, nach „Übernehmen“ eines neuen Passworts oder Tokens (nach der Rückfrage)
+  und bei „Jetzt prüfen“ öffnet sich ein Fenster mit dem Ergebnis (nicht bei Name oder Notiz, nicht beim Tippen der Adresse – dann zeigt
+  die Liste den neuen Stand): grün und kurz, wenn alles stimmt; gelb, wenn der Zugang bald abläuft; rot mit Grund und nächstem Schritt, wenn er
+  nicht funktioniert (z. B. fehlendes Recht, abgelehnter Token, Adresse falsch). Es liegt über allen Popups, schließt mit „Schließen“,
+  Escape oder Klick daneben. „Alle prüfen“ bleibt bei der Liste, damit nicht mehrere Fenster aufgehen.
 
 ### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
 - **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim

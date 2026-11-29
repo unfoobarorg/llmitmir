@@ -54,3 +54,15 @@ def test_duplicate_keeps_settings_but_no_secrets_or_history():
 def test_duplicate_of_a_connection_is_refused():
     with pytest.raises(ValueError, match="Konnektor"):
         C.duplicate(dict(NC, connector_id="nc"), "k9", "X", 1)
+
+
+def test_duplicate_of_a_gitlab_token_keeps_the_marker_but_not_the_expiry_read_from_gitlab():
+    marked = {"id": "k5", "name": "Repo", "type": "bearer", "gitlab": True, "scope": "dedicated", "valid_until": "2027-03-01",
+              "fields": {"url": "https://git.example.org", "token": "t" * 24}}
+    typed = dict(marked, id="k6", type="gitlab", gitlab=False)
+    own = dict(marked, id="k7", gitlab=False, fields={"url": "https://api.example.org", "token": "t" * 24})  # kein GitLab
+    cm, ct, co = (C.duplicate(x, "n", "Kopie", 1) for x in (marked, typed, own))
+    assert cm["gitlab"] is True and ct["type"] == "gitlab"
+    assert "valid_until" not in cm and "valid_until" not in ct
+    assert "token" not in cm["fields"] and cm["fields"] == {"url": "https://git.example.org"}
+    assert co["valid_until"] == "2027-03-01"  # selbst eingetragenes Datum bleibt

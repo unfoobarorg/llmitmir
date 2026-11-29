@@ -238,7 +238,7 @@ Gute Anleitungen nennen die LLMitMir-Werkzeuge, mit denen etwas geht (z. B. `dav
 `http_request` mit `{{cred:Name:feld}}`, ha_*-Werkzeuge für diese Home-Assistant-Instanz), statt curl-Befehle oder Tokens.
 
 ## Zugänge (Seite „Plugins → Zugänge“)
-Typen: webdav, basic, bearer, header, telegram, imap, other, ews, gwdg. Felder je nach Typ (url, username, password, token …) plus Notiz. \
+Typen: webdav, basic, bearer, gitlab, header, telegram, imap, other, ews, gwdg. Felder je nach Typ (url, username, password, token …) plus Notiz. \
 Exchange (ews): EWS-Adresse (…/EWS/Exchange.asmx), Benutzername, Passwort, dazu Postfach, Kalender und/oder Kontakte; \
 je Dienst „nur lesen“ (Standard) oder „lesen und schreiben“. Alles läuft über diese eine Schnittstelle – kein IMAP, \
 kein SMTP. Termine mit `ews_events` (Zeitraum, den der Server filtert), anlegen, ändern und löschen mit `ews_save` \
@@ -255,7 +255,8 @@ sie das beim Zugang umstellen muss; selbst ändern geht nur mit `credential_save
 Geheime Felder siehst du nie; verwende den Namen als `zugang` in dav_*/ews_*/http_request oder Platzhalter `{{cred:Name:feld}}`. \
 LLMitMir prüft jeden Zugang mit einer harmlosen Leseanfrage (nach dem Speichern, auf Knopfdruck und wenn ein Werkzeug \
 abgelehnt wird) und markiert ihn auf der Seite „Plugins → Zugänge“ rot, wenn er nicht funktioniert – dann der Person sagen, \
-was die Prüfung meldet, statt es weiter zu versuchen.
+was die Prüfung meldet, statt es weiter zu versuchen. Bei GitLab-Tokens (Bearer, Vorsatz glpat- oder Servername mit „gitlab“) liest die Prüfung auch \
+Ablaufdatum und Rechte aus und übernimmt das Datum als „Gültig bis“.
 
 ## Werkzeuggruppen
 Websuche & Abrufen (web_search, web_fetch) · Home Assistant (ha_states, ha_history, ha_service, ha_ws – immer an) · \

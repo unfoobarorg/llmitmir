@@ -1,6 +1,7 @@
 // Websocket/HTTP access and the shared client-side state.
 import { builtVersion, isStale } from "./version";
 import { lang, setLang, t, tb } from "./i18n";
+import { replaceInPopup } from "./popuproute";
 
 // Version, mit der dieses Skript geladen wurde (aus seiner eigenen Adresse)
 const BUILT = builtVersion(import.meta.url);
@@ -138,7 +139,7 @@ export class Store extends EventTarget {
     this.data = await this.api.ws("bootstrap");
     // Der Hell/Dunkel-Zustand gehört nicht zum Bootstrap, aber Dialoge (confirmDialog u. a.) lesen ihn hier: nach jedem Neuladen
     // neu setzen, sonst erscheinen sie im Dunkelmodus hell (sonst käme er nur mit einer Änderung von `hass` zurück).
-    this.data.__dark = !!this.api.hass?.themes?.darkMode;
+    if (this.data) this.data.__dark = !!this.api.hass?.themes?.darkMode;
     // Sprache: Wahl in den Einstellungen, „Automatisch“ folgt Home Assistant
     setLang(this.data?.settings?.language || "auto", this.api.hass?.language);
     // Push-Nachrichten und Sprachausgabe kommen vom Server – er erfährt so die Sprache, die hier wirklich gilt
@@ -304,6 +305,8 @@ export const codeVisible = () => !isSimple();
 
 export function navigate(path: string, replace = false) {
   const url = `/llmitmir${path.startsWith("/") ? path : "/" + path}`;
+  // Innerhalb der Popups (Einstellungen, Admin) kein neuer Verlaufseintrag: Zurück schließt das Popup
+  if (replaceInPopup(location.pathname.replace(/^\/[^/]+/, ""), path)) replace = true;
   if (replace) history.replaceState(null, "", url); else history.pushState(null, "", url);
   window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace } }));
 }

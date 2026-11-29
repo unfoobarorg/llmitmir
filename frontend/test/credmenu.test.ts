@@ -55,3 +55,12 @@ test("Zugangskachel: ⋯ ist fest oben rechts (absolut), unabhängig vom Umbruch
   assert.match(src, /\.item\.cred \{ position: relative; padding-right: \d+px; \}/);
   assert.ok(!/\.credmenu \{ order:/.test(src), "keine order-Regel mehr: sie ließ ⋯ mit den Chips nach unten umbrechen");
 });
+
+test("Escape im ⋯-Menü und im Umbenennen-Feld schließt nicht das ganze Popup (preventDefault)", () => {
+  const dir = join(process.cwd(), "frontend", "src");
+  const ui = readFileSync(join(dir, "ui.ts"), "utf8");
+  const esc = ui.slice(ui.indexOf("private _esc ="), ui.indexOf("private _key ="));
+  assert.match(esc, /e\.preventDefault\(\)/);
+  const list = readFileSync(join(dir, "pages2.ts"), "utf8");
+  assert.match(list, /e\.key === "Escape"\) \{ e\.preventDefault\(\); this\.finishRename/);
+});

@@ -21,6 +21,13 @@ TYPES: dict[str, dict[str, Any]] = {
                "secret": {"password"}, "hint": "url = Basis-URL, z. B. https://cloud.example.org (oder Freigabe-Link)"},
     "basic": {"label": "HTTP Basic Auth", "fields": ["url", "username", "password"], "secret": {"password"}},
     "bearer": {"label": "Bearer-Token", "fields": ["url", "token"], "secret": {"token"}},
+    # GitLab als eigener Typ (wie Bearer-Token, aber für Laien verständlich): nur Adresse und Token. LLMitMir liest bei der
+    # Prüfung Ablauf und Rechte des Tokens selbst aus (credcheck.py) und meldet fehlende Rechte.
+    "gitlab": {"label": "GitLab", "fields": ["url", "token"], "secret": {"token"},
+               "labels": {"url": "Adresse des GitLab-Servers", "token": "Access Token"},
+               "placeholders": {"url": "https://gitlab.example.org"},
+               "hint": "Adresse deines GitLab-Servers und ein eigener Access Token (GitLab: Profil → Access Tokens, mindestens "
+                       "das Recht read_api, mit Ablaufdatum). LLMitMir prüft den Token selbst: Gültigkeit, Ablaufdatum und Rechte."},
     "header": {"label": "API-Key im Header", "fields": ["url", "header", "key"], "secret": {"key"}},
     "telegram": {"label": "Telegram-Bot", "fields": ["token", "chat_ids"], "secret": {"token"}},
     "imap": {"label": "E-Mail (IMAP/SMTP)", "fields": ["imap_host", "smtp_host", "username", "password"], "secret": {"password"}},
@@ -115,6 +122,37 @@ def is_ews(cred: dict) -> bool:
         return False
     f = cred.get("fields") or {}
     return not str(f.get("url") or "").startswith("http") or "davmail.gwdg.de" not in str(f.get("url") or "")
+
+
+GITLAB_TOKEN_PREFIX = "glpat-"  # Vorgabe von GitLab für Personal-, Project- und Group-Access-Tokens
+
+
+def is_gitlab(cred: dict) -> bool:
+    """Ist das ein GitLab-Token, dessen Ablauf und Rechte LLMitMir selbst auslesen darf?
+
+    Ja beim Typ „GitLab“ und bei einem Bearer-Token, den die Person als GitLab-Token markiert hat (``gitlab``), dessen Token mit dem Vorsatz
+    ``glpat-`` beginnt oder dessen Servername „gitlab“ enthält (``gitlab.example.org``, ``git-gitlab.example.org``).
+    Viele Instanzen vergeben andere Vorsätze, deshalb zählt der Vorsatz allein nicht. Die Adresse der GitLab-Instanz
+    ist frei (``fields.url``) – fest eingetragen ist nichts.
+    """
+    if cred.get("type") == "gitlab":
+        return True
+    if cred.get("type") != "bearer":
+        return False
+    if cred.get("gitlab"):
+        return True
+    f = cred.get("fields") or {}
+    return str(f.get("token") or "").strip().startswith(GITLAB_TOKEN_PREFIX) or "gitlab" in host_of(f.get("url") or "")
+
+
+def gitlab_base(url: str) -> str:
+    """Stamm der GitLab-Instanz aus der eingetragenen Adresse – auch mit Unterpfad (``https://host/gitlab``).
+
+    Eine Adresse, die schon auf ``/api/v4`` oder eine Seite der Instanz zeigt, wird auf den Stamm gekürzt.
+    """
+    v = str(url or "").strip().split("?")[0].split("#")[0].rstrip("/")
+    i = v.find("/api/")
+    return v[:i] if i > 0 else v
 
 
 def ews_endpoint(cred: dict) -> str:
@@ -558,7 +596,7 @@ def auth_for(cred: dict) -> tuple[dict, Any]:
     if t in ("webdav", "basic", "imap"):
         user = f.get("username") or f.get("share_token") or ""
         return {}, aiohttp.BasicAuth(user, f.get("password") or "")
-    if t == "bearer":
+    if t in ("bearer", "gitlab"):
         return {"Authorization": f"Bearer {f.get('token', '')}"}, None
     if t == "header":
         return {f.get("header") or "X-API-Key": f.get("key", "")}, None
@@ -588,17 +626,20 @@ def copy_name(creds: dict[str, dict], name: str) -> str:
 
 
 # Was eine Kopie übernimmt: Einstellungen, nicht die Geschichte des Zugangs (Prüfung, Nutzung, Änderungen des Geheimnisses)
-_COPY_KEYS = ("type", "notes", "valid_until", "secret_fields", "external", "hosts", "readonly", "scope", "services", "access")
+_COPY_KEYS = ("type", "notes", "valid_until", "secret_fields", "external", "hosts", "readonly", "scope", "services", "access", "gitlab")
 
 
 def duplicate(old: dict, new_id: str, name: str, ts: Any) -> dict:
     """Kopie eines Zugangs: gleiche Einstellungen (auch die Freigabe für externe Modelle), aber **ohne Geheimnisse** –
     Passwort und Token trägt die Person neu ein. Keine Verknüpfungen (Skills, Projekte, Aufgaben), keine Prüfung, keine
-    Nutzungszähler. Eine Kopie eines Konnektor-Zugangs gibt es nicht (er gehört zur Verbindung)."""
+    Nutzungszähler. Das „Gültig bis“ eines GitLab-Zugangs gehört zum alten Token und bleibt weg (die Prüfung liest das des neuen).
+    Eine Kopie eines Konnektor-Zugangs gibt es nicht (er gehört zur Verbindung)."""
     if old.get("connector_id"):
         raise ValueError("Der Zugang gehört zu einem Konnektor und lässt sich nicht kopieren.")
     secret = secret_fields(old)
     cred = {k: json.loads(json.dumps(old[k])) for k in _COPY_KEYS if k in old}
     cred["fields"] = {k: v for k, v in (old.get("fields") or {}).items() if k not in secret}
+    if is_gitlab(old):
+        cred.pop("valid_until", None)  # bei GitLab-Zugängen aus dem Token gelesen: Ablauf des alten Tokens, nicht des neuen
     cred.update(id=new_id, name=name, created=ts, updated=ts)
     return cred
