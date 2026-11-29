@@ -238,7 +238,8 @@ async def _bootstrap(hass, m, user, st) -> dict:
                                  "obsolete": v.get("obsolete", []), "hidden": v.get("hidden", []),
                                  "placeholders": v.get("placeholders", {}), "services": v.get("services", {}),
                                  "service_fields": v.get("service_fields", {}),
-                                 "default_services": v.get("default_services", [])}
+                                 "default_services": v.get("default_services", []),
+                                 "required": list(CK.REQUIRED.get(k, ()))}  # ohne diese Felder ist keine Prüfung möglich
                              for k, v in C.TYPES.items()},
         "tasks": await _tasks_view(m, user),
         # Aufgaben-Vorschläge des Admins an zentralen Skills und die zentralen Skills, die die Person über eine
@@ -772,9 +773,11 @@ async def _check_one(m, st, user_id: str, cid: str) -> dict | None:
     c = st.meta["credentials"].get(cid)  # waehrend der Pruefung geloescht oder ersetzt?
     if not c:
         return None
-    c["check"] = res
+    until_changed = CK.apply_result(c, res)  # GitLab nennt das Ablaufdatum: als „Gültig bis“ übernehmen
     st.schedule_save(1.0)
     m.emit(user_id, {"type": "cred_check", "id": cid, "check": res})
+    if until_changed:
+        m.emit(user_id, {"type": "meta", "section": "credentials"})
     return res
 
 
@@ -993,6 +996,28 @@ async def ws_cred_delete(hass, conn, msg, m, user, st):
     _guard_connector_item(m, st.meta["credentials"].get(msg["credential_id"]), "Der Zugang", msg["via_connector"])
     await M.delete_credential(m, user.id, st, msg["credential_id"])
     return {"ok": True}
+
+
+@command(_t("credential/rename") | {vol.Required("credential_id"): str, vol.Required("name"): str})
+async def ws_cred_rename(hass, conn, msg, m, user, st):
+    """Menü ⋯ der Zugangsliste: nur den Namen ändern (nicht über credential/save – der verlangt bei einer Kopie
+    ohne Passwort erst ein neues)."""
+    old = st.meta["credentials"].get(msg["credential_id"])
+    _guard_connector_item(m, old, "Der Zugang", False)
+    cred = await M.rename_credential(m, user.id, st, msg["credential_id"], msg["name"])
+    CR.obj_bump(cred, cred, user.id)
+    await st.async_save_meta()
+    return mask_credential(cred, C.secret_fields(cred))
+
+
+@command(_t("credential/duplicate") | {vol.Required("credential_id"): str})
+async def ws_cred_duplicate(hass, conn, msg, m, user, st):
+    """Menü ⋯ der Zugangsliste: Kopie ohne Geheimnisse; die Oberfläche öffnet sie zum Eintragen des neuen Passworts."""
+    _guard_connector_item(m, st.meta["credentials"].get(msg["credential_id"]), "Der Zugang", False)
+    cred = await M.duplicate_credential(m, user.id, st, msg["credential_id"])
+    CR.obj_bump(cred, None, user.id)
+    await st.async_save_meta()
+    return mask_credential(cred, C.secret_fields(cred))
 
 
 @command(_t("credential/check") | {vol.Required("credential_id"): str})
