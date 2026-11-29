@@ -126,9 +126,15 @@ export class LLMitMirPanel extends LitElement {
     .deny { display: grid; place-items: center; height: 100%; text-align: center; padding: 24px; }
     .deny .card { max-width: 440px; }
     /* Chats per Ziehen in ein Projekt verschieben */
-    .rc { touch-action: pan-y; }
+    .rc { touch-action: pan-y; -webkit-touch-callout: none; }   /* langes Halten öffnet unsere Auswahl, nicht das System-Menü */
     .rc.drag { opacity: .45; }
-    .pj.drop, .rc.drop { background: var(--lm-accent-soft); outline: 1.5px dashed var(--lm-accent); outline-offset: -1.5px; }
+    nav.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; }
+    nav.dragging .rc, nav.dragging .pj { cursor: grabbing; }
+    nav.dragging .pj { outline: 1px dashed var(--lm-line); outline-offset: -1px; }   /* mögliche Ziele sind sichtbar */
+    .pj.drop, .rc.drop, .pjc.drop { background: var(--lm-accent-soft); outline: 1.5px dashed var(--lm-accent); outline-offset: -1.5px; }
+    .pjc.drop { border-radius: 9px; }
+    .rn { flex: 1; min-width: 0; font: inherit; color: var(--lm-text); background: var(--lm-bg); border: 1.5px solid var(--lm-accent);
+      border-radius: 7px; padding: 3px 7px; margin: -3px 0; outline: none; }
     .rc.dropzone { color: var(--lm-muted); border: 1px dashed var(--lm-line); margin: 2px 0 6px; }
     .rc.dropzone.drop { color: var(--lm-accent); border-color: transparent; }
     .sheet { position: absolute; inset: 0; z-index: 40; background: rgba(0,0,0,.35); display: flex; align-items: flex-end;
@@ -265,7 +271,7 @@ export class LLMitMirPanel extends LitElement {
 
   /** Zeiger auf einer Chat-Zeile: mit der Maus ziehen, auf dem Handy lange halten. */
   private dragStart(e: PointerEvent, c: any) {
-    if (e.button !== 0 || (e.target as HTMLElement).closest("lm-menu, button")) return;
+    if (e.button !== 0 || (e.target as HTMLElement).closest("lm-menu, button, input")) return;
     this.detachDrag();
     if (e.pointerType === "touch") {
       // Ziehen und Scrollen kommen sich auf dem Handy in die Quere: dort öffnet langes
@@ -324,11 +330,22 @@ export class LLMitMirPanel extends LitElement {
     }
     e.preventDefault();
     this.drag = { ...this.drag!, x: e.clientX, y: e.clientY, over: this.dropTargetAt(e.clientX, e.clientY) };
+    this.edgeScroll(e.clientY);
   };
+
+  /** Beim Ziehen nahe am oberen oder unteren Rand der Liste scrollt sie mit, damit auch Ziele außerhalb des Bildes erreichbar sind. */
+  private edgeScroll(y: number) {
+    const list = this.shadowRoot?.querySelector(".recents") as HTMLElement | null;
+    if (!list) return;
+    const r = list.getBoundingClientRect(), zone = 36;
+    if (y < r.top + zone && y >= r.top - zone) list.scrollTop -= Math.ceil((r.top + zone - y) / 4);
+    else if (y > r.bottom - zone && y <= r.bottom + zone) list.scrollTop += Math.ceil((y - (r.bottom - zone)) / 4);
+  }
 
   /** Ziel unter dem Zeiger: Projekt-ID, "none" (ohne Projekt) oder null. */
   private dropTargetAt(x: number, y: number): string | null {
-    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    // im Shadow-DOM des Panels suchen: document.elementFromPoint würde nur das Panel selbst liefern
+    const el = (this.shadowRoot?.elementFromPoint(x, y) ?? null) as HTMLElement | null;
     const hit = el?.closest("[data-drop]") as HTMLElement | null;
     return hit?.dataset.drop ?? null;
   }
@@ -342,6 +359,25 @@ export class LLMitMirPanel extends LitElement {
     this.skipClick();
     if (d.over) await this.moveChat(d.chatId, d.over === "none" ? null : d.over);
   };
+
+  // ---------------------------------------------------------------- Umbenennen in der Seitenleiste
+  @state() private renaming: string | null = null;
+  private startRename(c: any) {
+    this.renaming = c.id;
+    this.updateComplete.then(() => {
+      const i = this.shadowRoot?.querySelector("input.rn") as HTMLInputElement | null;
+      i?.focus(); i?.select();
+    });
+  }
+  /** Gleicher Aufruf wie das Umbenennen im Kopf des Chats (`chat/update` mit `title`). */
+  private async finishRename(c: any, value: string, save: boolean) {
+    if (this.renaming !== c.id) return;   // Enter und anschließender Fokusverlust speichern nur einmal
+    this.renaming = null;
+    const v = value.trim();
+    if (!save || !v || v === (c.title || "")) return;
+    try { await store.api.ws("chat/update", { chat_id: c.id, title: v }); }
+    catch (e: any) { store.notify(String(e?.message || e)); }
+  }
 
   private openChat(id: string) {
     if (this.suppressClick) { this.suppressClick = false; return; }
@@ -449,7 +485,7 @@ export class LLMitMirPanel extends LitElement {
             <button class="iconbtn chev" @click=${(e: Event) => { e.stopPropagation(); this.toggleProject(p.id); }} title=${open ? t("Zuklappen") : t("Aufklappen")}>${icon(open ? "down" : "right", 16)}</button>
             <span class="grow ellipsis" @click=${() => navigate(`/project/${p.id}`)}>${icon("project", 16)} ${p.name}</span>
             ${list.some((c: any) => store.runs[c.id]) ? html`<lm-spark size="13"></lm-spark>` : nothing}</div>
-          ${open ? html`<div class="pjc">${list.slice(0, 8).map((c: any) => this.treeRows(c, cur))}
+          ${open ? html`<div class="pjc ${this.drag?.over === p.id ? "drop" : ""}" data-drop=${p.id}>${list.slice(0, 8).map((c: any) => this.treeRows(c, cur))}
             ${list.length > 8 ? html`<div class="rc more-all" @click=${() => navigate(`/project/${p.id}`)}>${t("Alle anzeigen")} (${list.length})</div>` : nothing}
             ${!list.length ? html`<div class="hint" style="padding:4px 10px 6px 30px">${t("Noch keine Chats")}</div>` : nothing}</div>` : nothing}`;
       })}`;
@@ -504,11 +540,18 @@ export class LLMitMirPanel extends LitElement {
     const projects = store.data?.projects || [];
     const sub = !!c.parent_id;
     const waiting = this.waitsForMe(c.id);
+    const renaming = this.renaming === c.id;
     return html`<div class="rc ${c.id === cur ? "on" : ""} ${sub ? "sub" : ""} ${this.drag?.chatId === c.id ? "drag" : ""}"
-        @click=${() => this.openChat(c.id)} @pointerdown=${(e: PointerEvent) => !sub && this.dragStart(e, c)}>
+        @click=${() => !renaming && this.openChat(c.id)} @pointerdown=${(e: PointerEvent) => !sub && !renaming && this.dragStart(e, c)}>
       ${sub ? html`<span class="muted" title=${t("Teilaufgabe")}>${icon("subtask", 15)}</span>`
         : store.runs[c.id] ? html`<lm-spark size="14"></lm-spark>` : c.kind === "cowork" ? html`<span class="muted">${icon("cowork", 15)}</span>` : nothing}
-      <span class="grow ellipsis ${unread ? "unread" : ""}">${c.title || t("Neuer Chat")}</span>
+      ${renaming ? html`<input class="rn" .value=${c.title || ""} maxlength="200" aria-label=${t("Umbenennen")}
+          @click=${(e: Event) => e.stopPropagation()}
+          @keydown=${(e: KeyboardEvent) => { e.stopPropagation();
+            if (e.key === "Enter") this.finishRename(c, (e.target as HTMLInputElement).value, true);
+            else if (e.key === "Escape") this.finishRename(c, "", false); }}
+          @blur=${(e: Event) => this.finishRename(c, (e.target as HTMLInputElement).value, true)} />`
+        : html`<span class="grow ellipsis ${unread ? "unread" : ""}">${c.title || t("Neuer Chat")}</span>`}
       ${sub ? this.subDot(c) : waiting ? html`<span class="dot warn" title=${t("Wartet auf deine Freigabe")}></span>`
         : unread ? html`<span class="dot" title=${t("Neu seit deinem letzten Blick")}></span>` : nothing}
       ${tree ? html`<button class="iconbtn subt" title=${tree.open ? t("Teilaufgaben zuklappen") : t("Teilaufgaben aufklappen")}
@@ -516,9 +559,12 @@ export class LLMitMirPanel extends LitElement {
       <lm-menu class="more" direction="down" align="right" @click=${(e: Event) => e.stopPropagation()}><button slot="trigger" class="iconbtn">${icon("dots", 16)}</button>
         ${sub ? nothing : html`<button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: c.id, pinned: !c.pinned })}>${icon(c.pinned ? "pinOff" : "pin", 18)} ${c.pinned ? t("Lösen") : t("Anheften")}</button>`}
         ${c.kind !== "task_run" ? html`<button class="mi" data-close @click=${() => navigate(`/voice/${c.id}`)}>${icon("voice", 18)} ${t("Im Gespräch sprechen")}</button>` : nothing}
-        ${projects.length && !sub ? html`<div class="mh">${t("In Projekt verschieben")}</div>
-          <button class="mi" data-close @click=${() => this.moveChat(c.id, null)}>${icon("chat", 18)} ${t("Ohne Projekt")}</button>
-          ${projects.map((p: any) => html`<button class="mi ${c.project_id === p.id ? "sel" : ""}" data-close @click=${() => this.moveChat(c.id, p.id)}>${icon("project", 18)} ${p.name}</button>`)}` : nothing}
+        <button class="mi" data-close @click=${() => this.startRename(c)}>${icon("edit", 18)} ${t("Umbenennen")}</button>
+        ${projects.length && !sub ? html`<lm-submenu>
+          <button slot="trigger" class="mi">${icon("project", 18)} <span class="grow">${t("In Projekt verschieben")}</span>${icon("right", 16)}</button>
+          ${c.project_id ? html`<button class="mi" data-close @click=${() => this.moveChat(c.id, null)}>${icon("close", 18)} ${t("Aus Projekt entfernen")}</button><div class="msep"></div>` : nothing}
+          ${projects.map((p: any) => html`<button class="mi ${c.project_id === p.id ? "sel" : ""}" data-close @click=${() => this.moveChat(c.id, p.id)}>${icon("project", 18)} <span class="grow ellipsis">${p.name}</span>${c.project_id === p.id ? icon("check", 16) : nothing}</button>`)}
+        </lm-submenu>` : nothing}
         <div class="msep"></div>
         <button class="mi" style="color:var(--lm-err)" data-close @click=${async () => { if (await confirmDialog(t("„{name}“ löschen?", { name: c.title || t("Neuer Chat") }))) { await store.api.ws("chat/delete", { chat_id: c.id }); if (c.id === cur) navigate("/"); } }}>${icon("trash", 18)} ${t("Löschen")}</button>
       </lm-menu></div>`;
@@ -551,7 +597,7 @@ export class LLMitMirPanel extends LitElement {
     const boardErrors = (d?.boards?.tiles || []).filter((x: any) => x.rights?.owner && x.task?.last_run?.status === "error").length;
     const ni = (route: string, ic: string, label: string, active: boolean, badge?: any) =>
       html`<button class="ni ${active ? "on" : ""}" title=${label} @click=${() => navigate(route)}>${icon(ic)}<span class="lbl">${label}</span>${badge ? html`<span class="badge">${badge}</span>` : nothing}</button>`;
-    return html`<nav class="${this.collapsed && !this.small ? "col" : ""} ${this.drawer ? "open" : ""}">
+    return html`<nav class="${this.collapsed && !this.small ? "col" : ""} ${this.drawer ? "open" : ""} ${this.drag ? "dragging" : ""}">
       <div class="brand">${this.small ? html`<button class="iconbtn" title="Home Assistant" @click=${this.haMenu}>${icon("mdi:home-assistant")}</button>` : nothing}
         <lm-spark size="22" .active=${running > 0}></lm-spark><b class="grow">LLMitMir</b>
         <button class="iconbtn" title=${t("Seitenleiste")} @click=${this.toggleCollapse}>${icon(this.small ? "close" : "sidebar")}</button></div>

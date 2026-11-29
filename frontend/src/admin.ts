@@ -580,7 +580,8 @@ export class AdminPage extends StoreElement {
         ${c.secret ? html`<span class="hint">${t("Trägt jede Person selbst ein")}</span>`
           : html`<input .value=${(x.fixed || {})[c.name] || ""} ?disabled=${!c.name} placeholder=${t("Fester Wert (leer = trägt die Person ein)")}
               @input=${(e: any) => this.setList("connectors", i, { fixed: { ...(x.fixed || {}), [c.name]: e.target.value } })}>`}
-        <div class="row" style="gap:8px"><label class="row hint" style="gap:6px">${toggle(!!c.secret, (on) => upd(j, { secret: on }), { label: t("geheim (Passwort, Token, Schlüssel)") })} ${icon("lock", 12)} ${t("geheim (Passwort, Token, Schlüssel)")}</label><span class="grow"></span>
+        <div class="row" style="gap:8px"><label class="row hint" style="gap:6px">${toggle(!!c.secret, (on) => upd(j, { secret: on }), { label: t("geheim (Passwort, Token, Schlüssel)") })}
+            ${icon("lock", 12)} ${t("geheim (Passwort, Token, Schlüssel)")}</label><span class="grow"></span>
           <button class="iconbtn" title=${t("Feld entfernen")} @click=${() => drop(j)}>${icon("trash", 16)}</button></div></div>`)}
         <button class="btn ghost" @click=${() => save([...cf, { name: "", label: "", secret: false }], { ...(x.fixed || {}) })}>${icon("plus", 16)} ${t("Feld hinzufügen")}</button></div>
       ${cf.some(c => c.name) ? nothing : html`<span class="hint" style="color:var(--lm-err)">${t("Lege mindestens ein Feld an – sonst hat die Person nichts einzutragen.")}</span>`}</div>`;
