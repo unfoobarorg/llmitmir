@@ -2,6 +2,60 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## 2.3.0 – Chat-Titel aus dem Inhalt, Aufgaben nach Vorschlag des Admins, freiere Konnektoren
+
+Chats bekommen einen kurzen Titel, der ihr Thema benennt. Der Admin kann geplante Aufgaben vorschlagen, die jede Person
+in einem geführten Chat für sich einrichtet. Konnektoren fragen nur noch die Felder ab, die sie wirklich brauchen, und
+der Typ Sonstiges hat eigene Felder. Projekte schalten die Werkzeuge ihrer vorab erlaubten Zugänge gleich ein, und
+Mail-Anhänge kommen wieder vollständig an.
+
+### Chat-Titel aus dem Inhalt
+- Chats heißen nicht mehr nach den ersten Wörtern der Nachricht: Nach der ersten Antwort schreibt ein sparsames Modell
+  im Hintergrund einen kurzen Titel (2 bis 5 Wörter), der das Thema benennt; nach der vierten Nachricht wird er einmal
+  nachgeschärft. Selbst umbenannte Chats behalten ihren Namen, ältere automatisch benannte Chats bekommen beim
+  nächsten Lauf einen besseren Titel.
+
+### Geplante Aufgaben nach Vorschlag des Admins
+- **Vorschlag am zentralen Skill:** *Admin → Zentrale Skills → Als geplante Aufgabe vorschlagen* legt Titel,
+  Kurzbeschreibung, vorgeschlagenen Auftrag, Einrichtungshinweise, Zeitplan und Benachrichtigung fest.
+- **Unter „Geplant → Vorschläge“** sehen alle Personen den Vorschlag (für sich ausblendbar). **Einrichten** öffnet einen
+  geführten Chat, der Schritt für Schritt durch die Einrichtung führt und die Aufgabe nach den Wünschen der Person mit
+  `task_save` anlegt – die Person bestätigt die Änderungskarte.
+- **Zentraler Skill sichtbar, aber nicht änderbar:** Wer eine solche Aufgabe hat, sieht den Skill unter *Skills →
+  Zentrale Skills* (nur lesen). Jeder Lauf lädt ihn zuerst; fehlt er, steht das im Bericht.
+- **Admin-Übersicht der zentralen Skills als Kacheln** wie bei den Konnektoren; ein Klick öffnet den Skill zum Bearbeiten.
+
+### Konnektoren: Felder abschalten, Typ Sonstiges nutzbar
+- **Nicht gebrauchte Felder abschalten:** Im Admin-Editor eines Konnektors hat jedes Feld einen Schalter. Ausgeschaltete
+  Felder sieht die Person beim Verbinden nicht, und die automatische Prüfung verlangt sie nicht mehr – vorher musste sie
+  leer gelassene Felder ausfüllen oder bekam „Feld fehlt“.
+- **Typ Sonstiges (Schlüssel/Wert):** Der Admin legt die Felder jetzt selbst an (Name, Beschriftung, geheim, optional
+  fester Wert). Vorher hatte die Person beim Verbinden kein einziges Feld zum Eintragen.
+- Ohne automatische Prüfung zeigt das Formular „Gespeichert“ statt „Die Anmeldung funktioniert“; sind alle Felder fest
+  vorgegeben, sagt es, dass nichts einzutragen ist.
+
+### Behoben
+- **Projekt-Chats fragten trotz vorab erlaubter Konnektoren erneut nach:** Ein Projekt erlaubte den Zugang eines
+  Konnektors zwar vorab, seine Werkzeuggruppe (Nextcloud, E-Mail, Exchange, HTTP, MCP) war in neuen Chats aber aus –
+  jeder neue Chat fragte „Werkzeuggruppe nutzen?“, und „Immer erlauben“ galt nur für diesen einen Chat. Jetzt schaltet
+  ein Projekt die Werkzeuge seiner Zugänge in seinen Chats und Coworks gleich ein, und „Immer erlauben“ für eine
+  Werkzeuggruppe gilt im ganzen Projekt (auf der Projektseite unter *Werkzeuge & Freigaben* zurücknehmbar).
+  Ausgeschaltete Werkzeuge des Projekts und die Rückfragen für schreibende Aktionen bleiben, wie sie sind.
+- **Mail-Anhänge mit 0 Byte** (Exchange und IMAP):
+  - *Senden über Exchange (EWS):* Die MIME-Datei ging mit Pythons nackten LF-Zeilenenden an Exchange; Exchange liest
+    MIME nur mit CRLF richtig, Anhänge kamen leer an. Gesendet wird jetzt mit CRLF (auch die Kopie in „Gesendet“
+    über IMAP).
+  - *Lesen signierter Mails:* Bei S/MIME-signierten oder verschachtelten Nachrichten erschien ein namenloser Anhang
+    „anhang-1“ mit 0 Byte, die eigentlichen Dateien fehlten. Container werden jetzt aufgeklappt, die Signatur
+    (`smime.p7s`) erscheint nicht mehr als Anhang.
+  - *Angehängte Nachrichten* („als Anlage weiterleiten“, Outlook-Elemente) kamen mit 0 Byte; sie werden jetzt als
+    `.eml`-Datei gespeichert.
+- Menü am Ring neben dem Eingabefeld mit eingeschalteten genauen Zahlen: Beim Kontext lagen Hinweis und Tokenzahl
+  übereinander, und unter *Genaue Zahlen* brachen Zeitraum und Werte wild um. Jetzt stehen die Zahlen sauber unter dem
+  Balken, Anfragen und Tokens rechts untereinander, das Menü ist etwas breiter.
+- Anfragen erscheinen als ganze Zahl mit Tausenderpunkt („4.000“ statt „4,0k“), sehr große Tokenzahlen als „1,2 Mrd.“.
+- „Diese Stunde“ zeigt höchstens „Setzt in 1 Std. zurück“, auch wenn der Anbieter eine längere Rücksetzzeit meldet.
+
 ## 2.2.0 – Sprachauswahl, Limits in Prozent, neue Meldung zu Modellaufrufen
 
 LLMitMir spricht jetzt durchgängig Englisch oder Deutsch, je nach Wahl in den Einstellungen. Die Limits zeigt es wie die
