@@ -55,10 +55,11 @@ export function websuche(h: WebsearchHost) {
     const def: string[] = s.engine_defaults?.[stage] || [];
     const changed = !sameEngines(list, def);
     return row(stageName(stage), changed ? t("Geändert gegenüber der Vorgabe: {liste}", { liste: enginesText(def) }) : null,
-      html`<div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">
-        <input class="code" style="min-width:220px" .value=${enginesText(list)}
+      html`<div class="row" style="gap:8px;align-items:center;width:100%">
+        <input class="code" style="flex:1;min-width:0;width:100%" .value=${enginesText(list)}
           @change=${(e: any) => set(withEngines(s, stage, e.target.value))}>
-        ${changed ? html`<button class="btn ghost tiny" @click=${() => set({ ...s, engines: { ...(s.engines || {}), [stage]: [...def] } })}>${t("Zurücksetzen")}</button>` : nothing}</div>`);
+        ${changed ? html`<button class="btn ghost tiny" style="flex:none" @click=${() => set({ ...s, engines: { ...(s.engines || {}), [stage]: [...def] } })}>${t("Zurücksetzen")}</button>` : nothing}</div>`,
+      { stack: true });
   };
   const main = group(t("Websuche"), html`
     ${row(t("Suchdienst"), searx ? t("Eigene SearXNG-Instanz.") : t("DuckDuckGo funktioniert ohne Schlüssel über die einfache HTML-Seite und kann bei vielen Anfragen kurz sperren."),
