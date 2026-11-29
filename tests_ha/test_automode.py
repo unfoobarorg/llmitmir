@@ -134,3 +134,93 @@ async def test_not_allowed_or_simple_view_means_normal_cards(hass, llmitmir, has
     with patch.object(m, "complete", AsyncMock(side_effect=AssertionError("kein Wächter"))), patch.object(m, "ask_permission", ask):
         await ctx.execute(_call("ha_service", {"domain": "light", "service": "turn_on"}))
     assert "automode" not in ask.call_args.args[1]
+
+
+# ------------------------------------------------------------------ Teilaufgaben auf zwei Ebenen (A → B → C)
+async def _tree(st):
+    """A (Hauptchat, Auto an) → B (Ebene 1) → C (Ebene 2), alle gespeichert wie von delegate angelegt."""
+    a = {"id": "amA", "kind": "cowork", "model": "glm-5.3", "title": "A", "automode": {"on": True},
+         "messages": [{"role": "user", "content": "Räum den Ordner Berichte auf."}]}
+    b = {"id": "amB", "kind": "cowork", "model": "glm-5.3", "title": "B", "parent_id": "amA", "root_id": "amA",
+         "sub": {"auftrag": "Teil 1: alte Entwürfe", "von": "agent", "ebene": 1},
+         "messages": [{"role": "user", "content": "Teil 1: alte Entwürfe", "from_parent": True}]}
+    c = {"id": "amC", "kind": "cowork", "model": "glm-5.3", "title": "C", "parent_id": "amB", "root_id": "amA",
+         "sub": {"auftrag": "Teil 1a: nur 2025", "von": "agent", "ebene": 2},
+         "messages": [{"role": "user", "content": "Teil 1a: nur 2025", "from_parent": True},
+                      {"role": "user", "content": "Bitte nur PDFs."}]}
+    for ch in (a, b, c):
+        await st.async_save_chat(ch)
+    return a, b, c
+
+
+def _sub_ctx(m, user, st, chat):
+    from custom_components.llmitmir.agent import Run, ToolContext
+
+    run = Run(id=f"r-{chat['id']}", user_id=user.id, chat_id=chat["id"], kind="cowork")
+    return ToolContext(m, user, st, chat, run, None)
+
+
+async def test_level_two_subtask_follows_main_chat_with_person_texts(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m = llmitmir["manager"]
+    await _setup(hass, hass_ws_client, hass_admin_user.id)
+    st = await m.user_store(hass_admin_user.id)
+    a, _b, c = await _tree(st)
+    ctx = _sub_ctx(m, hass_admin_user, st, c)
+    guard = AsyncMock(return_value=ALLOW)
+    with patch.object(m, "complete", guard), patch.object(m, "ask_permission", AsyncMock(side_effect=AssertionError("keine Karte"))):
+        msg = await ctx.execute(_call("ha_service", {"domain": "light", "service": "turn_on"}))
+    assert msg["automode"]["grund"] == "Passt zum Auftrag."  # Begründung auch am Schritt der Teilaufgabe
+    prompt = guard.call_args.args[2][1]["content"]
+    person = prompt.split("</nachrichten_der_person>")[0]
+    assert "Räum den Ordner Berichte auf." in person and "Bitte nur PDFs." in person  # A und was die Person in C schrieb
+    assert "Teil 1a" not in person and "Teil 1:" not in person                        # Aufträge der Modelle nicht
+    assert "<teilaufgabe>" in prompt and "Teil 1a: nur 2025" in prompt
+
+
+async def test_brake_counts_for_the_whole_tree_and_cards_carry_reason(hass, llmitmir, hass_ws_client, hass_admin_user):
+    from custom_components.llmitmir import automode as AM
+
+    m = llmitmir["manager"]
+    await _setup(hass, hass_ws_client, hass_admin_user.id)
+    st = await m.user_store(hass_admin_user.id)
+    a, b, c = await _tree(st)
+    ask = AsyncMock(return_value="deny")
+    with patch.object(m, "complete", AsyncMock(return_value=ASK)), patch.object(m, "ask_permission", ask):
+        for i, ch in enumerate([b, c, c][:AM.STOP_ROW]):
+            await _sub_ctx(m, hass_admin_user, st, ch).execute(_call("ha_service", {"domain": "light", "service": "turn_on",
+                                                                                    "daten": {"n": i}}, f"s{i}"))
+    infos = [x.args[1] for x in ask.call_args_list]
+    assert all(i["automode"] == "Nicht Teil des Auftrags." for i in infos)
+    assert infos[-1]["automode_paused"] is True
+    assert a["automode"]["paused"] is True and "paused" not in (b.get("automode") or {})  # Zähler am Hauptchat
+    saved = await st.async_get_chat("amA")
+    assert saved["automode"]["paused"] is True
+    # pausiert: auch B fragt ohne Wächter
+    with patch.object(m, "complete", AsyncMock(side_effect=AssertionError("kein Wächter"))), patch.object(m, "ask_permission", ask):
+        await _sub_ctx(m, hass_admin_user, st, b).execute(_call("ha_service", {"domain": "light", "service": "turn_off"}, "s9"))
+    assert "automode" not in ask.call_args.args[1]
+
+
+async def test_switching_off_reaches_running_background_subtask(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m = llmitmir["manager"]
+    await _setup(hass, hass_ws_client, hass_admin_user.id)
+    client = await hass_ws_client(hass)
+    st = await m.user_store(hass_admin_user.id)
+    _a, _b, c = await _tree(st)
+    ctx = _sub_ctx(m, hass_admin_user, st, c)  # Lauf von C hat schon begonnen
+    st._chat_cache.pop("amA", None)             # A fiel aus dem Speicher; ws lädt ihn neu
+    await _ok(client, "chat/automode", chat_id="amA", on=False)
+    ask = AsyncMock(return_value="deny")
+    with patch.object(m, "complete", AsyncMock(side_effect=AssertionError("kein Wächter"))), patch.object(m, "ask_permission", ask):
+        await ctx.execute(_call("ha_service", {"domain": "light", "service": "turn_on"}))
+    assert "automode" not in ask.call_args.args[1]
+
+
+async def test_subtask_cannot_switch_auto_on_itself(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m = llmitmir["manager"]
+    await _setup(hass, hass_ws_client, hass_admin_user.id)
+    client = await hass_ws_client(hass)
+    st = await m.user_store(hass_admin_user.id)
+    await _tree(st)
+    res = await _ws(client, "chat/automode", chat_id="amB", on=True, confirmed=True)
+    assert res["success"] is False

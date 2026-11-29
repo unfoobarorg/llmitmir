@@ -16,6 +16,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   fremde Server, Regeln (nur lesen, Datenregeln) – und alles, was nicht Zurückholbares löscht oder überschreibt.
   Nextcloud: Papierkorb und Versionen werden beim Server abgefragt; selbst Angelegtes darf Auto wieder löschen.
 - **Notbremse:** nach 3 Rückfragen in Folge oder 20 je Chat pausiert Auto.
+- **Teilaufgaben** (auch im Hintergrund, beide Ebenen) folgen dem Hauptchat: Ausschalten wirkt sofort, die Notbremse zählt
+  den ganzen Baum, der Wächter sieht die Nachrichten der Person aus A, B und C.
 - **Protokoll:** Entscheidung `automode`, dazu `auto` (erlaubt/nachgefragt) und `rv` (Rückholbarkeit), auch im CSV.
 - Technik: neues HA-freies Modul `automode.py`, WebSocket-Befehl `chat/automode`, Ereignis `automode`.
 

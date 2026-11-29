@@ -797,7 +797,8 @@ export class ChatView extends LitElement {
   // ---------------------------------------------------------------- Auto-Modus (ADR 0012)
   /** Gilt für diesen Chat der Auto-Modus? Teilaufgaben folgen ihrem Hauptchat. */
   private autoOn(chat: any): boolean {
-    const root = chat.parent_id ? store.chats.get(chat.parent_id) || (store.data?.chats || []).find((c: any) => c.id === chat.parent_id) : chat;
+    const rid = chat.parent_id ? chat.root_id || chat.parent_id : "";  // zwei Ebenen: C folgt A, nicht B
+    const root = rid ? store.chats.get(rid) || (store.data?.chats || []).find((c: any) => c.id === rid) : chat;
     const a = root?.automode;
     return !!(a && (a.on || a.mode === "auto"));
   }

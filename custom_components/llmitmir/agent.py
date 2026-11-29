@@ -3410,9 +3410,19 @@ class ToolContext:
         return msg
 
     # ------------------------------------------------------------------ Auto-Modus (automode.py, ADR 0012)
-    def _auto_chat(self) -> dict | None:
-        """Der Chat, dessen Auto-Modus hier gilt (bei Teilaufgaben der Hauptchat), oder None, wenn er nicht gilt."""
-        chat = self.root_chat if self.root_chat is not None else self.chat
+    def _auto_root(self) -> dict | None:
+        """Der Chat, dessen Auto-Modus gilt: bei Teilaufgaben (B und C) der Hauptchat A, sonst dieser Chat. Immer der
+        Stand im Speicher, nicht der vom Start des Laufs – schaltet die Person Auto aus, während Teilaufgaben im
+        Hintergrund laufen, gilt das beim nächsten Aufruf. None: der Hauptchat ist gerade nicht im Speicher."""
+        if not SC.is_sub(self.chat):
+            return self.store.cached_chat(self.chat_id) or self.chat
+        return self.store.cached_chat(SC.root_id(self.chat))
+
+    def _auto_chat(self, root: dict | None = None) -> dict | None:
+        """Der Chat, dessen Auto-Modus hier gilt, oder None, wenn er nicht gilt."""
+        chat = root if root is not None else self._auto_root()
+        if chat is None:
+            return None
         ok = AM.active(chat, allowed_for_user=self.manager.automode_allowed(self.user_id),
                        simple=self.manager.simple(self.user_id), task=self.task is not None)
         return chat if ok else None
@@ -3421,7 +3431,10 @@ class ToolContext:
         """True: Der Auto-Modus erlaubt diesen Schreibaufruf ohne Karte. Sonst steht der Grund für die Karte in
         ``self._auto_ask`` (leer, wenn der Auto-Modus hier nicht gilt)."""
         self._auto_ask = {}
-        chat = self._auto_chat()
+        root = self._auto_root()
+        if root is None:
+            root = await self.store.async_get_chat(SC.root_id(self.chat))  # Hauptchat nicht im Speicher: laden
+        chat = self._auto_chat(root)
         if chat is None:
             return False
         name = tool.name
@@ -3450,6 +3463,11 @@ class ToolContext:
     async def _auto_guard(self, chat: dict, msg: dict, tool, rv: str) -> tuple[bool, str]:
         """Urteil des Wächters: nur Nachrichten der Person und der geplante Aufruf, nie Werkzeug-Ergebnisse."""
         person = AM.person_texts(chat.get("messages"))
+        if chat is not self.chat:
+            # was die Person selbst in den Teilaufgaben geschrieben hat (B, dann C) – ohne Aufträge der Modelle
+            mid = self.store.cached_chat(self.chat.get("parent_id")) if SC.level(self.chat) == 2 else None
+            for c in (mid, self.chat):
+                person += AM.person_texts((c or {}).get("messages"))
         sub = self.chat.get("sub") or {}
         sub_task = ""
         if chat is not self.chat and sub.get("auftrag"):
