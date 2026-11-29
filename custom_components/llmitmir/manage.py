@@ -5,6 +5,7 @@ from . import credentials as C
 from . import sharing as SH
 from . import policy as P
 from . import skillcheck as SK
+from . import styleprofile as SP
 from . import connectors as CN
 from .const import ORIGIN_DASHBOARD
 from .cron import schedule_to_cron
@@ -28,6 +29,8 @@ async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = Non
                  enabled=bool(s.get("enabled", True)),
                  # „Nur für interne Modelle“ (datalock.py); fehlt das Feld (Änderung im Chat), bleibt es, wie es war
                  internal_only=bool(s.get("internal_only", old.get("internal_only", False))), updated=now())
+    if s.get(SP.MARK):
+        skill[SP.MARK] = True  # das Stilprofil der Person (styleprofile.py); bleibt es, auch wenn sie es umbenennt
     if connection is not None:
         skill.update(connection_id=connection["id"], connector_id=connection.get("connector_id"),
                      credentials=[connection["id"]])

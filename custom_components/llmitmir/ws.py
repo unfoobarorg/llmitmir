@@ -1304,6 +1304,9 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
     if "permission_push" in s:
         # Wartende Freigaben aufs Handy melden, wenn kein Panel verbunden ist (Standard: an)
         cur["permission_push"] = bool(s["permission_push"])
+    if "style_learn" in s:
+        # Schreibstil aus Korrekturen lernen (styleprofile.py, Standard: an)
+        cur["style_learn"] = bool(s["style_learn"])
     if "permission_timeout_min" in s:
         # 0 = ohne Antwort eine Stunde warten und dann ablehnen; sonst nach so vielen Minuten ohne die Aktion weitermachen
         try:
@@ -1883,3 +1886,7 @@ async def ws_admin_audit_agents(hass, conn, msg, m, user, st):
 def async_register(hass: HomeAssistant) -> None:
     for h in HANDLERS:
         websocket_api.async_register_command(hass, h)
+
+
+# Befehle für „Nachricht schreiben“ und das Stilprofil (registrieren sich über ``command`` in HANDLERS)
+from . import ws_messages as _ws_messages  # noqa: E402,F401

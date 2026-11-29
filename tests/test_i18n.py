@@ -23,7 +23,8 @@ GERMAN = re.compile(r"[äöüÄÖÜß„“]|\b(und|oder|nicht|der|die|das|ist|m
 # Meldungen dieser Module sieht die Person (Websocket-Fehler, Fehler im Chat, Hinweise auf den Seiten)
 RAISE_MODULES = ["ws.py", "boards.py", "access.py", "connectors.py", "credentials.py", "cron.py", "policy.py", "manage.py",
                  "skillcheck.py", "idm.py", "retention.py", "inbox.py", "views.py", "auditexport.py", "datarules.py", "agent.py",
-                 "dashboards.py", "audit.py", "i18n.py", "mcp.py", "http.py", "speech.py", "claude_client.py", "provider.py"]
+                 "dashboards.py", "audit.py", "i18n.py", "mcp.py", "http.py", "speech.py", "claude_client.py", "provider.py",
+                 "messages.py", "ws_messages.py"]
 RAISE_NAMES = {"ValueError", "PermissionError", "KeyError", "QuotaError", "QuotaExhausted", "ProviderError"}
 
 

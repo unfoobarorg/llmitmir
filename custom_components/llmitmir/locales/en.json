@@ -2631,5 +2631,19 @@
   "Heißt ein Feld url, ist sein Server automatisch erlaubt; andere Server trägst du oben unter „Weitere erlaubte Server“ ein.": "If a field is called url, its server is allowed automatically; enter other servers above under “More allowed servers”.",
   "Ausgewählte Zugänge sind in allen Chats, Coworks und Aufgaben dieses Projekts vorab erlaubt; in Chats und Coworks sind auch ihre Werkzeuge gleich eingeschaltet. Jeden anderen Zugang muss die Person beim ersten Gebrauch freigeben.": "Selected credentials are pre-approved in all chats, coworks and tasks of this project; in chats and coworks their tools are switched on right away. Any other credential must be approved on first use.",
   "In Chats und Coworks ohne Rückfrage eingeschaltet („Immer erlauben“):": "Switched on in chats and coworks without asking (“Always allow”):",
-  "Wieder nachfragen": "Ask again"
+  "Wieder nachfragen": "Ask again",
+  "Texte für den Schreibstil sammeln": "Collect texts for the writing style",
+  "Schreibstil auswerten": "Analyse writing style",
+  "Schreibstil speichern": "Save writing style",
+  "Empfänger (an) fehlt": "Recipient (to) is missing",
+  "Keine gültige E-Mail-Adresse: {list}": "Not a valid email address: {list}",
+  "Höchstens {count} Empfänger je Nachricht": "At most {count} recipients per message",
+  "Der Admin hat „Nachrichten generieren“ ausgeschaltet.": "The admin has switched off “Generate messages”.",
+  "Diesen Kanal gibt es nicht.": "This channel does not exist.",
+  "Das Modell hat nicht geantwortet: {error}": "The model did not answer: {error}",
+  "Das Modell hat keinen Entwurf geliefert – bitte noch einmal generieren.": "The model returned no draft – please generate again.",
+  "Der Text ist leer.": "The text is empty.",
+  "Der Zugang „{name}“ ist auf „nur lesen“ gestellt.": "The credential “{name}” is set to “read only”.",
+  "Im Zugang „{name}“ fehlt der SMTP-Server.": "The credential “{name}” has no SMTP server.",
+  "Es gibt kein Stilprofil.": "There is no style profile."
 }

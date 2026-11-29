@@ -1,0 +1,61 @@
+"""Nachrichten generieren (messages.py) – ohne Home Assistant."""
+from __future__ import annotations
+
+import pytest
+from _lm import load
+
+MS = load("messages")
+
+
+def test_channels_only_where_available():
+    assert [c["id"] for c in MS.channels({"mail"})] == ["mail"]
+    assert MS.channels(set()) == []
+
+
+def test_clean_context_limits_and_reply():
+    ctx = MS.clean_context({"art": "mail", "titel": "Frage", "text": "x" * 20000, "an": "kim@example.org",
+                            "antwort_auf": {"uid": "42", "zugang": "Mail"}, "chat_id": "c1"})
+    assert ctx["art"] == "mail" and len(ctx["text"]) == MS.MAX_CONTEXT and ctx["bezug"] == "Frage"
+    assert ctx["antwort_auf"] == {"uid": "42", "ordner": "INBOX", "zugang": "Mail"} and ctx["chat_id"] == "c1"
+    assert MS.clean_context({"art": "boese"})["art"] == "frei" and "antwort_auf" not in MS.clean_context(None)
+
+
+def test_reply_subject_and_reference():
+    assert MS.reply_subject("Termin") == "Re: Termin" and MS.reply_subject("AW: Termin") == "AW: Termin"
+    assert MS.reply_subject("") == ""
+    assert MS.reference_line({"bezug": "Projekt X"}) == "Betrifft: Projekt X" and MS.reference_line({}) == ""
+
+
+def test_generate_messages_puts_style_context_and_task():
+    msgs = MS.generate_messages("mail", {"art": "chat", "text": "Ergebnis", "titel": "Chat", "bezug": "Chat"},
+                                "Kurz zusammenfassen", profile="# Mein Schreibstil\n- Duzt", hinweise=["Kürzt Grüße"])
+    system, user = msgs[0]["content"], msgs[1]["content"]
+    assert "betreff" in system and "Mein Schreibstil" in system and "Kürzt Grüße" in system
+    assert "Ergebnis" in user and "Betrifft: Chat" in user and user.endswith("Kurz zusammenfassen")
+    no_ref = MS.generate_messages("mail", {"art": "chat", "bezug": "Chat"}, "x", with_reference=False)[1]["content"]
+    assert "Betrifft" not in no_ref
+    plain = MS.generate_messages("mail", {}, "", previous="Alter Entwurf")
+    assert "Stil der Person" not in plain[0]["content"] and "Alter Entwurf" in plain[1]["content"]
+
+
+def test_parse_draft_json_and_fallback():
+    assert MS.parse_draft('{"betreff": "Hallo", "text": "Text"}') == {"betreff": "Hallo", "text": "Text"}
+    assert MS.parse_draft("Betreff: Termin\nHallo Kim,\nja.") == {"betreff": "Termin", "text": "Hallo Kim,\nja."}
+    assert MS.parse_draft("Nur Text") == {"betreff": "", "text": "Nur Text"}
+
+
+def test_addresses():
+    assert MS.split_addrs("a@x.de, Kim <b@y.de>; c@z.de\n") == ["a@x.de", "b@y.de", "c@z.de"]
+    assert MS.check_addrs("a@x.de", required=True) == ["a@x.de"]
+    assert MS.check_addrs("") == []
+    with pytest.raises(ValueError):
+        MS.check_addrs("", required=True)
+    with pytest.raises(ValueError, match="kaputt"):
+        MS.check_addrs("a@x.de, kaputt")
+
+
+def test_recent_recipients_and_suggestions():
+    recent = MS.remember_recipients(["b@y.de", "a@x.de"], ["A@x.de", "c@z.de"])
+    assert recent == ["A@x.de", "c@z.de", "b@y.de"]
+    assert len(MS.remember_recipients([f"{i}@x.de" for i in range(30)], ["n@x.de"])) == MS.MAX_RECENT
+    assert MS.suggestions({"an": "Kim <kim@example.org>"}, ["b@y.de"]) == ["kim@example.org", "b@y.de"]
