@@ -18,6 +18,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   einzelne Dateien), neuen Passwörtern und Schlüsseln, kürzerer Aufbewahrung und gelockertem Schutz (Schreibrechte,
   externe Modelle). Zwei Geräte oder zwei Personen überschreiben sich nicht mehr (Versionsnummer je Objekt).
 
+### Kontextanzeige nach einem Modellwechsel
+- **Richtige Größe sofort:** Wechselt man im Chat das Modell, rechnet die Kontextanzeige im Eingabefeld gleich mit der
+  Größe des neuen Modells. Vorher stand bis zur nächsten Antwort noch die Größe des alten Modells da. Der Server merkt
+  sich dazu, für welches Modell er die Größe zuletzt gemeldet hat (`usage.context_model`).
+
 ### Globale Suche statt Seite „Chats“, Farbmarken
 - **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
   sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,
