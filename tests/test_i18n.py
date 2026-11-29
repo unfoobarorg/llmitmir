@@ -24,7 +24,7 @@ GERMAN = re.compile(r"[äöüÄÖÜß„“]|\b(und|oder|nicht|der|die|das|ist|m
 RAISE_MODULES = ["ws.py", "sections.py", "boards.py", "access.py", "connectors.py", "credentials.py", "cron.py", "policy.py", "manage.py",
                  "skillcheck.py", "idm.py", "retention.py", "inbox.py", "views.py", "auditexport.py", "datarules.py", "agent.py",
                  "dashboards.py", "audit.py", "i18n.py", "mcp.py", "http.py", "speech.py", "claude_client.py", "provider.py",
-                 "org.py", "roletasks.py"]
+                 "org.py", "roletasks.py", "messages.py", "ws_messages.py"]
 RAISE_NAMES = {"ValueError", "PermissionError", "KeyError", "QuotaError", "QuotaExhausted", "ProviderError"}
 
 

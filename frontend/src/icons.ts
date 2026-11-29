@@ -52,6 +52,7 @@ export {
   mdiFileEditOutline,
   mdiFileEyeOutline,
   mdiEmailEditOutline,
+  mdiFileDocumentEditOutline,
   mdiEmailOpenOutline,
   mdiEmailOutline,
   mdiEmailSearchOutline,

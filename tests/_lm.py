@@ -125,6 +125,7 @@ def load(mod: str) -> types.ModuleType:
 def load_all_tools() -> types.ModuleType:
     """Das Werkzeugpaket mit allen registrierten Werkzeugen (wie Manager.__init__ es lädt)."""
     tools = load("tools")
-    for name in ("dashboards", "dav", "ews", "files", "ha", "http", "mail", "manage", "misc", "sub", "web", "werkbank", "zwischen"):
+    for name in ("dashboards", "dav", "ews", "files", "ha", "http", "mail", "manage", "misc", "style", "sub", "web", "werkbank",
+                 "zwischen"):
         load(f"tools.{name}")
     return tools

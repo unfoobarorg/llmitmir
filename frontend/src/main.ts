@@ -16,6 +16,8 @@ import "./connectors";
 import "./plugins";
 import "./voice";
 import "./popup";
+import { MESSAGE_EVENT, openMessage } from "./message";
+import type { MsgContext } from "./messagelogic";
 import { searchKeyLabel } from "./search";
 import { isSearchShortcut } from "./searchquery";
 import { COLORS, colorCss, colorDot, colorLabel, colorTokens } from "./colors";
@@ -37,6 +39,9 @@ export class LLMitMirPanel extends LitElement {
   @state() private collapsed = false;
   @state() private small = false;
   @state() private searchOpen = false;   // globale Suche (search.ts)
+  @state() private msgOpen = false;      // „Nachricht schreiben“ (message.ts)
+  @state() private msgCtx: MsgContext | null = null;
+  private _onMsg = (e: Event) => { this.msgCtx = (e as CustomEvent).detail || null; this.msgOpen = true; this.drawer = false; };
   private unsub?: () => Promise<void>;
   private subbing?: Promise<void>;
   private subGen = 0;
@@ -171,6 +176,7 @@ export class LLMitMirPanel extends LitElement {
     window.addEventListener("location-changed", this._onLoc);
     window.addEventListener("llmitmir-admin-saved", this._onAdmin);
     window.addEventListener("keydown", this._onKey, true);
+    window.addEventListener(MESSAGE_EVENT, this._onMsg);
     this._mq.addEventListener("change", this._onMq); this.small = this._mq.matches;
     try { this.collapsed = localStorage.getItem(LS) === "1"; } catch { /* storage blocked */ }
   }
@@ -180,6 +186,7 @@ export class LLMitMirPanel extends LitElement {
     window.removeEventListener("location-changed", this._onLoc);
     window.removeEventListener("llmitmir-admin-saved", this._onAdmin);
     window.removeEventListener("keydown", this._onKey, true);
+    window.removeEventListener(MESSAGE_EVENT, this._onMsg);
     this._mq.removeEventListener("change", this._onMq);
     this.subGen++;  // ein noch laufendes Abo darf sich nicht mehr festsetzen
     const unsub = this.unsub; this.unsub = undefined; unsub?.();
@@ -818,6 +825,8 @@ export class LLMitMirPanel extends LitElement {
         ${ni("/voice", "voice", t("Gespräch"), p === "voice")}
         <button class="ni ${this.searchOpen ? "on" : ""}" title=${t("Suchen ({key})", { key: searchKeyLabel() })} @click=${() => this.openSearch()}>
           ${icon("search")}<span class="lbl">${t("Suchen")}</span><span class="kbd">${searchKeyLabel()}</span></button>
+        ${isSimple() || d?.messages?.enabled === false ? nothing : html`<button class="ni ${this.msgOpen ? "on" : ""}" title=${t("Nachricht schreiben")} @click=${() => openMessage(null)}>
+          ${icon("compose")}<span class="lbl">${t("Nachricht schreiben")}</span></button>`}
         ${ni("/dashboards", "dashboard", t("Dashboards"), p === "dashboards", boardErrors || null)}
         ${ni("/projects", "project", t("Projekte"), p === "projects" || p === "project")}
         ${ni("/tasks", "task", isSimple() ? t("Geplante Aufgaben") : t("Geplant"), p === "tasks" || p === "task", taskBusy || null)}
@@ -888,6 +897,8 @@ export class LLMitMirPanel extends LitElement {
       ${this.moveSheet ? this.moveSheetView() : nothing}${this.secSheet ? this.secSheetView() : nothing}
       <lm-popup .open=${this.searchOpen} label=${t("Suchen")} width="720px" height="560px" @close=${() => { this.searchOpen = false; }}>
         <lm-search .open=${this.searchOpen}></lm-search></lm-popup>
+      <lm-popup .open=${this.msgOpen} label=${t("Nachricht schreiben")} width="720px" @close=${() => { this.msgOpen = false; }}>
+        <lm-message .open=${this.msgOpen} .context=${this.msgCtx} @close=${(e: Event) => { e.stopPropagation(); this.msgOpen = false; }}></lm-message></lm-popup>
       ${this.drag ? html`<div class="dragghost" style="left:${this.drag.x}px;top:${this.drag.y}px">${icon(this.drag.kind === "project" ? "project" : "chat", 15)}
         <span class="ellipsis">${this.drag.title}</span></div>` : nothing}
       ${store.newVersion && store.newVersion !== this.later ? html`<div class="update" role="status">

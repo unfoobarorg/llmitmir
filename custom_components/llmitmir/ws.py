@@ -46,6 +46,8 @@ from . import speech as SP
 from . import views as V
 from . import websearch as WSR
 from . import i18n as I18N
+from . import messages as MSG
+from . import styleprofile as SPR
 from .const import (DOMAIN, KEY_MODES, KEY_SHARED, KIND_CHAT, KIND_COWORK, KIND_TASK_RUN, KNOWN_CONTEXT, ORIGIN_DASHBOARD,
                     PRESETS, TASK_KEY_CHOICES, TASK_KEY_MODES, TASK_KEY_OWN, TILE_RUN_BUDGET, VERSION)
 from .scheduler import describe, next_run, schedule_to_cron
@@ -236,6 +238,8 @@ async def _bootstrap(hass, m, user, st) -> dict:
     s["inbox_mode"] = IB.clean_mode(st.meta["settings"].get("inbox_mode"))
     s["inbox_minutes"] = IB.minutes(st.meta["settings"])
     s["inbox_muted"] = IB.muted(st.meta["settings"])
+    # Schreibstil aus Korrekturen lernen: immer ein Wert, damit „Rückgängig“ (Auto-Save) einen Vorwert hat
+    s["style_learn"] = SPR.learn_enabled(st.meta["settings"])
     # Teilaufgaben: was gerade gilt (auch ohne eigene Wahl)
     s["sub_mode_effective"] = m.sub_mode(user.id)
     # The device this person actually uses (own choice, else their only device) – the panel shows its name
@@ -257,6 +261,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "provider": {"name": (m.config.data.get("provider") or {}).get("name"), "preset": (m.config.data.get("provider") or {}).get("preset"),
                      "hint": m.preset().get("hint", "")},
         "key_mode": m.config.data.get("key_mode"),
+        "messages": MSG.clean_config(m.config.data.get("messages")),  # Nachricht schreiben / Schreibstil (Admin)
         "settings": s,
         "memory": st.meta.get("memory", ""),
         "projects": [dict(p, retention_days=RT.project_days(p)) for p in st.meta["projects"].values()],
@@ -1531,6 +1536,9 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
     if "permission_push" in s:
         # Wartende Freigaben aufs Handy melden, wenn kein Panel verbunden ist (Standard: an)
         cur["permission_push"] = bool(s["permission_push"])
+    if "style_learn" in s:
+        # Schreibstil aus Korrekturen lernen (styleprofile.py, Standard: an)
+        cur["style_learn"] = bool(s["style_learn"])
     if "permission_timeout_min" in s:
         # 0 = ohne Antwort eine Stunde warten und dann ablehnen; sonst nach so vielen Minuten ohne die Aktion weitermachen
         try:
@@ -1681,6 +1689,7 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "search": WSR.view(cfg.get("search")),
         "search_index": _search_index(m).stats(),
         "speech": {"enabled": SP.enabled(cfg), "installed": SP.available()},
+        "messages": MSG.clean_config(cfg.get("messages")),
         "werkbank": {"url": (cfg.get("werkbank") or {}).get("url", ""), "token": MASK if (cfg.get("werkbank") or {}).get("token") else ""},
         "users": [{"id": u.id, "name": u.name, "is_admin": u.is_admin, "is_active": u.is_active,
                    "view": (m.users[u.id].meta["settings"].get("view") if u.id in m.users else None),
@@ -1826,6 +1835,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         cfg["automode"] = AM.clean_cfg(c["automode"])  # Auto-Modus je Person (automode.py, ADR 0012)
     if "speech" in c:
         cfg["speech"] = {"enabled": bool((c["speech"] or {}).get("enabled"))}
+    if "messages" in c:
+        # Nachricht schreiben und Schreibstil lernen (ADR 0015), beide Standard an
+        cfg["messages"] = MSG.clean_config(c["messages"])
     if "notify_devices" in c:
         cfg["notify_devices"] = ND.clean_links(c["notify_devices"])
     if "werkbank" in c:
@@ -2238,3 +2250,7 @@ async def ws_admin_audit_agents(hass, conn, msg, m, user, st):
 def async_register(hass: HomeAssistant) -> None:
     for h in HANDLERS:
         websocket_api.async_register_command(hass, h)
+
+
+# Befehle für „Nachricht schreiben“ und das Stilprofil (registrieren sich über ``command`` in HANDLERS)
+from . import ws_messages as _ws_messages  # noqa: E402,F401

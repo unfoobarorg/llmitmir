@@ -1,0 +1,226 @@
+// Popup „Nachricht schreiben“ (Paket 19, ADR 0015): aus einem Prompt einen Entwurf generieren oder selbst schreiben,
+// bearbeiten und senden. Zuerst nur in der Expertenansicht. Geöffnet wird es über openMessage() von überall:
+// an einer Chat-Antwort, an einer gelesenen Mail im Chat und in der Seitenleiste.
+// Das Modell schreibt nur den Entwurf (WS „message/generate“, ohne Werkzeuge). Gesendet wird erst nach
+// „Annehmen + Versenden“ und zehn Sekunden zum Zurücknehmen (WS „message/send“). Logik: messagelogic.ts (getestet).
+import { css, html, nothing } from "lit";
+import { property, state } from "lit/decorators.js";
+import { StoreElement, base, copyText, icon, safeElement } from "./ui";
+import { store } from "./api";
+import { t, tb } from "./i18n";
+import { UNDO_SECONDS, draftKey, isEmpty, prefillTo, problems, readDraft, replySubject, writeDraft, type MsgContext } from "./messagelogic";
+
+export const MESSAGE_EVENT = "lm-message-open";
+
+/** Popup öffnen (main.ts hört darauf und zeigt es über allem). */
+export function openMessage(ctx: MsgContext | null) {
+  window.dispatchEvent(new CustomEvent(MESSAGE_EVENT, { detail: ctx }));
+}
+
+const PROBLEM_TEXT: Record<string, string> = {
+  zugang: "Bitte einen Zugang wählen.", an: "Bitte mindestens einen Empfänger angeben.",
+  adresse: "Eine E-Mail-Adresse ist nicht gültig.", text: "Der Text ist leer.",
+};
+
+@safeElement("lm-message")
+export class MessagePopup extends StoreElement {
+  @property({ attribute: false }) context: MsgContext | null = null;
+  @property({ type: Boolean }) open = false;
+  @state() private opts: any = null;
+  @state() private channel = "mail";
+  @state() private zugang = "";
+  @state() private an = "";
+  @state() private cc = "";
+  @state() private showCc = false;
+  @state() private betreff = "";
+  @state() private prompt = "";
+  @state() private text = "";
+  @state() private draft = "";           // zuletzt generierter Entwurf (für „Lernen aus Korrekturen“)
+  @state() private useStyle = true;
+  @state() private reference = true;
+  @state() private busy: "" | "gen" | "send" = "";
+  @state() private countdown = 0;
+  @state() private err = "";
+  @state() private model = "";
+  private timer: any = null;
+  private seq = 0;
+
+  static styles = [base, css`
+    :host { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+    .head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 16px; border-bottom: 1px solid var(--lm-line); }
+    .head b { font-size: 15.5px; }
+    .body { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .body > * { flex: none; }
+    .fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; }
+    .fields > span { font-size: 13px; color: var(--lm-muted); }
+    .fields input, .fields select { padding: 7px 10px; }
+    .ctx { font-size: 12.5px; color: var(--lm-muted); background: var(--lm-hover); border-radius: 10px; padding: 7px 10px; }
+    .prompt { display: flex; gap: 8px; align-items: flex-end; }
+    .prompt textarea { min-height: 44px; max-height: 160px; }
+    textarea.text { min-height: 200px; }
+    .opts { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--lm-muted); }
+    .opts label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+    .opts input { width: auto; }
+    .foot { display: flex; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--lm-line); flex-wrap: wrap; align-items: center; }
+    .err { color: var(--lm-err); font-size: 13px; }
+    .undo { display: flex; align-items: center; gap: 10px; background: var(--lm-accent-soft); color: var(--lm-text); border-radius: 10px;
+      padding: 8px 10px; font-size: 13.5px; }
+    @media (max-width: 600px) { .fields { grid-template-columns: minmax(0, 1fr); } .fields > span { margin-top: 4px; }
+      .prompt { flex-direction: column; align-items: stretch; } .foot .btn.primary { flex: 1; justify-content: center; } }
+  `];
+
+  updated(ch: Map<string, any>) {
+    if ((ch.has("open") || ch.has("context")) && this.open) this.start();
+    if (ch.has("open") && !this.open) this.cancelSend();
+  }
+
+  disconnectedCallback() { super.disconnectedCallback(); this.cancelSend(); }
+
+  /** Beim Öffnen: Optionen laden, gemerkten Entwurf zurückholen oder aus dem Kontext vorbelegen. */
+  private async start() {
+    const my = ++this.seq;
+    const ctx = this.context;
+    this.err = ""; this.busy = ""; this.countdown = 0; this.model = "";
+    const saved = (() => { try { return readDraft(localStorage.getItem(draftKey(ctx))); } catch { return null; } })();
+    Object.assign(this, saved || { channel: "mail", zugang: "", an: "", cc: "", betreff: "", text: "", prompt: "", draft: "" });
+    if (!saved && ctx?.art === "mail") this.betreff = replySubject(ctx.betreff || "");
+    try {
+      const o = await store.api.ws("message/options", { context: ctx || {} });
+      if (my !== this.seq) return;
+      this.opts = o;
+      if (!this.zugang || !o.zugaenge.some((z: any) => z.name === this.zugang)) {
+        const reply = ctx?.antwort_auf?.zugang;
+        this.zugang = (o.zugaenge.find((z: any) => z.name === reply) || o.zugaenge[0])?.name || "";
+      }
+      this.an = prefillTo(this.an, o.empfaenger || [], ctx);
+      this.useStyle = !!o.stil?.nutzbar;
+    } catch (e: any) { this.err = tb(String(e.message || e)); }
+  }
+
+  private save() {
+    try {
+      const key = draftKey(this.context);
+      const f = { channel: this.channel, zugang: this.zugang, an: this.an, cc: this.cc, betreff: this.betreff, text: this.text,
+        prompt: this.prompt, draft: this.draft };
+      if (isEmpty(f)) localStorage.removeItem(key); else localStorage.setItem(key, writeDraft(f));
+    } catch { /* Speicher gesperrt: der Entwurf lebt dann nur, solange das Popup offen ist */ }
+  }
+
+  private forget() { try { localStorage.removeItem(draftKey(this.context)); } catch { /* ignore */ } }
+
+  private close() { this.dispatchEvent(new CustomEvent("close", { bubbles: true, composed: true })); }
+
+  private async generate() {
+    if (this.busy) return;
+    this.busy = "gen"; this.err = "";
+    try {
+      const r = await store.api.ws("message/generate", { channel: this.channel, context: this.context || {}, prompt: this.prompt,
+        style: this.useStyle, reference: this.reference });
+      this.text = r.text || "";
+      this.draft = this.text;
+      if (r.betreff && !this.betreff.trim()) this.betreff = r.betreff;
+      this.model = (store.data?.models || []).find((x: any) => x.id === r.model)?.name || r.model || "";
+      this.save();
+    } catch (e: any) { this.err = tb(String(e.message || e)); }
+    this.busy = "";
+  }
+
+  /** Ablehnen: Entwurf verwerfen und schließen. */
+  private reject() {
+    this.cancelSend();
+    this.text = ""; this.prompt = ""; this.draft = "";
+    this.forget();
+    this.close();
+  }
+
+  /** Annehmen + Versenden: erst die Prüfung, dann zehn Sekunden zum Zurücknehmen, dann wirklich senden. */
+  private accept() {
+    const bad = problems({ channel: this.channel, zugang: this.zugang, an: this.an, cc: this.cc, betreff: this.betreff, text: this.text });
+    if (bad.length) { this.err = bad.map(k => t(PROBLEM_TEXT[k])).join(" "); return; }
+    this.err = "";
+    this.countdown = UNDO_SECONDS;
+    this.timer = setInterval(() => {
+      this.countdown -= 1;
+      if (this.countdown <= 0) { this.cancelSend(); void this.send(); }
+    }, 1000);
+  }
+
+  private cancelSend() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    this.countdown = 0;
+  }
+
+  private async send() {
+    this.busy = "send";
+    try {
+      const r = await store.api.ws("message/send", { channel: this.channel, zugang: this.zugang, an: this.an, cc: this.cc,
+        betreff: this.betreff, text: this.text, context: this.context || {}, draft: this.draft });
+      this.forget();
+      this.text = ""; this.prompt = ""; this.draft = "";
+      store.notify(r.abgelehnt ? t("Gesendet, aber nicht an alle Empfänger zugestellt.") : t("Gesendet an {an}", { an: r.an || this.an }));
+      this.busy = "";
+      this.close();
+    } catch (e: any) { this.err = tb(String(e.message || e)); this.busy = ""; }
+  }
+
+  render() {
+    const o = this.opts;
+    const ctx = this.context;
+    const noSender = o && !o.zugaenge?.length;
+    const locked = !!this.busy || this.countdown > 0;
+    return html`<div class="head">${icon("compose", 20)}<b class="grow">${t("Nachricht schreiben")}</b>
+        <button class="iconbtn" title=${t("Schließen")} aria-label=${t("Schließen")} @click=${() => { this.save(); this.close(); }}>${icon("close")}</button></div>
+      <div class="body">
+        ${o && !o.enabled ? html`<div class="hint">${t("Der Admin hat „Nachrichten generieren“ ausgeschaltet.")}</div>` : nothing}
+        ${ctx?.bezug ? html`<div class="ctx ellipsis">${ctx.art === "mail" ? t("Antwort auf: {x}", { x: ctx.bezug }) : t("Bezug: {x}", { x: ctx.bezug })}</div>` : nothing}
+        <div class="fields">
+          <span>${t("Kanal")}</span>
+          <select .value=${this.channel} ?disabled=${locked} @change=${(e: any) => { this.channel = e.target.value; }}>
+            ${(o?.channels?.length ? o.channels : [{ id: "mail", label: "E-Mail" }]).map((c: any) => html`<option value=${c.id}>${t(c.label)}</option>`)}</select>
+          <span>${t("Zugang")}</span>
+          ${noSender ? html`<div class="hint">${t("Kein Zugang darf Mails senden. Unter „Plugins → Zugänge“ einen E-Mail-Zugang mit „lesen und schreiben“ einrichten – oder den Text kopieren.")}</div>`
+            : html`<select .value=${this.zugang} ?disabled=${locked} @change=${(e: any) => { this.zugang = e.target.value; this.save(); }}>
+              ${(o?.zugaenge || []).map((z: any) => html`<option value=${z.name} ?selected=${z.name === this.zugang}>${z.name}</option>`)}</select>`}
+          <span>${t("An")}</span>
+          <div class="row"><input class="grow" list="lm-msg-to" .value=${this.an} ?disabled=${locked} placeholder=${t("name@beispiel.de")}
+              @input=${(e: any) => { this.an = e.target.value; this.save(); }}>
+            ${this.showCc ? nothing : html`<button class="btn ghost" @click=${() => { this.showCc = true; }}>${t("Cc")}</button>`}</div>
+          <datalist id="lm-msg-to">${(o?.empfaenger || []).map((a: string) => html`<option value=${a}></option>`)}</datalist>
+          ${this.showCc || this.cc ? html`<span>${t("Cc")}</span><input .value=${this.cc} ?disabled=${locked}
+              @input=${(e: any) => { this.cc = e.target.value; this.save(); }}>` : nothing}
+          <span>${t("Betreff")}</span>
+          <input .value=${this.betreff} ?disabled=${locked} @input=${(e: any) => { this.betreff = e.target.value; this.save(); }}>
+        </div>
+        <div class="prompt"><textarea class="grow" rows="2" .value=${this.prompt} ?disabled=${locked}
+            placeholder=${t("Was soll die Nachricht sagen? (z. B. „Kurz zusagen, Termin Montag 10 Uhr“)")}
+            @input=${(e: any) => { this.prompt = e.target.value; this.save(); }}
+            @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void this.generate(); } }}></textarea>
+          <button class="btn primary" ?disabled=${locked || (o && !o.enabled)} @click=${() => this.generate()}>
+            ${this.busy === "gen" ? html`<span class="shimmer">${t("Schreibt …")}</span>` : html`${icon("sparkle", 16)} ${t("Generieren")}`}</button></div>
+        <div class="opts">
+          <label title=${o?.stil?.vorhanden ? "" : t("Noch kein Stilprofil – im Chat „Lerne meinen Schreibstil“ sagen.")}>
+            <input type="checkbox" .checked=${this.useStyle} ?disabled=${!o?.stil?.nutzbar || locked} @change=${(e: any) => { this.useStyle = e.target.checked; }}>
+            ${t("In meinem Stil")}</label>
+          ${ctx?.bezug && ctx.art !== "mail" ? html`<label><input type="checkbox" .checked=${this.reference} ?disabled=${locked}
+            @change=${(e: any) => { this.reference = e.target.checked; }}>${t("Bezug als Text einfügen")}</label>` : nothing}
+          ${this.model ? html`<span>${t("Entwurf von {m}", { m: this.model })}</span>` : nothing}
+        </div>
+        <textarea class="text" .value=${this.text} ?disabled=${locked} aria-label=${t("Text der Nachricht")}
+          placeholder=${t("Hier erscheint der Entwurf – oder selbst schreiben.")}
+          @input=${(e: any) => { this.text = e.target.value; this.save(); }}></textarea>
+        ${this.err ? html`<div class="err" role="alert">${this.err}</div>` : nothing}
+      </div>
+      ${this.countdown > 0 ? html`<div class="foot"><div class="undo grow" role="status">${icon("clock", 16)}
+          <span class="grow">${t("Wird in {n} s gesendet …", { n: this.countdown })}</span>
+          <button class="btn" @click=${() => this.cancelSend()}>${t("Rückgängig")}</button></div></div>` : html`<div class="foot">
+        <button class="btn ghost danger" ?disabled=${this.busy === "send"} @click=${() => this.reject()}>${t("Ablehnen")}</button>
+        <button class="btn ghost" ?disabled=${locked || !this.text.trim() || (o && !o.enabled)} @click=${() => this.generate()}>
+          ${icon("retry", 16)} ${t("Neu generieren")}</button>
+        <button class="btn ghost" ?disabled=${!this.text.trim()} title=${t("Kopieren")} @click=${() => copyText(this.text)}>${icon("copy", 16)}</button>
+        <span class="grow"></span>
+        <button class="btn primary" ?disabled=${locked || noSender || !this.text.trim() || (o && !o.enabled)} @click=${() => this.accept()}>
+          ${this.busy === "send" ? html`<span class="shimmer">${t("Sendet …")}</span>` : html`${icon("mdi:send-outline", 16)} ${t("Annehmen + Versenden")}`}</button>
+      </div>`}`;
+  }
+}

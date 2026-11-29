@@ -870,6 +870,7 @@ export class AdminPage extends StoreElement {
         ${switchRow(t("Eigene Stimme des Roboters"), html`${t("Klingt auf jedem Gerät gleich. Dafür geht jeder vorgelesene Antworttext an den Vorlesedienst von Microsoft Edge (über das Paket edge-tts). Ausgeschaltet liest die Sprachausgabe von Home Assistant oder des Browsers vor – dann verlässt kein Antworttext Home Assistant für die Stimme.")}
             ${a.speech?.installed === false ? html`<br><span style="color:var(--lm-err)">${t("Das Paket edge-tts ist nicht installiert.")}</span>` : nothing}`,
           a.speech?.enabled !== false, (on) => this.set("speech", { ...(a.speech || {}), enabled: on }))}`)}
+      ${this.messagesGroup()}
       ${group(t("Dashboards"), html`
         ${row(t("Modell-Läufe je Person und Tag"), t("So oft dürfen Kacheln mit Modell-Quelle je Person am Tag laufen (0 = ohne Grenze). Kacheln aus Home Assistant zählen nicht."),
           html`<input class="short" type="number" min="0" max="10000" .value=${String(a.dashboards?.tile_budget ?? 96)}
@@ -878,6 +879,16 @@ export class AdminPage extends StoreElement {
           html`<select style="min-width:80px" @change=${(e: any) => this.set("dashboards", { ...a.dashboards, tile_parallel: Number(e.target.value) })}>
             ${[1, 2, 3].map(n => html`<option value=${n} ?selected=${(a.dashboards?.tile_parallel || 1) === n}>${n}</option>`)}</select>`)}`)}
       ${this.searchIndexGroup()}`;
+  }
+
+  /** Nachricht schreiben und Schreibstil lernen (ADR 0015): zwei Schalter, beide standardmäßig an. */
+  private messagesGroup() {
+    const m = this.a.messages || {};
+    return group(t("Nachrichten"), html`
+      ${switchRow(t("Nachrichten generieren"), t("Popup „Nachricht schreiben“ an Chat-Antworten, gelesenen Mails und in der Seitenleiste (Expertenansicht). Entwürfe schreibt ein internes Modell ohne Werkzeuge; gesendet wird nur auf Knopfdruck der Person."),
+        m.enabled !== false, (on) => this.set("messages", { ...m, enabled: on }))}
+      ${switchRow(t("Schreibstil lernen"), t("Personen können aus eigenen Texten (gesendete Mails, Dokumente) ein Stilprofil lernen lassen, und Korrekturen an Entwürfen werden als Beobachtung gemerkt. Nur mit internen Modellen; Rohtexte werden nicht gespeichert. Ausschalten, wenn der Datenschutz das in deiner Organisation verlangt – vorhandene Profile bleiben nutzbar."),
+        m.style !== false, (on) => this.set("messages", { ...m, style: on }))}`);
   }
 
   /** Chatsuche: Größe des Suchindex im Arbeitsspeicher (search.py) und „Jetzt aufräumen“. */
