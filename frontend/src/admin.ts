@@ -75,6 +75,7 @@ export class AdminPage extends StoreElement {
         models: { enabled: a.models.enabled, defaults: a.models.defaults, context: a.models.context, auto_enable_new: a.models.auto_enable_new !== false },
         providers: a.providers.map((p: any) => ({ id: p.id, enabled: p.enabled, mode: p.mode, key: p.key, endpoint: p.endpoint, extra_models: p.extra_models })),
         model_access: a.model_access, billing: a.billing, dashboards: a.dashboards, credentials_policy: a.credentials_policy,
+        subchats: a.subchats ? { defaults: a.subchats.defaults, users: a.subchats.users, neigung: a.subchats.neigung, small_auto: a.subchats.small_auto, small_below: a.subchats.small_below } : undefined,
         central_skills: a.central_skills, skill_policies: a.skill_policies, connectors: a.connectors, idm: a.idm,
         search_index: { limit: a.search_index?.limit } } });
       this.dirty = false; store.notify(t("Gespeichert"));
@@ -329,7 +330,47 @@ export class AdminPage extends StoreElement {
               ${a.learned_context?.[m.id] ? html`<div class="hint" title=${t("Der Server hat eine zu lange Anfrage mit dieser Grenze abgelehnt. LLMitMir rechnet 30 Tage lang höchstens damit.")}>${t("Server:")} ${Number(a.learned_context[m.id]).toLocaleString(dateLocale())}</div>` : nothing}</td></tr>`; })}</table></div>`,
         { desc: html`${known.length} ${t("Modelle bekannt. Eignung: Chat / Cowork / Bilder / Teilaufgaben (0–100). Kontext leer = Angabe des Anbieters. Lehnt der Server eine Anfrage als zu lang ab, rechnet LLMitMir mit der Grenze, die er nennt (auch unter einem eingetragenen Wert).")}`,
           aside: html`<button class="btn" @click=${this.refresh} ?disabled=${this.loading}>${this.loading ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Liste laden")}</button>` })}
-      ${this.mainExtGroup(users, known)}`;
+      ${this.mainExtGroup(users, known)}
+      ${this.subchatsGroup(users)}`;
+  }
+
+  /** Teilaufgaben: Regler „Wie gern aufteilen?“, Automatik für kleine Kontexte, Grenzen (Standard und je Person). */
+  private subchatsGroup(users: any[]) {
+    const s = this.a.subchats; if (!s) return nothing;
+    const def = s.defaults || {}; const code = s.code_defaults || {}; const per = s.users || {};
+    const set = (patch: any) => this.set("subchats", { ...s, ...patch });
+    const steps = [t("kaum"), t("selten"), t("normal"), t("oft"), t("sehr oft")];
+    const lv = Number.isInteger(s.neigung) ? s.neigung : 2;
+    const cols: [string, string, string][] = [["parallel", t("Gleichzeitig"), t("So viele Teilaufgaben einer Person arbeiten auf einmal (alle Ebenen zusammen); weitere warten.")],
+      ["per_run_root", t("Je Antwort im Hauptchat"), t("So viele Teilaufgaben darf eine Antwort des Hauptchats starten.")],
+      ["per_run_sub", t("Je Antwort in einer Teilaufgabe"), t("Zweite Ebene: so viele darf eine Teilaufgabe selbst starten (0 = keine).")],
+      ["steps", t("Modellaufrufe je Teilaufgabe"), t("Danach meldet sie ein Teilergebnis.")]];
+    const num = (v: string) => v === "" ? undefined : Number(v);
+    const setUser = (uid: string, k: string, v: string) => {
+      const u = { ...(per[uid] || {}) }; const n = num(v);
+      if (n === undefined) delete u[k]; else u[k] = n;
+      const all = { ...per }; if (Object.keys(u).length) all[uid] = u; else delete all[uid];
+      set({ users: all });
+    };
+    return group(t("Teilaufgaben"), html`
+      ${row(t("Wie gern aufteilen?"), html`${t("Wie deutlich das Modell zum Auslagern in Teilaufgaben angehalten wird und ab welcher Kontextfüllung es den Hinweis „lieber auslagern“ bekommt. Gilt für alle, die „Automatisch“ eingestellt haben.")}
+          <b>${steps[lv]}</b>`,
+        html`<input type="range" min="0" max="4" step="1" style="width:180px" .value=${String(lv)} aria-label=${t("Wie gern aufteilen?")}
+          @input=${(e: any) => set({ neigung: Number(e.target.value) })}>
+          <div class="hint row" style="justify-content:space-between;width:180px"><span>${steps[0]}</span><span>${steps[4]}</span></div>`)}
+      ${switchRow(t("Bei kleinem Kontext eine Stufe höher"), t("Modelle mit kleinem Kontextfenster teilen dann früher auf, damit ihr Kontext klein bleibt. Nur Modelle des Hauptanbieters, nicht externe."),
+        s.small_auto !== false, (on) => set({ small_auto: on }))}
+      ${s.small_auto !== false ? row(t("Klein heißt unter"), t("Tokens Kontextfenster."), html`<input class="short" type="number" min="1000" step="1000" .value=${String(s.small_below || 32000)}
+          @input=${(e: any) => set({ small_below: Number(e.target.value) })}>`) : nothing}
+      ${cols.map(([k, l, h]) => row(l, h, html`<input class="short" type="number" min=${s.ranges?.[k]?.[0] ?? 0} max=${s.ranges?.[k]?.[1] ?? 400}
+          placeholder=${String(code[k] ?? "")} .value=${def[k] != null && def[k] !== code[k] ? String(def[k]) : ""}
+          @input=${(e: any) => set({ defaults: { ...def, [k]: num(e.target.value) ?? code[k] } })}>`))}
+      ${pad(html`<div class="hint">${t("Abweichend je Person (leer = Standard). Sinnvoll, wenn jemand beim Anbieter ein höheres Rate-Limit hat.")}</div>`)}
+      <div class="tw"><table><tr><th>${t("Person")}</th>${cols.map(([, l]) => html`<th class="num">${l}</th>`)}</tr>
+        ${users.map((u: any) => html`<tr><td>${u.name}</td>${cols.map(([k]) => html`<td class="num"><input style="width:70px" type="number"
+          placeholder=${String(def[k] ?? code[k] ?? "")} .value=${per[u.id]?.[k] != null ? String(per[u.id][k]) : ""}
+          @input=${(e: any) => setUser(u.id, k, e.target.value)}></td>`)}</tr>`)}</table></div>`,
+      { desc: t("Expertenansicht: Teilaufgaben laufen im Hintergrund, der Chat ist sofort wieder frei, und Teilaufgaben dürfen selbst einmal weiter aufteilen (höchstens zwei Ebenen).") });
   }
   /** Models the main provider marks as external (SAIA forwards them to commercial vendors): released per person, like
    *  the billed external models – but without prices, LLMitMir cannot know them. */
