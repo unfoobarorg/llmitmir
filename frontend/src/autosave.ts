@@ -208,7 +208,7 @@ export class AutoSave {
   }
 }
 
-/** Welches Feld hat gerade den Fokus (über Shadow-DOM hinweg), und tippt man darin? */
+/** Welches Feld hat gerade den Fokus (über Shadow-DOM hinweg), und tippt man darin (oder zieht einen Regler)? */
 const ids = new WeakMap<Element, string>();
 let nextId = 0;
 export function focusInfo(root: Document | ShadowRoot | null | undefined): { field: string; typing: boolean; el: Element | null } {
@@ -218,7 +218,7 @@ export function focusInfo(root: Document | ShadowRoot | null | undefined): { fie
   if (!ids.has(el)) ids.set(el, `f${++nextId}`);
   const tag = el.tagName;
   const type = (el.getAttribute("type") || "text").toLowerCase();
-  const typing = tag === "TEXTAREA" || (tag === "INPUT" && ["text", "number", "password", "search", "email", "url", "tel"].includes(type))
+  const typing = tag === "TEXTAREA" || (tag === "INPUT" && ["text", "number", "password", "search", "email", "url", "tel", "range"].includes(type))
     || (el as any).isContentEditable === true;
   return { field: ids.get(el)!, typing, el };
 }

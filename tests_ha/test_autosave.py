@@ -144,3 +144,23 @@ async def test_task_versions_conflicts_and_confirmations(hass, llmitmir, hass_ws
     # Rückgängig ist ein gewöhnliches Speichern des vorigen Stands – Rechte zurücknehmen fragt nicht nach
     task = await _ok(one, "task/save", task={**task, "allow_write": []}, base=task["rev"])
     assert task["allow_write"] == [] and task["name"] == "Wetter früh"
+
+
+async def test_search_index_and_subchats_save_on_their_own(hass, llmitmir, hass_ws_client):
+    """Chatsuche und Teilaufgaben: je ein eigener Bereich mit Version; Rückgängig speichert den alten Stand."""
+    m = llmitmir["manager"]
+    admin = await hass_ws_client(hass)
+    view = await _ok(admin, "admin/get")
+    sc = view["subchats"]
+    old = {k: sc.get(k) for k in ("defaults", "users", "neigung", "small_auto", "small_below")}  # wie adminSection()
+    view = await _ok(admin, "admin/save", config={"search_index": {"limit": 4000}}, base={"search_index": 0})
+    assert view["revisions"]["search_index"] == 1 and "subchats" not in view["revisions"]
+    assert m.config.data["search_index"] == {"limit": 4000}
+    new = {**old, "neigung": 4 if old["neigung"] != 4 else 0}
+    view = await _ok(admin, "admin/save", config={"subchats": new}, base={"subchats": 0})
+    assert view["revisions"]["subchats"] == 1 and view["revisions"]["search_index"] == 1
+    assert view["subchats"]["neigung"] == new["neigung"]
+    view = await _ok(admin, "admin/save", config={"subchats": old}, base={"subchats": 1}, undo=True)
+    assert view["subchats"]["neigung"] == old["neigung"] and view["revisions"]["subchats"] == 2
+    trimmed = await _ok(admin, "admin/search_index_trim")
+    assert trimmed["removed"] == 0
