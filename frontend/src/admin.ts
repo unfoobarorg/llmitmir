@@ -1,5 +1,6 @@
 // Admin-Einstellungen: nach Bereichen geordnet wie die Claude-Einstellungen (links Bereiche, rechts Gruppen mit Zeilen).
-// Gespeichert wird weiterhin alles gemeinsam über admin/save; ungespeicherte Änderungen bleiben beim Wechsel der Bereiche erhalten.
+// Auto-Save (autosave.ts): jede Änderung speichert ihren Bereich über admin/save – Schalter sofort, Textfelder nach einer
+// Sekunde Pause; heikle Änderungen fragt der Server ab, Konflikte mit einem anderen Admin laden neu.
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, fmtNum, fmtTime, safeElement, confirmDialog, decStr } from "./ui";
@@ -12,18 +13,30 @@ import { fmtPct, showAbsolute } from "./limits";
 import { extraCss, werkbankInfo } from "./settings";
 import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, toggle, switchRow, choices, more, empty, itemCard, type NavItem } from "./setui";
 import "./monitoring";
+import { inSecretField } from "./secretfield";
+import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
+import { showSaveState } from "./undobar";
 import { fieldLabel } from "./connectors";
 
-/** Geheimnisfeld: zeigt „•••“ für gespeicherte Werte und leert sich beim Hineinklicken. */
-const secret = (value: string, change: (v: string) => void, placeholder = t("nicht gesetzt")) =>
-  html`<input type="password" autocomplete="off" placeholder=${placeholder} .value=${value || ""}
-    @focus=${(e: any) => { if (e.target.value === "•••") e.target.value = ""; }} @input=${(e: any) => change(e.target.value)}>`;
+/** Geheimnisfeld: zeigt „•••“ für gespeicherte Werte; gespeichert wird erst mit „Übernehmen“ (mit Rückfrage). */
+const secret = (value: string, change: (v: string) => void, placeholder = t("nicht gesetzt"), clearable = false) =>
+  html`<lm-secret .value=${value || ""} placeholder=${placeholder} ?clearable=${clearable} @apply=${(e: CustomEvent) => change(e.detail)}></lm-secret>`;
+
+/** Bereich der Admin-Einstellungen, den ein Feld des Zustands `a` speichert, und sein Wert für admin/save. */
+export function adminSection(k: string, v: any): [string, any] {
+  if (k === "notify_overrides") return ["notify_devices", { overrides: v || {} }];
+  if (k === "models") return ["models", { enabled: v.enabled, defaults: v.defaults, context: v.context, auto_enable_new: v.auto_enable_new !== false }];
+  // Teilaufgaben und Suchindex: nur die speicherbaren Felder, nicht die Anzeige (code_defaults, ranges, bytes …)
+  if (k === "subchats") return ["subchats", { defaults: v?.defaults, users: v?.users, neigung: v?.neigung, small_auto: v?.small_auto, small_below: v?.small_below }];
+  if (k === "search_index") return ["search_index", { limit: v?.limit }];
+  if (k === "providers") return ["providers", (v || []).map((p: any) => ({ id: p.id, enabled: p.enabled, mode: p.mode, key: p.key, endpoint: p.endpoint, extra_models: p.extra_models }))];
+  return [k, v];
+}
 
 @safeElement("lm-admin")
 export class AdminPage extends StoreElement {
   @property() tab = "";
   @state() private a: any = null;
-  @state() private dirty = false;
   @state() private loading = false;
   @state() private wbTest: any = null;
   @state() private guide = false;
@@ -62,26 +75,46 @@ export class AdminPage extends StoreElement {
     .kfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px; align-items: start; }
     .kfield { border: 1px solid var(--lm-line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; background: var(--lm-bg); }
     .kfield.off { opacity: .65; }`];
-  connectedCallback() { super.connectedCallback(); this.load(); }
-  private async load() { try { this.a = await store.api.ws("admin/get"); this.dirty = false; } catch (e: any) { store.notify(e.message); } }
-  private set(k: string, v: any) { this.a = { ...this.a, [k]: v }; this.dirty = true; }
-  private async save() {
-    const a = this.a;
-    try {
-      this.a = await store.api.ws("admin/save", { config: { provider: a.provider, key_mode: a.key_mode, shared_key: a.shared_key, user_keys: a.user_keys,
-        task_key_mode: a.task_key_mode, shared_task_key: a.shared_task_key,
-        allowed_users: a.allowed_users, quota_default: a.quota_default, quota_users: a.quota_users, search: a.search, speech: a.speech, werkbank: a.werkbank, views: a.views,
-        notify_devices: { overrides: a.notify_overrides || {} },
-        models: { enabled: a.models.enabled, defaults: a.models.defaults, context: a.models.context, auto_enable_new: a.models.auto_enable_new !== false },
-        providers: a.providers.map((p: any) => ({ id: p.id, enabled: p.enabled, mode: p.mode, key: p.key, endpoint: p.endpoint, extra_models: p.extra_models })),
-        model_access: a.model_access, billing: a.billing, dashboards: a.dashboards, credentials_policy: a.credentials_policy,
-        central_skills: a.central_skills, skill_policies: a.skill_policies, connectors: a.connectors, idm: a.idm,
-        search_index: { limit: a.search_index?.limit } } });
-      this.dirty = false; store.notify(t("Gespeichert"));
-      window.dispatchEvent(new CustomEvent("llmitmir-admin-saved"));
-      if (store.data) await store.load();
-    } catch (e: any) { store.notify(e.message); }
+  private saver = new AutoSave({
+    save: (k, v, o) => this.saveKey(k, v, o),
+    apply: (k, v) => { this.a = { ...this.a, [k]: v }; },
+    confirm: (text) => confirmDialog(confirmText(text), t("Bestätigen")),
+    conflict: (_k, msg) => { store.notify(msg); void this.load(true); },
+    onState: (st, sv) => showSaveState(st, sv),
+    label: () => (this.items().find(i => i.id === this.tab) || this.items()[0]).label,
+  });
+  private onLeave = () => { void this.saver.flush(); };
+  connectedCallback() { super.connectedCallback(); this.load(); this.addEventListener("focusout", this.onLeave); window.addEventListener("pagehide", this.onLeave); }
+  disconnectedCallback() {
+    super.disconnectedCallback(); this.removeEventListener("focusout", this.onLeave); window.removeEventListener("pagehide", this.onLeave);
+    void this.saver.flush().then(() => this.saver.dispose());
   }
+  /** `keepPending`: nach einem Konflikt – was in anderen Bereichen noch nicht gespeichert ist, bleibt stehen. */
+  private async load(keepPending = false) {
+    const keep = keepPending && this.a ? Object.fromEntries(this.saver.dirtyKeys.map(x => [x, this.a[x]])) : {};
+    try { this.a = { ...(await store.api.ws("admin/get")), ...keep }; } catch (e: any) { store.notify(e.message); }
+  }
+  /** Ändern und automatisch speichern. `now`: ohne Tipp-Pause (z. B. „Übernehmen“), `later`: mit Pause (Ziehen),
+   *  `confirmed`: schon nachgefragt (Löschen). */
+  private set(k: string, v: any, o: { now?: boolean; later?: boolean; confirmed?: boolean } = {}) {
+    const prev = this.a[k];
+    this.a = { ...this.a, [k]: v };
+    const f = focusInfo(this.renderRoot as ShadowRoot);
+    if (inSecretField(f.el)) o = { ...o, now: true };  // „Übernehmen“: sofort
+    this.saver.change(k, v, prev, { field: o.later ? `sort:${k}` : f.field, typing: o.later || (!o.now && f.typing), el: o.now || o.later ? null : f.el, confirmed: o.confirmed });
+  }
+  private async saveKey(k: string, v: any, o: SaveOpts) {
+    const [sec, val] = adminSection(k, v);
+    const view = await store.api.ws("admin/save", { config: { [sec]: val }, base: { [sec]: this.a.revisions?.[sec] || 0 },
+      ...(o.confirmed ? { confirmed: true } : {}), ...(o.undo ? { undo: true } : {}) });
+    // Stand vom Server übernehmen; was gerade noch getippt wird (andere Bereiche), bleibt stehen
+    const keep = Object.fromEntries(this.saver.dirtyKeys.map(x => [x, this.a[x]]));
+    this.a = { ...view, ...keep };
+    window.dispatchEvent(new CustomEvent("llmitmir-admin-saved"));
+    if (store.data) void store.load();
+  }
+  /** Vor Aktionen, die den gespeicherten Stand brauchen (Modelle abrufen, Abgleich): Ausstehendes speichern. */
+  private async saved(): Promise<boolean> { await this.saver.flush(); return !this.saver.dirtyKeys.length; }
   private async refresh() {
     this.loading = true;
     try { this.a = await store.api.ws("admin/models_refresh", this.a.shared_key && this.a.shared_key !== "•••" ? { key: this.a.shared_key } : {}); store.notify(t("Modelle geladen")); }
@@ -93,9 +126,9 @@ export class AdminPage extends StoreElement {
   private moveItem(k: string, i: number, j: number) {
     const list = [...(this.a[k] || [])];
     if (i === j || i < 0 || j < 0 || i >= list.length || j >= list.length) return;
-    const [x] = list.splice(i, 1); list.splice(j, 0, x); this.set(k, list);
+    const [x] = list.splice(i, 1); list.splice(j, 0, x); this.set(k, list, { later: true });  // Ziehen: erst nach der Pause speichern
   }
-  private dropItem(k: string, i: number) { this.set(k, (this.a[k] || []).filter((_: any, j: number) => j !== i)); }
+  private dropItem(k: string, i: number, confirmed = false) { this.set(k, (this.a[k] || []).filter((_: any, j: number) => j !== i), { confirmed }); }
   private users() { return this.a.users.filter((u: any) => u.is_active); }
 
   // ================================================================ Personen
@@ -148,7 +181,7 @@ export class AdminPage extends StoreElement {
     const x = this.a.idm || {}; const maps: any[] = x.mappings || [];
     const set = (patch: any) => this.set("idm", { ...x, ...patch });
     const run = async (apply: boolean) => {
-      if (this.dirty) { await this.save(); if (this.dirty) return; }
+      if (!(await this.saved())) return;
       if (apply && !(await confirmDialog(t("Abgleich jetzt ausführen? Benutzer werden angelegt, geändert oder deaktiviert (nie gelöscht)."), t("Ausführen")))) return;
       this.idmBusy = true;
       try { const r = await store.api.ws(apply ? "admin/idm_apply" : "admin/idm_preview"); this.idmPlan = { ...r, applied: apply }; }
@@ -181,7 +214,7 @@ export class AdminPage extends StoreElement {
           <button class="iconbtn" title=${t("Entfernen")} @click=${() => set({ mappings: maps.filter((_: any, n: number) => n !== j) })}>${icon("trash", 16)}</button></div>`))}
         <div class="gfoot"><button class="btn ghost" @click=${() => set({ mappings: [...maps, { group: "", admin: false, llmitmir: true }] })}>${icon("plus", 14)} ${t("Gruppe hinzufügen")}</button></div>
         ${switchRow(t("Jede Nacht abgleichen"), t("Um 4:23 Uhr automatisch."), !!x.auto, (on) => set({ auto: on }))}
-        ${row(t("Abgleich"), t("Erst der Probelauf zeigt, was sich ändern würde. Ungespeicherte Änderungen werden vorher gespeichert."),
+        ${row(t("Abgleich"), t("Erst der Probelauf zeigt, was sich ändern würde."),
           html`<button class="btn" ?disabled=${this.idmBusy} @click=${() => run(false)}>${icon("eye", 15)} ${t("Probelauf")}</button>
             <button class="btn danger" ?disabled=${this.idmBusy || !p || p.applied} @click=${() => run(true)}>${icon("check", 15)} ${t("Ausführen")}</button>`)}
         ${p ? pad(p.applied ? html`<b>${t("Ausgeführt:")}</b> ${Object.entries(p.counts || {}).map(([k, v]) => `${v}× ${label[k] || k}`).join(", ") || t("keine Änderung")}
@@ -238,7 +271,7 @@ export class AdminPage extends StoreElement {
       ${tm === "shared" || tm === "user" ? row(tm === "user" ? t("Zentraler Aufgaben-Schlüssel (optional)") : t("Zentraler Aufgaben-Schlüssel"),
         tm === "shared" && !a.shared_task_key ? t("Solange kein Schlüssel eingetragen ist, nutzen Aufgaben den normalen Schlüssel.") : null,
         secret(a.shared_task_key, (v) => this.set("shared_task_key", v))) : nothing}
-      ${tm === "own" ? html`${pad(html`<div class="hint">${icon("lock", 13)} ${t("Beim Speichern wird ein bisher eingetragener zentraler Aufgaben-Schlüssel entfernt. Aufgaben, die noch auf ihm laufen, nutzen danach den eigenen Schlüssel der Person – fehlt der, meldet der Lauf das im Ergebnis.")}</div>`)}
+      ${tm === "own" ? html`${pad(html`<div class="hint">${icon("lock", 13)} ${t("Dabei wird ein bisher eingetragener zentraler Aufgaben-Schlüssel entfernt. Aufgaben, die noch auf ihm laufen, nutzen danach den eigenen Schlüssel der Person – fehlt der, meldet der Lauf das im Ergebnis.")}</div>`)}
         <div class="tw"><table><tr><th>${t("Person")}</th><th>${t("Eigener Aufgaben-Schlüssel")}</th></tr>
           ${this.users().map((u: any) => html`<tr><td>${u.name}</td>
             <td>${u.has_own_task_key ? html`<span class="chip ok">${icon("check", 13)} eingetragen</span>`
@@ -257,7 +290,7 @@ export class AdminPage extends StoreElement {
     [list[i], list[j]] = [list[j], list[i]]; this.set("providers", list);
   }
   private async refreshProv(pid: string) {
-    if (this.dirty) { await this.save(); if (this.dirty) return; }
+    if (!(await this.saved())) return;
     this.provBusy = pid;
     try { this.a = await store.api.ws("admin/provider_refresh", { provider_id: pid }); store.notify(t("Modelle abgerufen")); if (store.data) await store.load(); }
     catch (e: any) { store.notify(e.message); }
@@ -284,7 +317,7 @@ export class AdminPage extends StoreElement {
             ${more(html`${t("Endpunkt: der Name der Ressource oder die Claude-Adresse {url} (die Azure-OpenAI-Adresse derselben Ressource rechnet LLMitMir um). Foundry hat keine Modellliste: LLMitMir fragt jedes bekannte Claude-Modell (und die Namen oben) kostenlos per Token-Zählung ab und übernimmt die Deployments, die antworten. Nur „Hosted on Azure“-Deployments verlassen Azure nicht. Abgerechnet wird über die Azure-Rechnung zu den Anthropic-Listenpreisen.", { url: "https://<ressource>.services.ai.azure.com/anthropic" })}`)}`
             : html`<div class="hint">${t("Die Modellliste kommt direkt von der Anthropic-API. Abgerechnet wird über die Anthropic Console – dort am besten zusätzlich ein Ausgabenlimit setzen.")}</div>`}
           <div class="row" style="flex-wrap:wrap">
-            <button class="btn" ?disabled=${this.provBusy === p.id} @click=${() => this.refreshProv(p.id)}>${this.provBusy === p.id ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Modelle abrufen")}${this.dirty ? t(" (speichert vorher)") : ""}</button>
+            <button class="btn" ?disabled=${this.provBusy === p.id} @click=${() => this.refreshProv(p.id)}>${this.provBusy === p.id ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Modelle abrufen")}</button>
             <span class="hint">${(p.models || []).length} ${t("Modelle")}${p.models_at ? ` · ${t("abgerufen {x}", { x: fmtTime(p.models_at) })}` : ""}</span>
             ${st.blocked ? html`<span class="chip err">${icon("alert", 13)} ${t("gesperrt: {r} (noch {n} min)", { r: tb(st.reason), n: Math.ceil(st.blocked_for / 60) })}</span>`
               : st.last_ok ? html`<span class="chip ok">${icon("check", 13)} ${t("zuletzt erfolgreich {x}", { x: fmtTime(st.last_ok) })}</span>` : nothing}
@@ -329,7 +362,47 @@ export class AdminPage extends StoreElement {
               ${a.learned_context?.[m.id] ? html`<div class="hint" title=${t("Der Server hat eine zu lange Anfrage mit dieser Grenze abgelehnt. LLMitMir rechnet 30 Tage lang höchstens damit.")}>${t("Server:")} ${Number(a.learned_context[m.id]).toLocaleString(dateLocale())}</div>` : nothing}</td></tr>`; })}</table></div>`,
         { desc: html`${known.length} ${t("Modelle bekannt. Eignung: Chat / Cowork / Bilder / Teilaufgaben (0–100). Kontext leer = Angabe des Anbieters. Lehnt der Server eine Anfrage als zu lang ab, rechnet LLMitMir mit der Grenze, die er nennt (auch unter einem eingetragenen Wert).")}`,
           aside: html`<button class="btn" @click=${this.refresh} ?disabled=${this.loading}>${this.loading ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Liste laden")}</button>` })}
-      ${this.mainExtGroup(users, known)}`;
+      ${this.mainExtGroup(users, known)}
+      ${this.subchatsGroup(users)}`;
+  }
+
+  /** Teilaufgaben: Regler „Wie gern aufteilen?“, Automatik für kleine Kontexte, Grenzen (Standard und je Person). */
+  private subchatsGroup(users: any[]) {
+    const s = this.a.subchats; if (!s) return nothing;
+    const def = s.defaults || {}; const code = s.code_defaults || {}; const per = s.users || {};
+    const set = (patch: any) => this.set("subchats", { ...s, ...patch });
+    const steps = [t("kaum"), t("selten"), t("normal"), t("oft"), t("sehr oft")];
+    const lv = Number.isInteger(s.neigung) ? s.neigung : 2;
+    const cols: [string, string, string][] = [["parallel", t("Gleichzeitig"), t("So viele Teilaufgaben einer Person arbeiten auf einmal (alle Ebenen zusammen); weitere warten.")],
+      ["per_run_root", t("Je Antwort im Hauptchat"), t("So viele Teilaufgaben darf eine Antwort des Hauptchats starten.")],
+      ["per_run_sub", t("Je Antwort in einer Teilaufgabe"), t("Zweite Ebene: so viele darf eine Teilaufgabe selbst starten (0 = keine).")],
+      ["steps", t("Modellaufrufe je Teilaufgabe"), t("Danach meldet sie ein Teilergebnis.")]];
+    const num = (v: string) => v === "" ? undefined : Number(v);
+    const setUser = (uid: string, k: string, v: string) => {
+      const u = { ...(per[uid] || {}) }; const n = num(v);
+      if (n === undefined) delete u[k]; else u[k] = n;
+      const all = { ...per }; if (Object.keys(u).length) all[uid] = u; else delete all[uid];
+      set({ users: all });
+    };
+    return group(t("Teilaufgaben"), html`
+      ${row(t("Wie gern aufteilen?"), html`${t("Wie deutlich das Modell zum Auslagern in Teilaufgaben angehalten wird und ab welcher Kontextfüllung es den Hinweis „lieber auslagern“ bekommt. Gilt für alle, die „Automatisch“ eingestellt haben.")}
+          <b>${steps[lv]}</b>`,
+        html`<input type="range" min="0" max="4" step="1" style="width:180px" .value=${String(lv)} aria-label=${t("Wie gern aufteilen?")}
+          @input=${(e: any) => set({ neigung: Number(e.target.value) })}>
+          <div class="hint row" style="justify-content:space-between;width:180px"><span>${steps[0]}</span><span>${steps[4]}</span></div>`)}
+      ${switchRow(t("Bei kleinem Kontext eine Stufe höher"), t("Modelle mit kleinem Kontextfenster teilen dann früher auf, damit ihr Kontext klein bleibt. Nur Modelle des Hauptanbieters, nicht externe."),
+        s.small_auto !== false, (on) => set({ small_auto: on }))}
+      ${s.small_auto !== false ? row(t("Klein heißt unter"), t("Tokens Kontextfenster."), html`<input class="short" type="number" min="1000" step="1000" .value=${String(s.small_below || 32000)}
+          @input=${(e: any) => set({ small_below: Number(e.target.value) })}>`) : nothing}
+      ${cols.map(([k, l, h]) => row(l, h, html`<input class="short" type="number" min=${s.ranges?.[k]?.[0] ?? 0} max=${s.ranges?.[k]?.[1] ?? 400}
+          placeholder=${String(code[k] ?? "")} .value=${def[k] != null && def[k] !== code[k] ? String(def[k]) : ""}
+          @input=${(e: any) => set({ defaults: { ...def, [k]: num(e.target.value) ?? code[k] } })}>`))}
+      ${pad(html`<div class="hint">${t("Abweichend je Person (leer = Standard). Sinnvoll, wenn jemand beim Anbieter ein höheres Rate-Limit hat.")}</div>`)}
+      <div class="tw"><table><tr><th>${t("Person")}</th>${cols.map(([, l]) => html`<th class="num">${l}</th>`)}</tr>
+        ${users.map((u: any) => html`<tr><td>${u.name}</td>${cols.map(([k]) => html`<td class="num"><input style="width:70px" type="number"
+          placeholder=${String(def[k] ?? code[k] ?? "")} .value=${per[u.id]?.[k] != null ? String(per[u.id][k]) : ""}
+          @input=${(e: any) => setUser(u.id, k, e.target.value)}></td>`)}</tr>`)}</table></div>`,
+      { desc: t("Expertenansicht: Teilaufgaben laufen im Hintergrund, der Chat ist sofort wieder frei, und Teilaufgaben dürfen selbst einmal weiter aufteilen (höchstens zwei Ebenen).") });
   }
   /** Models the main provider marks as external (SAIA forwards them to commercial vendors): released per person, like
    *  the billed external models – but without prices, LLMitMir cannot know them. */
@@ -441,7 +514,7 @@ export class AdminPage extends StoreElement {
     const add = () => { this.set("connectors", [...list, { name: "", type: "webdav", login: "form", fixed: {}, hosts: [], enabled: true }]); this.knOpen = list.length; };
     return group(t("Konnektoren"), html`
       ${list.length ? nothing : empty("share", t("Noch keine Konnektoren. Ein Konnektor ist eine vorbereitete Anbindung, z. B. an die Nextcloud – jede Person verbindet nur noch ihr Konto."))}
-      ${this.knSort ? html`<div class="pad"><div class="hint">${icon("info", 13)} ${t("Zieh die Kacheln an die gewünschte Stelle oder nimm die Pfeile. In dieser Reihenfolge sehen alle Personen die Konnektoren. Gespeichert wird über die Speicherleiste.")}</div></div>` : nothing}
+      ${this.knSort ? html`<div class="pad"><div class="hint">${icon("info", 13)} ${t("Zieh die Kacheln an die gewünschte Stelle oder nimm die Pfeile. In dieser Reihenfolge sehen alle Personen die Konnektoren. Gespeichert wird automatisch.")}</div></div>` : nothing}
       <div class="kntiles ${this.knSort ? "sorting" : ""}">${list.map((x: any, j: number) => html`<div class="kntile ${x.enabled === false ? "off" : ""} ${this.knDrag === j ? "drag" : ""}"
           role="button" tabindex="0" draggable=${this.knSort ? "true" : "false"}
           @click=${() => { if (!this.knSort) this.knOpen = j; }}
@@ -465,12 +538,12 @@ export class AdminPage extends StoreElement {
       { desc, aside: list.length > 1 ? html`<button class="btn ${this.knSort ? "primary" : "ghost"}" @click=${() => { this.knSort = !this.knSort; this.knDrag = -1; }}>
           ${icon(this.knSort ? "check" : "mdi:sort", 16)} ${this.knSort ? t("Fertig") : t("Reihenfolge ändern")}</button>` : undefined });
   }
-  /** Einen Konnektor bearbeiten (aus der Kachel-Übersicht geöffnet). Gespeichert wird wie alles andere über die Speicherleiste. */
+  /** Einen Konnektor bearbeiten (aus der Kachel-Übersicht geöffnet). Gespeichert wird automatisch (autosave.ts). */
   private connectorEditor(x: any, i: number, types: Record<string, any>) {
     const ty = types[x.type] || { fields: [], secret: [] };
     const drop = async () => {
-      if (!(await confirmDialog(t("Konnektor {name} entfernen? Die Zugänge der Personen dazu werden gesperrt (nach dem Speichern).", { name: `„${x.name || "?"}“` }), t("Entfernen")))) return;
-      this.dropItem("connectors", i); this.knOpen = -1;
+      if (!(await confirmDialog(t("Konnektor {name} entfernen? Die Zugänge der Personen dazu werden gesperrt.", { name: `„${x.name || "?"}“` }), t("Entfernen")))) return;
+      this.dropItem("connectors", i, true); this.knOpen = -1;
     };
     return html`<div class="pad"><div class="row" style="flex-wrap:wrap;gap:8px">
         <button class="btn ghost" @click=${() => (this.knOpen = -1)}>${icon("left", 16)} ${t("Alle Konnektoren")}</button><span class="grow"></span>
@@ -629,7 +702,7 @@ export class AdminPage extends StoreElement {
   /** Einen zentralen Skill bearbeiten (aus der Kachel-Übersicht geöffnet). Gespeichert wird über die Speicherleiste. */
   private centralSkillEditor(x: any, i: number) {
     const drop = async () => {
-      if (!(await confirmDialog(t("Zentralen Skill {name} entfernen? Aufgaben, die nach seinem Vorschlag eingerichtet wurden, laufen dann ohne ihn (nach dem Speichern).", { name: `„${x.name || "?"}“` }), t("Entfernen")))) return;
+      if (!(await confirmDialog(t("Zentralen Skill {name} entfernen? Aufgaben, die nach seinem Vorschlag eingerichtet wurden, laufen dann ohne ihn.", { name: `„${x.name || "?"}“` }), t("Entfernen")))) return;
       this.dropItem("central_skills", i); this.zsOpen = -1;
     };
     const set = (patch: any) => this.setList("central_skills", i, patch);
@@ -729,7 +802,7 @@ export class AdminPage extends StoreElement {
         ${row(t("Token"), t("Steht nach der Installation auf dem Bildschirm."), secret(a.werkbank?.token, (v) => wb({ token: v }), t("Token eintragen")))}
         ${row(t("Verbindung testen"), this.wbTest && !this.wbTest.testing ? (this.wbTest.ok
             ? html`<span class="chip ok">${icon("check", 13)} ${t("verbunden")} · ${t("Version {v}", { v: this.wbTest.version })} · ${this.wbTest.sessions}/${this.wbTest.max_sessions} ${t("Sandboxen")}${this.wbTest.sandbox_image_ready ? "" : t(" · Sandbox-Image fehlt!")}</span>`
-            : html`<span class="chip err">${icon("alert", 13)} ${tb(this.wbTest.error)}</span>`) : t("Danach auf „Speichern“ klicken."),
+            : html`<span class="chip err">${icon("alert", 13)} ${tb(this.wbTest.error)}</span>`) : null,
           html`<button class="btn" @click=${async () => { this.wbTest = { testing: true };
             try { this.wbTest = await store.api.ws("admin/werkbank_test", { url: a.werkbank?.url || "", token: a.werkbank?.token || "" }); } catch (e: any) { this.wbTest = { ok: false, error: e.message }; } }}>
             ${this.wbTest?.testing ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Testen")}</button>`)}
@@ -808,7 +881,7 @@ export class AdminPage extends StoreElement {
           <button class="btn" @click=${() => this.trimIndex()}>${icon("trash", 16)} ${t("Jetzt aufräumen")}</button></div>`)}`);
   }
   private async trimIndex() {
-    if (this.dirty) { store.notify(t("Bitte erst speichern – aufgeräumt wird auf die gespeicherte Höchstzahl.")); return; }
+    if (!(await this.saved())) return;  // erst die eingestellte Höchstzahl speichern, dann darauf kürzen
     try {
       const r = await store.api.ws("admin/search_index_trim");
       this.a = { ...this.a, search_index: r };
@@ -862,6 +935,6 @@ export class AdminPage extends StoreElement {
     };
     const [heading, lead, body] = meta[active];
     return settingsLayout({ title: t("Admin"), items, active, pick: (id) => this.pick(id), heading, lead, body: body(),
-      dirty: this.dirty, save: () => this.save(), discard: () => this.load() });
+    });
   }
 }

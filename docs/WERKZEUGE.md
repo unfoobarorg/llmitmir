@@ -16,7 +16,8 @@
 | Schreibstil (nur interne Modelle, nicht in geplanten Aufgaben) | `style_collect` (eigene Texte sammeln: gesendete Mails eines Zugangs, Dateien, Nextcloud-Ordner, eingefügter Text – das Modell sieht nur Menge und Aufwand), `style_analyze` (in Stufen auswerten, Profil und drei Probetexte), `style_profile_save` (persönlicher Skill „Mein Schreibstil“, mit Bestätigung) |
 | Werkbank (optional) | `shell`*, `werkbank_files`, `werkbank_fetch`, `werkbank_push` |
 | Konnektor einrichten (nur im geführten Einrichtungs-Chat) | `konnektor_verbinden` (Formular für die Anmeldedaten im Chat – das Modell sieht sie nie –, danach Prüfung und Wahl, wofür der Zugang verwendet werden darf), `konnektor_skill` (Skill der Verbindung anlegen oder ändern, mit Bestätigung) |
-| Teilaufgaben | `unterchat_starten`, `unterchat_nachricht`, `unterchat_ergebnis` (nicht in Teilaufgaben und geplanten Aufgaben); in einer Teilaufgabe `ergebnis_melden` |
+| Teilaufgaben | `unterchat_starten`, `unterchat_nachricht`, `unterchat_ergebnis`, `unterchat_warten` (nicht in geplanten Aufgaben; in der Expertenansicht auch in Teilaufgaben der ersten Ebene); in einer Teilaufgabe `ergebnis_melden`, im Hintergrund auch `rueckfrage_stellen` |
+| Zwischenprompts (Expertenansicht) | `zwischenprompt_einordnen` (nur, wenn während eines Laufs etwas dazukam) |
 
 \* schreibend – braucht eine Freigabe (bei geplanten Aufgaben beim Anlegen festgelegt).
 

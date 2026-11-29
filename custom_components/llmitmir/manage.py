@@ -14,7 +14,7 @@ from .storage import new_id, now
 MASK = "•••"
 
 
-async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = None) -> dict:
+async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = None, check_delay: float = 0) -> dict:
     """Skill speichern. Mit ``connection`` (Zugang einer Konnektor-Verbindung) gehört der Skill fest zu ihr: Er nutzt
     genau diesen Zugang und lässt sich nur über die Seite „Plugins → Konnektoren“ ändern."""
     sid = s.get("id") or new_id("s")
@@ -42,7 +42,7 @@ async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = Non
     st.meta["skills"][sid] = skill
     await st.async_save_meta()
     m.emit(user_id, {"type": "meta", "section": "skills"})
-    SK.schedule(m, user_id, st, sid)
+    SK.schedule(m, user_id, st, sid, delay=check_delay)
     return skill
 
 
