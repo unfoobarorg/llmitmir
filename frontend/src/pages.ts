@@ -16,6 +16,7 @@ import { COLORS, colorDot, colorLabel } from "./colors";
 export async function startChat(d: SendDetail) {
   const kind = d.mode === "cowork" ? "cowork" : "chat";
   const chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model, ...(kind === "chat" ? { tools: d.tools } : {}) });
+  if (d.automode) await store.api.ws("chat/automode", { chat_id: chat.id, on: true, confirmed: true });  // vorher bestätigt (Moduswahl)
   let names: string[] = [];
   if (d.files.length) names = (await store.api.upload("chat", chat.id, d.files)).files.map((f: any) => f.name);
   store.chats.set(chat.id, { ...chat, messages: [], progress: [], usage: {} });
@@ -35,6 +36,7 @@ export class Home extends StoreElement {
   @state() private mode: "chat" | "cowork" = "chat";
   @state() private model = "";
   @state() private busy = false;
+  @state() private auto = false;  // Auto-Modus für den neuen Chat (Moduswahl in der Eingabeleiste)
   private manual = false;  // the person picked a model here; until then the default follows load and new releases
   static styles = [base, css`
     :host { display: block; height: 100%; overflow-y: auto; }
@@ -81,6 +83,7 @@ export class Home extends StoreElement {
       <lm-inbox></lm-inbox>
       <h1><lm-spark size="34" .active=${false}></lm-spark>${greeting()}${name ? `, ${name}` : ""}</h1>
       <lm-composer big ?showMode=${!simple} ?showProject=${!simple} .simple=${simple} .mode=${mode} .model=${this.model} .projectId=${this.projectId} .busy=${this.busy}
+        .automode=${!simple && store.data?.automode_allowed ? (this.auto ? "auto" : "ask") : ""} @automode=${(e: CustomEvent) => (this.auto = e.detail)}
         .draftKey=${this.projectId ? draftProject(this.projectId) : draftNew}
         placeholder=${mode === "cowork" ? t("Was soll ich erledigen?") : t("Wie kann ich helfen?")}
         @mode=${(e: CustomEvent) => { this.mode = e.detail; this.manual = false; }} @model=${(e: CustomEvent) => { this.model = e.detail; this.manual = true; }}

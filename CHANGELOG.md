@@ -47,6 +47,27 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Anzeige im Chat (Expertenansicht):** Der Schritt „Websuche“ nennt Stufe und Engines („Gründlich · 4 Engines, 1 ausgefallen“,
   Tooltip mit Namen und Gründen). Die einfache Ansicht zeigt nichts davon.
 
+### Auto-Modus: handeln ohne zu fragen, Heikles fragt weiter
+- **Moduswahl „Fragen / Auto“** unten neben dem Modell, je Chat oder Cowork (auch beim Start auf der Startseite), nur in der
+  Expertenansicht und nur, wenn der Admin es der Person erlaubt. Einschalten braucht eine Bestätigung; im Kopf des Chats
+  steht dann *Auto*.
+- **Admin → Personen → Auto-Modus:** Hauptschalter, „Für alle erlauben“ und Ausnahme je Person; in der MCP-Tabelle eines
+  Konnektors die neue Spalte *Auto* je schreibendem Werkzeug. Wer den Schutz lockert (jemand bekommt Auto, ein
+  MCP-Werkzeug wird für Auto freigegeben), bestätigt das beim Auto-Save.
+- **Einstellungen → Funktionen → Auto-Modus:** „Neue Coworks im Auto-Modus starten“ (mit Rückfrage beim Einschalten;
+  Platzhalter für den späteren Standard neuer Code-Sessions).
+- **Wächter:** Statt der Karte „LLMitMir möchte …“ prüft ein Modell des Hauptanbieters, ob die Aktion zum Auftrag passt.
+  Er sieht nur die Nachrichten der Person und den geplanten Aufruf – keine Werkzeug-Ergebnisse. Keine Antwort heißt fragen.
+- **Immer gefragt:** Mails, Termine mit Einladungen/Absagen, Änderungen an LLMitMir selbst, `git push` und Historie
+  umschreiben, MCP-Werkzeuge ohne Freigabe für Auto (neues Feld `auto` am Werkzeug des Konnektors), neue Zugänge,
+  fremde Server, Regeln (nur lesen, Datenregeln) – und alles, was nicht Zurückholbares löscht oder überschreibt.
+  Nextcloud: Papierkorb und Versionen werden beim Server abgefragt; selbst Angelegtes darf Auto wieder löschen.
+- **Notbremse:** nach 3 Rückfragen in Folge oder 20 je Chat pausiert Auto.
+- **Teilaufgaben** (auch im Hintergrund, beide Ebenen) folgen dem Hauptchat: Ausschalten wirkt sofort, die Notbremse zählt
+  den ganzen Baum, der Wächter sieht die Nachrichten der Person aus A, B und C.
+- **Protokoll:** Entscheidung `automode`, dazu `auto` (erlaubt/nachgefragt) und `rv` (Rückholbarkeit), auch im CSV.
+- Technik: neues HA-freies Modul `automode.py`, WebSocket-Befehl `chat/automode`, Ereignis `automode`.
+
 ### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
 - **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim
   Verlassen des Feldes. Unten steht acht Sekunden lang „Gespeichert · … [Rückgängig]“, mit Zähler bei mehreren Änderungen.

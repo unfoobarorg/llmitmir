@@ -69,6 +69,37 @@ def _auth(cred: dict) -> aiohttp.BasicAuth:
     return aiohttp.BasicAuth(user, f.get("password") or "")
 
 
+# Papierkorb und Versionen je Zugang für den Auto-Modus (automode.py): Zugangs-ID -> (Zeitpunkt, Fähigkeiten)
+_CAPS: dict[str, tuple[float, dict | None]] = {}
+CAPS_TTL = 3600.0
+
+
+async def nc_capabilities(ctx, cred: dict) -> dict | None:
+    """Hat die Nextcloud dieses Zugangs Papierkorb und Versionen? None, wenn das nicht feststellbar ist (andere
+    WebDAV-Server, Freigabe-Links, Exchange) – dann gilt Löschen und Überschreiben als nicht rückholbar."""
+    import time
+
+    if C.is_gwdg(cred) or C.is_ews(cred):
+        return None
+    url = ((cred.get("fields") or {}).get("url") or "").rstrip("/")
+    if re.search(r"/s/[A-Za-z0-9]+", url) or "/public.php/" in url or (cred.get("fields") or {}).get("share_token"):
+        return None
+    hit = _CAPS.get(cred.get("id") or "")
+    if hit and time.monotonic() - hit[0] < CAPS_TTL:
+        return hit[1]
+    from .. import automode as AM
+
+    host = dav_root(cred)[: -len("/remote.php/dav")]
+    caps = None
+    async with ctx.session.get(f"{host}/ocs/v2.php/cloud/capabilities?format=json", auth=_auth(cred),
+                               headers={"OCS-APIRequest": "true", "Accept": "application/json"},
+                               timeout=aiohttp.ClientTimeout(total=15)) as r:
+        if r.status < 400:
+            caps = AM.parse_caps(await r.json(content_type=None))
+    _CAPS[cred.get("id") or ""] = (time.monotonic(), caps)
+    return caps
+
+
 PROPFIND = ('<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop>'
             '<d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/><oc:fileid/><d:getcontenttype/>'
             '</d:prop></d:propfind>')

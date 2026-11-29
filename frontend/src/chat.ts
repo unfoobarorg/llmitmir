@@ -555,13 +555,14 @@ export class ChatView extends LitElement {
         <div class="srow">${icon(m.icon || "tools", 18)}<span class="lbl">${tb(m.label) || m.name}</span>
         ${!isSimple() && m.name === "web_search" && stepSummary(m.name, m.content) ? html`<span class="via" title=${stepTitle(m.content)}>${icon("search", 12)} ${stepSummary(m.name, m.content)}</span>` : nothing}
         ${m.connector ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: m.connector })}>${icon("share", 12)} ${m.connector}</span>` : nothing}
+        ${m.automode ? html`<span class="via" title=${t("Automatisch erlaubt")}${m.automode.grund ? `: ${m.automode.grund}` : ""}>${icon("mdi:lightning-bolt-outline", 12)} ${t("Auto")}</span>` : nothing}
         <span class="arg ellipsis">${argText ? `· ${String(argText).slice(0, 80)}` : ""}</span>
         <span class="st">${st === "running" ? html`<span class="spin"></span>` : st === "ok" ? html`<span class="ok">${icon("check", 16)}</span>`
           : st === "denied" ? html`<span class="den">${icon("lock", 16)}</span>` : html`<span class="err">${icon("alert", 16)}</span>`}
           ${m.ms ? (m.ms > 1000 ? fmtSec(m.ms / 1000) : m.ms + " ms") : ""}${icon(open ? "down" : "right", 16)}</span></div>
         ${prev.length ? html`<div class="prev">${prev.map(l => html`<div>${l}</div>`)}</div>` : nothing}</div>
       ${m.change ? html`<div class="chgd">${changeView(m.change, st)}</div>` : nothing}
-      ${open ? html`<div class="detail">${m.change ? nothing : html`<b>${t("Eingabe")}</b><pre>${JSON.stringify(m.args || {}, null, 2)}</pre>`}
+      ${open ? html`<div class="detail">${m.automode ? html`<div class="hint">${icon("mdi:lightning-bolt-outline", 14)} ${t("Automatisch erlaubt")}${m.automode.grund ? html`: ${m.automode.grund}` : nothing}</div>` : nothing}${m.change ? nothing : html`<b>${t("Eingabe")}</b><pre>${JSON.stringify(m.args || {}, null, 2)}</pre>`}
         ${m.content ? html`<b>${t("Ergebnis")}</b><pre>${m.content.slice(0, 6000)}${m.content.length > 6000 ? "\n…" : ""}</pre>` : nothing}</div>` : nothing}`;
   }
 
@@ -772,6 +773,8 @@ export class ChatView extends LitElement {
         : t("„Für diesen Chat einschalten“ gilt nur hier; schreibende Aktionen fragen weiterhin nach.")}</div></div>`
     : html`<div class="perm">${this.permFrom(p)}
       <div class="row">${icon(p.icon || "lock")}<b class="grow">${t("LLMitMir möchte: {label}", { label: tb(p.label) })}</b></div>
+      ${p.automode ? html`<div class="hint">${icon("mdi:lightning-bolt-outline", 14)} ${t("Auto fragt, weil: {why}", { why: t(p.automode) })}</div>` : nothing}
+      ${p.automode_paused ? html`<div class="hint">${t("Der Auto-Modus pausiert in diesem Chat, weil er mehrmals nachfragen musste. Unten bei „Auto“ lässt er sich wieder einschalten.")}</div>` : nothing}
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
       <div class="row">
         <button class="btn primary" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "once" })}>${t("Einmal erlauben")}</button>
@@ -781,6 +784,26 @@ export class ChatView extends LitElement {
       </div><div class="hint">${p.root_chat_id ? t("„Immer erlauben“ gilt nur für diese Teilaufgabe – auch wenn du hier im Hauptchat antwortest.")
         : this.chat?.project_id ? t("„Immer erlauben“ gilt für dieses Projekt und lässt sich in den Einstellungen zurücknehmen.")
         : t("„Immer erlauben“ gilt für alle Chats ohne Projekt und lässt sich in den Einstellungen zurücknehmen.")}</div></div>`);
+  }
+
+  // ---------------------------------------------------------------- Auto-Modus (ADR 0012)
+  /** Gilt für diesen Chat der Auto-Modus? Teilaufgaben folgen ihrem Hauptchat. */
+  private autoOn(chat: any): boolean {
+    const rid = chat.parent_id ? chat.root_id || chat.parent_id : "";  // zwei Ebenen: C folgt A, nicht B
+    const root = rid ? store.chats.get(rid) || (store.data?.chats || []).find((c: any) => c.id === rid) : chat;
+    const a = root?.automode;
+    return !!(a && (a.on || a.mode === "auto"));
+  }
+
+  /** Moduswahl in der Eingabeleiste: nur Expertenansicht, nur wenn der Admin es erlaubt, nicht in Teilaufgaben. */
+  private autoChoice(chat: any, simple: boolean): "" | "ask" | "auto" {
+    if (simple || !store.data?.automode_allowed || chat.parent_id || !["chat", "cowork"].includes(chat.kind)) return "";
+    return chat.automode?.on ? "auto" : "ask";
+  }
+
+  private async setAutomode(chat: any, on: boolean) {
+    try { await store.api.ws("chat/automode", { chat_id: chat.id, on, confirmed: true }); }
+    catch (err: any) { store.notify(err.message); }
   }
 
   // ---------------------------------------------------------------- simple view (Laien-Ansicht)
@@ -925,6 +948,7 @@ export class ChatView extends LitElement {
             @blur=${(e: any) => this.rename(e.target.value)} autofocus>`
           : html`<span class="title ellipsis" @click=${() => (this.editTitle = true)}>${chat.title || t("Neuer Chat")}</span>`}
         ${chat.parent_id ? html`<span class="chip accent">${icon("subtask", 14)} ${t("Teilaufgabe")}</span>` : nothing}
+        ${!simple && this.autoOn(chat) ? html`<span class="chip accent" title=${chat.automode?.paused ? t("Auto-Modus pausiert – LLMitMir fragt wieder") : t("Auto-Modus: handelt ohne zu fragen")}>${icon(chat.automode?.paused ? "mdi:pause-circle-outline" : "mdi:lightning-bolt-outline", 14)} ${t("Auto")}</span>` : nothing}
         ${isWork && !chat.parent_id && !(simple && chat.kind === "cowork") ? html`<span class="chip accent">${icon(chat.kind === "task_run" ? "task" : "cowork", 14)} ${chat.kind === "task_run" ? t("Aufgabe") : t("Cowork")}</span>` : nothing}
         ${simple ? nothing : this.treeChip(chat)}
         ${proj && !this.narrow ? html`<span class="chip" style="cursor:pointer" @click=${() => navigate(`/project/${proj.id}`)}>${icon("project", 14)} ${proj.name}</span>` : nothing}
@@ -963,6 +987,7 @@ export class ChatView extends LitElement {
         <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "cowork"} .model=${chat.model} .busy=${!!run} .chatUsage=${chat.usage}
           .draftKey=${chat.id}
           .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .lockText=${chatLock(chat)}
+          .automode=${this.autoChoice(chat, simple)} .autoPaused=${!!chat.automode?.paused} @automode=${(e: CustomEvent) => this.setAutomode(chat, e.detail)}
           placeholder=${run ? t("Antwort läuft – du kannst schon weiterschreiben …") : t("Antworten …")}
           @send=${this.send} @stop=${this.stop} @nothinking=${this.setNoThinking}></lm-composer>
         <div class="note">${isExternal(chat.model) ? `${runsAt(chat.model)} – ${t("bitte keine sensiblen Daten eingeben.")}`

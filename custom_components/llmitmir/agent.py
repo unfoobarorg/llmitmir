@@ -18,6 +18,7 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.util import dt as dt_util
 
 from . import audit as AU
+from . import automode as AM
 from . import chattitle as CT
 from . import policy as P
 from . import skillcheck as SK
@@ -851,6 +852,10 @@ class Manager:
         """In the simple view nobody picks models: everything runs on the automatic choice."""
         return self.view(user_id)["view"] == V.SIMPLE
 
+    def automode_allowed(self, user_id: str) -> bool:
+        """Der Admin erlaubt dieser Person den Auto-Modus (automode.py) – nur in der Expertenansicht nutzbar."""
+        return AM.allowed(self.config.data.get("automode"), user_id)
+
     def key_for(self, user_id: str, store: UserStore | None = None) -> str:
         mode = self.config.data.get("key_mode") or KEY_SHARED
         if mode == KEY_PER_USER_ADMIN:
@@ -1092,6 +1097,9 @@ class Manager:
                 "progress": [], "tools": tools, DL.KEY: DL.fresh()}
         if voice and kind == KIND_CHAT:
             chat["voice"] = True  # als Sprachgespräch begonnen (Ansicht „Gespräch“); sonst ein normaler Chat
+        if (kind == KIND_COWORK and st.meta["settings"].get("automode_new") and self.automode_allowed(user_id)
+                and not self.simple(user_id)):
+            AM.set_mode(chat, True)  # „Neue Coworks im Auto-Modus starten“ (Einstellungen, ADR 0012)
         await st.async_save_chat(chat)
         self.emit(user_id, {"type": "chat", "chat": st.chat_summary(chat)})
         return chat
@@ -2659,6 +2667,10 @@ class ToolContext:
         # Datenregeln (datarules.py): Entscheidungen des Wächters in diesem Lauf und die Markierung des laufenden Aufrufs
         self._guard_cache: dict[str, tuple[bool, str]] = {}
         self._ext_block = ""
+        # Auto-Modus (automode.py): Urteile des Wächters in diesem Lauf, Angaben fürs Protokoll, Grund für die Karte
+        self._auto_cache: dict[str, tuple[bool, str]] = {}
+        self._auto_info: dict = {}
+        self._auto_ask: dict = {}
 
     @property
     def external(self) -> bool:
@@ -3263,6 +3275,7 @@ class ToolContext:
         """Einen Werkzeugaufruf ausführen und im Zugriffsprotokoll festhalten (nur Ziel und Ergebnis, nie Inhalte)."""
         self._decision = "auto"
         self._ext_block = ""
+        self._auto_info = {}
         msg = await self._execute(call)
         if self._ext_block and msg.get("status") == "ok":
             msg["ext_block"] = self._ext_block  # beim Wechsel auf ein externes Modell aus dem Verlauf entfernen
@@ -3302,7 +3315,7 @@ class ToolContext:
         self.manager.audit.record(AU.EV_TOOL, self.agent, self.run.id, tool=name, group=group,
                                   write=bool(tool.is_write(args)), creds=desc["creds"], target=desc["target"],
                                   model=model, model_class=self.manager.model_class(model), outcome=outcome,
-                                  decision=decision, ms=msg.get("ms"))
+                                  decision=decision, ms=msg.get("ms"), **self._auto_info)
 
     def _decided(self, decision: str) -> None:
         """Wer den laufenden Aufruf erlaubt oder abgelehnt hat (Antwort auf eine Freigabe oder dauerhafte Freigabe)."""
@@ -3399,9 +3412,12 @@ class ToolContext:
                 return msg
             if perm != PERM_ASK or VO.allowed(self.chat, name):
                 self._decided("standing")  # dauerhaft erlaubt (Einstellungen, Projekt, Aufgabe, Gespräch)
-            if perm == PERM_ASK and not VO.allowed(self.chat, name):
+            if perm == PERM_ASK and not VO.allowed(self.chat, name) and await self._auto_allows(msg, tool, args):
+                self._decided("automode")  # der Auto-Modus hat erlaubt (ADR 0012): keine Karte
+            elif perm == PERM_ASK and not VO.allowed(self.chat, name):
                 decision = await self.manager.ask_permission(self.run, {"tool": name, "label": msg["label"],
-                                                                         "icon": tool.icon, "args": msg["args"]})
+                                                                         "icon": tool.icon, "args": msg["args"],
+                                                                         **self._auto_ask})
                 self._decided(decision)
                 if decision in ("deny", "skip"):
                     msg.update(content=SKIP_TEXT if decision == "skip" else "Abgelehnt: Die Person hat diese Aktion nicht erlaubt.",
@@ -3442,9 +3458,100 @@ class ToolContext:
         msg.update(content=text, status=status, ms=round((time.monotonic() - t0) * 1000))
         if status == "ok":  # only a call that really got through counts as a use of the Zugang
             self._count_credential_use(args)
+            if tool.name in AM.NEEDS_CAPS and (am_chat := self._auto_chat()) is not None:
+                AM.note_created(am_chat, tool.name, args)  # selbst Angelegtes darf Auto später ohne Frage löschen
         elif CK.looks_like_auth_error(text):
             self._mark_credential_failed(args, text)
         return msg
+
+    # ------------------------------------------------------------------ Auto-Modus (automode.py, ADR 0012)
+    def _auto_root(self) -> dict | None:
+        """Der Chat, dessen Auto-Modus gilt: bei Teilaufgaben (B und C) der Hauptchat A, sonst dieser Chat. Immer der
+        Stand im Speicher, nicht der vom Start des Laufs – schaltet die Person Auto aus, während Teilaufgaben im
+        Hintergrund laufen, gilt das beim nächsten Aufruf. None: der Hauptchat ist gerade nicht im Speicher."""
+        if not SC.is_sub(self.chat):
+            return self.store.cached_chat(self.chat_id) or self.chat
+        return self.store.cached_chat(SC.root_id(self.chat))
+
+    def _auto_chat(self, root: dict | None = None) -> dict | None:
+        """Der Chat, dessen Auto-Modus hier gilt, oder None, wenn er nicht gilt."""
+        chat = root if root is not None else self._auto_root()
+        if chat is None:
+            return None
+        ok = AM.active(chat, allowed_for_user=self.manager.automode_allowed(self.user_id),
+                       simple=self.manager.simple(self.user_id), task=self.task is not None)
+        return chat if ok else None
+
+    async def _auto_allows(self, msg: dict, tool, args: dict) -> bool:
+        """True: Der Auto-Modus erlaubt diesen Schreibaufruf ohne Karte. Sonst steht der Grund für die Karte in
+        ``self._auto_ask`` (leer, wenn der Auto-Modus hier nicht gilt)."""
+        self._auto_ask = {}
+        root = self._auto_root()
+        if root is None:
+            root = await self.store.async_get_chat(SC.root_id(self.chat))  # Hauptchat nicht im Speicher: laden
+        chat = self._auto_chat(root)
+        if chat is None:
+            return False
+        name = tool.name
+        mcp_auto = bool((self.mcp_tools().get(name) or (None, None, None, {}))[3].get("auto")) if name.startswith("mcp_") else False
+        caps = await self._nc_caps(args) if name in AM.NEEDS_CAPS else None
+        verdict, why, rv = AM.precheck(name, args, caps=caps, made=AM.created(chat), mcp_auto=mcp_auto)
+        if verdict == AM.ALLOW:
+            key = AM.cache_key(name, msg["args"])
+            if key not in self._auto_cache:
+                self._auto_cache[key] = await self._auto_guard(chat, msg, tool, rv)
+            ok, why = self._auto_cache[key]
+            if ok:
+                AM.note_allow(chat)
+                self._auto_info = {"auto": AM.ALLOW, "rv": rv}
+                msg["automode"] = {"grund": why, "rv": rv}  # im Chat am Schritt: „automatisch erlaubt“ mit Begründung
+                return True
+        self._auto_info = {"auto": AM.ASK, "rv": rv}
+        self._auto_ask = {"automode": why or AM.WHY_UNKNOWN, "automode_rv": rv}
+        if AM.note_ask(chat):
+            self._auto_ask["automode_paused"] = True  # Notbremse: ab jetzt fragt LLMitMir in diesem Chat wieder
+        if chat is not self.chat:
+            await self.store.async_save_chat(chat, keep_updated=True)
+        self.manager.emit(self.user_id, {"type": "automode", "chat_id": chat["id"], **AM.summary(chat)})
+        return False
+
+    async def _auto_guard(self, chat: dict, msg: dict, tool, rv: str) -> tuple[bool, str]:
+        """Urteil des Wächters: nur Nachrichten der Person und der geplante Aufruf, nie Werkzeug-Ergebnisse."""
+        person = AM.person_texts(chat.get("messages"))
+        if chat is not self.chat:
+            # was die Person selbst in den Teilaufgaben geschrieben hat (B, dann C) – ohne Aufträge der Modelle
+            mid = self.store.cached_chat(self.chat.get("parent_id")) if SC.level(self.chat) == 2 else None
+            for c in (mid, self.chat):
+                person += AM.person_texts((c or {}).get("messages"))
+        sub = self.chat.get("sub") or {}
+        sub_task = ""
+        if chat is not self.chat and sub.get("auftrag"):
+            if sub.get("von") == SC.VON_PERSON:
+                person.append(str(sub["auftrag"]))  # die Person hat die Teilaufgabe selbst gestartet
+            else:
+                sub_task = str(sub["auftrag"])
+        call = {"name": tool.name, "label": msg.get("label") or "", "args": msg["args"], "rv": rv}
+        try:
+            await self.manager._status(self.run, "tool", {"label": "Auto-Modus prüft", "icon": "mdi:shield-check-outline"})
+            answer = await self.manager.complete(
+                self.user_id, self.manager.default_model(self.user_id, "agent"), AM.guard_messages(person, call, sub_task),
+                interactive=True, cancel=self.run.cancel, task=False)
+        except Exception:  # noqa: BLE001 - kein Urteil heißt: fragen
+            _LOGGER.debug("Auto-Modus: Wächter ohne Antwort", exc_info=True)
+            return False, AM.WHY_GUARD_DOWN
+        return AM.parse_guard(answer)
+
+    async def _nc_caps(self, args: dict) -> dict | None:
+        """Papierkorb und Versionen der Nextcloud des Zugangs (None, wenn unbekannt)."""
+        from .tools import dav as DAVT
+        c = C.find(self.creds, str(args.get("zugang") or ""))
+        if not c:
+            return None
+        try:
+            return await DAVT.nc_capabilities(self, c)
+        except Exception:  # noqa: BLE001 - unbekannt heißt: fragen
+            _LOGGER.debug("Auto-Modus: Fähigkeiten der Nextcloud nicht abrufbar", exc_info=True)
+            return None
 
     def _connector_label(self, args: dict) -> str:
         """Name der Konnektoren, über die ein Aufruf läuft (bei mehreren Verbindungen mit dem Namen der Verbindung)."""

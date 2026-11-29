@@ -19,6 +19,7 @@ import { showSaveState } from "./undobar";
 import { fieldLabel } from "./connectors";
 import { websuche } from "./websearchui";
 import { searchSection } from "./websearch";
+import { automodeAdminGroup } from "./automodeui";
 
 /** Geheimnisfeld: zeigt „•••“ für gespeicherte Werte; gespeichert wird erst mit „Übernehmen“ (mit Rückfrage). */
 const secret = (value: string, change: (v: string) => void, placeholder = t("nicht gesetzt"), clearable = false) =>
@@ -158,6 +159,7 @@ export class AdminPage extends StoreElement {
         { desc: html`${t("Ohne Freigabe sieht die Person den Eintrag in der Seitenleiste, bekommt aber keinen Zugriff (HA kann Seitenleisten-Einträge nicht pro Person ausblenden).")}
           ${!a.allowed_users.length ? html` <b>${t("Solange niemand freigegeben ist, haben nur Admins Zugriff.")}</b>` : ""}` })}
       ${this.viewGroup(users)}
+      ${automodeAdminGroup(this.a.automode, users, (v) => this.set("automode", v, { now: true }))}
       ${this.idmGroup()}`;
   }
   private viewGroup(users: any[]) {
@@ -643,7 +645,7 @@ export class AdminPage extends StoreElement {
         const fields: any = { ...(x.fixed || {}), [secretField]: this.mcpSecret[i] || "" };
         const r = await store.api.ws("admin/mcp_tools", { url: x.fixed?.url || "", auth_type: x.type, fields });
         const old = new Map(tools.map((tl: any) => [tl.name, tl]));
-        setTools(r.tools.map((tl: any) => old.has(tl.name) ? { ...tl, enabled: old.get(tl.name).enabled, write: old.get(tl.name).write } : tl));
+        setTools(r.tools.map((tl: any) => old.has(tl.name) ? { ...tl, enabled: old.get(tl.name).enabled, write: old.get(tl.name).write, auto: old.get(tl.name).auto } : tl));
         store.notify(t("{n} Werkzeuge abgerufen – bitte einzeln freigeben", { n: r.tools.length }));
       } catch (e: any) { store.notify(e.message); }
       this.mcpBusy = -1;
@@ -655,10 +657,11 @@ export class AdminPage extends StoreElement {
         <div class="row" style="flex-wrap:wrap;gap:6px"><input type="password" autocomplete="off" style="flex:1;min-width:160px" placeholder=${t("Dein Token nur für den Abruf (wird nicht gespeichert)")}
           .value=${this.mcpSecret[i] || ""} @input=${(e: any) => (this.mcpSecret = { ...this.mcpSecret, [i]: e.target.value })}>
           <button class="btn" ?disabled=${this.mcpBusy === i || !x.fixed?.url} @click=${fetchTools}>${icon("retry", 15)} ${t("Werkzeuge abrufen")}</button></div>
-        ${tools.length ? html`<div class="tw"><table><tr><th>${t("Frei")}</th><th>${t("Werkzeug")}</th><th>${t("schreibt")}</th></tr>
+        ${tools.length ? html`<div class="tw"><table><tr><th>${t("Frei")}</th><th>${t("Werkzeug")}</th><th>${t("schreibt")}</th><th title=${t("Im Auto-Modus ohne Rückfrage (der Wächter prüft weiter)")}>${t("Auto")}</th></tr>
           ${tools.map((tl: any, j: number) => html`<tr><td>${toggle(tl.enabled !== false, (on) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, enabled: on } : u))), { label: `${tl.name}: ${t("Frei")}` })}</td>
             <td><b>${tl.name}</b><div class="hint">${tl.description}</div></td>
-            <td>${toggle(!!tl.write, (on) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, write: on } : u))), { label: `${tl.name}: ${t("schreibt")}` })}</td></tr>`)}</table></div>`
+            <td>${toggle(!!tl.write, (on) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, write: on, auto: on && u.auto } : u))), { label: `${tl.name}: ${t("schreibt")}` })}</td>
+            <td>${toggle(!!tl.write && !!tl.auto, (on) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, auto: on } : u))), { label: `${tl.name}: ${t("Auto")}`, disabled: !tl.write })}</td></tr>`)}</table></div>`
           : html`<div class="hint">${t("Noch keine Werkzeuge abgerufen.")}</div>`}</div>` : nothing}`;
   }
   /** Datenregeln eines Konnektors (datarules.py): Bereich, Anweisung in Worten, für welche Modelle. */
