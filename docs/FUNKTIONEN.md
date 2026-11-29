@@ -203,6 +203,16 @@
   als zu lang ab, liest LLMitMir die echte Grenze aus der Fehlermeldung (vLLM, SGLang, OpenAI), merkt sie sich 30 Tage
   (auch unter einem Admin-Wert), kürzt und fragt bis zu dreimal je Lauf neu (`ctxlimit.py`). Nennt der Server keine Zahl,
   kürzt LLMitMir bei jedem Versuch stärker.
+- **Abgelehnte Parameter je Modell**: Lehnt ein Modell einen Parameter ab (etwa `temperature` bei GPT-Modellen mit
+  Denkphase, HTTP 400 „Unsupported value“), liest LLMitMir aus der Fehlermeldung, welcher gemeint ist, fragt sofort ohne
+  ihn noch einmal und lässt ihn für dieses Modell 30 Tage weg (`params.py`; `max_tokens` zieht zu
+  `max_completion_tokens` um). Nachrichten, Werkzeuge und Modell fasst LLMitMir dabei nie an. Kommt eine Ablehnung
+  mitten im Stream statt als HTTP-Status, endet der Lauf gleich, statt minutenlang neu zu versuchen.
+- **Fehler enden sauber**: Scheitert eine Anfrage endgültig, steht die Meldung sofort im Chat („Das hat nicht
+  geklappt.“), der Lauf ist beendet und die nächste Nachricht wird ganz normal beantwortet. Das gilt auch, wenn ein
+  Modell nur nachdenkt und keine Antwort schreibt (eigene Meldung, wenn sein Token-Limit dabei voll war), wenn es nach
+  den ersten Tokens 5 Minuten nichts mehr sendet (`STALL_AFTER`) und wenn die Verbindung mitten in der Antwort abreißt
+  (kein stiller Neuversuch, der alles doppelt zeigen würde).
 - **Dashboards**: farbige Übersichten aus Kacheln auf einem Raster wie ein Handy-Startbildschirm (12 Spalten, auf dem
   Tablet 6, auf dem Handy 4 – das rechnet die Oberfläche selbst um). Kacheltypen: Kennzahl mit Verlauf, Diagramm (Linie,
   Fläche, Balken, Donut), Warnungen, Tabelle, Liste mit Status, Fortschritt, 5×5-Risikomatrix, Messuhr, 3D-Szene aus
@@ -434,6 +444,9 @@
   Werkzeug scheitert, weil der Token abgelaufen ist. Ohne Ablaufdatum ändert sich nichts.
 - **Freigaben ohne Warten**: Bleibt eine Freigabe unbeantwortet, lässt sich einstellen, dass LLMitMir nach 5, 15 oder 60
   Minuten *ohne diese Aktion weitermacht* – sie auslässt, den Rest erledigt und im Ergebnis nennt, was fehlt.
+- **Weiterschreiben statt antworten**: Schreibt die Person eine neue Nachricht, während Freigaben oder Rückfragen offen
+  sind, gelten diese als *Ohne sie weitermachen*. Das gilt für alle offenen Karten dieses Chats (im Hauptchat auch für
+  die seiner Teilaufgaben), in beiden Ansichten und in jedem offenen Tab. Die neue Nachricht kommt danach wie gewohnt dran.
 - **Freigaben aufs Handy**: Wartet eine Freigabe, kommt eine Push-Nachricht mit Chat, Werkzeug und – bei einem Befehl –
   dessen ersten Zeilen. Sie kommt auch dann, wenn das Panel gerade offen ist: Ein offenes Panel heißt nicht, dass die
   Person hinsieht (Tablet zu Hause, Handy unterwegs), und eine veraltete Verbindung darf die Meldung nicht dauerhaft
