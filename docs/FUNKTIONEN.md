@@ -268,7 +268,9 @@
   der Sicht des strengeren Modells: Ist eines der beiden extern, fehlt, was externe Modelle nicht sehen dürfen
   (`modelswitch.py`, ADR 0010). Automatische Wechsel (Überlast, einfache Ansicht) nehmen lieber ein Modell, das den
   Verlauf fasst; sonst fasst LLMitMir ebenso zusammen. Wächst ein Chat ohne Wechsel, wird wie bisher gekürzt. Die
-  Kontextanzeige rechnet sofort mit der Größe des gewählten Modells.
+  Kontextanzeige rechnet sofort mit der Größe des gewählten Modells. Teilaufgaben haben eigenes Modell und eigenen
+  Verlauf: Sie fassen nur ihren Verlauf zusammen, ihr Auftrag bleibt wörtlich. Im Hauptchat bleiben Meldungen von
+  Teilaufgaben direkt vor der letzten Nachricht der Person wörtlich (etwa eine Rückfrage, auf die sie antwortet).
 - **Abgelehnte Parameter je Modell**: Lehnt ein Modell einen Parameter ab (etwa `temperature` bei GPT-Modellen mit
   Denkphase, HTTP 400 „Unsupported value“), liest LLMitMir aus der Fehlermeldung, welcher gemeint ist, fragt sofort ohne
   ihn noch einmal und lässt ihn für dieses Modell 30 Tage weg (`params.py`; `max_tokens` zieht zu

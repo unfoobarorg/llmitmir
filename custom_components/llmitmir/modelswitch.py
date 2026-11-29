@@ -132,19 +132,31 @@ def active_summary(messages: list[dict], external: bool) -> tuple[int, dict] | N
     return None
 
 
-def with_summary(messages: list[dict], found: tuple[int, dict] | None) -> int:
+def after_summary(messages: list[dict], found: tuple[int, dict], keep: int = 0) -> list[dict]:
+    """Die Nachrichten, die neben der Zusammenfassung wörtlich mitgehen: der feste Anfang (``head``) und alles nach der
+    letzten zusammengefassten Nachricht."""
+    i = found[0]
+    return [m for m in [*messages[:min(keep, i + 1)], *messages[i + 1:]] if m.get("role") != ROLE]
+
+
+def with_summary(messages: list[dict], found: tuple[int, dict] | None, keep: int = 0) -> int:
     """Geschätzte Tokens, wenn die Zusammenfassung die älteren Nachrichten ersetzt."""
     if not found:
         return estimate(messages)
-    i, s = found
-    rest = [m for m in messages[i + 1:] if m.get("role") != ROLE]
-    return estimate([{"content": s.get("content") or ""}]) + estimate(rest)
+    return estimate([{"content": found[1].get("content") or ""}]) + estimate(after_summary(messages, found, keep))
 
 
 def tail_start(messages: list[dict], ctx_size: int) -> int | None:
     """Ab welchem Index der Verlauf wörtlich bleibt: an einer Nachricht der Person, so viel wie in ``TAIL_SHARE``
     passt, mindestens die letzte Runde. None, wenn davor nichts zum Zusammenfassen liegt."""
-    starts = [i for i, m in enumerate(messages or []) if m.get("role") == "user"]
+    starts = []
+    for i, m in enumerate(messages or []):
+        if m.get("role") != "user":
+            continue
+        # Meldungen von Teilaufgaben direkt davor (Rückfrage, Nachtrag) gehören zur Runde, auf die die Person antwortet
+        while i > 0 and messages[i - 1].get("role") == "sub_result":
+            i -= 1
+        starts.append(i)
     if not starts:
         return None
     room = int(int(ctx_size or 0) * TAIL_SHARE)
@@ -154,6 +166,12 @@ def tail_start(messages: list[dict], ctx_size: int) -> int | None:
             break
         best = i
     return best if best > 0 else None
+
+
+def head(messages: list[dict], is_sub: bool) -> int:
+    """Wie viele Nachrichten am Anfang immer wörtlich bleiben: in einer Teilaufgabe der Auftrag (ihre erste Nachricht),
+    damit ein kleineres Modell genau weiß, was zu tun ist. Sonst keine."""
+    return 1 if is_sub and messages and messages[0].get("role") == "user" else 0
 
 
 def summary_tokens(ctx_size: int) -> int:

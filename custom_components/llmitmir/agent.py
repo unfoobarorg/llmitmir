@@ -636,7 +636,7 @@ class Manager:
         tokens = self.chat_tokens(chat)
         ext = self.is_external(model)
         found = MW.active_summary(msgs, ext)
-        with_sum = MW.needed(MW.with_summary(msgs, found)) if found else None
+        with_sum = MW.needed(MW.with_summary(msgs, found, MW.head(msgs, SC.is_sub(chat)))) if found else None
         fits_full = MW.fits(tokens, size)
         fits = fits_full or (with_sum is not None and MW.fits(with_sum, size))
         lacks = MW.lacks(info, msgs)
@@ -672,7 +672,7 @@ class Manager:
         size = self.context_size(model)
         found = MW.active_summary(msgs, self.is_external(model))
         if not MW.should_summarize(prev, model, self.context_size(prev), size, self.chat_tokens(chat),
-                                   MW.with_summary(msgs, found) if found else None):
+                                   MW.with_summary(msgs, found, MW.head(msgs, SC.is_sub(chat))) if found else None):
             return
         run.summary_tried.add(model)
         try:
@@ -687,7 +687,8 @@ class Manager:
         msgs = chat["messages"]
         size = self.context_size(target)
         tail = MW.tail_start(msgs, size)
-        if tail is None:
+        keep = MW.head(msgs, SC.is_sub(chat))  # Auftrag einer Teilaufgabe bleibt wörtlich
+        if tail is None or tail <= keep:
             return False
         locked = bool(self.chat_lock(st, chat))
         by = self.summarizer(run.user_id, source, internal_only=locked)
@@ -697,7 +698,7 @@ class Manager:
         external = self.is_external(by) or self.is_external(target)
         vision = "image" in (self.model_info(by).get("input") or [])
         old = MW.active_summary(msgs[:tail], external)
-        start = old[0] + 1 if old else 0
+        start = max(old[0] + 1 if old else 0, keep)
         view = ctx.history_view([m for m in msgs[start:tail] if m.get("role") != MW.ROLE], external, vision)
         view = _fit_context([{"role": "system", "content": ""}, *view], self.context_size(by))[1:]
         req = MW.summary_request(view, (old[1].get("content") or "") if old else "", MW.summary_words(size),
@@ -3183,7 +3184,7 @@ class ToolContext:
         msgs, summary = self.chat["messages"], ""
         if MW.estimate(msgs) > MW.budget(self.manager.context_size(model)) and (found := MW.active_summary(msgs, True)):
             # Modellwechsel (modelswitch.py): Zusammenfassung statt der älteren Nachrichten, nur wenn nötig
-            msgs = [m for m in msgs[found[0] + 1:] if m.get("role") != MW.ROLE]
+            msgs = MW.after_summary(msgs, found, MW.head(msgs, SC.is_sub(self.chat)))
             summary = MW.system_block(found[1].get("content") or "")
         for m in msgs:
             if m.get("error") or m.get("streaming"):
@@ -3260,9 +3261,8 @@ class ToolContext:
         if _estimate(out) > MW.budget(size, self.run.ctx_factor) and (found := MW.active_summary(msgs, ext)):
             # Modellwechsel (modelswitch.py): Der volle Verlauf passt nicht, also die Zusammenfassung statt der
             # älteren Nachrichten. Passt er wieder (größeres Modell), bekommt das Modell alles.
-            i, s = found
-            rest = [m for m in msgs[i + 1:] if m.get("role") != MW.ROLE]
-            out = [{"role": "system", "content": system + MW.system_block(s.get("content") or "")},
+            rest = MW.after_summary(msgs, found, MW.head(msgs, SC.is_sub(self.chat)))
+            out = [{"role": "system", "content": system + MW.system_block(found[1].get("content") or "")},
                    *self.history_view(rest, ext, vision)]
         if ext:
             out = C.scrub_obj(out, self._secrets)  # no stored secret goes out, wherever it might appear (also system)

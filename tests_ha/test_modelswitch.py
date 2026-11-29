@@ -116,6 +116,39 @@ async def test_no_summary_without_a_switch(hass, llmitmir, hass_admin_user):
     assert not any(x["role"] == "summary" for x in (await st.async_get_chat(chat["id"]))["messages"])
 
 
+async def test_a_subtask_summarizes_its_own_history_and_keeps_its_assignment(hass, llmitmir, hass_admin_user):
+    """Teilaufgaben haben eigenes Modell und eigenen Verlauf: Wechselt eine auf ein kleineres Modell, fasst sie nur ihren
+    Verlauf zusammen, ihr Auftrag (erste Nachricht) bleibt wörtlich, und der Hauptchat bleibt unberührt."""
+    m = llmitmir["manager"]
+    _with_models(m)
+    uid = hass_admin_user.id
+    main, st = await _long_chat(m, uid)
+    sub = await m.create_sub(uid, main["id"], "AUFTRAG: Rechnungen prüfen", model="gross")
+    sub["messages"] = [{"id": "s0", "role": "user", "content": "AUFTRAG: Rechnungen prüfen", "created": time.time()}]
+    for i in range(10):
+        sub["messages"] += [{"id": f"su{i}", "role": "user", "content": f"SUBFRAGE{i} " + "x" * 4000, "created": time.time()},
+                            {"id": f"sa{i}", "role": "assistant", "content": f"SUBANTWORT{i} " + "y" * 4000, "created": time.time()}]
+    sub["model"], sub["model_auto"] = "klein", False
+    sub["usage"]["context_model"] = "gross"
+    await st.async_save_chat(sub)
+    bodies: list[dict] = []
+    m.provider.chat_stream = _fake(bodies)
+    run_id = await m.send(hass_admin_user, sub["id"], "Weiter bitte")
+    await m.runs[run_id].task
+
+    ask = [b for b in bodies if ASK in str(b["messages"][0]["content"])]
+    answer = [b for b in bodies if b["model"] == "klein"]
+    assert len(ask) == 1 and ask[0]["model"] == "gross"
+    assert "AUFTRAG" not in str(ask[0]["messages"][1:])  # der Auftrag wird nicht mit zusammengefasst …
+    text = str(answer[0]["messages"])
+    assert "AUFTRAG: Rechnungen prüfen" in text and "SUBFRAGE0" not in text  # … sondern geht wörtlich mit
+    assert "ZUSAMMENFASSUNG" in answer[0]["messages"][0]["content"]
+    saved_sub = await st.async_get_chat(sub["id"])
+    assert any(x["role"] == "summary" for x in saved_sub["messages"])
+    saved_main = await st.async_get_chat(main["id"])
+    assert not any(x["role"] == "summary" for x in saved_main["messages"])  # der Hauptchat behält seinen Verlauf
+
+
 async def test_the_summary_input_uses_the_filters_for_external_models(hass, llmitmir, hass_admin_user):
     """ADR 0010: Ist eines der beiden Modelle extern, kommt ein Ergebnis aus einem gesperrten Zugang nicht hinein."""
     from custom_components.llmitmir.agent import Run, ToolContext

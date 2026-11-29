@@ -17,6 +17,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   fehlt in der Zusammenfassung, was externe Modelle nicht sehen dürfen (ADR 0010).
 - **Automatische Wechsel** (Überlast, einfache Ansicht) nehmen lieber ein Modell, das den Verlauf fasst; sonst fasst
   LLMitMir ebenso zusammen. Die einfache Ansicht zeigt nur die Zeile *Bisheriger Verlauf zusammengefasst*.
+- **Teilaufgaben** fassen nur ihren eigenen Verlauf zusammen; ihr Auftrag bleibt wörtlich. Meldungen von Teilaufgaben
+  direkt vor der letzten Nachricht der Person (etwa eine Rückfrage) bleiben ebenfalls wörtlich.
 - Eine Nachricht, die man während einer laufenden Antwort mit einem anderen Modell schickt, behält dieses Modell, wenn
   sie drankommt (vorher ging die Wahl verloren).
 - Technik: neues Modul `modelswitch.py`, WebSocket-Befehl `chat/switch_check`, Nachrichtenart `summary`, Laufstatus

@@ -91,6 +91,22 @@ def test_so_viel_wie_in_den_rest_anteil_passt_bleibt_woertlich():
     assert MW.needed(MW.estimate(msgs[start - 2:])) > 25_000
 
 
+def test_meldungen_von_teilaufgaben_vor_der_letzten_nachricht_bleiben_woertlich():
+    msgs = chat(4, size=320_000) + [{"id": "r1", "role": "sub_result", "content": "Rückfrage: welche Datei?"},
+                                     user("Die zweite", 9)]
+    assert MW.tail_start(msgs, 128_000) == 8  # ab der Rückfrage, nicht erst ab der Antwort der Person
+
+
+def test_der_auftrag_einer_teilaufgabe_bleibt_woertlich():
+    msgs = chat(6)
+    assert MW.head(msgs, is_sub=True) == 1 and MW.head(msgs, is_sub=False) == 0
+    s = MW.summary_message("kurz", "a3", "gross", "klein", False, "s1", "t")
+    found = (7, s)
+    assert [m["id"] for m in MW.after_summary(msgs + [s], found, keep=1)] == ["u0", "u4", "a4", "u5", "a5"]
+    assert [m["id"] for m in MW.after_summary(msgs + [s], found)] == ["u4", "a4", "u5", "a5"]
+    assert MW.with_summary(msgs + [s], found, keep=1) > MW.with_summary(msgs + [s], found)
+
+
 def test_nichts_zum_zusammenfassen():
     assert MW.tail_start([user("nur eine Frage", 1), asst("Antwort", 1)], 128_000) is None
     assert MW.tail_start([], 128_000) is None
