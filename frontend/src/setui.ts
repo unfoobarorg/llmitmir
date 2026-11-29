@@ -3,6 +3,7 @@
 import { css, html, nothing, type TemplateResult } from "lit";
 import { icon } from "./ui";
 import { t } from "./i18n";
+import { switchCss, switchEl } from "./switch";
 
 export type NavItem = { id: string; label: string; icon: string; badge?: string | number | null; sep?: boolean };
 
@@ -53,10 +54,9 @@ export function row(label: Content, desc: Content | null, control: Content, o: {
 /** Freier Inhalt in einer Gruppe, mit Innenabstand. */
 export const pad = (c: Content) => html`<div class="pad">${c}</div>`;
 
-/** Schalter (statt Häkchen) – wie in den Claude-Einstellungen. */
+/** Schalter (statt Häkchen) – wie in den Claude-Einstellungen. Aussehen und Bedienung stehen in switch.ts. */
 export function toggle(on: boolean, change: (v: boolean) => void, o: { disabled?: boolean; label?: string } = {}) {
-  return html`<label class="switch" title=${o.label || ""}><input type="checkbox" role="switch" aria-label=${o.label || ""} .checked=${on}
-    ?disabled=${o.disabled} @change=${(e: any) => change(e.target.checked)}><span></span></label>`;
+  return switchEl(on, change, o);
 }
 
 /** Zeile mit Schalter – der häufigste Fall. */
@@ -126,15 +126,7 @@ export const settingsCss = css`
   .ctl input:not([type=checkbox]):not([type=radio]) { width: 260px; max-width: 100%; }
   .ctl input.short { width: 110px; }
   .srow.stack .ctl > input, .srow.stack .ctl > textarea, .srow.stack .ctl > select { width: 100%; max-width: none; }
-  .switch { position: relative; display: inline-block; width: 42px; height: 24px; flex: none; }
-  .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1; }
-  .switch span { position: absolute; inset: 0; background: color-mix(in srgb, var(--lm-muted) 38%, var(--lm-line)); border-radius: 999px; transition: background .2s; }
-  .switch span::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff;
-    box-shadow: 0 1px 3px rgba(0,0,0,.28); transition: transform .2s; }
-  .switch input:checked + span { background: var(--lm-accent); }
-  .switch input:checked + span::after { transform: translateX(18px); }
-  .switch input:focus-visible + span { box-shadow: 0 0 0 3px var(--lm-accent-soft); }
-  .switch input:disabled { cursor: default; }
+  ${switchCss}
   .chc { position: relative; display: flex; align-items: flex-start; gap: 12px; padding: 13px 16px; cursor: pointer; transition: background .15s; }
   .chc:hover { background: var(--lm-hover); }
   .chc input { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
@@ -192,10 +184,10 @@ export const settingsCss = css`
     .srow { flex-wrap: wrap; gap: 10px; }
     .ctl { max-width: 100%; }
     .ctl select, .ctl input:not([type=checkbox]):not([type=radio]) { min-width: 0; width: 100%; }
-    .srow:not(.stack) .ctl:has(.switch) { margin-left: auto; }
-    .srow:has(.switch) { flex-wrap: nowrap; }
-    .srow:not(:has(.switch)) > .stx { flex: 1 1 100%; }
-    .srow:not(:has(.switch)) > .ctl { flex: 1 1 100%; justify-content: flex-start; }
+    .srow:not(.stack) .ctl:has(.tgl) { margin-left: auto; }
+    .srow:has(.tgl) { flex-wrap: nowrap; }
+    .srow:not(:has(.tgl)) > .stx { flex: 1 1 100%; }
+    .srow:not(:has(.tgl)) > .ctl { flex: 1 1 100%; justify-content: flex-start; }
     .ctl .btn { flex: none; }
   }
 `;

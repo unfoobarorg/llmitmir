@@ -4,6 +4,28 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Seitenleiste: Chat-Menü mit Untermenü, Umbenennen, Ziehen
+- **„In Projekt verschieben“ ist ein Untermenü:** Im Menü eines Chats (die drei Punkte) steht der Eintrag in einer Zeile. Fährt man
+  mit der Maus darüber, klappt rechts die Liste der Projekte auf (bei Platzmangel links); liegt der Chat schon in einem
+  Projekt, steht dort zusätzlich *Aus Projekt entfernen*. Auf dem Handy öffnet ein Tippen das Untermenü, ein zweites schließt es.
+  Mit der Tastatur: Pfeil hoch/runter geht durch die Einträge, Pfeil rechts öffnet das Untermenü, Pfeil links und
+  Escape schließen es, Escape schließt auch das ganze Menü. Das Untermenü ist ein neues, wiederverwendbares Bauteil (`lm-submenu`).
+- **Umbenennen im Menü:** Der Eintrag *Umbenennen* schreibt den Titel direkt in der Seitenleiste um (Enter speichert, Escape verwirft).
+- **Menüs werden nicht mehr abgeschnitten:** Menüs (Chat-Menü in der Seitenleiste, Menüs am Eingabefeld) klappen nach oben
+  auf, wenn unten kein Platz ist, und umgekehrt; scrollt man die Liste, geht das Menü zu.
+- **Ziehen auf ein Projekt funktioniert wieder:** Das Ziehen eines Chats auf ein Projekt in der Seitenleiste fand wegen der
+  Shadow-DOM-Kapselung des Panels nie ein Ziel. Jetzt leuchten Projekte beim Ziehen als mögliche Ziele auf, auch der
+  aufgeklappte Bereich eines Projekts gilt als Ziel, und die Liste scrollt am Rand mit. Auf dem Handy bleibt es beim langen Halten mit
+  Projektauswahl, damit Scrollen und Tippen nichts verschieben.
+
+### Schalter, Herkunft der Modelle, Versionsanzeige
+- **Schalter statt Häkchen:** Alle Ein/Aus-Einstellungen im Admin-Portal (Freigaben je Person und Modell, Dienste eines Konnektors,
+  Werkzeug-Freigaben) und in den Einstellungen der Personen (Projekte, Aufgaben, Skills, Sprache, Protokoll) sind jetzt Schalter. Eine
+  gemeinsame Komponente (`frontend/src/switch.ts`) sorgt für gleiches Aussehen in Hell und Dunkel und für Bedienung per Tastatur und
+  Bildschirmleser. Häkchen bleiben bei Mehrfachauswahlen und Bestätigungen.
+- **Herkunft der Modelle:** *Admin → Modelle* zeigt bei jedem Modell, von welchem Anbieter es kommt.
+- **Version immer sichtbar:** Die Versionsnummer steht in jeder Ansicht unten links im Hauptfenster, dezent grau.
+
 ### Chat hängt nicht mehr nach einem Fehler des Anbieters
 - **Fehlermeldung kommt an:** Lehnte der Anbieter eine Anfrage ab, stand die Meldung nur im gespeicherten Verlauf. Die
   offene Ansicht zeigte kurz „Denkt nach …“ und dann nichts, als nähme der Chat keine Nachricht mehr an. Jetzt erscheint

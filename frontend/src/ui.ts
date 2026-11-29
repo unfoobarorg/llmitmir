@@ -417,28 +417,78 @@ export class Menu extends LitElement {
   @property() direction: "up" | "down" = "up";
   static styles = [base, css`
     :host { position: relative; display: inline-block; }
-    .pop { position: absolute; z-index: 30; min-width: min(240px, calc(100vw - 16px)); max-width: min(360px, calc(100vw - 16px)); max-height: min(60vh, 520px); overflow-y: auto;
+    .pop { position: fixed; left: 0; top: 0; visibility: hidden; z-index: 30; min-width: min(240px, calc(100vw - 16px)); max-width: min(360px, calc(100vw - 16px)); max-height: min(60vh, 520px); overflow-y: auto;
       background: var(--lm-raise); border: 1px solid var(--lm-line); border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.16);
-      padding: 6px; animation: pop .16s ease both; }
-    .up { bottom: calc(100% + 8px); } .down { top: calc(100% + 6px); }
-    .left { left: 0; } .right { right: 0; }
+      padding: 6px; animation: pop .16s ease backwards; }   /* nicht "both": ein nachwirkendes transform finge position: fixed (Untermenüs) ein */
     @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
   `];
   private _doc = (e: Event) => { if (!e.composedPath().includes(this)) this.open = false; };
-  connectedCallback() { super.connectedCallback(); document.addEventListener("pointerdown", this._doc); }
-  disconnectedCallback() { super.disconnectedCallback(); document.removeEventListener("pointerdown", this._doc); }
-  updated() {
-    // keep the popover inside the viewport (phones): shift sideways, shrink height if needed
+  /** Escape schließt das Menü (und gibt den Fokus zurück); Pfeil hoch/runter geht durch die Einträge. */
+  private _esc = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !this.open) return;
+    this.open = false;
+    (this.querySelector(":scope > [slot=trigger]") as HTMLElement | null)?.focus();
+  };
+  private _key = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    if (!this.open) {
+      if (e.key === "ArrowDown") { this.open = true; this.updateComplete.then(() => menuItems(this)[0]?.focus()); }
+      return;
+    }
+    stepFocus(menuItems(this), this, e.key === "ArrowDown" ? 1 : -1);
+  };
+  private _away = (e: Event) => { if (this.open && !e.composedPath().includes(this)) this.open = false; };
+  private scrollRoot?: Node;
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("pointerdown", this._doc);
+    document.addEventListener("keydown", this._esc);
+    this.addEventListener("keydown", this._key);
+    // Das Menü steht fest im Fenster: scrollt die Liste darunter oder ändert sich die Fenstergröße, geht es zu.
+    this.scrollRoot = this.getRootNode();
+    this.scrollRoot.addEventListener("scroll", this._away, true);
+    window.addEventListener("resize", this._away);
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    document.removeEventListener("pointerdown", this._doc);
+    document.removeEventListener("keydown", this._esc);
+    this.removeEventListener("keydown", this._key);
+    this.scrollRoot?.removeEventListener("scroll", this._away, true);
+    window.removeEventListener("resize", this._away);
+  }
+  updated(ch: Map<string, any>) {
+    // ein geschlossenes Menü öffnet beim nächsten Mal ohne offenes Untermenü
+    if (ch.has("open") && !this.open) this.querySelectorAll("lm-submenu").forEach((s: any) => { s.open = false; });
+    if (this.open) this.place(0);
+  }
+
+  /** Das Menü steht auf position: fixed (die scrollende Liste beschneidet es nicht): unter oder über dem Auslöser, je
+   *  nachdem wo Platz ist (die gewünschte Richtung gilt, wenn sie reicht), seitlich im Fenster, sonst scrollt es.
+   *  Läuft noch die Einblend-Animation (transform), ist das Menü kurz sein eigener Bezugsrahmen; ein späterer Durchlauf
+   *  prüft deshalb, ob es wirklich dort steht. */
+  private place(tries: number) {
     const pop = this.renderRoot.querySelector(".pop") as HTMLElement | null;
-    if (!pop) return;
-    pop.style.translate = ""; pop.style.maxHeight = "";
-    const r = pop.getBoundingClientRect(), m = 8;
-    let dx = 0;
-    if (r.right > innerWidth - m) dx = innerWidth - m - r.right;
-    if (r.left + dx < m) dx = m - r.left;
-    if (dx) pop.style.translate = `${Math.round(dx)}px 0`;
-    if (r.top < m) pop.style.maxHeight = `${Math.max(160, r.height - (m - r.top))}px`;
-    else if (r.bottom > innerHeight - m) pop.style.maxHeight = `${Math.max(160, r.height - (r.bottom - innerHeight + m))}px`;
+    if (!pop || !this.open) return;
+    pop.style.left = "0px"; pop.style.top = "0px"; pop.style.maxHeight = "";
+    const o = pop.getBoundingClientRect();       // Ursprung des Bezugsrahmens
+    const w = pop.offsetWidth, natural = pop.offsetHeight;
+    const h = this.getBoundingClientRect(), m = 8, gap = this.direction === "up" ? 8 : 6;
+    const below = innerHeight - m - h.bottom - gap, above = h.top - m - gap;
+    let up = this.direction === "up";
+    if (up ? above < natural && below > above : below < natural && above > below) up = !up;
+    const room = Math.max(160, up ? above : below);
+    const height = Math.min(natural, room);
+    if (natural > room) pop.style.maxHeight = `${room}px`;
+    const x = Math.max(m, Math.min(this.align === "right" ? h.right - w : h.left, innerWidth - m - w));
+    const y = Math.max(m, Math.min(up ? h.top - gap - height : h.bottom + gap, innerHeight - m - height));
+    pop.style.left = `${Math.round(x - o.left)}px`; pop.style.top = `${Math.round(y - o.top)}px`;
+    pop.style.visibility = "visible";
+    if (tries < 8) setTimeout(() => {
+      const r = pop.getBoundingClientRect();
+      if (this.open && (Math.abs(r.left - x) > 1.5 || Math.abs(r.top - y) > 1.5)) this.place(tries + 1);
+    }, 60);
   }
   render() {
     return html`<span @click=${() => (this.open = !this.open)}><slot name="trigger"></slot></span>
@@ -447,10 +497,123 @@ export class Menu extends LitElement {
   }
 }
 
+/** Die Einträge eines Menüs für die Pfeiltasten: Knöpfe mit Klasse „mi“ und die Auslöser von Untermenüs. */
+export function menuItems(root: Element): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  for (const c of Array.from(root.children) as HTMLElement[]) {
+    if (c.tagName === "LM-SUBMENU") { const tr = c.querySelector(":scope > [slot=trigger]") as HTMLElement | null; if (tr) out.push(tr); }
+    else if (c.matches("button.mi:not([disabled]):not([slot])")) out.push(c);
+  }
+  return out;
+}
+/** Fokus um einen Eintrag weiter (dir 1) oder zurück (dir -1), am Ende von vorn. */
+export function stepFocus(items: HTMLElement[], scope: Element, dir: 1 | -1) {
+  if (!items.length) return;
+  const active = (scope.getRootNode() as Document | ShadowRoot).activeElement;
+  const i = items.findIndex(el => el === active || el.contains(active));
+  items[i < 0 ? (dir > 0 ? 0 : items.length - 1) : (i + dir + items.length) % items.length].focus();
+}
+
+// ------------------------------------------------------------------ Untermenü in einem lm-menu
+/** Ein Eintrag im Menü, der rechts (oder, wenn dort kein Platz ist, links) ein Untermenü aufklappt.
+ *  Auslöser: <button slot="trigger" class="mi">; alles andere sind die Einträge des Untermenüs.
+ *  Maus: Überfahren öffnet, Verlassen schließt kurz danach. Touch und Tastatur: Tippen/Enter öffnet, Pfeil rechts
+ *  öffnet, Pfeil links und Escape schließen. Das Untermenü steht auf `position: fixed` und wird nicht vom
+ *  scrollenden Menü beschnitten. */
+@safeElement("lm-submenu")
+export class Submenu extends LitElement {
+  @property({ type: Boolean, reflect: true }) open = false;
+  static styles = [base, css`
+    :host { display: block; }
+    .fly { position: fixed; left: 0; top: 0; z-index: 40; visibility: hidden; box-sizing: border-box; min-width: min(220px, calc(100vw - 16px));
+      max-width: min(340px, calc(100vw - 16px)); overflow-y: auto; background: var(--lm-raise); border: 1px solid var(--lm-line);
+      border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.16); padding: 6px; animation: fly .12s ease both; }
+    @keyframes fly { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .fly { animation: none; } }
+  `];
+  private timer: any = null;
+  private pointer = "mouse";
+  private get trigger(): HTMLElement | null { return this.querySelector(":scope > [slot=trigger]"); }
+
+  private openNow() { clearTimeout(this.timer); this.open = true; }
+  private closeSoon() { clearTimeout(this.timer); this.timer = setTimeout(() => (this.open = false), 260); }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.addEventListener("pointerenter", this._enter);
+    this.addEventListener("pointerleave", this._leave);
+    this.addEventListener("pointerdown", this._down);
+    this.addEventListener("keydown", this._key);
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    clearTimeout(this.timer);
+    this.removeEventListener("pointerenter", this._enter);
+    this.removeEventListener("pointerleave", this._leave);
+    this.removeEventListener("pointerdown", this._down);
+    this.removeEventListener("keydown", this._key);
+  }
+  private _enter = (e: PointerEvent) => { if (e.pointerType === "mouse") this.openNow(); };
+  private _leave = (e: PointerEvent) => { if (e.pointerType === "mouse") this.closeSoon(); };
+  private _down = (e: PointerEvent) => { this.pointer = e.pointerType; };
+  private _key = (e: KeyboardEvent) => {
+    const onTrigger = e.composedPath()[0] === this.trigger;
+    if (onTrigger && e.key === "ArrowRight") {
+      e.preventDefault(); e.stopPropagation(); this.pointer = "key"; this.open = true;
+      this.updateComplete.then(() => menuItems(this)[0]?.focus());
+    } else if (!onTrigger && this.open && (e.key === "ArrowLeft" || e.key === "Escape")) {
+      e.preventDefault(); e.stopPropagation(); this.open = false; this.trigger?.focus();
+    } else if (!onTrigger && this.open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault(); e.stopPropagation(); stepFocus(menuItems(this), this, e.key === "ArrowDown" ? 1 : -1);
+    }
+  };
+  private _click = (e: MouseEvent) => {
+    // Maus: das Überfahren hat schon geöffnet, ein Klick lässt es offen. Tippen und Tastatur schalten um.
+    const wasOpen = this.open;
+    if (!wasOpen) this.openNow();
+    else if (this.pointer !== "mouse") this.open = false;
+    if (!wasOpen && e.detail === 0) this.updateComplete.then(() => menuItems(this)[0]?.focus());
+  };
+
+  updated(ch: Map<string, any>) {
+    const tr = this.trigger;
+    if (tr) { tr.setAttribute("aria-haspopup", "menu"); tr.setAttribute("aria-expanded", String(this.open)); }
+    if (this.open) this.place(0);
+  }
+
+  /** Platz suchen und das Untermenü dorthin setzen. Läuft noch die Einblend-Animation des Menüs (transform), ist das Menü
+   *  kurz der Bezugsrahmen; deshalb prüft ein späterer Durchlauf, ob das Untermenü wirklich dort steht. */
+  private place(tries: number) {
+    const fly = this.renderRoot.querySelector(".fly") as HTMLElement | null;
+    if (!fly || !this.open) return;
+    // Platz suchen: rechts neben der Zeile, sonst links, sonst am Rand; zu hoch → scrollen
+    fly.style.left = "0px"; fly.style.top = "0px"; fly.style.maxHeight = "";
+    const o = fly.getBoundingClientRect();         // Ursprung des Bezugsrahmens (Fenster, außer ein Vorfahr verschiebt ihn)
+    const h = this.getBoundingClientRect(), m = 8, vw = innerWidth, vh = innerHeight;
+    const roomRight = vw - m - h.right, roomLeft = h.left - m;
+    let x = o.width <= roomRight + 6 ? h.right - 4 : o.width <= roomLeft + 6 ? h.left - o.width + 4 : roomRight >= roomLeft ? vw - m - o.width : m;
+    x = Math.max(m, Math.min(x, vw - m - o.width));
+    const height = Math.min(o.height, vh - 2 * m);
+    if (o.height > vh - 2 * m) fly.style.maxHeight = `${vh - 2 * m}px`;
+    const y = Math.max(m, Math.min(h.top - 7, vh - m - height));
+    fly.style.left = `${Math.round(x - o.left)}px`; fly.style.top = `${Math.round(y - o.top)}px`;
+    fly.style.visibility = "visible";
+    if (tries < 8) setTimeout(() => {
+      const r = fly.getBoundingClientRect();
+      if (Math.abs(r.left - x) > 1.5 || Math.abs(r.top - y) > 1.5) this.place(tries + 1);
+    }, 60);
+  }
+  render() {
+    return html`<div @click=${this._click}><slot name="trigger"></slot></div>
+      ${this.open ? html`<div class="fly" role="menu"><slot></slot></div>` : nothing}`;
+  }
+}
+
 export const menuItemStyles = css`
   .mi { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; background: none; border-radius: 9px;
     cursor: pointer; text-align: left; color: var(--lm-text); font-size: 14px; }
-  .mi:hover { background: var(--lm-hover); }
+  .mi:hover, .mi[aria-expanded=true] { background: var(--lm-hover); }
+  .mi:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: -2px; }
   .mi .sub { font-size: 12px; color: var(--lm-muted); }
   .mi.sel { background: var(--lm-accent-soft); }
   .mh { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--lm-faint); padding: 8px 10px 4px; }
