@@ -23,7 +23,7 @@ import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, menuItemStyles, safeElement } from "./ui";
 import { switchCss, switchEl } from "./switch";
-import { store, navigate, isSimple, SttLimit } from "./api";
+import { store, navigate, isSimple, permHere, SttLimit } from "./api";
 import { STT_RATE, peekGap, speechLocale, standbyGap } from "./sttplan";
 import { t, tb, dateLocale } from "./i18n";
 import { defaultLabel, modelName } from "./modelpick";
@@ -591,7 +591,7 @@ export class Voice extends StoreElement {
   }
 
   // auch Freigaben aus Teilaufgaben: im Gespräch mit dem Hauptchat beantworten
-  private perm() { return this.chatId ? store.permissions.find(p => p.chat_id === this.chatId || p.root_chat_id === this.chatId) : undefined; }
+  private perm() { return this.chatId ? store.permissions.find(p => permHere(p, this.chatId!)) : undefined; }
 
   /** Was die Gestenregie wissen muss. */
   private scene() {
