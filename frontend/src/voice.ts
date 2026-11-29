@@ -23,7 +23,8 @@ import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, menuItemStyles, safeElement } from "./ui";
 import { switchCss, switchEl } from "./switch";
-import { store, navigate, isSimple } from "./api";
+import { store, navigate, isSimple, permHere, SttLimit } from "./api";
+import { STT_RATE, peekGap, speechLocale, standbyGap } from "./sttplan";
 import { t, tb, dateLocale } from "./i18n";
 import { defaultLabel, modelName } from "./modelpick";
 import { confirmExternal, isExternal } from "./external";
@@ -101,6 +102,8 @@ export class Voice extends StoreElement {
   private lastWord = 0;                        // wann zuletzt jemand etwas gesagt hat (Person oder LLMitMir)
   private greetAt = 0;                         // dann begrüßen, falls bis dahin niemand etwas sagt
   private checkAt = 0;                         // letzte Abschrift beim Lauschen (Stopp, Rufname)
+  private standbyMisses = 0;                   // Prüfungen in Bereitschaft hintereinander ohne Rufnamen (Fernseher …)
+  private sttWait = 0;                         // die Spracherkennung ist am Limit: bis dahin keine Zwischen- und Prüfabschriften
   private permSeen = new Map<string, number>(); private permAsked = ""; private permText = ""; private permTries = 0; private permCount = 0;
   private toolIds = new Set<string>();         // Werkzeugschritte dieser Runde (für die Ansage „jetzt …“)
   private askName = false;                     // nach dieser Runde (noch einmal) nach dem Namen fragen
@@ -218,6 +221,8 @@ export class Voice extends StoreElement {
   private errAt = 0;
   private errShown() { return performance.now() - this.errAt < 3500; }
   private fail(msg: string) { this.err = msg; this.errAt = performance.now(); setTimeout(() => this.requestUpdate(), 3600); }
+  /** Meldet der Anbieter ein Limit, setzen Zwischen- und Prüfabschriften so lange aus. */
+  private sttLimited(e: any) { if (e instanceof SttLimit) this.sttWait = performance.now() + e.retryAfter * 1000; }
 
   private async openChat(id: string) {
     this.mine = id;
@@ -277,7 +282,7 @@ export class Voice extends StoreElement {
         // Auch ohne Spracherkennung beim Anbieter gilt dieselbe Weiche: Rufname, Stopp und Freigaben werden
         // verstanden – sonst landet die Antwort auf „Wie möchtest du mich nennen?“ als Chatnachricht.
         l.onText = txt => { void this.route(txt, { phase: this.phase, standby: this.standby }); };
-        l.start(this.locale);
+        l.start(speechLocale(store.data?.settings?.speech_lang, this.locale));
       } else throw new Error(t("Für die Spracherkennung ist beim Anbieter kein Modell eingetragen, und dieser Browser hat keine eigene."));
       this.active = true; this.muted = false; this.silenced = true; this.quietSince = performance.now();
       this.timer = setInterval(() => this.tick(), 250);
@@ -403,12 +408,15 @@ export class Voice extends StoreElement {
   /** Kurze Pause mitten im Sprechen: schon abschreiben. Klingt der Satz fertig, endet die Äußerung früher. */
   private onSpeechPause(wav: Blob, id: number) {
     const now = performance.now();
-    if (!this.active || now - this.peekAt < PEEK_EVERY) return;
+    // Höchstens eine Zwischenabschrift unterwegs, bei langen Äußerungen seltener (jede schickt alles noch einmal),
+    // und keine, solange der Anbieter ein Limit gemeldet hat.
+    const spokenMs = Math.max(0, wav.size - 44) / (STT_RATE * 2) * 1000;
+    if (!this.active || this.peeking > 0 || now < this.sttWait || now - this.peekAt < peekGap(spokenMs, PEEK_EVERY)) return;
     // mitschreiben lohnt nur im Gespräch selbst – nicht beim Lauschen auf Stopp, Rufname oder Ja/Nein
     const h = this.heardIn;
     if (this.naming || h.standby || !(h.phase === "listening" || h.phase === "waiting")) return;
     this.peekAt = now; this.peeking++;
-    const p = store.api.transcribe(wav).then(x => x.trim()).catch(() => "");
+    const p = store.api.transcribe(wav, true).then(x => x.trim()).catch(e => { this.sttLimited(e); return ""; });
     this.interim.set(id, p);
     p.then(txt => {
       this.peeking = Math.max(0, this.peeking - 1);
@@ -430,16 +438,24 @@ export class Voice extends StoreElement {
     // Lauschen (Bereitschaft, während LLMitMir spricht): nicht jedes Geräusch abschreiben lassen
     const checking = h.standby || h.phase === "speaking";
     if (checking) {
-      if (now - this.checkAt < CHECK_EVERY) return;
+      // In Bereitschaft immer seltener prüfen, solange niemand den Rufnamen sagt (sonst frisst ein laufender
+      // Fernseher das Stunden- und Tageslimit der Spracherkennung). Am Limit ganz aussetzen.
+      const gap = h.standby ? standbyGap(this.standbyMisses, CHECK_EVERY) : CHECK_EVERY;
+      if (now < this.sttWait || now - this.checkAt < gap) return;
       this.checkAt = now;
     } else { this.busy = true; this.sync(); }
     let txt = "";
     try {
       txt = pre ? await pre : "";                                   // die Abschrift aus der Pause gilt noch
-      if (!txt) txt = (await store.api.transcribe(wav)).trim();
-    } catch (e: any) { if (!checking) this.fail(String(e?.message || e)); }
+      if (!txt) txt = (await store.api.transcribe(wav, checking)).trim();
+    } catch (e: any) {
+      this.sttLimited(e);
+      if (!checking) this.fail(e instanceof SttLimit ? t("Die Spracherkennung ist gerade ausgelastet – bitte in {s} s noch einmal sagen.", { s: Math.ceil(e.retryAfter) }) : String(e?.message || e));
+    }
     this.busy = false;
     if (!this.active) return;
+    if (h.standby) this.standbyMisses = txt && addressed(txt, this.name).hit ? 0 : this.standbyMisses + 1;
+    else this.standbyMisses = 0;
     if (!txt || isNoise(txt)) { this.notAdding(); return; }
     await this.route(txt, h);
   }
@@ -575,7 +591,7 @@ export class Voice extends StoreElement {
   }
 
   // auch Freigaben aus Teilaufgaben: im Gespräch mit dem Hauptchat beantworten
-  private perm() { return this.chatId ? store.permissions.find(p => p.chat_id === this.chatId || p.root_chat_id === this.chatId) : undefined; }
+  private perm() { return this.chatId ? store.permissions.find(p => permHere(p, this.chatId!)) : undefined; }
 
   /** Was die Gestenregie wissen muss. */
   private scene() {

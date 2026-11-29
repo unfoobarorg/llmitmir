@@ -16,18 +16,38 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Rückfragen und Meldungen über dem Popup:** Bestätigungen und die Zustimmung zu externen Modellen sind jetzt native
   Dialoge im Top-Layer (Escape bricht ab und schließt nur sie); Meldungen erscheinen im obersten offenen Popup.
 - Technik: `lm-popup` kann ein X, mittige Lage und eine eigene Höhe; neues Modul `popuproute.ts` mit Test.
+- Ein Popup im Popup (z. B. später das Modell-Popup im Admin) schließt mit X oder Klick daneben nur sich selbst.
+
+### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
+- **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim
+  Verlassen des Feldes. Unten steht acht Sekunden lang „Gespeichert · … [Rückgängig]“, mit Zähler bei mehreren Änderungen.
+- **Schlüssel, Passwörter und Tokens** speichert erst „Übernehmen“ am Feld.
+- **Heikle Änderungen fragen nach** (Schlüssel, Basis-URL, Konnektor oder Werkbank entfernen, Schutz lockern, sich selbst aussperren).
+  Der Server nimmt sie nur mit Bestätigung an.
+- **Zwei Admins überschreiben sich nicht mehr:** Jeder Bereich hat eine Versionsnummer; bei einem Konflikt lädt die Seite neu.
+- **Zugriffsprotokoll:** Auto-Saves innerhalb einer Minute ergeben einen Eintrag mit Zähler, „Rückgängig“ einen eigenen.
+  Skills werden nach Änderungen an Richtlinien erst nach 30 Sekunden Ruhe neu geprüft.
+- **Auch für alle Personen:** persönliche Einstellungen, Projekte, Aufgaben, Skills, Zugänge, Dashboards und Kacheln speichern
+  automatisch, auch in der einfachen Ansicht. Neu angelegt wird weiter mit „Anlegen“. Rückfrage bei Löschen (neu auch für
+  einzelne Dateien), neuen Passwörtern und Schlüsseln, kürzerer Aufbewahrung und gelockertem Schutz (Schreibrechte,
+  externe Modelle). Zwei Geräte oder zwei Personen überschreiben sich nicht mehr (Versionsnummer je Objekt).
+
+### Kontextanzeige nach einem Modellwechsel
+- **Richtige Größe sofort:** Wechselt man im Chat das Modell, rechnet die Kontextanzeige im Eingabefeld gleich mit der
+  Größe des neuen Modells. Vorher stand bis zur nächsten Antwort noch die Größe des alten Modells da. Der Server merkt
+  sich dazu, für welches Modell er die Größe zuletzt gemeldet hat (`usage.context_model`).
 
 ### Globale Suche statt Seite „Chats“, Farbmarken
 - **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
   sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,
   mit markierten Ausschnitten. Reiter *Alles*, *Chats*, *Code* (Coworks, Expertenansicht), *Geplant*, *Projekte*;
   Pfeil links/rechts wechselt den Reiter, Escape schließt, unten steht eine Legende der Tasten. Die Seite *Chats* entfällt,
-  die alte Adresse öffnet das Popup. Gilt in beiden Ansichten (einfach: ohne *Code*, kürzere Legende).
+  die alte Adresse öffnet das Popup. Gilt in beiden Ansichten (einfach: ohne *Code*, kürzere Legende und Hilfe).
 - **Filter mit „/“:** `/projekt`, `/zeit`, `/modell`, `/farbe` mit Vorschlägen beim Tippen; ein Filter steht als Chip im
   Suchfeld. Sortierung nach Relevanz, Neueste oder Farbe.
 - **Bessere Treffer:** alle Wörter statt eines zusammenhängenden Textes, ü = ue, Titel und Wortanfang zählen mehr, neue Chats
   bekommen einen kleinen Bonus. Für Erfahrene: `"Wortfolge"`, `rech*`, `me?er`, `-wort`, `a OR b`, `titel:wort` (Hilfe
-  hinter „?“).
+  hinter „?“). Ausschnitte aus Werkzeugergebnissen zeigen lesbaren Text statt JSON.
 - **Suchindex im Arbeitsspeicher:** Die Grenze von 400 Chats fällt weg; geänderte Chats werden beim nächsten Suchen neu
   gelesen, und die Suche leert den Zwischenspeicher offener Chats nicht mehr. Der Admin stellt unter *Weitere Dienste →
   Chatsuche* die Höchstzahl ein (Standard 5000, 0 = aus) und kann *Jetzt aufräumen*.
@@ -50,20 +70,6 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   aufgeklappte Bereich eines Projekts gilt als Ziel, und die Liste scrollt am Rand mit. Auf dem Handy bleibt es beim langen Halten mit
   Projektauswahl, damit Scrollen und Tippen nichts verschieben.
 
-### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
-- **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim
-  Verlassen des Feldes. Unten steht acht Sekunden lang „Gespeichert · … [Rückgängig]“, mit Zähler bei mehreren Änderungen.
-- **Schlüssel, Passwörter und Tokens** speichert erst „Übernehmen“ am Feld.
-- **Heikle Änderungen fragen nach** (Schlüssel, Basis-URL, Konnektor oder Werkbank entfernen, Schutz lockern, sich selbst aussperren).
-  Der Server nimmt sie nur mit Bestätigung an.
-- **Zwei Admins überschreiben sich nicht mehr:** Jeder Bereich hat eine Versionsnummer; bei einem Konflikt lädt die Seite neu.
-- **Zugriffsprotokoll:** Auto-Saves innerhalb einer Minute ergeben einen Eintrag mit Zähler, „Rückgängig“ einen eigenen.
-  Skills werden nach Änderungen an Richtlinien erst nach 30 Sekunden Ruhe neu geprüft.
-- **Auch für alle Personen:** persönliche Einstellungen, Projekte, Aufgaben, Skills, Zugänge, Dashboards und Kacheln speichern
-  automatisch, auch in der einfachen Ansicht. Neu angelegt wird weiter mit „Anlegen“. Rückfrage bei Löschen (neu auch für
-  einzelne Dateien), neuen Passwörtern und Schlüsseln, kürzerer Aufbewahrung und gelockertem Schutz (Schreibrechte,
-  externe Modelle). Zwei Geräte oder zwei Personen überschreiben sich nicht mehr (Versionsnummer je Objekt).
-
 ### Schalter, Herkunft der Modelle, Versionsanzeige
 - **Schalter statt Häkchen:** Alle Ein/Aus-Einstellungen im Admin-Portal (Freigaben je Person und Modell, Dienste eines Konnektors,
   Werkzeug-Freigaben) und in den Einstellungen der Personen (Projekte, Aufgaben, Skills, Sprache, Protokoll) sind jetzt Schalter. Eine
@@ -71,6 +77,115 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Bildschirmleser. Häkchen bleiben bei Mehrfachauswahlen und Bestätigungen.
 - **Herkunft der Modelle:** *Admin → Modelle* zeigt bei jedem Modell, von welchem Anbieter es kommt.
 - **Version immer sichtbar:** Die Versionsnummer steht in jeder Ansicht unten links im Hauptfenster, dezent grau.
+
+### Chat hängt nicht mehr nach einem Fehler des Anbieters
+- **Fehlermeldung kommt an:** Lehnte der Anbieter eine Anfrage ab, stand die Meldung nur im gespeicherten Verlauf. Die
+  offene Ansicht zeigte kurz „Denkt nach …“ und dann nichts, als nähme der Chat keine Nachricht mehr an. Jetzt erscheint
+  die Meldung sofort, und der Lauf wird auch dann freigegeben, wenn beim Abschluss etwas schiefgeht.
+- **Abgelehnte Parameter:** GPT-Modelle mit Denkphase lehnen `temperature` ab (HTTP 400). LLMitMir erkennt solche
+  Parameter in der Fehlermeldung, fragt ohne sie neu und merkt sich das je Modell 30 Tage (`params.py`).
+- **Ablehnung im Stream:** Meldet der Server einen Fehler wie 400 oder 422 mitten im Stream, wiederholt LLMitMir die
+  Anfrage nicht mehr bis zum Ende der Wartezeit (bisher bis zu 4 Minuten im Chat, 6 Stunden in Aufgaben).
+- **Nur Gedanken, keine Antwort:** Lieferte ein Modell nur seine Denkphase (oder war sein Token-Limit dabei schon
+  voll), endete der Lauf still, und im Chat stand nur „Gedanken“. Jetzt steht eine Meldung mit „Erneut versuchen“ da.
+- **Stillstand mitten in der Antwort:** Sendet ein Modell nach den ersten Tokens 5 Minuten lang nichts mehr, endet der
+  Lauf mit einer Meldung (bisher erst nach 15 Minuten oder gar nicht). Reißt die Verbindung mitten in der Antwort ab,
+  fragt LLMitMir nicht mehr still von vorn – vorher standen Text und Gedanken dann doppelt da.
+
+### Zwischenprompts und Teilaufgaben auf zwei Ebenen (Expertenansicht)
+- **Zwischenprompts:** Eine Nachricht, die während einer Antwort kommt, sieht das Modell schon an der nächsten
+  Schrittgrenze und ordnet sie ein: eingebaut, Aufgabe geändert oder kommt danach dran. Eine graue Zeile mit Icon zeigt
+  die Entscheidung. Ohne Einordnung gilt „danach“, am Ende der Aufgabe kommt sie dran.
+- **Hauptchat sofort frei:** Teilaufgaben laufen im Hintergrund, ihr Ergebnis kommt als Meldung in dieselbe
+  Warteschlange und startet den Chat von selbst. `unterchat_warten`, wenn das Modell die Ergebnisse gleich braucht.
+- **Zweite Ebene:** Eine Teilaufgabe darf selbst noch einmal aufteilen (höchstens 3 je Antwort). Meldungen und
+  Rückfragen (`rueckfrage_stellen`) gehen nur an den direkten Elternchat; Freigaben erscheinen in allen Chats darüber.
+- **Stopp und Alle anhalten:** Stopp hält nur den eigenen Lauf an, *Alle anhalten* im Hauptchat den ganzen Baum.
+- **Admin → Modelle → Teilaufgaben:** Grenzen als Standard und je Person, Regler *Wie gern aufteilen?* und eine Stufe
+  mehr bei kleinem Kontextfenster (abschaltbar).
+- **Weiterschreiben und Freigaben:** Eine neue Nachricht beantwortet nur die offenen Karten des eigenen Chats, nicht
+  die von laufenden Teilaufgaben.
+- Die einfache Ansicht bleibt vorerst, wie sie war.
+
+### Freigaben
+- **Weiterschreiben beantwortet offene Karten:** Schreibt die Person eine neue Nachricht, während Freigaben oder
+  Rückfragen offen sind, gelten sie als „Ohne sie weitermachen“. Danach kommt die neue Nachricht wie gewohnt dran.
+
+### Sprache beim Sprechen
+- **Eigene Einstellung, unabhängig von der Oberfläche:** *Einstellungen → Allgemein → Sprache → Sprache beim
+  Sprechen*, Standard „Automatisch erkennen“, oder eine feste Sprache. Bisher bekam die Spracherkennung die Sprache der
+  Oberfläche vorgegeben; bei englischer Oberfläche übersetzte Whisper deutsch Gesprochenes ins Englische (im Test:
+  3:47 Minuten deutsch gesprochen, fast alles kam englisch zurück; mit automatischer Erkennung vollständig deutsch).
+  Gilt für Spracheingabe, Sprachgespräch und Tonaufnahmen als Anhang.
+
+### Behoben
+- **Spracherkennung brach bei Last mit „HTTP 429“ ab.** SAIA begrenzt die Abschriften auf 10 je 10 Sekunden *pro
+  Konto* (nicht pro Schlüssel); laufen mehrere Instanzen oder Personen auf demselben Konto, half die eigene Drosselung
+  nicht. Die Spracherkennung wartet ein kurzes Limit jetzt ab (bis 15 Sekunden) und versucht es neu, Serverfehler
+  (5xx) zweimal. Am Limit sagt die Ansicht, wann es wieder geht, statt den Fehlertext des Anbieters zu zeigen.
+- **Ein als 403 gemeldetes Limit sperrt den Schlüssel nicht mehr.** Bisher galt jede 403 im Chat als „Schlüssel
+  abgelehnt“ und legte ihn 15 Minuten still; steht im Text ein Limit, wird jetzt gewartet und neu versucht.
+- **Lange Diktate:** Ab etwa 8,5 Minuten lehnte Home Assistant die Aufnahme ab (mehr als 16 MB, „HTTP 413“). Lange
+  Aufnahmen gehen jetzt in Stücken von höchstens 4 Minuten an die Spracherkennung, geteilt an einer leisen Stelle.
+- **Sprachgespräch spart Abschriften:** Höchstens eine Zwischenabschrift ist unterwegs, bei langen Äußerungen kommen
+  sie seltener (jede schickt die ganze bisherige Aufnahme), und ist der Schlüssel ausgelastet, wird sie ausgelassen
+  statt angestellt – vorher konnte die eigentliche Abschrift dahinter 20 Sekunden warten. Eine Äußerung von 60
+  Sekunden braucht jetzt etwa 8 statt bis zu 50 Anfragen. In Bereitschaft prüft der Roboter seltener (bis alle 8
+  Sekunden), solange niemand seinen Namen sagt, damit ein laufender Fernseher nicht das Tageslimit verbraucht.
+
+## 2.3.0 – Chat-Titel aus dem Inhalt, Aufgaben nach Vorschlag des Admins, freiere Konnektoren
+
+Chats bekommen einen kurzen Titel, der ihr Thema benennt. Der Admin kann geplante Aufgaben vorschlagen, die jede Person
+in einem geführten Chat für sich einrichtet. Konnektoren fragen nur noch die Felder ab, die sie wirklich brauchen, und
+der Typ Sonstiges hat eigene Felder. Projekte schalten die Werkzeuge ihrer vorab erlaubten Zugänge gleich ein, und
+Mail-Anhänge kommen wieder vollständig an.
+
+### Chat-Titel aus dem Inhalt
+- Chats heißen nicht mehr nach den ersten Wörtern der Nachricht: Nach der ersten Antwort schreibt ein sparsames Modell
+  im Hintergrund einen kurzen Titel (2 bis 5 Wörter), der das Thema benennt; nach der vierten Nachricht wird er einmal
+  nachgeschärft. Selbst umbenannte Chats behalten ihren Namen, ältere automatisch benannte Chats bekommen beim
+  nächsten Lauf einen besseren Titel.
+
+### Geplante Aufgaben nach Vorschlag des Admins
+- **Vorschlag am zentralen Skill:** *Admin → Zentrale Skills → Als geplante Aufgabe vorschlagen* legt Titel,
+  Kurzbeschreibung, vorgeschlagenen Auftrag, Einrichtungshinweise, Zeitplan und Benachrichtigung fest.
+- **Unter „Geplant → Vorschläge“** sehen alle Personen den Vorschlag (für sich ausblendbar). **Einrichten** öffnet einen
+  geführten Chat, der Schritt für Schritt durch die Einrichtung führt und die Aufgabe nach den Wünschen der Person mit
+  `task_save` anlegt – die Person bestätigt die Änderungskarte.
+- **Zentraler Skill sichtbar, aber nicht änderbar:** Wer eine solche Aufgabe hat, sieht den Skill unter *Skills →
+  Zentrale Skills* (nur lesen). Jeder Lauf lädt ihn zuerst; fehlt er, steht das im Bericht.
+- **Admin-Übersicht der zentralen Skills als Kacheln** wie bei den Konnektoren; ein Klick öffnet den Skill zum Bearbeiten.
+
+### Konnektoren: Felder abschalten, Typ Sonstiges nutzbar
+- **Nicht gebrauchte Felder abschalten:** Im Admin-Editor eines Konnektors hat jedes Feld einen Schalter. Ausgeschaltete
+  Felder sieht die Person beim Verbinden nicht, und die automatische Prüfung verlangt sie nicht mehr – vorher musste sie
+  leer gelassene Felder ausfüllen oder bekam „Feld fehlt“.
+- **Typ Sonstiges (Schlüssel/Wert):** Der Admin legt die Felder jetzt selbst an (Name, Beschriftung, geheim, optional
+  fester Wert). Vorher hatte die Person beim Verbinden kein einziges Feld zum Eintragen.
+- Ohne automatische Prüfung zeigt das Formular „Gespeichert“ statt „Die Anmeldung funktioniert“; sind alle Felder fest
+  vorgegeben, sagt es, dass nichts einzutragen ist.
+
+### Behoben
+- **Projekt-Chats fragten trotz vorab erlaubter Konnektoren erneut nach:** Ein Projekt erlaubte den Zugang eines
+  Konnektors zwar vorab, seine Werkzeuggruppe (Nextcloud, E-Mail, Exchange, HTTP, MCP) war in neuen Chats aber aus –
+  jeder neue Chat fragte „Werkzeuggruppe nutzen?“, und „Immer erlauben“ galt nur für diesen einen Chat. Jetzt schaltet
+  ein Projekt die Werkzeuge seiner Zugänge in seinen Chats und Coworks gleich ein, und „Immer erlauben“ für eine
+  Werkzeuggruppe gilt im ganzen Projekt (auf der Projektseite unter *Werkzeuge & Freigaben* zurücknehmbar).
+  Ausgeschaltete Werkzeuge des Projekts und die Rückfragen für schreibende Aktionen bleiben, wie sie sind.
+- **Mail-Anhänge mit 0 Byte** (Exchange und IMAP):
+  - *Senden über Exchange (EWS):* Die MIME-Datei ging mit Pythons nackten LF-Zeilenenden an Exchange; Exchange liest
+    MIME nur mit CRLF richtig, Anhänge kamen leer an. Gesendet wird jetzt mit CRLF (auch die Kopie in „Gesendet“
+    über IMAP).
+  - *Lesen signierter Mails:* Bei S/MIME-signierten oder verschachtelten Nachrichten erschien ein namenloser Anhang
+    „anhang-1“ mit 0 Byte, die eigentlichen Dateien fehlten. Container werden jetzt aufgeklappt, die Signatur
+    (`smime.p7s`) erscheint nicht mehr als Anhang.
+  - *Angehängte Nachrichten* („als Anlage weiterleiten“, Outlook-Elemente) kamen mit 0 Byte; sie werden jetzt als
+    `.eml`-Datei gespeichert.
+- Menü am Ring neben dem Eingabefeld mit eingeschalteten genauen Zahlen: Beim Kontext lagen Hinweis und Tokenzahl
+  übereinander, und unter *Genaue Zahlen* brachen Zeitraum und Werte wild um. Jetzt stehen die Zahlen sauber unter dem
+  Balken, Anfragen und Tokens rechts untereinander, das Menü ist etwas breiter.
+- Anfragen erscheinen als ganze Zahl mit Tausenderpunkt („4.000“ statt „4,0k“), sehr große Tokenzahlen als „1,2 Mrd.“.
+- „Diese Stunde“ zeigt höchstens „Setzt in 1 Std. zurück“, auch wenn der Anbieter eine längere Rücksetzzeit meldet.
 
 ## 2.2.0 – Sprachauswahl, Limits in Prozent, neue Meldung zu Modellaufrufen
 

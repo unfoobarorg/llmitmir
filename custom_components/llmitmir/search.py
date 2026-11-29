@@ -26,6 +26,7 @@ die jüngsten ``FALLBACK_CHATS`` Chats von der Platte.
 """
 from __future__ import annotations
 
+import json
 import math
 import re
 import sys
@@ -261,13 +262,61 @@ def score(q: Query, title: str, body: str, updated, now: float) -> tuple[float, 
 
 
 # ---------------------------------------------------------------- Texte eines Chats
+_JSON_KEY = re.compile(r'"(?:[^"\\]|\\.){1,60}"\s*:\s*')
+_JSON_PUNCT = re.compile(r'[{}\[\]"]+')
+_JSON_SEP = re.compile(r"\s*,\s*(?=\S)")
+READABLE_VALUES = 400    # so viele Einzelwerte aus einem Werkzeugergebnis
+
+
+def readable(text: str) -> str:
+    """Werkzeugergebnisse (oft JSON) als lesbarer Text: nur die Werte, ohne Schlüssel und Klammern, mit „ · “.
+
+    So zeigt ein Ausschnitt „Home Assistant 2026.11 Release Notes · https://…“ statt ``{"titel": "Home …``, und
+    Schlüsselwörter wie „ergebnisse“ finden nicht jeden Websuche-Chat. Gekürztes, nicht mehr gültiges JSON wird
+    grob bereinigt. Anderer Text bleibt unverändert.
+    """
+    s = text.strip()
+    if not s or s[0] not in "{[":
+        return text
+    try:
+        data = json.loads(s)
+    except ValueError:
+        s = s.replace("\\n", " ").replace('\\"', "'")
+        s = _JSON_PUNCT.sub(" ", _JSON_KEY.sub(" ", s))
+        return _WS.sub(" ", _JSON_SEP.sub(" · ", s)).strip(" ,·")
+    out: list[str] = []
+
+    def walk(v) -> None:
+        if len(out) >= READABLE_VALUES:
+            return
+        if isinstance(v, dict):
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+        elif isinstance(v, str):
+            if v := _WS.sub(" ", v).strip():
+                out.append(v)
+        elif isinstance(v, (int, float)) and not isinstance(v, bool):
+            out.append(str(v))
+
+    walk(data)
+    return " · ".join(out)
+
+
 def message_text(message: dict) -> str:
-    """Der durchsuchbare Text einer Nachricht: Inhalt, Fehler und bei Werkzeugen die Eingaben."""
+    """Der durchsuchbare Text einer Nachricht: Inhalt, Fehler und bei Werkzeugen die Eingaben.
+
+    Werkzeugergebnisse werden mit :func:`readable` von JSON in lesbaren Text verwandelt – für Index und Ausschnitt
+    gleich, damit Markierungen und Bewertung zusammenpassen.
+    """
     parts = []
+    tool = message.get("role") == "tool"
     for key in ("content", "error"):
         v = message.get(key)
         if isinstance(v, str) and v:
-            parts.append(v[:MSG_CHARS])
+            parts.append((readable(v[:MSG_CHARS * 2]) if tool else v)[:MSG_CHARS])
     args = message.get("args")
     if isinstance(args, dict):
         # Werkzeug-Eingaben nennen oft das Entscheidende (Dateiname, Entität, Suchbegriff)

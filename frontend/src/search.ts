@@ -67,6 +67,7 @@ export class SearchPopup extends StoreElement {
     .row .tt .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .row .meta { font-size: 12px; color: var(--lm-faint); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .hit { font-size: 12.5px; color: var(--lm-muted); margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .hit .src { color: var(--lm-faint); }
     mark { background: color-mix(in srgb, var(--lm-warn) 28%, transparent); color: var(--lm-text); border-radius: 3px; padding: 0 1px; font-weight: 600; }
     .go { color: var(--lm-faint); font-size: 12px; align-self: center; visibility: hidden; }
     .row.on .go { visibility: visible; }
@@ -82,7 +83,8 @@ export class SearchPopup extends StoreElement {
     .help { padding: 10px 16px; font-size: 13px; display: grid; gap: 6px; }
     .help code { font-family: var(--lm-mono); background: var(--lm-hover); border-radius: 5px; padding: 1px 5px; font-size: 12.5px; }
     .help .r { display: grid; grid-template-columns: minmax(130px, auto) 1fr; gap: 10px; align-items: baseline; }
-    @media (hover: none) { .legend { display: none; } }
+    /* Touch: keine Tasten-Legende, aber der „?“-Knopf für die Hilfe bleibt */
+    @media (hover: none) { .legend > span { display: none; } .legend { border-top: 0; padding: 4px 14px 10px; } }
   `];
 
   willUpdate() {
@@ -309,13 +311,18 @@ export class SearchPopup extends StoreElement {
         @click=${() => this.openItem(x)} @mousemove=${() => { if (this.sel !== i) this.sel = i; }}>
       <span class="ic">${icon(this.itemIcon(x), 18)}</span>
       <div class="grow"><div class="tt">${colorDot(x.color)}<span class="ellipsis">${x.title || (x.type === "chat" ? t("Neuer Chat") : "–")}</span></div>
-        ${(x.hits || []).slice(0, 2).map((h: any) => html`<div class="hit">${markParts(h.text, h.marks).map(([s, m]) => (m ? html`<mark>${s}</mark>` : s))}</div>`)}
+        ${(x.hits || []).slice(0, 2).map((h: any) => html`<div class="hit">${h.role === "tool" ? html`<span class="src">${t("Werkzeug")} · </span>` : nothing}${markParts(h.text, h.marks).map(([s, m]) => (m ? html`<mark>${s}</mark>` : s))}</div>`)}
         <div class="meta">${this.itemMeta(x)}</div></div>
       <span class="go"><kbd>↵</kbd></span></div>`;
   }
 
   private helpView() {
     const r = (code: string, text: string) => html`<div class="r"><code>${code}</code><span>${text}</span></div>`;
+    // einfache Ansicht: nur das, was man ohne Vorwissen braucht
+    if (isSimple()) return html`<div class="help">
+      ${r(t("strom rechnung"), t("Alle Wörter müssen vorkommen – irgendwo im Chat"))}
+      ${r(t("\"genaue Wortfolge\""), t("Genau diese Wörter in dieser Reihenfolge"))}
+      <div class="hint">${t("Groß- und Kleinschreibung ist egal.")}</div></div>`;
     return html`<div class="help">
       ${r(t("strom rechnung"), t("Alle Wörter müssen vorkommen – irgendwo im Chat"))}
       ${r(t("\"genaue Wortfolge\""), t("Genau diese Wörter in dieser Reihenfolge"))}
@@ -329,9 +336,10 @@ export class SearchPopup extends StoreElement {
 
   private legend() {
     const k = (keys: string, label: string) => html`<span><kbd>${keys}</kbd>${label}</span>`;
-    if (isSimple()) return html`<div class="legend">${k("↑↓", t("Auswahl"))}${k("↵", t("Öffnen"))}${k("Esc", t("Schließen"))}</div>`;
-    return html`<div class="legend">${k("←→", t("Reiter"))}${k("↑↓", t("Auswahl"))}${k("↵", t("Öffnen"))}${k("/", t("Filter"))}${k("Esc", t("Schließen"))}
-      <button class="hb ${this.help ? "on" : ""}" title=${t("Suchhilfe")} aria-label=${t("Suchhilfe")} @click=${() => { this.help = !this.help; this.input?.focus(); }}>?</button></div>`;
+    const hb = html`<button class="hb ${this.help ? "on" : ""}" title=${t("Suchhilfe")} aria-label=${t("Suchhilfe")} aria-pressed=${this.help}
+      @click=${() => { this.help = !this.help; this.input?.focus(); }}>?</button>`;
+    if (isSimple()) return html`<div class="legend">${k("↑↓", t("Auswahl"))}${k("↵", t("Öffnen"))}${k("Esc", t("Schließen"))}${hb}</div>`;
+    return html`<div class="legend">${k("←→", t("Reiter"))}${k("↑↓", t("Auswahl"))}${k("↵", t("Öffnen"))}${k("/", t("Filter"))}${k("Esc", t("Schließen"))}${hb}</div>`;
   }
 
   render() {

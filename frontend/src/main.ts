@@ -1,7 +1,7 @@
 // LLMitMir panel root: layout, sidebar, routing, event subscription.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { Api, store, navigate, isSimple, codeVisible, hassBus } from "./api";
+import { Api, store, navigate, isSimple, codeVisible, hassBus, permHere } from "./api";
 import { tokens, base, icon, fmtTime, menuItemStyles, confirmDialog, safeElement } from "./ui";
 import { setLang, t, tb } from "./i18n";
 import "./composer";
@@ -21,6 +21,7 @@ import { INITIAL, closeAction, isPopupPath, nextPopupState, splitPath, type Popu
 import { searchKeyLabel } from "./search";
 import { isSearchShortcut } from "./searchquery";
 import { COLORS, colorCss, colorDot, colorLabel, colorTokens } from "./colors";
+import { projectOpen, toggleProject as foldProject } from "./fold";
 
 const LS = "llmitmir.sidebar";
 
@@ -96,6 +97,7 @@ export class LLMitMirPanel extends LitElement {
     /* Teilaufgaben: eingerückt unter ihrem Hauptchat, mit eigenem Symbol und Status-Punkt */
     .subs { display: grid; }
     .rc.sub { padding-left: 26px; font-size: 13px; }
+    .subs.l2 .rc.sub { padding-left: 44px; }
     .rc .subt { width: 24px; height: 24px; flex: none; color: var(--lm-muted); }
     .rc .sdot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-right: 2px; background: var(--lm-faint); }
     .rc .sdot.laeuft { background: var(--lm-accent); animation: pulse 1.4s ease-in-out infinite; }
@@ -323,9 +325,17 @@ export class LLMitMirPanel extends LitElement {
   }
 
   @state() private openProjects: Set<string> = (() => { try { return new Set(JSON.parse(localStorage.getItem("llmitmir.openProjects") || "[]")); } catch { return new Set(); } })();
+  /** Zugeklappt, obwohl der aktuelle Chat darin liegt (nur bis zum Neuladen). */
+  @state() private closedProjects: Set<string> = new Set();
+  /** Projekt des aktuellen Chats oder der offenen Projektseite. */
+  private currentProject(): string {
+    const d = store.data; const cur = this.path[0] === "chat" ? this.path[1] : "";
+    return this.path[0] === "project" ? this.path[1] : (d?.chats?.find((c: any) => c.id === cur)?.project_id || "");
+  }
   private toggleProject(id: string) {
-    const s = new Set(this.openProjects); s.has(id) ? s.delete(id) : s.add(id); this.openProjects = s;
-    try { localStorage.setItem("llmitmir.openProjects", JSON.stringify([...s])); } catch { /* ignore */ }
+    const f = foldProject(id, { opened: this.openProjects, closed: this.closedProjects }, this.currentProject());
+    this.openProjects = f.opened; this.closedProjects = f.closed;
+    try { localStorage.setItem("llmitmir.openProjects", JSON.stringify([...f.opened])); } catch { /* ignore */ }
   }
 
   // ---------------------------------------------------------------- Chats verschieben (Ziehen und langes Halten)
@@ -546,7 +556,7 @@ export class LLMitMirPanel extends LitElement {
       const la = chatsOf(a.id)[0]?.updated || a.updated || 0, lb = chatsOf(b.id)[0]?.updated || b.updated || 0; return lb - la; });
     return html`<div class="rh">${t("Projekte")}</div>
       ${sorted.map((p: any) => {
-        const open = this.openProjects.has(p.id) || p.id === curProj;
+        const open = projectOpen(p.id, { opened: this.openProjects, closed: this.closedProjects }, curProj);
         const list = chatsOf(p.id);
         return html`<div class="pj ${p.id === curProj && this.path[0] === "project" ? "on" : ""} ${this.drag?.over === p.id ? "drop" : ""}"
             data-drop=${p.id} title=${t("Chat hierher ziehen")}>
@@ -573,7 +583,7 @@ export class LLMitMirPanel extends LitElement {
 
   /** Wartet in diesem Chat (oder einer seiner Teilaufgaben) eine Freigabe auf Antwort? */
   private waitsForMe(id: string): boolean {
-    return store.permissions.some((p: any) => p.chat_id === id || p.root_chat_id === id);
+    return store.permissions.some((p: any) => permHere(p, id));
   }
 
   @state() private openSubs: Set<string> = (() => { try { return new Set(JSON.parse(localStorage.getItem("llmitmir.openSubs") || "[]")); } catch { return new Set(); } })();
@@ -587,10 +597,15 @@ export class LLMitMirPanel extends LitElement {
   private treeRows(c: any, cur: string) {
     const subs = this.subsOf(c.id);
     if (!subs.length) return this.chatRow(c, cur);
-    const active = subs.some((s: any) => s.sub_status === "laeuft" || s.sub_status === "wartet" || store.runs[s.id]);
-    const open = this.openSubs.has(c.id) || active || subs.some((s: any) => s.id === cur);
+    // zweite Ebene: die Teilaufgaben der Teilaufgaben, noch einmal eingerückt
+    const all = [...subs, ...subs.flatMap((s: any) => this.subsOf(s.id))];
+    const active = all.some((s: any) => s.sub_status === "laeuft" || s.sub_status === "wartet" || store.runs[s.id]);
+    const open = this.openSubs.has(c.id) || active || all.some((s: any) => s.id === cur);
     return html`${this.chatRow(c, cur, { open, toggle: () => this.toggleSubs(c.id, !open) })}
-      ${open ? html`<div class="subs">${subs.map((s: any) => this.chatRow(s, cur))}</div>` : nothing}`;
+      ${open ? html`<div class="subs">${subs.map((s: any) => {
+        const kids = this.subsOf(s.id);
+        return html`${this.chatRow(s, cur)}${kids.length ? html`<div class="subs l2">${kids.map((k: any) => this.chatRow(k, cur))}</div>` : nothing}`;
+      })}</div>` : nothing}`;
   }
 
   /** Status-Punkt einer Teilaufgabe: läuft, wartet, fertig oder Fehler. */
@@ -722,7 +737,8 @@ export class LLMitMirPanel extends LitElement {
       // Plugins (plugins.ts): Konnektoren, Skills und Zugänge; die alten Wege führen auf den passenden Reiter
       case "plugins": return this.wrap(html`<lm-plugins .tab=${id || ""}></lm-plugins>`);
       case "skills": case "credentials": case "connectors": return this.wrap(html`<lm-plugins .tab=${p}></lm-plugins>`);
-      case "skill": return this.wrap(html`<lm-skill .skillId=${id} ?viaConnector=${this.path[2] === "connector"}
+      case "skill": if (this.path[2] === "central") return this.wrap(html`<lm-central-skill .skillId=${id}></lm-central-skill>`);
+        return this.wrap(html`<lm-skill .skillId=${id} ?viaConnector=${this.path[2] === "connector"}
         .connectionId=${this.path[2] === "connector" ? this.path[3] || "" : ""}></lm-skill>`);
       case "credential": return this.wrap(html`<lm-credential .credId=${id} ?viaConnector=${this.path[2] === "connector"}></lm-credential>`);
       default: return this.wrap(html`<lm-home initialMode="chat"></lm-home>`);

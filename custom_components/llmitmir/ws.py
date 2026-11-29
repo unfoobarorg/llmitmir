@@ -148,6 +148,9 @@ def _task_view(m, user_id: str, t: dict, owner_id: str | None = None, names: dic
                                "notify": bool(e.get("notify"))}
                               for uid, e in ((t.get("share") or {}).get("users") or {}).items()]}
     out["share_text"] = SH.summary(t.get("share"), names)
+    if t.get("central_skill_id"):
+        # nach einem Vorschlag des Admins eingerichtet: Name des zentralen Skills (leer, wenn es ihn nicht mehr gibt)
+        out["central_skill_name"] = (SK.central_by_id(m.config.data, t["central_skill_id"]) or {}).get("name") or ""
     pend = t.get("pending_approval") or {}
     if pend:
         # ein geänderter Auftrag wartet auf die Bestätigung der Eigentümerin bzw. des Eigentümers (taskedit.py)
@@ -237,6 +240,10 @@ async def _bootstrap(hass, m, user, st) -> dict:
                                  "default_services": v.get("default_services", [])}
                              for k, v in C.TYPES.items()},
         "tasks": await _tasks_view(m, user),
+        # Aufgaben-Vorschläge des Admins an zentralen Skills und die zentralen Skills, die die Person über eine
+        # eingerichtete Aufgabe nutzt (sichtbar, nicht änderbar) – skillcheck.py
+        "task_suggestions": SK.suggestions_view(m.config.data, st.meta["tasks"], st.meta["settings"].get("hidden_suggestions")),
+        "used_central_skills": SK.visible_central(m.config.data, st.meta["tasks"]),
         # Dashboards, Kacheln und die Kurzform der Kachel-Aufgaben (boards.py)
         "boards": await m.boards.view(user) if m.boards else None,
         "inbox": IB.prune(st.meta.get("inbox"), now(), IB.minutes(st.meta["settings"])),
@@ -437,6 +444,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     for k in ("title", "pinned", "project_id", "model", "tools", "no_thinking"):
         if k in msg:
             chat[k] = msg[k][:120] if k == "title" else msg[k]
+    if "title" in msg:
+        chat["title_auto"] = False  # selbst benannt: LLMitMir schreibt den Titel nicht mehr neu (chattitle)
     if "color" in msg:
         chat["color"] = CO.clean(msg["color"])   # Farbmarke (colors.py), "" = keine
     if "sub_melden" in msg and chat.get("sub") is not None:
@@ -444,8 +453,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     await st.async_save_chat(chat, keep_updated=True)  # moving/renaming does not make a chat "new"
     m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
     if "project_id" in msg:
-        # die Teilaufgaben ziehen mit ihrem Hauptchat um
-        for sub_id in SC.children(st.meta["chats"], chat["id"]):
+        # die Teilaufgaben (beide Ebenen) ziehen mit ihrem Hauptchat um
+        for sub_id in SC.descendants(st.meta["chats"], chat["id"]):
             sub = await st.async_get_chat(sub_id)
             if sub and sub.get("project_id") != chat.get("project_id"):
                 sub["project_id"] = chat.get("project_id")
@@ -627,6 +636,12 @@ async def ws_chat_stop(hass, conn, msg, m, user, st):
     return {"stopped": m.stop(user.id, msg["chat_id"])}
 
 
+@command(_t("chat/stop_tree") | {vol.Required("chat_id"): str})
+async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
+    """„Alle anhalten“: Hauptchat und alle seine Teilaufgaben (beide Ebenen)."""
+    return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
+
+
 @command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "lots", "wrap", "stop", "deny", "skip"])})
 async def ws_permission(hass, conn, msg, m, user, st):
     return {"ok": m.answer_permission(user.id, msg["permission_id"], msg["decision"])}
@@ -660,7 +675,8 @@ async def ws_project_save(hass, conn, msg, m, user, st):
                           CR.project_sensitive(st.meta["projects"].get(pid), p))
     old = st.meta["projects"].get(pid, {"created": now()})
     keep = ("name", "description", "instructions", "icon", "color", "credentials", "skills", "credentials_only",
-            "skills_only", "model_chat", "model_agent", "tool_groups", "permissions", "no_external", "retention_days")
+            "skills_only", "model_chat", "model_agent", "tool_groups", "grant_groups", "permissions", "no_external",
+            "retention_days")
     for k in ("model_chat", "model_agent"):
         if m.is_external(p.get(k) or ""):
             raise ValueError("Externe Modelle lassen sich nicht als Standard eines Projekts festlegen – nur im Chat auswählen.")
@@ -1039,7 +1055,8 @@ async def _task_for(m, user, task_id: str, need_edit: bool = False) -> tuple[str
 
 @command(_t("task/save") | {vol.Required("task"): dict, vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_task_save(hass, conn, msg, m, user, st):
-    t = msg["task"]
+    # Die Verknüpfung mit einem zentralen Skill entsteht nur im Einrichtungs-Chat eines Vorschlags (skillcheck.py)
+    t = {k: v for k, v in msg["task"].items() if k != "central_skill_id"}
     owner_id, owner_st, old = user.id, st, None
     if t.get("id"):
         owner_id, owner_st, old = await _task_for(m, user, t["id"], need_edit=True)
@@ -1088,6 +1105,35 @@ async def ws_task_save(hass, conn, msg, m, user, st):
     m.emit_task(owner_id, task)
     names = await _names(m, [owner_id, *SH.users(task.get("share")), (task.get("pending_approval") or {}).get("by")])
     return _task_view(m, user.id, task, owner_id, names, await _run_chats(owner_st, task))
+
+
+@command(_t("task/suggestion_chat") | {vol.Required("skill_id"): str})
+async def ws_task_suggestion_chat(hass, conn, msg, m, user, st):
+    """Vorgeschlagene Aufgabe einrichten: eigener Chat, in dem das Modell Schritt für Schritt durch die Einrichtung führt
+    und die Aufgabe am Ende mit `task_save` anlegt (die Person bestätigt die Änderungskarte)."""
+    found = SK.suggestion_of(m.config.data, msg["skill_id"])
+    if not found:
+        raise ValueError("Diesen Vorschlag gibt es nicht mehr.")
+    _skill, sug = found
+    chat = await m.create_chat(user.id, KIND_CHAT, None, None)
+    chat["task_setup"] = {"skill_id": msg["skill_id"]}
+    chat["title"] = f"Einrichtung: {sug['title']}"[:100]
+    await st.async_save_chat(chat)
+    m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+    await m.send(user, chat["id"], I18N.tr(f"Ich möchte die vorgeschlagene Aufgabe „{sug['title']}“ einrichten.", m.lang(user.id)))
+    return st.chat_summary(chat)
+
+
+@command(_t("task/suggestion_hide") | {vol.Required("skill_id"): str, vol.Optional("hidden", default=True): bool})
+async def ws_task_suggestion_hide(hass, conn, msg, m, user, st):
+    """Einen Vorschlag unter „Geplant“ ausblenden (oder wieder zeigen) – nur für diese Person."""
+    hidden = [x for x in st.meta["settings"].get("hidden_suggestions") or [] if x != msg["skill_id"]]
+    if msg["hidden"]:
+        hidden.append(msg["skill_id"])
+    st.meta["settings"]["hidden_suggestions"] = hidden[-100:]
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "tasks"})
+    return {"hidden": msg["hidden"]}
 
 
 @command(_t("task/approve") | {vol.Required("task_id"): str, vol.Required("approve"): bool})
@@ -1375,6 +1421,9 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
     if "language" in s:
         # Sprache der Oberfläche: „auto“ folgt dem Profil in Home Assistant (i18n.py)
         cur["language"] = I18N.clean_choice(s["language"])
+    if "speech_lang" in s:
+        # Sprache beim Sprechen: eigene Wahl, unabhängig von der Oberfläche; „auto“ = selbst erkennen
+        cur["speech_lang"] = I18N.clean_speech(s["speech_lang"])
     if "ui_lang" in s:
         # die Sprache, die das Panel tatsächlich zeigt – für Push-Nachrichten, Sprachausgabe und den Systemprompt
         ui = I18N.clean_ui(s["ui_lang"])
@@ -1487,6 +1536,8 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
         "costs": {u.id: {"months": PR.months(m.billing.ledger, u.id, 12), "limit": m.ext_limit(u.id)} for u in users},
         "sdk": claude_available(),
+        "subchats": m.sub_config() | {"code_defaults": m.sub_defaults, "ranges": SC.LIMIT_RANGE,
+                                      "neigung_names": list(SC.NEIGUNG)},
         "dashboards": {"tile_budget": (cfg.get("dashboards") or {}).get("tile_budget", TILE_RUN_BUDGET),
                        "tile_parallel": m.boards.parallel() if m.boards else 1},
         "audit": {"retention_days": m.audit_retention(), "export": AX.view((cfg.get("audit") or {}).get("export") or {}),
@@ -1656,6 +1707,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         except (TypeError, ValueError):
             raise ValueError("Budget und gleichzeitige Läufe sind ganze Zahlen.") from None
         cfg["dashboards"] = {"tile_budget": budget, "tile_parallel": parallel}
+    if "subchats" in c:
+        # Admin → Teilaufgaben: Grenzen (Standard und je Person), Regler „Wie gern aufteilen?“, kleine Kontexte
+        cfg["subchats"] = SC.clean_config(c["subchats"], m.sub_defaults)
     recheck = False
     if "central_skills" in c or "skill_policies" in c:
         before = SK.config_hash(cfg)
@@ -1708,13 +1762,6 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     return _admin_view(m, await _users(hass), await _devices(hass, m))
 
 
-@command(_t("admin/search_index_trim"), admin=True)
-async def ws_admin_search_index_trim(hass, conn, msg, m, user, st):
-    """Knopf „Jetzt aufräumen“: den Suchindex sofort auf die eingestellte Höchstzahl kürzen (0 = ganz leeren)."""
-    removed = _search_index(m).trim()
-    return {"removed": removed, **m.chat_index.stats()}
-
-
 ADMIN_AUDIT_WINDOW = 60.0   # so lange zählen weitere Auto-Saves desselben Admins im selben Bereich als ein Eintrag
 RECHECK_DELAY = 30.0        # Skill-Neuprüfung erst, wenn eine Weile nichts mehr geändert wurde
 
@@ -1754,6 +1801,13 @@ def _recheck_later(hass, m) -> None:
         return
     m.__dict__["_recheck_timer"] = hass.loop.call_later(
         RECHECK_DELAY, lambda: SK.start(m, SK.recheck_all(m), "llmitmir skill recheck"))
+
+
+@command(_t("admin/search_index_trim"), admin=True)
+async def ws_admin_search_index_trim(hass, conn, msg, m, user, st):
+    """Knopf „Jetzt aufräumen“: den Suchindex sofort auf die eingestellte Höchstzahl kürzen (0 = ganz leeren)."""
+    removed = _search_index(m).trim()
+    return {"removed": removed, **m.chat_index.stats()}
 
 
 @command(_t("admin/provider_refresh") | {vol.Required("provider_id"): vol.In(list(PV.EXTERNAL))}, admin=True)
