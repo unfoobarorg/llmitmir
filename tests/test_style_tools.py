@@ -52,6 +52,9 @@ class Manager:
     def emit(self, user_id, ev):
         pass
 
+    async def mark_internal(self, store, chat, found):
+        chat.setdefault("internal", []).extend(found)
+
 
 class Ctx:
     def __init__(self, cfg=None, external=False, task=None, model="intern-1"):
@@ -78,6 +81,7 @@ def test_collect_analyze_and_save_flow():
     assert res["profil"]["allgemein"] == ["Kurze Sätze"] and res["probetexte"][0]["aufgabe"] == "Absage"
     assert len(ctx.manager.calls) == 3 and "Ich duze Kollegen" in ctx.manager.calls[0][1]["content"]
     assert ctx.manager.status == ["Schreibstil lernen (1/1)"]
+    assert ctx.chat["internal"] == [("skill", SP.PROFILE_NAME)]  # Chat für externe Modelle gesperrt
     ch = _run(STY.style_profile_save_preview(ctx, {}))
     assert ch["aktion"] == "anlegen" and ch["name"] == SP.PROFILE_NAME
     _run(STY.style_profile_save(ctx, {}))

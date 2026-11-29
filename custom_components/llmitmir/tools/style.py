@@ -19,6 +19,7 @@ import time
 from datetime import datetime, timedelta
 
 from .. import changes as CH
+from .. import datalock as DL
 from .. import mailbox as MB
 from .. import manage as M
 from .. import styleprofile as SP
@@ -208,6 +209,8 @@ async def style_analyze(ctx, a: dict):
     samples_out = SP.clean_samples(SP.parse_json(await ctx.manager.complete(ctx.user_id, model,
                                                                            SP.samples_messages(profile))))
     buf["draft"] = profile
+    # Profil und Probetexte stehen jetzt im Verlauf: der Chat ist für externe Modelle gesperrt wie nach skill_load
+    await ctx.manager.mark_internal(ctx.store, ctx.chat, [(DL.KIND_SKILL, SP.PROFILE_NAME)])
     return {"profil": profile, "probetexte": samples_out, "texte_ausgewertet": sum(len(t) for _k, t in plan),
             "hinweis": "Zeige der Person die Probetexte und frage, was passt und was nicht (z. B. zu förmlich, zu lang). "
                        "Schärfe das Profil danach selbst nach und speichere es mit style_profile_save – sie bestätigt "
