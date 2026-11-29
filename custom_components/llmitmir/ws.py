@@ -423,6 +423,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     for k in ("title", "pinned", "project_id", "model", "tools", "no_thinking"):
         if k in msg:
             chat[k] = msg[k][:120] if k == "title" else msg[k]
+    if "title" in msg:
+        chat["title_auto"] = False  # selbst benannt: LLMitMir schreibt den Titel nicht mehr neu (chattitle)
     if "sub_melden" in msg and chat.get("sub") is not None:
         chat["sub"]["melden"] = bool(msg["sub_melden"])  # „Ergebnisse an den Hauptchat melden“
     await st.async_save_chat(chat, keep_updated=True)  # moving/renaming does not make a chat "new"
@@ -577,7 +579,8 @@ async def ws_project_save(hass, conn, msg, m, user, st):
     pid = p.get("id") or new_id("p")
     old = st.meta["projects"].get(pid, {"created": now()})
     keep = ("name", "description", "instructions", "icon", "color", "credentials", "skills", "credentials_only",
-            "skills_only", "model_chat", "model_agent", "tool_groups", "permissions", "no_external", "retention_days")
+            "skills_only", "model_chat", "model_agent", "tool_groups", "grant_groups", "permissions", "no_external",
+            "retention_days")
     for k in ("model_chat", "model_agent"):
         if m.is_external(p.get(k) or ""):
             raise ValueError("Externe Modelle lassen sich nicht als Standard eines Projekts festlegen – nur im Chat auswählen.")
@@ -1285,6 +1288,9 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
     if "language" in s:
         # Sprache der Oberfläche: „auto“ folgt dem Profil in Home Assistant (i18n.py)
         cur["language"] = I18N.clean_choice(s["language"])
+    if "speech_lang" in s:
+        # Sprache beim Sprechen: eigene Wahl, unabhängig von der Oberfläche; „auto“ = selbst erkennen
+        cur["speech_lang"] = I18N.clean_speech(s["speech_lang"])
     if "ui_lang" in s:
         # die Sprache, die das Panel tatsächlich zeigt – für Push-Nachrichten, Sprachausgabe und den Systemprompt
         ui = I18N.clean_ui(s["ui_lang"])

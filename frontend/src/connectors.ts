@@ -19,6 +19,11 @@ export function fieldLabel(type: string, f: string): string {
   return own ? tb(own) : LABELS[f] ? t(LABELS[f]) : f;
 }
 
+/** Beschriftung eines Feldes eines Konnektors: die des Admins (Typ Sonstiges), sonst die des Typs. */
+export function connectorFieldLabel(k: any, f: string): string {
+  return k?.labels?.[f] || fieldLabel(k?.type, f);
+}
+
 /** Symbol eines Konnektors nach seinem Typ. */
 export function connectorIcon(k: any): string {
   if (k?.mcp_tools) return "mdi:connection";
@@ -155,7 +160,7 @@ export class ConnectorForm extends StoreElement {
   private credsStep() {
     const k = this.connector;
     const ty = store.data?.credential_types?.[k.type] || {};
-    const secret = new Set<string>(ty.secret || []);
+    const secret = new Set<string>([...(ty.secret || []), ...(k.secret || [])]);
     const c = this.cred;
     const bad = c?.check && !c.check.ok;
     const flowUi = k.login === "nextcloud_flow";
@@ -163,12 +168,13 @@ export class ConnectorForm extends StoreElement {
       ${this.hint ? html`<div class="hint">${this.hint}</div>` : nothing}
       <label class="f"><span>${t("Name der Verbindung")}</span><input .value=${this.name} @input=${(e: any) => (this.name = e.target.value)}
         placeholder=${k.name}><span class="hint">${t("Verbindest du den Konnektor mehrfach (z. B. je Projekt ein Token), unterscheidest du die Verbindungen am Namen.")}</span></label>
-      ${Object.keys(k.fixed || {}).length ? html`<div class="fixed">${Object.entries(k.fixed).map(([f, v]) => html`<div>${fieldLabel(k.type, f)}: ${v}</div>`)}</div>` : nothing}
+      ${Object.keys(k.fixed || {}).length ? html`<div class="fixed">${Object.entries(k.fixed).map(([f, v]) => html`<div>${connectorFieldLabel(k, f)}: ${v}</div>`)}</div>` : nothing}
+      ${!flowUi && !k.user_fields.length ? html`<div class="hint">${t("Hier ist nichts einzutragen – der Admin hat alles vorgegeben.")}</div>` : nothing}
       ${flowUi ? (this.flow ? html`<div class="msg">${icon(this.flow.status === "waiting" ? "hourglass" : "alert", 18)}<div>
             ${this.flow.status === "waiting" ? html`${t("Melde dich im neuen Fenster bei der Nextcloud an und erlaube den Zugriff. LLMitMir bekommt dann ein eigenes App-Passwort – dein Passwort sieht es nie.")}
               <div style="margin-top:6px"><a href=${this.flow.login} target="_blank" rel="noopener">${t("Anmeldeseite erneut öffnen")}</a></div>`
             : this.flow.status === "expired" ? t("Die Anmeldung hat zu lange gedauert. Bitte noch einmal versuchen.") : tb(this.flow.error) || t("Die Anmeldung ist fehlgeschlagen.")}</div></div>` : nothing)
-      : k.user_fields.map((f: string) => html`<label class="f"><span>${fieldLabel(k.type, f)}</span>
+      : k.user_fields.map((f: string) => html`<label class="f"><span>${connectorFieldLabel(k, f)}</span>
           <input type=${secret.has(f) ? "password" : "text"} autocomplete="off" placeholder=${c && secret.has(f) ? t("unverändert lassen") : (ty.placeholders || {})[f] || ""}
             .value=${this.fields[f] ?? (c && !secret.has(f) ? c.fields?.[f] || "" : "")}
             @input=${(e: any) => (this.fields = { ...this.fields, [f]: e.target.value })}></label>`)}
@@ -187,7 +193,8 @@ export class ConnectorForm extends StoreElement {
     const svc: string[] = c.services || [];
     const set = (patch: any) => (this.opts = { ...this.opts, ...patch });
     return html`
-      ${c.check?.ok ? html`<div class="msg ok">${icon("check", 18)}<div>${t("Verbunden – die Anmeldung funktioniert.")}</div></div>` : nothing}
+      ${c.check?.skipped || (c.type === "other" && !c.check) ? html`<div class="msg">${icon("info", 18)}<div>${t("Gespeichert. Für diese Verbindung gibt es keine automatische Prüfung.")}</div></div>`
+        : c.check?.ok ? html`<div class="msg ok">${icon("check", 18)}<div>${t("Verbunden – die Anmeldung funktioniert.")}</div></div>` : nothing}
       ${svc.length ? html`<div class="svc">${svc.map(s => html`<span>${svcDefs[s] || s}</span>
           <select @change=${(e: any) => set({ access: { ...o.access, [s]: e.target.value } })}>
             <option value="read" ?selected=${(o.access?.[s] || "read") === "read"}>${t("nur lesen")}</option>

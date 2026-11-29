@@ -6,6 +6,12 @@ ihn weiter). Vorab erlaubt sind die Zugänge, die einem Projekt zugeordnet sind 
 Chats und Coworks darin. Teilaufgaben nutzen die Freigaben ihres Hauptchats. Unbeaufsichtigte Läufe (geplante
 Aufgaben, Kacheln) fragen nie: Erlaubt ist nur, was die Aufgabe (``task["cred_allow"]``) oder ihr Projekt vorab erlaubt.
 
+**Werkzeuggruppen im Projekt.** Ein vorab erlaubter Zugang nützt nur, wenn auch seine Werkzeuge da sind. Darum schaltet
+ein Projekt in seinen Chats und Coworks die Werkzeuggruppen seiner Zugänge ein (``project_groups``, z. B. „dav“ für
+Nextcloud, „mcp“ für einen MCP-Konnektor), dazu die Gruppen, die dort mit „Immer erlauben“ freigegeben wurden
+(``project["grant_groups"]``). Was das Projekt unter „Werkzeuge & Freigaben“ ausgeschaltet hat, bleibt aus; schreibende
+Aktionen fragen weiter wie eingestellt.
+
 **Einstufung.** Jeder Zugang hat eine Art (``cred["scope"]``): ein eigener LLMitMir-Zugang im Nutzerkontext des
 Zielsystems (empfohlen), die persönlichen Zugangsdaten der Person (abgeraten) oder ein zentraler Systemzugang (nur,
 wenn der Admin es erlaubt). Ohne Erlaubnis sind zentrale Zugänge gesperrt – kein Modell sieht oder nutzt sie.
@@ -152,3 +158,67 @@ def clean_cred_allow(value: Any, creds: dict) -> list[str]:
         if hit["id"] not in out:
             out.append(hit["id"])
     return out
+
+
+# Werkzeuggruppen, mit denen ein Zugang eines Typs genutzt wird (Exchange je Dienst, siehe cred_groups)
+TYPE_GROUPS: dict[str, frozenset[str]] = {
+    "webdav": frozenset({"dav"}),
+    "basic": frozenset({"http"}),
+    "bearer": frozenset({"http"}),
+    "header": frozenset({"http"}),
+    "telegram": frozenset({"http"}),
+    "imap": frozenset({"mail"}),
+}
+
+
+def _credentials():
+    """credentials.py erst beim Gebrauch laden: policy.py wird in Tests auch ohne Paket geladen (changes.py)."""
+    try:
+        from . import credentials
+    except ImportError:
+        from importlib import util as _u
+        from pathlib import Path as _P
+
+        spec = _u.spec_from_file_location("lm_policy_credentials", _P(__file__).with_name("credentials.py"))
+        credentials = _u.module_from_spec(spec)
+        spec.loader.exec_module(credentials)
+    return credentials
+
+
+def cred_groups(cred: dict, mcp: bool = False) -> set[str]:
+    """Werkzeuggruppen, die ein Zugang braucht. ``mcp``: der Zugang verbindet einen Konnektor mit MCP-Werkzeugen."""
+    t = cred.get("type") or ""
+    C = _credentials()
+    g = set(TYPE_GROUPS.get(t, ()))
+    if t in ("ews", "gwdg"):
+        if C.access(cred, "mail"):
+            g.add("mail")
+        if C.access(cred, "calendar") or C.access(cred, "contacts"):
+            g.add("ews" if C.is_ews(cred) else "dav")  # ältere GWDG-Zugänge über DavMail: CalDAV
+    if t == "other" and cred.get("fields"):
+        g.add("http")  # Sonstiges mit eigenen Feldern (z. B. Adresse und Token): über {{cred:…}} in HTTP-Anfragen
+    if mcp:
+        g.add("mcp")
+    return g
+
+
+def project_groups(project: dict | None, creds: dict, mcp_cred_ids: set | None = None) -> set[str]:
+    """Werkzeuggruppen, die ein Projekt in seinen Chats und Coworks ohne Rückfrage einschaltet: die seiner vorab
+    erlaubten Zugänge (nur die hier nutzbaren aus ``creds``) und die dort mit „Immer erlauben“ freigegebenen."""
+    if not project:
+        return set()
+    g = {str(x) for x in project.get("grant_groups") or []}
+    mcp_ids = mcp_cred_ids or set()
+    for cid in _ids(project.get("credentials")):
+        if (c := creds.get(cid)) is not None:
+            g |= cred_groups(c, cid in mcp_ids)
+    return g
+
+
+def grant_group(project: dict, group: str) -> bool:
+    """„Immer erlauben“ für eine Werkzeuggruppe im Projekt merken. True, wenn sich etwas geändert hat."""
+    cur = list(project.get("grant_groups") or [])
+    if group in cur:
+        return False
+    project["grant_groups"] = cur + [group]
+    return True

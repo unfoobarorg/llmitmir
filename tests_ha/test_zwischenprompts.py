@@ -50,6 +50,19 @@ def _is_sub(body: dict) -> bool:
     return "## Teilaufgabe\nDieser Chat ist eine Teilaufgabe" in str(body["messages"][0].get("content") or "")
 
 
+def _no_titles(fake):
+    """Titel aus dem Inhalt (chattitle) fragen nach dem Lauf im Hintergrund ein Modell – das beantwortet hier ein
+    fester Titel, damit die Tests nur die Aufrufe des Laufs zählen."""
+    async def stream(key, body, **kw):
+        first = body["messages"][0]
+        if first.get("role") == "system" and "Chats für eine Seitenleiste" in str(first.get("content") or ""):
+            yield _text("Testtitel")
+            return
+        async for chunk in fake(key, body, **kw):
+            yield chunk
+    return stream
+
+
 async def _until(cond, timeout: float = 10.0) -> None:
     end = time.monotonic() + timeout
     while time.monotonic() < end:
@@ -79,7 +92,7 @@ async def test_zwischenprompt_comes_in_between_two_steps_and_shows_the_decision(
         else:
             yield _text("Reise nach Berlin geplant.")
 
-    m.provider.chat_stream = fake
+    m.provider.chat_stream = _no_titles(fake)
     run_id = await m.send(user, chat["id"], "Plane eine Reise nach Hamburg", tools=[])
     await m.runs[run_id].task
 
@@ -112,7 +125,7 @@ async def test_not_sorted_in_means_later_and_it_comes_up_at_the_end(hass, llmitm
         else:
             yield _text("Zum Wetter: sonnig.")
 
-    m.provider.chat_stream = fake
+    m.provider.chat_stream = _no_titles(fake)
     run_id = await m.send(user, chat["id"], "Plane eine Reise", tools=[])
     await m.runs[run_id].task
 
@@ -140,7 +153,7 @@ async def test_simple_view_keeps_the_old_way(hass, llmitmir, hass_admin_user):
         else:
             yield _text(f"Antwort {len(bodies)}")
 
-    m.provider.chat_stream = fake
+    m.provider.chat_stream = _no_titles(fake)
     run_id = await m.send(user, chat["id"], "Erst das", tools=[])
     await m.runs[run_id].task
     assert "Noch etwas" not in _all_text(bodies[1])  # nicht mitten im Lauf
@@ -179,7 +192,7 @@ async def test_main_chat_is_free_at_once_and_the_result_starts_it_again(hass, ll
         else:
             yield _text("Die Recherche läuft im Hintergrund.")
 
-    m.provider.chat_stream = fake
+    m.provider.chat_stream = _no_titles(fake)
     run_id = await m.send(user, chat["id"], "Vergleiche Hotels", tools=[])
     await m.runs[run_id].task  # endet, obwohl die Teilaufgabe noch arbeitet
 
@@ -245,7 +258,7 @@ async def test_second_level_reports_only_to_its_parent(hass, llmitmir, hass_admi
             else:
                 yield _text("C fertig.")
 
-    m.provider.chat_stream = fake
+    m.provider.chat_stream = _no_titles(fake)
     run_id = await m.send(user, chat["id"], "Plane eine Reise", tools=[])
     await m.runs[run_id].task
     await _until(lambda: _done(st, chat["id"], "Alles geplant."), timeout=20)
@@ -285,7 +298,7 @@ async def test_stop_holds_only_the_own_run_and_stop_all_the_tree(hass, llmitmir,
         else:
             yield _text("Gestartet.")
 
-    m.provider.chat_stream = fake
+    m.provider.chat_stream = _no_titles(fake)
     run_id = await m.send(user, chat["id"], "Los", tools=[])
     await m.runs[run_id].task
     await asyncio.wait_for(started.wait(), 5)
@@ -332,7 +345,7 @@ async def test_waiting_for_subtasks_ends_as_soon_as_all_are_done(hass, llmitmir,
         else:
             yield _text("Zusammengefasst.")
 
-    m.provider.chat_stream = fake
+    m.provider.chat_stream = _no_titles(fake)
     run_id = await m.send(user, chat["id"], "Zahlen bitte", tools=[])
     await asyncio.wait_for(m.runs[run_id].task, 10)  # früher hing das Warten bis zum Ablauf (30 Minuten)
 
@@ -379,7 +392,7 @@ async def test_stop_all_over_websocket_only_for_the_own_tree(hass, llmitmir, has
         else:
             yield _text("Läuft im Hintergrund.")
 
-    m.provider.chat_stream = fake
+    m.provider.chat_stream = _no_titles(fake)
     run_id = await m.send(hass_admin_user, chat["id"], "Los", tools=[])
     await m.runs[run_id].task
     sub_id = (await st.async_get_chat(chat["id"]))["subs"][0]

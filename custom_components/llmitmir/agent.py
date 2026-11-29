@@ -18,6 +18,7 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.util import dt as dt_util
 
 from . import audit as AU
+from . import chattitle as CT
 from . import policy as P
 from . import skillcheck as SK
 from . import connectors as CN
@@ -158,6 +159,7 @@ class Manager:
         self.sub_bg_tasks: dict[str, asyncio.Task] = {}
         self.sub_bg_owner: dict[str, str] = {}  # Chat-ID -> Person, damit nur sie ihre wartende Teilaufgabe anhält
         self.sub_pending_start: set[str] = set()  # Teilaufgaben, deren nächster Lauf nach dem aktuellen startet
+        self._titling: set[str] = set()  # Chats, deren Titel gerade geschrieben wird (_auto_title)
         # Nextcloud Login Flow (connectors.py): Flow-ID -> Zustand (wartet, verbunden, Fehler)
         self.flows: dict[str, dict] = {}
         # Zugriffsprotokoll (audit.py): welcher Agent mit welchem Zugang worauf – nur Metadaten, nur für Admins
@@ -836,6 +838,11 @@ class Manager:
         st = self.users.get(user_id)
         return I18N.resolve(st.meta["settings"] if st else None, self.hass.config.language)
 
+    def speech_lang(self, user_id: str) -> str | None:
+        """Sprache beim Sprechen (eigene Einstellung, unabhängig von der Oberfläche); None = Whisper erkennt sie selbst."""
+        st = self.users.get(user_id)
+        return I18N.speech_lang(st.meta["settings"] if st else None)
+
     def simple(self, user_id: str) -> bool:
         """In the simple view nobody picks models: everything runs on the automatic choice."""
         return self.view(user_id)["view"] == V.SIMPLE
@@ -1218,7 +1225,8 @@ class Manager:
             # a group granted earlier in this chat stays on only while it is still ticked in the tool menu
             chat["granted_groups"] = [g for g in chat.get("granted_groups") or [] if g in tools]
         if not chat.get("title"):
-            chat["title"] = _title_from(text)
+            # vorläufig, bis nach der ersten Antwort ein Titel aus dem Inhalt kommt (_auto_title)
+            chat["title"], chat["title_auto"] = CT.provisional(text), True
         if chat.get("queued"):
             # noch etwas aus einem früheren Lauf offen (z. B. nach einem Fehler): der Reihe nach,
             # die neue Nachricht stellt sich hinten an
@@ -1900,6 +1908,9 @@ class Manager:
                     fut = self.sub_waiters.get(chat["id"])
                     if fut and not fut.done():
                         fut.set_result(SC.result("", None, SC.FEHLER, error or "Abschluss fehlgeschlagen", now()))
+            if task is None and not is_sub and CT.wanted(chat, final_status):
+                self.hass.async_create_background_task(self._auto_title(user.id, chat["id"]),
+                                                       f"llmitmir title {chat['id']}")
             if task is not None and self.scheduler:
                 await self.scheduler.run_finished(user, task, chat, final_status, error)
             elif final_status == "done":
@@ -2386,6 +2397,44 @@ class Manager:
             self.emit(run.user_id, {"type": "message", "chat_id": chat["id"], "message": amsg})
         await self._status(run, "thinking", dict(run.detail, switched_from=old, auto=auto))
 
+    # ------------------------------------------------------------- Chat-Titel aus dem Inhalt
+    async def _auto_title(self, user_id: str, chat_id: str) -> None:
+        """Kurzen Titel aus dem Inhalt schreiben lassen (chattitle) – im Hintergrund, nach dem Lauf.
+
+        Ein sparsames Modell ohne Denkphase genügt. Klappt es nicht (Anbieter weg, Kontingent, unbrauchbare Antwort),
+        bleibt der bisherige Titel; beim nächsten Lauf gibt es einen neuen Versuch.
+        """
+        if chat_id in self._titling:
+            return
+        self._titling.add(chat_id)
+        try:
+            st = await self.user_store(user_id)
+            chat = await st.async_get_chat(chat_id)
+            if not chat or not CT.wanted(chat, "done"):
+                return
+            stage = CT.stage(chat)
+            model = self.default_model(user_id, "sub")
+            if not model or self.is_external(model):
+                return
+            kw: dict[str, Any] = {"temperature": 0.2, "max_tokens": 400}
+            if self.provider.template_kwargs_ok:
+                kw["chat_template_kwargs"] = {"enable_thinking": False}
+            answer = await asyncio.wait_for(self.complete(user_id, model, CT.request(chat), interactive=False, **kw), 90)
+            title = CT.clean(answer)
+            chat = await st.async_get_chat(chat_id)  # inzwischen umbenannt, gelöscht oder weitergeschrieben?
+            if not chat or not CT.is_auto(chat):
+                return
+            chat["title_gen"] = max(int(chat.get("title_gen") or 0), stage)
+            chat["title_auto"] = True
+            if title:
+                chat["title"] = title
+            await st.async_save_chat(chat, keep_updated=True)  # ein neuer Titel macht den Chat nicht „neu“
+            self.emit(user_id, {"type": "chat", "chat": st.chat_summary(chat)})
+        except Exception:  # noqa: BLE001 - ein Titel ist nie wichtig genug für einen Fehler
+            _LOGGER.debug("Chat %s: Titel konnte nicht erzeugt werden", chat_id, exc_info=True)
+        finally:
+            self._titling.discard(chat_id)
+
     # ------------------------------------------------------------- simple completion (vision, titles)
     async def complete(self, user_id: str, model: str, messages: list[dict], interactive: bool = True,
                        cancel: asyncio.Event | None = None, task: bool = False, **kw) -> str:
@@ -2562,12 +2611,6 @@ def _eur(v: float) -> str:
     return f"{v:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def _title_from(text: str) -> str:
-    t = re.sub(r"\s+", " ", str(text or "")).strip()
-    t = re.sub(r"^(bitte|kannst du|könntest du|hey|hallo)\s+", "", t, flags=re.I)
-    return (t[:57] + "…") if len(t) > 58 else (t or "Neuer Chat")
-
-
 class ToolContext:
     """Everything a tool needs, bound to one run."""
 
@@ -2702,6 +2745,8 @@ class ToolContext:
             g = set(self.chat.get("tools") if self.chat.get("tools") is not None else CHAT_GROUPS)
         else:
             g = set(COWORK_GROUPS)
+        if self.task is None:
+            g |= self.project_groups()  # Werkzeuge der vorab erlaubten Zugänge und „Immer erlauben“ im Projekt
         if self.project and self.project.get("tool_groups") is not None:
             g &= set(self.project["tool_groups"]) | {"files", "skills", "progress"}
         if self.task is None:
@@ -2710,6 +2755,13 @@ class ToolContext:
             # der Hauptchat hat die Werkzeuge der Teilaufgabe eingegrenzt
             g &= set(self.chat["sub_tools"]) | {"files", "skills", "progress"}
         return (g | ALWAYS_GROUPS | {"unterchat", "teilergebnis", "konnektor", "zwischen"}) & self.available_groups()
+
+    def project_groups(self) -> set[str]:
+        """Werkzeuggruppen, die das Projekt in seinen Chats und Coworks einschaltet (policy.project_groups)."""
+        if not self.project:
+            return set()
+        mcp_ids = {x[1]["id"] for x in self.mcp_tools().values()}
+        return P.project_groups(self.project, self.creds, mcp_ids)
 
     def askable_groups(self) -> set[str]:
         """Groups that are not switched on but may be used after asking the person (never in unattended runs)."""
@@ -3255,6 +3307,10 @@ class ToolContext:
                     return msg
                 if decision == "always":
                     self._grant_group(tool.group)
+                    if self.project and not SC.is_sub(self.chat) and P.grant_group(self.project, tool.group):
+                        # gilt für alle Chats und Coworks des Projekts (Teilaufgaben: nur für sich, wie bisher)
+                        self.store.schedule_save(0.5)
+                        self.manager.emit(self.user_id, {"type": "meta", "section": "projects"})
                 VO.remember_group(self.chat, tool.group)
             asked = True
         if tool.preview is not None:
