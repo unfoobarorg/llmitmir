@@ -26,6 +26,9 @@ const secret = (value: string, change: (v: string) => void, placeholder = t("nic
 export function adminSection(k: string, v: any): [string, any] {
   if (k === "notify_overrides") return ["notify_devices", { overrides: v || {} }];
   if (k === "models") return ["models", { enabled: v.enabled, defaults: v.defaults, context: v.context, auto_enable_new: v.auto_enable_new !== false }];
+  // Teilaufgaben und Suchindex: nur die speicherbaren Felder, nicht die Anzeige (code_defaults, ranges, bytes …)
+  if (k === "subchats") return ["subchats", { defaults: v?.defaults, users: v?.users, neigung: v?.neigung, small_auto: v?.small_auto, small_below: v?.small_below }];
+  if (k === "search_index") return ["search_index", { limit: v?.limit }];
   if (k === "providers") return ["providers", (v || []).map((p: any) => ({ id: p.id, enabled: p.enabled, mode: p.mode, key: p.key, endpoint: p.endpoint, extra_models: p.extra_models }))];
   return [k, v];
 }
@@ -68,7 +71,10 @@ export class AdminPage extends StoreElement {
     .kntile .kmove { display: flex; flex-direction: column; gap: 2px; align-self: center; }
     .kntile .kmove .iconbtn { width: 28px; height: 28px; }
     .kntile .kmove .iconbtn[disabled] { opacity: .3; }
-    .kform { display: grid; gap: 12px; }`];
+    .kform { display: grid; gap: 12px; }
+    .kfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px; align-items: start; }
+    .kfield { border: 1px solid var(--lm-line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; background: var(--lm-bg); }
+    .kfield.off { opacity: .65; }`];
   private saver = new AutoSave({
     save: (k, v, o) => this.saveKey(k, v, o),
     apply: (k, v) => { this.a = { ...this.a, [k]: v }; },
@@ -356,7 +362,47 @@ export class AdminPage extends StoreElement {
               ${a.learned_context?.[m.id] ? html`<div class="hint" title=${t("Der Server hat eine zu lange Anfrage mit dieser Grenze abgelehnt. LLMitMir rechnet 30 Tage lang höchstens damit.")}>${t("Server:")} ${Number(a.learned_context[m.id]).toLocaleString(dateLocale())}</div>` : nothing}</td></tr>`; })}</table></div>`,
         { desc: html`${known.length} ${t("Modelle bekannt. Eignung: Chat / Cowork / Bilder / Teilaufgaben (0–100). Kontext leer = Angabe des Anbieters. Lehnt der Server eine Anfrage als zu lang ab, rechnet LLMitMir mit der Grenze, die er nennt (auch unter einem eingetragenen Wert).")}`,
           aside: html`<button class="btn" @click=${this.refresh} ?disabled=${this.loading}>${this.loading ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Liste laden")}</button>` })}
-      ${this.mainExtGroup(users, known)}`;
+      ${this.mainExtGroup(users, known)}
+      ${this.subchatsGroup(users)}`;
+  }
+
+  /** Teilaufgaben: Regler „Wie gern aufteilen?“, Automatik für kleine Kontexte, Grenzen (Standard und je Person). */
+  private subchatsGroup(users: any[]) {
+    const s = this.a.subchats; if (!s) return nothing;
+    const def = s.defaults || {}; const code = s.code_defaults || {}; const per = s.users || {};
+    const set = (patch: any) => this.set("subchats", { ...s, ...patch });
+    const steps = [t("kaum"), t("selten"), t("normal"), t("oft"), t("sehr oft")];
+    const lv = Number.isInteger(s.neigung) ? s.neigung : 2;
+    const cols: [string, string, string][] = [["parallel", t("Gleichzeitig"), t("So viele Teilaufgaben einer Person arbeiten auf einmal (alle Ebenen zusammen); weitere warten.")],
+      ["per_run_root", t("Je Antwort im Hauptchat"), t("So viele Teilaufgaben darf eine Antwort des Hauptchats starten.")],
+      ["per_run_sub", t("Je Antwort in einer Teilaufgabe"), t("Zweite Ebene: so viele darf eine Teilaufgabe selbst starten (0 = keine).")],
+      ["steps", t("Modellaufrufe je Teilaufgabe"), t("Danach meldet sie ein Teilergebnis.")]];
+    const num = (v: string) => v === "" ? undefined : Number(v);
+    const setUser = (uid: string, k: string, v: string) => {
+      const u = { ...(per[uid] || {}) }; const n = num(v);
+      if (n === undefined) delete u[k]; else u[k] = n;
+      const all = { ...per }; if (Object.keys(u).length) all[uid] = u; else delete all[uid];
+      set({ users: all });
+    };
+    return group(t("Teilaufgaben"), html`
+      ${row(t("Wie gern aufteilen?"), html`${t("Wie deutlich das Modell zum Auslagern in Teilaufgaben angehalten wird und ab welcher Kontextfüllung es den Hinweis „lieber auslagern“ bekommt. Gilt für alle, die „Automatisch“ eingestellt haben.")}
+          <b>${steps[lv]}</b>`,
+        html`<input type="range" min="0" max="4" step="1" style="width:180px" .value=${String(lv)} aria-label=${t("Wie gern aufteilen?")}
+          @input=${(e: any) => set({ neigung: Number(e.target.value) })}>
+          <div class="hint row" style="justify-content:space-between;width:180px"><span>${steps[0]}</span><span>${steps[4]}</span></div>`)}
+      ${switchRow(t("Bei kleinem Kontext eine Stufe höher"), t("Modelle mit kleinem Kontextfenster teilen dann früher auf, damit ihr Kontext klein bleibt. Nur Modelle des Hauptanbieters, nicht externe."),
+        s.small_auto !== false, (on) => set({ small_auto: on }))}
+      ${s.small_auto !== false ? row(t("Klein heißt unter"), t("Tokens Kontextfenster."), html`<input class="short" type="number" min="1000" step="1000" .value=${String(s.small_below || 32000)}
+          @input=${(e: any) => set({ small_below: Number(e.target.value) })}>`) : nothing}
+      ${cols.map(([k, l, h]) => row(l, h, html`<input class="short" type="number" min=${s.ranges?.[k]?.[0] ?? 0} max=${s.ranges?.[k]?.[1] ?? 400}
+          placeholder=${String(code[k] ?? "")} .value=${def[k] != null && def[k] !== code[k] ? String(def[k]) : ""}
+          @input=${(e: any) => set({ defaults: { ...def, [k]: num(e.target.value) ?? code[k] } })}>`))}
+      ${pad(html`<div class="hint">${t("Abweichend je Person (leer = Standard). Sinnvoll, wenn jemand beim Anbieter ein höheres Rate-Limit hat.")}</div>`)}
+      <div class="tw"><table><tr><th>${t("Person")}</th>${cols.map(([, l]) => html`<th class="num">${l}</th>`)}</tr>
+        ${users.map((u: any) => html`<tr><td>${u.name}</td>${cols.map(([k]) => html`<td class="num"><input style="width:70px" type="number"
+          placeholder=${String(def[k] ?? code[k] ?? "")} .value=${per[u.id]?.[k] != null ? String(per[u.id][k]) : ""}
+          @input=${(e: any) => setUser(u.id, k, e.target.value)}></td>`)}</tr>`)}</table></div>`,
+      { desc: t("Expertenansicht: Teilaufgaben laufen im Hintergrund, der Chat ist sofort wieder frei, und Teilaufgaben dürfen selbst einmal weiter aufteilen (höchstens zwei Ebenen).") });
   }
   /** Models the main provider marks as external (SAIA forwards them to commercial vendors): released per person, like
    *  the billed external models – but without prices, LLMitMir cannot know them. */
@@ -495,9 +541,6 @@ export class AdminPage extends StoreElement {
   /** Einen Konnektor bearbeiten (aus der Kachel-Übersicht geöffnet). Gespeichert wird automatisch (autosave.ts). */
   private connectorEditor(x: any, i: number, types: Record<string, any>) {
     const ty = types[x.type] || { fields: [], secret: [] };
-    const sec = new Set<string>(ty.secret || []);
-    const hidden = new Set<string>([...(ty.hidden || []), ...(ty.obsolete || [])]);
-    const fs: string[] = (ty.fields || []).filter((f: string) => !sec.has(f) && !hidden.has(f));
     const drop = async () => {
       if (!(await confirmDialog(t("Konnektor {name} entfernen? Die Zugänge der Personen dazu werden gesperrt.", { name: `„${x.name || "?"}“` }), t("Entfernen")))) return;
       this.dropItem("connectors", i, true); this.knOpen = -1;
@@ -508,7 +551,8 @@ export class AdminPage extends StoreElement {
         <button class="btn ghost danger" @click=${drop}>${icon("trash", 16)} ${t("Entfernen")}</button></div></div>
       ${pad(html`<div class="kform">
         <div class="two"><label class="f"><span>${t("Name")}</span><input placeholder=${t("z. B. {x}", { x: "GitLab" })} .value=${x.name || ""} @input=${(e: any) => this.setList("connectors", i, { name: e.target.value })}></label>
-          <label class="f"><span>${t("Typ")}</span><select @change=${(e: any) => this.setList("connectors", i, { type: e.target.value, fixed: {}, login: "form" })}>
+          <label class="f"><span>${t("Typ")}</span><select @change=${(e: any) => this.setList("connectors", i, { type: e.target.value, fixed: {}, login: "form", disabled: [],
+              custom_fields: e.target.value === "other" ? [{ name: "", label: "", secret: false }] : [] })}>
             ${Object.entries(types).map(([k, v]: any) => html`<option value=${k} ?selected=${x.type === k}>${tb(v.label)}</option>`)}</select></label></div>
         <label class="f"><span>${t("Beschreibung für die Personen")}</span><input .value=${x.description || ""} @input=${(e: any) => this.setList("connectors", i, { description: e.target.value })}></label>
         <div class="two"><label class="f"><span>${t("Anmeldung")}</span><select @change=${(e: any) => this.setList("connectors", i, { login: e.target.value })}>
@@ -516,9 +560,7 @@ export class AdminPage extends StoreElement {
             ${x.type === "webdav" ? html`<option value="nextcloud_flow" ?selected=${x.login === "nextcloud_flow"}>${t("Nextcloud Login Flow")}</option>` : nothing}</select></label>
           <label class="f"><span>${t("Weitere erlaubte Server")}</span><input placeholder=${t("Komma-getrennt, auch *.example.org")} .value=${(x.hosts || []).join(", ")}
             @change=${(e: any) => this.setList("connectors", i, { hosts: e.target.value.split(/[\s,;]+/).map((h: string) => h.trim()).filter(Boolean) })}></label></div>
-        ${fs.length ? html`<div class="two">${fs.map(f => html`<label class="f"><span>${fieldLabel(x.type, f)} <span class="hint">(${t("fest; leer = trägt die Person ein")})</span></span>
-          <input .value=${(x.fixed || {})[f] || ""} placeholder=${(ty.placeholders || {})[f] || ""}
-            @input=${(e: any) => this.setList("connectors", i, { fixed: { ...(x.fixed || {}), [f]: e.target.value } })}></label>`)}</div>` : nothing}
+        ${x.type === "other" ? this.customFieldsEditor(x, i) : this.typeFieldsEditor(x, i, ty)}
         ${Object.keys(ty.services || {}).length ? html`<div class="f"><span class="hint">${t("Wofür der Konnektor gilt (ob lesen oder auch schreiben, wählt jede Person beim Verbinden)")}</span>
           <div class="row" style="flex-wrap:wrap;gap:12px">${Object.entries(ty.services).map(([k, l]: any) => html`<label class="row hint" style="gap:8px">
           ${toggle((x.services || ty.default_services || []).includes(k), (on) => { const cur = new Set<string>(x.services || ty.default_services || []); on ? cur.add(k) : cur.delete(k); this.setList("connectors", i, { services: [...cur] }); })} ${l}</label>`)}</div></div>` : nothing}
@@ -530,6 +572,62 @@ export class AdminPage extends StoreElement {
           @input=${(e: any) => this.setList("connectors", i, { instructions: e.target.value })}></textarea></label>
         ${["bearer", "header", "basic"].includes(x.type) ? this.mcpEditor(x, i) : nothing}
         ${this.rulesEditor(x, i)}</div>`)}`;
+  }
+  /** Felder eines Konnektors mit festem Typ: je Feld fester Wert, „trägt die Person ein“ oder „nicht verwendet“. */
+  private typeFieldsEditor(x: any, i: number, ty: any) {
+    const sec = new Set<string>(ty.secret || []);
+    const hidden = new Set<string>([...(ty.hidden || []), ...(ty.obsolete || [])]);
+    const all: string[] = (ty.fields || []).filter((f: string) => !hidden.has(f));
+    if (!all.length) return nothing;
+    const off = new Set<string>(x.disabled || []);
+    const use = (f: string, on: boolean) => {
+      const next = new Set(off); on ? next.delete(f) : next.add(f);
+      const fixed = { ...(x.fixed || {}) }; if (!on) delete fixed[f];
+      this.setList("connectors", i, { disabled: all.filter(g => next.has(g)), fixed });
+    };
+    return html`<div class="f"><span>${t("Felder")}</span>
+      <span class="hint">${t("Fester Wert: gilt für alle. Leer: trägt jede Person selbst ein. Ausgeschaltet: wird nicht gebraucht – die Person sieht das Feld nicht und die Prüfung verlangt es nicht.")}</span>
+      <div class="kfields">${all.map(f => {
+        const on = !off.has(f);
+        return html`<div class="kfield ${on ? "" : "off"}">
+          <div class="row" style="gap:8px">${toggle(on, (v) => use(f, v), { label: t("{name} verwenden", { name: fieldLabel(x.type, f) }) })}
+            <b class="grow">${fieldLabel(x.type, f)}</b>${sec.has(f) ? html`<span class="chip">${icon("lock", 12)} ${t("geheim")}</span>` : nothing}</div>
+          ${!on ? html`<span class="hint">${t("Nicht verwendet")}</span>`
+            : sec.has(f) ? html`<span class="hint">${t("Trägt jede Person selbst ein")}</span>`
+            : html`<input .value=${(x.fixed || {})[f] || ""} placeholder=${(ty.placeholders || {})[f] || t("leer = trägt die Person ein")}
+                @input=${(e: any) => this.setList("connectors", i, { fixed: { ...(x.fixed || {}), [f]: e.target.value } })}>`}</div>`;
+      })}</div></div>`;
+  }
+  /** Felder eines Konnektors vom Typ Sonstiges: der Admin legt sie selbst an (Name, Beschriftung, geheim, fester Wert). */
+  private customFieldsEditor(x: any, i: number) {
+    // ältere Konnektoren ohne Liste: die festen Felder sind die Felder
+    const cf: any[] = Array.isArray(x.custom_fields) ? x.custom_fields
+      : Object.keys(x.fixed || {}).map(n => ({ name: n, label: "", secret: false }));
+    const save = (list: any[], fixed: Record<string, string>) => this.setList("connectors", i, { custom_fields: list, fixed });
+    const upd = (j: number, patch: any) => {
+      const old = cf[j]; const fixed: Record<string, string> = { ...(x.fixed || {}) };
+      const nf = { ...old, ...patch };
+      if (patch.name !== undefined && old.name !== nf.name && old.name in fixed) { if (nf.name) fixed[nf.name] = fixed[old.name]; delete fixed[old.name]; }
+      if (nf.secret) delete fixed[nf.name];
+      save(cf.map((c, k) => (k === j ? nf : c)), fixed);
+    };
+    const drop = (j: number) => { const fixed = { ...(x.fixed || {}) }; delete fixed[cf[j].name]; save(cf.filter((_, k) => k !== j), fixed); };
+    return html`<div class="f"><span>${t("Felder")}</span>
+      <span class="hint">${t("Lege die Felder an, die jede Person beim Verbinden einträgt. Mit festem Wert gilt das Feld für alle. Das Modell nutzt die Felder über {{cred:Zugang:feldname}} – geheime Felder sieht es nie.")}
+        ${t("Heißt ein Feld url, ist sein Server automatisch erlaubt; andere Server trägst du oben unter „Weitere erlaubte Server“ ein.")}</span>
+      <div class="kfields">${cf.map((c, j) => html`<div class="kfield">
+        <div class="two"><label class="f"><span>${t("Feldname")}</span><input .value=${c.name || ""} placeholder="api_key"
+            @input=${(e: any) => upd(j, { name: e.target.value.replace(/\W+/g, "_").slice(0, 40) })}></label>
+          <label class="f"><span>${t("Beschriftung für die Personen")}</span><input .value=${c.label || ""} placeholder=${t("z. B. {x}", { x: "API-Schlüssel" })}
+            @input=${(e: any) => upd(j, { label: e.target.value })}></label></div>
+        ${c.secret ? html`<span class="hint">${t("Trägt jede Person selbst ein")}</span>`
+          : html`<input .value=${(x.fixed || {})[c.name] || ""} ?disabled=${!c.name} placeholder=${t("Fester Wert (leer = trägt die Person ein)")}
+              @input=${(e: any) => this.setList("connectors", i, { fixed: { ...(x.fixed || {}), [c.name]: e.target.value } })}>`}
+        <div class="row" style="gap:8px"><label class="row hint" style="gap:6px">${toggle(!!c.secret, (on) => upd(j, { secret: on }), { label: t("geheim (Passwort, Token, Schlüssel)") })}
+            ${icon("lock", 12)} ${t("geheim (Passwort, Token, Schlüssel)")}</label><span class="grow"></span>
+          <button class="iconbtn" title=${t("Feld entfernen")} @click=${() => drop(j)}>${icon("trash", 16)}</button></div></div>`)}
+        <button class="btn ghost" @click=${() => save([...cf, { name: "", label: "", secret: false }], { ...(x.fixed || {}) })}>${icon("plus", 16)} ${t("Feld hinzufügen")}</button></div>
+      ${cf.some(c => c.name) ? nothing : html`<span class="hint" style="color:var(--lm-err)">${t("Lege mindestens ein Feld an – sonst hat die Person nichts einzutragen.")}</span>`}</div>`;
   }
   /** MCP-Server (mcp.py): Werkzeuge abrufen und einzeln freigeben – die Liste wird eingefroren. */
   private mcpEditor(x: any, i: number) {
@@ -604,7 +702,7 @@ export class AdminPage extends StoreElement {
   /** Einen zentralen Skill bearbeiten (aus der Kachel-Übersicht geöffnet). Gespeichert wird über die Speicherleiste. */
   private centralSkillEditor(x: any, i: number) {
     const drop = async () => {
-      if (!(await confirmDialog(t("Zentralen Skill {name} entfernen? Aufgaben, die nach seinem Vorschlag eingerichtet wurden, laufen dann ohne ihn (nach dem Speichern).", { name: `„${x.name || "?"}“` }), t("Entfernen")))) return;
+      if (!(await confirmDialog(t("Zentralen Skill {name} entfernen? Aufgaben, die nach seinem Vorschlag eingerichtet wurden, laufen dann ohne ihn.", { name: `„${x.name || "?"}“` }), t("Entfernen")))) return;
       this.dropItem("central_skills", i); this.zsOpen = -1;
     };
     const set = (patch: any) => this.setList("central_skills", i, patch);
@@ -765,7 +863,30 @@ export class AdminPage extends StoreElement {
             @input=${(e: any) => this.set("dashboards", { ...a.dashboards, tile_budget: Number(e.target.value) })}>`)}
         ${row(t("Gleichzeitige Kachel-Läufe"), t("Eigene Warteschlange neben den geplanten Aufgaben. Mehr gleichzeitige Läufe teilen sich die Limits des Anbieters."),
           html`<select style="min-width:80px" @change=${(e: any) => this.set("dashboards", { ...a.dashboards, tile_parallel: Number(e.target.value) })}>
-            ${[1, 2, 3].map(n => html`<option value=${n} ?selected=${(a.dashboards?.tile_parallel || 1) === n}>${n}</option>`)}</select>`)}`)}`;
+            ${[1, 2, 3].map(n => html`<option value=${n} ?selected=${(a.dashboards?.tile_parallel || 1) === n}>${n}</option>`)}</select>`)}`)}
+      ${this.searchIndexGroup()}`;
+  }
+
+  /** Chatsuche: Größe des Suchindex im Arbeitsspeicher (search.py) und „Jetzt aufräumen“. */
+  private searchIndexGroup() {
+    const si = this.a.search_index || {};
+    const mb = ((si.bytes || 0) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 });
+    return group(t("Chatsuche"), html`
+      ${row(t("Suchindex: höchstens so viele Chats im Arbeitsspeicher"),
+        t("Für alle Personen zusammen. Der Index macht die Suche in Chatinhalten schnell, braucht aber Arbeitsspeicher. 0 = kein Index: Jede Suche liest dann die jüngsten 400 Chats von der Platte (langsamer, ältere Chats werden nicht durchsucht)."),
+        html`<input class="short" type="number" min="0" max="100000" step="500" .value=${String(si.limit ?? 5000)}
+          @input=${(e: any) => this.set("search_index", { ...si, limit: Number(e.target.value) })}>`)}
+      ${row(t("Belegung"), t("Wer {m} Minuten nicht gesucht hat, fällt von selbst heraus. „Jetzt aufräumen“ kürzt sofort auf die gespeicherte Höchstzahl – die am längsten nicht Suchenden zuerst.", { m: si.idle_minutes ?? 30 }),
+        html`<div class="row" style="gap:10px;flex-wrap:wrap"><span class="hint">${t("Chats im Index: {n} · Personen: {p} · etwa {mb} MB", { n: si.chats ?? 0, p: si.people ?? 0, mb })}</span>
+          <button class="btn" @click=${() => this.trimIndex()}>${icon("trash", 16)} ${t("Jetzt aufräumen")}</button></div>`)}`);
+  }
+  private async trimIndex() {
+    if (!(await this.saved())) return;  // erst die eingestellte Höchstzahl speichern, dann darauf kürzen
+    try {
+      const r = await store.api.ws("admin/search_index_trim");
+      this.a = { ...this.a, search_index: r };
+      store.notify(t("{n} Chats aus dem Suchindex entfernt", { n: r.removed }));
+    } catch (e: any) { store.notify(e.message); }
   }
 
   // ================================================================ Rahmen
@@ -809,7 +930,7 @@ export class AdminPage extends StoreElement {
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],
       notifications: [t("Benachrichtigungen"), t("Welches Handy zu welcher Person gehört."), () => this.notifications()],
-      services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe und Dashboards."), () => this.services()],
+      services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe, Dashboards und Chatsuche."), () => this.services()],
       monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jedes Cowork und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<lm-monitoring embedded></lm-monitoring>`],
     };
     const [heading, lead, body] = meta[active];

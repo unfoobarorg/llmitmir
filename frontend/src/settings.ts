@@ -5,6 +5,7 @@ import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, md, fmtNum, fmtTime, daysText, copyText, safeElement, confirmDialog } from "./ui";
 import { store, navigate, isSimple } from "./api";
 import { t, tb, lang, dateLocale, LANGUAGES, resolveLang } from "./i18n";
+import { SPEECH_LANGS } from "./sttplan";
 import { fmtInt, fmtPct, limitRow, limitsCss, userLimits } from "./limits";
 import { claudeImportPrompt } from "./importprompt";
 import "./plugins";
@@ -198,14 +199,20 @@ export class SettingsPage extends StoreElement {
     const v = d.view || {};
     const chosen = v.locked ? v.view : s.view || v.view || "simple";
     const langChoice = s.language || "auto";
+    const speechChoice = s.speech_lang || "auto";
     const autoName = LANGUAGES.find(l => l.code === resolveLang("auto", store.api.hass?.language))?.name || "";
     return html`
-      ${group(t("Sprache"), row(t("Sprache der Oberfläche"),
+      ${group(t("Sprache"), html`${row(t("Sprache der Oberfläche"),
           t("„Automatisch“ folgt der Sprache, die in deinem Profil in Home Assistant eingestellt ist. LLMitMir antwortet auch in dieser Sprache, solange du nicht in einer anderen schreibst."),
           html`<select @change=${(e: any) => this.set("language", e.target.value)}>
             <option value="auto" ?selected=${langChoice === "auto"}>${t("Automatisch ({name})", { name: autoName })}</option>
-            ${LANGUAGES.map(l => html`<option value=${l.code} ?selected=${langChoice === l.code}>${l.name}</option>`)}</select>`),
-        { desc: t("Wirkt nach dem Speichern – die Seite lädt dafür einmal neu.") })}
+            ${LANGUAGES.map(l => html`<option value=${l.code} ?selected=${langChoice === l.code}>${l.name}</option>`)}</select>`)}
+        ${row(t("Sprache beim Sprechen"),
+          t("Für die Spracheingabe, das Gespräch mit dem Roboter und Tonaufnahmen als Anhang – unabhängig von der Sprache der Oberfläche. „Automatisch erkennen“ hört, welche Sprache du sprichst; eine feste Sprache hilft bei sehr kurzen Äußerungen."),
+          html`<select @change=${(e: any) => this.set("speech_lang", e.target.value)}>
+            <option value="auto" ?selected=${speechChoice === "auto"}>${t("Automatisch erkennen")}</option>
+            ${SPEECH_LANGS.map(l => html`<option value=${l.code} ?selected=${speechChoice === l.code}>${l.name}</option>`)}</select>`)}`,
+        { desc: t("Die Sprache der Oberfläche wirkt nach dem Speichern – die Seite lädt dafür einmal neu.") })}
       ${group(t("Ansicht"), html`${cards("view", [
           { value: "simple", icon: "mdi:chat-processing-outline", label: t("Einfache Ansicht"), disabled: v.locked && chosen !== "simple",
             desc: t("Nur deine Nachricht und die Antwort – wie in einem Messenger. LLMitMir wählt die passende KI selbst und erklärt alles verständlich.") },

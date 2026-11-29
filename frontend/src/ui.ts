@@ -8,6 +8,7 @@ import * as mdi from "./icons";
 import { t, isDe, dateLocale } from "./i18n";
 import { store } from "./api";
 import { blockedImageLabel, linkable, loadsSafely } from "./safeurl";
+import { splitPcm, toPcm16k, wavBlob } from "./sttplan";
 
 // ------------------------------------------------------------------ safe element registration
 /** Like Lit's @customElement, but skips names that are already defined (HA may load a newer panel module
@@ -32,6 +33,7 @@ const MAP: Record<string, string> = {
   import: mdi.mdiDatabaseImportOutline, panel: mdi.mdiDockRight, sparkle: mdi.mdiCreationOutline, hourglass: mdi.mdiTimerSandComplete,
   cloud: mdi.mdiCloudOutline, wait: mdi.mdiProgressClock, external: mdi.mdiOpenInNew,
   subtask: mdi.mdiSubdirectoryArrowRight, back: mdi.mdiArrowLeft,
+  merge: mdi.mdiCallMerge, later: mdi.mdiPlaylistPlus, swap: mdi.mdiSwapHorizontal, stopAll: mdi.mdiStopCircleOutline,
   calendarEdit: mdi.mdiCalendarEdit, calendarPlus: mdi.mdiCalendarPlus, contact: mdi.mdiAccountBoxOutline,
   up: mdi.mdiArrowUp, arrowDown: mdi.mdiArrowDown, euro: mdi.mdiCurrencyEur, shield: mdi.mdiShieldAlertOutline,
   share: mdi.mdiShareVariantOutline, plugins: mdi.mdiPuzzleOutline, dashboard: mdi.mdiViewDashboardOutline, voice: mdi.mdiAccountVoice, micOff: mdi.mdiMicrophoneOff, hangup: mdi.mdiPhoneHangup,
@@ -623,26 +625,13 @@ export const menuItemStyles = css`
 // ------------------------------------------------------------------ voice recorder (16 kHz mono WAV)
 /** Aufnahme (Float-Blöcke in der Abtastrate des Geräts) als WAV mit 16 kHz mono – so erwartet es die Spracherkennung. */
 export function encodeWav(chunks: Float32Array[], rate: number): Blob {
-  const len = chunks.reduce((a, c) => a + c.length, 0);
-  const all = new Float32Array(len); let o = 0;
-  for (const c of chunks) { all.set(c, o); o += c.length; }
-  // downsample to 16 kHz
-  const ratio = rate / 16000, n = Math.floor(all.length / ratio);
-  const pcm = new Int16Array(n);
-  for (let i = 0; i < n; i++) {
-    const a = Math.floor(i * ratio), b = Math.min(all.length, Math.floor((i + 1) * ratio));
-    let s = 0; for (let j = a; j < b; j++) s += all[j];
-    const v = Math.max(-1, Math.min(1, s / Math.max(1, b - a)));
-    pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
-  }
-  const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
-  const w = (p: number, s: string) => { for (let i = 0; i < s.length; i++) dv.setUint8(p + i, s.charCodeAt(i)); };
-  w(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
-  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 16000, true);
-  dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, "data");
-  dv.setUint32(40, pcm.length * 2, true);
-  new Int16Array(buf, 44).set(pcm);
-  return new Blob([buf], { type: "audio/wav" });
+  return wavBlob(toPcm16k(chunks, rate));
+}
+
+/** Wie `encodeWav`, aber lange Aufnahmen in Stücken von höchstens 4 Minuten (Home Assistant nimmt höchstens 16 MB
+ *  je Anfrage an – vorher endete ein Diktat ab etwa 8,5 Minuten mit „HTTP 413“). */
+export function encodeWavParts(chunks: Float32Array[], rate: number): Blob[] {
+  return splitPcm(toPcm16k(chunks, rate)).map(wavBlob);
 }
 
 export class VoiceRecorder {
@@ -665,13 +654,14 @@ export class VoiceRecorder {
     };
     this.src.connect(this.proc); this.proc.connect(this.ctx.destination);
   }
-  async stop(): Promise<Blob> {
+  /** Aufnahme beenden: WAV-Stücke von höchstens 4 Minuten (meist genau eines). */
+  async stop(): Promise<Blob[]> {
     this.proc?.disconnect(); this.src?.disconnect();
     this.stream?.getTracks().forEach(t => t.stop());
     await this.ctx?.close();
-    const wav = encodeWav(this.chunks, this.rate);
+    const parts = encodeWavParts(this.chunks, this.rate);
     this.chunks = [];
-    return wav;
+    return parts;
   }
   cancel() { this.proc?.disconnect(); this.src?.disconnect(); this.stream?.getTracks().forEach(t => t.stop()); this.ctx?.close(); this.chunks = []; }
 }

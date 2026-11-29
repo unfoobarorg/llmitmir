@@ -343,7 +343,7 @@ export class TaskPage extends StoreElement {
         <b>${simple ? t("Besonders aufwändige Aufgabe (mehr Modellaufrufe)") : t("Besonders aufwändig – bis zu 150 Modellaufrufe je Lauf")}</b></label>
       <div class="hint" style="margin:4px 0 0">${t("Normal sind es 60 Modellaufrufe je Lauf. Reicht das für eine Aufgabe nicht (viele Dateien, viele Abfragen, lange Prüfungen), bekommt sie mit dieser Markierung bis zu 150. Ein Lauf dauert dann entsprechend länger und verbraucht mehr Kontingent.")}</div>
       ${hit ? html`<div class="row" style="margin-top:12px"><button class="btn primary" @click=${async () => {
-          this.set("heavy", true); await this.save(); }}>${icon("check", 16)} ${t("Für 150 Modellaufrufe freigeben")}</button></div>` : nothing}
+          this.set("heavy", true); if (this.d?.id) await this.os.flush(); else await this.save(); }}>${icon("check", 16)} ${t("Für 150 Modellaufrufe freigeben")}</button></div>` : nothing}
       ${x.limit_hit && x.heavy ? html`<div class="hint" style="margin-top:10px">${t("Auch 150 Modellaufrufe haben für einen Lauf nicht gereicht. Teile die Aufgabe auf oder formuliere den Auftrag enger – mehr gibt es nicht.")}</div>` : nothing}</div>`;
   }
 
@@ -948,15 +948,16 @@ export class CredentialPage extends StoreElement {
     const auto = new Set([...Object.values(svcFields).flat(), ...(ty.obsolete || [])]);
     // Adressen, die LLMitMir selbst setzt (GWDG), stehen im Hinweis statt als Feld im Formular
     const hidden = new Set<string>(ty.hidden || []);
-    const own = [...ty.fields, ...Object.entries(svcFields).filter(([k]) => svc.includes(k)).flatMap(([, v]) => v)]
-      .filter(k => !hidden.has(k));
-    const keys = [...own, ...Object.keys(c.fields || {}).filter(k => !own.includes(k) && !auto.has(k))];
-    // Konnektor-Zugang: die festen Felder des Admins sind nicht änderbar
+    // Konnektor-Zugang: die festen Felder des Admins sind nicht änderbar, nicht verwendete Felder erscheinen nicht
     const kn = c.connector_id ? (store.data?.connectors || []).find((k: any) => k.id === c.connector_id) : null;
+    const unused = new Set<string>(kn?.disabled || []);
+    const own = [...ty.fields, ...Object.entries(svcFields).filter(([k]) => svc.includes(k)).flatMap(([, v]) => v)]
+      .filter(k => !hidden.has(k) && !unused.has(k));
+    const keys = [...own, ...Object.keys(c.fields || {}).filter(k => !own.includes(k) && !auto.has(k) && !unused.has(k))];
     const readonly = new Set<string>([...(ty.readonly || []), ...Object.keys(kn?.fixed || {})]);
     const labels: Record<string, string> = { url: "URL", username: t("Benutzername"), password: t("Passwort"), token: "Token", share_token: t("Freigabe-Token"),
       header: t("Header-Name"), key: t("Schlüssel"), chat_ids: t("Chat-IDs"), imap_host: t("IMAP-Server"), smtp_host: t("SMTP-Server"),
-      ...Object.fromEntries(Object.entries(ty.labels || {}).map(([k, v]) => [k, tb(String(v))])) };
+      ...Object.fromEntries(Object.entries(ty.labels || {}).map(([k, v]) => [k, tb(String(v))])), ...(kn?.labels || {}) };
     const placeholders: Record<string, string> = Object.fromEntries(Object.entries(ty.placeholders || {}).map(([k, v]) => [k, tb(String(v))]));
     return html`<div class="page">
       <div class="row"><button class="iconbtn" @click=${() => navigate(back)}>${icon("left")}</button><h1 class="grow">${c.id ? c.name : t("Neuer Zugang")}</h1></div>

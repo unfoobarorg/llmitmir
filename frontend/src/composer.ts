@@ -5,6 +5,7 @@ import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeEle
 import { store, navigate } from "./api";
 import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limitsCss, showAbsolute, usedFrac, userLimits } from "./limits";
 import { t, tb, dateLocale } from "./i18n";
+import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
 
@@ -240,10 +241,10 @@ export class Composer extends LitElement {
     clearInterval(this._txTimer);
     this._txTimer = window.setInterval(() => (this.txNow = Date.now()), 500);
     try {
-      const wav = await r.stop();
+      const parts = await r.stop();
       if (run !== this._txRun) return;
-      if (wav.size < 8000) { this.endTranscribing(); return; }
-      const txt = await store.api.transcribe(wav);
+      if (parts.length === 1 && parts[0].size < 8000) { this.endTranscribing(); return; }
+      const txt = await store.api.transcribeParts(parts);
       if (run !== this._txRun) return;  // cancelled meanwhile
       this.endTranscribing();
       if (txt) this.setText((this.text ? this.text.trimEnd() + " " : "") + txt);
@@ -294,7 +295,7 @@ export class Composer extends LitElement {
   private webSpeech() {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) { store.notify(t("Spracheingabe wird von diesem Browser nicht unterstützt.")); return; }
-    const r = new SR(); r.lang = dateLocale(); r.interimResults = false;
+    const r = new SR(); r.lang = speechLocale(store.data?.settings?.speech_lang, dateLocale()); r.interimResults = false;
     r.onresult = (e: any) => this.setText((this.text ? this.text + " " : "") + e.results[0][0].transcript);
     r.start();
   }
@@ -303,7 +304,7 @@ export class Composer extends LitElement {
     const u = store.data?.usage || {};
     const abs = showAbsolute();
     const ls = userLimits();
-    const ctx = contextLimit(this.chatUsage, this.modelInfo.context || 0);
+    const ctx = contextLimit(this.chatUsage, this.model, this.modelInfo.context || 0);
     const calls = this.busy ? stepsLimit(this.runSteps) : null;
     const tok = (x: any) => (x?.prompt || 0) + (x?.completion || 0);
     const stat = (label: string, x: any) => html`<span class="nl">${label}</span>
@@ -426,7 +427,7 @@ export class Composer extends LitElement {
     const busy = this.busy;
     const proj = (store.data?.projects || []).find((p: any) => p.id === this.projectId);
     const qf = usedFrac(userLimits());
-    const ctx = contextLimit(this.chatUsage, this.modelInfo.context || 0);
+    const ctx = contextLimit(this.chatUsage, this.model, this.modelInfo.context || 0);
     const secs = this.rec ? Math.floor((Date.now() - this.recStart) / 1000) : 0;
     return html`${this.limitHint()}${this.busyHint()}${this.emergencyHint()}<div class="box ${this.big ? "big" : ""} ${this.drag ? "drag" : ""}"
         @dragover=${(e: DragEvent) => { e.preventDefault(); this.drag = true; }} @dragleave=${() => (this.drag = false)}

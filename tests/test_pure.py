@@ -26,7 +26,6 @@ views = load("views")
 retention = load("retention")
 inbox = load("inbox")
 permnote = load("permissionnotify")
-chatsearch = load("chatsearch")
 docpreview = load("docpreview")
 subchats = load("subchats")
 TZ = timezone(timedelta(hours=1))
@@ -3095,39 +3094,7 @@ def test_permission_push_text_names_the_command():
     assert permnote.tag("abc") == permnote.tag("abc") != permnote.tag("xyz")
 
 
-# ---------------------------------------------------------------- Volltextsuche (F8)
-def test_chat_search_finds_content_not_only_titles():
-    """Gesucht wird im Inhalt, mit Ausschnitt – nicht nur im Titel."""
-    chats = [
-        {"id": "a", "title": "Nebenkosten", "updated": 5, "kind": "chat", "messages": [
-            {"role": "user", "content": "Wie hoch war die Rechnung?", "created": 1},
-            {"role": "tool", "content": "Rechnung Nr. 4711 über 412,80 € vom 03.11.2026", "created": 2,
-             "args": {"pfad": "Belege/2026.pdf"}}]},
-        {"id": "b", "title": "Licht", "updated": 9, "kind": "chat",
-         "messages": [{"role": "user", "content": "mach Licht an", "created": 3}]},
-    ]
-    hits = chatsearch.rank(chats, "412,80")
-    assert [h["chat_id"] for h in hits] == ["a"]
-    assert "412,80" in hits[0]["hits"][0]["snippet"]
-    # Werkzeug-Eingaben zählen mit (Dateiname), Groß-/Kleinschreibung egal
-    assert chatsearch.rank(chats, "belege/2026")[0]["chat_id"] == "a"
-    assert chatsearch.rank(chats, "XYZ") == []
-    # leere Suche liefert nichts, Titel-Treffer werden erkannt
-    assert chatsearch.rank(chats, "  ") == []
-    assert chatsearch.title_match("Nebenkosten", "neben") and not chatsearch.title_match("Licht", "neben")
-    # höchstens drei Treffer je Chat, der jüngste Chat zuerst
-    many = {"id": "c", "title": "viel", "updated": 99, "messages":
-            [{"role": "user", "content": "Treffer " + str(i), "created": i} for i in range(10)]}
-    assert len(chatsearch.search_chat(many, "Treffer")) == chatsearch.PER_CHAT
-    assert chatsearch.rank(chats + [many], "Treffer")[0]["chat_id"] == "c"
-
-
-def test_chat_search_snippet_marks_cut_ends():
-    """Ein Ausschnitt zeigt die Umgebung und markiert abgeschnittene Enden."""
-    text = "x" * 200 + " gesucht " + "y" * 200
-    out = chatsearch.snippet(text, "gesucht", width=10)
-    assert "gesucht" in out and out.startswith("…") and out.endswith("…")
-    assert chatsearch.snippet("nichts", "gesucht") == ""
+# Volltextsuche (F8): jetzt globale Suche, siehe tests/test_search.py
 
 
 # ---------------------------------------------------------------- Word und Excel im Betrachter (F10)
@@ -3244,7 +3211,8 @@ def test_subchats_summary_fields_and_new_sub():
     sub = subchats.new_sub("Finde X", subchats.VON_PERSON, call_id="call1")
     assert sub["von"] == "person" and sub["melden"] is True and sub["status"] == "neu" and sub["call_id"] == "call1"
     f = subchats.summary_fields({"id": "s", "parent_id": "h", "sub": sub})
-    assert f == {"parent_id": "h", "sub_status": "neu", "sub_call": "call1", "sub_von": "person", "sub_wait": None}
+    assert f == {"parent_id": "h", "sub_status": "neu", "sub_call": "call1", "sub_von": "person", "sub_wait": None,
+                 "root_id": None, "sub_level": 1}
     assert subchats.summary_fields({"id": "h"})["sub_status"] is None
     assert subchats.message_text({"role": "assistant", "content": "Antwort"}) == "Antwort"
     assert subchats.message_text({"role": "sub_result", "summary": "S"}) == "S"
@@ -3331,7 +3299,8 @@ def test_sub_tools_registered_but_not_in_tool_menu():
 
     text = (BASE / "tools" / "sub.py").read_text()
     names = re.findall(r'register\(Tool\(\s*"(\w+)"', text)
-    assert names == ["unterchat_starten", "unterchat_nachricht", "unterchat_ergebnis", "ergebnis_melden"]
+    assert names == ["unterchat_starten", "unterchat_nachricht", "unterchat_ergebnis", "unterchat_warten",
+                     "rueckfrage_stellen", "ergebnis_melden"]
     init = (BASE / "tools" / "__init__.py").read_text()
     assert '"unterchat"' not in init and '"teilergebnis"' not in init  # keine Auswahl im Werkzeug-Menü
 
@@ -3631,3 +3600,97 @@ def test_speech_imports_edge_tts_in_executor(monkeypatch):
 
     mod, loop_thread = asyncio.run(run())
     assert mod is fake and where and where[0] != loop_thread
+
+# ------------------------------------------------------------- Chat-Titel aus dem Inhalt (chattitle)
+chattitle = load("chattitle")
+
+
+def _tchat(*pairs, **extra):
+    msgs = []
+    for u, a in pairs:
+        msgs.append({"role": "user", "content": u})
+        if a is not None:
+            msgs.append({"role": "assistant", "content": a})
+    return {"id": "c1", "title": chattitle.provisional(pairs[0][0]), "title_auto": True, "messages": msgs, **extra}
+
+
+def test_provisional_title_drops_greetings_and_markdown():
+    assert chattitle.provisional("Hallo, kannst du mir helfen?") == "kannst du mir helfen?"
+    assert chattitle.provisional("Bitte **erkläre** mir RAID 5") == "erkläre mir RAID 5"
+    assert chattitle.provisional("") == "Neuer Chat"
+    assert chattitle.provisional("x" * 80).endswith("…") and len(chattitle.provisional("x" * 80)) == 58
+
+
+@pytest.mark.parametrize("answer,expected", [
+    ("Kündigung Fitnessstudio", "Kündigung Fitnessstudio"),
+    ("Titel: „Heizungsautomation Wohnzimmer“", "Heizungsautomation Wohnzimmer"),
+    ('**"Python: CSV nach Excel"**.', "Python: CSV nach Excel"),
+    ("<think>hm, worum geht es</think>\nUrlaubsplanung Südtirol Juli\n\nErklärung: …", "Urlaubsplanung Südtirol Juli"),
+    ("Frage zu iPhone-Backup in Nextcloud", "iPhone-Backup in Nextcloud"),
+    ("Hilfe bei der Steuererklärung 2026", "der Steuererklärung 2026"),
+    ("", ""),
+    ("Gerne! Der Chat dreht sich vor allem um die Frage, wie man am besten die Heizung im Haus steuert", ""),
+])
+def test_model_answer_becomes_a_clean_short_title(answer, expected):
+    assert chattitle.clean(answer) == expected
+
+
+def test_long_titles_are_cut_at_a_word():
+    t = chattitle.clean("Vergleich Wärmepumpenhersteller Viessmann Vaillant Stiebel-Eltron Buderus")
+    assert len(t) <= chattitle.MAX_CHARS and t.endswith("…") and not t.endswith(" …")
+
+
+def test_title_is_written_after_the_first_answer_and_once_more_later():
+    chat = _tchat(("Wie automatisiere ich meine Heizung?", "So geht es …"))
+    assert chattitle.wanted(chat, "done")
+    assert not chattitle.wanted(chat, "error") and not chattitle.wanted(chat, "stopped")
+    chat["title_gen"] = chattitle.stage(chat)
+    assert not chattitle.wanted(chat, "done")
+    chat["messages"] += [{"role": "user", "content": "und?"}, {"role": "assistant", "content": "ja"}] * 3
+    assert chattitle.stage(chat) == 2 and chattitle.wanted(chat, "done")
+    chat["title_gen"] = 2
+    chat["messages"] += [{"role": "user", "content": "noch was"}, {"role": "assistant", "content": "klar"}] * 5
+    assert not chattitle.wanted(chat, "done")
+
+
+def test_no_title_without_an_answer_text():
+    chat = _tchat(("Schalte das Licht ein", None))
+    chat["messages"].append({"role": "assistant", "content": "", "error": "Anbieter weg"})
+    assert not chattitle.wanted(chat, "done")
+
+
+def test_own_and_fixed_titles_stay():
+    renamed = _tchat(("Hilfe beim Brief", "Klar"), title="Brief an Vermieter", title_auto=False)
+    assert not chattitle.is_auto(renamed) and not chattitle.wanted(renamed, "done")
+    task = _tchat(("Wetterbericht", "Sonnig"), task_id="t1")
+    sub = _tchat(("Recherche", "Ergebnis"), parent_id="c0")
+    assert not chattitle.is_auto(task) and not chattitle.is_auto(sub)
+
+
+def test_older_chats_count_as_automatic_only_with_the_old_title():
+    old = _tchat(("Hallo kannst du mir bei Ansible helfen", "Gern"))
+    del old["title_auto"]
+    assert chattitle.is_auto(old)
+    old["title"] = "Ansible-Rollen"
+    assert not chattitle.is_auto(old)
+    setup = {"id": "c2", "title": "Einrichtung: Nextcloud", "messages": [{"role": "user", "content": "Los geht's"}]}
+    assert not chattitle.is_auto(setup)
+
+
+def test_title_request_shows_start_and_end_of_long_chats():
+    pairs = [(f"Frage {i} " + "x" * 600, f"Antwort {i} " + "y" * 600) for i in range(20)]
+    msgs = chattitle.request(_tchat(*pairs))
+    body = msgs[1]["content"]
+    assert msgs[0]["role"] == "system" and "Antworte nur mit dem Titel" in msgs[0]["content"]
+    assert "Frage 0" in body and "Antwort 0" in body and "Antwort 19" in body and "[…]" in body
+    assert len(body) < 6000
+
+
+def test_title_request_reads_text_parts_and_skips_errors():
+    chat = _tchat(("Was ist auf dem Bild?", None))
+    chat["messages"][0]["content"] = [{"type": "text", "text": "Was zeigt das Foto vom Zählerschrank?"},
+                                      {"type": "image_url", "image_url": {"url": "data:…"}}]
+    chat["messages"] += [{"role": "assistant", "content": "", "error": "Zeitüberschreitung"},
+                         {"role": "assistant", "content": "<think>…</think>Einen Stromzähler."}]
+    body = chattitle.request(chat)[1]["content"]
+    assert "Zählerschrank" in body and "Zeitüberschreitung" not in body and "<think>" not in body

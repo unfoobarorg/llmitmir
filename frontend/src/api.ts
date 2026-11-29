@@ -7,6 +7,11 @@ const BUILT = builtVersion(import.meta.url);
 
 export type Hass = any;
 
+/** Die Spracherkennung ist am Limit des Anbieters; nach `retryAfter` Sekunden geht es wieder. */
+export class SttLimit extends Error {
+  constructor(message: string, public retryAfter: number) { super(message); this.name = "SttLimit"; }
+}
+
 export class Api {
   constructor(public hass: Hass) {}
   ws<T = any>(type: string, data: Record<string, any> = {}): Promise<T> {
@@ -74,11 +79,27 @@ export class Api {
   async fileUrl(scope: string, owner: string, name: string): Promise<string> {
     return URL.createObjectURL((await this.fileBlob(scope, owner, name)).blob);
   }
-  async transcribe(wav: Blob): Promise<string> {
-    const r = await this.hass.fetchWithAuth("/api/llmitmir/transcribe", { method: "POST", body: wav, headers: { "Content-Type": "audio/wav" } });
+  /** Aufnahme abschreiben. `interim`: Zwischenabschrift im Gespräch – der Server lässt sie aus, wenn der Schlüssel
+   *  gerade ausgelastet ist, statt sie anzustellen. Am Limit kommt ein `SttLimit` mit der Wartezeit. */
+  async transcribe(wav: Blob, interim = false): Promise<string> {
+    const r = await this.hass.fetchWithAuth(`/api/llmitmir/transcribe${interim ? "?interim=1" : ""}`,
+      { method: "POST", body: wav, headers: { "Content-Type": "audio/wav" } });
     const j = await r.json().catch(() => ({}));
+    if (r.status === 429) throw new SttLimit(tb(j.message) || t("Die Spracherkennung ist gerade ausgelastet."), Number(j.retry_after) || 5);
+    if (r.status === 413) throw new Error(t("Die Aufnahme ist zu lang für einen Durchgang."));
     if (!r.ok) throw new Error(tb(j.message) || `HTTP ${r.status}`);
     return j.text || "";
+  }
+
+  /** Lange Aufnahmen in Stücken abschreiben (Home Assistant nimmt höchstens 16 MB je Anfrage an). */
+  async transcribeParts(parts: Blob[], onPart?: (done: number, total: number) => void): Promise<string> {
+    const out: string[] = [];
+    for (let i = 0; i < parts.length; i++) {
+      onPart?.(i, parts.length);
+      const txt = await this.transcribe(parts[i]);
+      if (txt) out.push(txt.trim());
+    }
+    return out.join(" ");
   }
 }
 
@@ -274,6 +295,12 @@ export const store = new Store();
 
 /** Simple view (Laien-Ansicht, the default): no model choice, chats show only request and answer, features explained. */
 export const isSimple = () => store.data?.view?.view !== "expert";
+
+/** Gehört die Freigabe in diesen Chat? Sie erscheint in der Teilaufgabe selbst und in allen Chats darüber. */
+export const permHere = (p: any, id: string) => p.chat_id === id || p.root_chat_id === id || (p.chain || []).includes(id);
+/** Ob „Code“ (heute: Coworks) zu sehen ist – Seitenleiste und Reiter der Suche. Die eine Stelle, an der Code
+ *  später auch für die einfache Ansicht freigeschaltet wird. */
+export const codeVisible = () => !isSimple();
 
 export function navigate(path: string, replace = false) {
   const url = `/llmitmir${path.startsWith("/") ? path : "/" + path}`;
