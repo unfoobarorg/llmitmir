@@ -237,6 +237,12 @@ def test_every_write_tool_without_preview_has_a_reversibility_rule():
     assert AM.KNOWN_TOOLS <= set(tools.REGISTRY), "automode.KNOWN_TOOLS nennt unbekannte Werkzeuge"
 
 
+def test_code_tools_always_ask_in_auto_mode_for_now():
+    # bis es eine Regel je Umgebung gibt (GitLab, Nextcloud, Arbeitsbereich)
+    for name in ("code_write", "code_edit", "code_move", "code_delete"):
+        assert AM.reversibility(name, {"pfad": "a.txt"}) not in AM.RECOVERABLE
+
+
 # ------------------------------------------------------------------ Schutz lockern (Auto-Save, Rückfrage)
 def test_loosened_when_somebody_gains_auto_mode():
     assert AM.loosened(None, {"default": True})
@@ -262,7 +268,7 @@ def test_admin_and_settings_changes_that_loosen_need_confirmation():
     assert CR.admin_sensitive({"automode": {"users": {"u1": True}}}, {"automode": {"users": {}}}, "a") == []
     conns = [{"id": "k1", "mcp": {"tools": [{"name": "x", "write": True, "auto": True}]}}]
     assert "MCP-Werkzeuge für den Auto-Modus freigeben" in CR.admin_sensitive({"connectors": []}, {"connectors": conns}, "a")
-    assert CR.settings_sensitive({}, {"automode_new": True}) == ["neue Coworks im Auto-Modus starten"]
+    assert CR.settings_sensitive({}, {"automode_new": True}) == ["neue Code-Sessions im Auto-Modus starten"]
     assert CR.settings_sensitive({"automode_new": True}, {"automode_new": False}) == []
 
 

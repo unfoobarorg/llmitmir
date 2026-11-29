@@ -38,7 +38,8 @@ BUFFER_MAX = 500          # spätestens bei so vielen Ereignissen sofort schreib
 
 # Agenten-Arten
 KIND_CHAT, KIND_COWORK, KIND_VOICE, KIND_SUB, KIND_TASK, KIND_TILE = "chat", "cowork", "voice", "sub", "task", "tile"
-AGENT_KINDS = (KIND_CHAT, KIND_COWORK, KIND_VOICE, KIND_SUB, KIND_TASK, KIND_TILE)
+KIND_CODE = "code"   # LLMitMir Code; ältere Einträge behalten "cowork"
+AGENT_KINDS = (KIND_CHAT, KIND_CODE, KIND_COWORK, KIND_VOICE, KIND_SUB, KIND_TASK, KIND_TILE)
 
 # Ereignisse
 EV_RUN = "run"                  # ein Lauf beginnt (Modell, Modellklasse)
@@ -94,8 +95,8 @@ def agent_kind(chat: dict | None, task: dict | None = None) -> str:
         return KIND_TILE if task.get("origin") == "dashboard" else KIND_TASK
     if chat.get("parent_id"):
         return KIND_SUB
-    if chat.get("kind") == "cowork":
-        return KIND_COWORK
+    if chat.get("kind") in ("code", "cowork"):
+        return KIND_CODE
     if chat.get("voice"):
         return KIND_VOICE
     return KIND_CHAT

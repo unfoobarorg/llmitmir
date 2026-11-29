@@ -25,6 +25,7 @@ from . import idm as IDM
 from . import dashboards as DB
 from . import colors as CO
 from . import sections as SEC
+from . import codeenv as CE
 from . import search as SE
 from . import credcheck as CK
 from . import credentials as C
@@ -48,7 +49,7 @@ from . import websearch as WSR
 from . import i18n as I18N
 from . import messages as MSG
 from . import styleprofile as SPR
-from .const import (DOMAIN, KEY_MODES, KEY_SHARED, KIND_CHAT, KIND_COWORK, KIND_TASK_RUN, KNOWN_CONTEXT, ORIGIN_DASHBOARD,
+from .const import (DOMAIN, KEY_MODES, KEY_SHARED, KIND_CHAT, KIND_CODE, KIND_COWORK, KIND_TASK_RUN, KNOWN_CONTEXT, ORIGIN_DASHBOARD,
                     PRESETS, TASK_KEY_CHOICES, TASK_KEY_MODES, TASK_KEY_OWN, TILE_RUN_BUDGET, VERSION)
 from .scheduler import describe, next_run, schedule_to_cron
 from .storage import mask_credential, new_id, now
@@ -305,6 +306,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         # Lebensdauer: Standard (aus), Vorschlag beim Einschalten und Obergrenze für Projekt und Einstellungen
         "retention": {"default": RT.DEFAULT_DAYS, "suggest": RT.SUGGEST_DAYS, "max": RT.MAX_DAYS},
         "werkbank": {"configured": m.werkbank is not None},
+        "code_off": CE.rules(m.config.data, user.id)["off"],   # Admin → Code: für diese Person aus
         "maintenance": m.maintenance.view(),
         # Zugänge (policy.py): Arten, Tipps je Typ und ob der Admin zentrale Systemzugänge erlaubt
         "cred_policy": {"allow_central": M.allow_central(m), "scopes": P.SCOPE_LABELS, "tips": P.TYPE_TIPS,
@@ -463,12 +465,89 @@ async def ws_chat_branch(hass, conn, msg, m, user, st):
     return st.chat_summary(sub)
 
 
-@command(_t("chat/create") | {vol.Optional("kind", default=KIND_CHAT): vol.In([KIND_CHAT, KIND_COWORK]),
+@command(_t("chat/create") | {vol.Optional("kind", default=KIND_CHAT): vol.In([KIND_CHAT, KIND_CODE, KIND_COWORK]),
                                vol.Optional("project_id"): vol.Any(str, None), vol.Optional("model"): vol.Any(str, None),
-                               vol.Optional("tools"): vol.Any([str], None), vol.Optional("voice", default=False): bool})
+                               vol.Optional("tools"): vol.Any([str], None), vol.Optional("voice", default=False): bool,
+                               vol.Optional("env"): vol.Any(dict, None)})
 async def ws_chat_create(hass, conn, msg, m, user, st):
+    env = None
+    if msg["kind"] in (KIND_CODE, KIND_COWORK):
+        env = _code_env_check(m, user.id, st, msg.get("env") or _project_env(st, msg.get("project_id")))
     chat = await m.create_chat(user.id, msg["kind"], msg.get("project_id"), msg.get("model"), tools=msg.get("tools"),
-                               voice=msg["voice"])
+                               voice=msg["voice"], env=env)
+    return st.chat_summary(chat)
+
+
+# ------------------------------------------------------------------ LLMitMir Code (codeenv.py, tools/code.py)
+def _code_creds(m, st) -> dict:
+    """Zugänge, die die Person für Code nutzen darf (wie ToolContext.creds ohne externes Modell)."""
+    cfg = m.config.data
+    central = bool((cfg.get("credentials_policy") or {}).get("allow_central"))
+    return {k: c for k, c in st.meta["credentials"].items() if not P.locked(c, central) and not CN.locked(c, cfg)}
+
+
+def _project_env(st, project_id: str | None) -> dict | None:
+    """Standard-Ordner eines Projekts (Feld ``code_env``): neue Code-Sessions im Projekt starten dort."""
+    return ((st.meta["projects"].get(project_id or "") or {}).get("code_env")) or None
+
+
+def _code_env_check(m, user_id: str, st, env: Any) -> dict:
+    rules = CE.rules(m.config.data, user_id)
+    if rules["off"]:
+        raise PermissionError("Code ist für dich ausgeschaltet – bitte den Admin fragen.")
+    clean = CE.clean_env(env, _code_creds(m, st))
+    if clean["art"] in rules["arts_off"]:
+        raise PermissionError(f"{CE.LABELS[clean['art']]} ist für dich gesperrt – bitte den Admin fragen.")
+    return clean
+
+
+@command(_t("code/options"))
+async def ws_code_options(hass, conn, msg, m, user, st):
+    rules = CE.rules(m.config.data, user.id)
+    return {"off": rules["off"], "max_file_mb": rules["max_file_mb"],
+            "arten": CE.env_options(_code_creds(m, st), rules["arts_off"], read_only=C.read_only)}
+
+
+@command(_t("code/browse") | {vol.Required("art"): vol.In([CE.ART_GITLAB, CE.ART_NEXTCLOUD]), vol.Required("zugang"): str,
+                              vol.Optional("projekt", default=""): str, vol.Optional("ordner", default=""): str,
+                              vol.Optional("branch", default=""): str})
+async def ws_code_browse(hass, conn, msg, m, user, st):
+    from .tools import code as CODE
+
+    cred = _code_creds(m, st).get(msg["zugang"])
+    if not cred:
+        raise ValueError("Zugang unbekannt")
+    CE.clean_env({"art": msg["art"], "zugang": cred["id"], "projekt": msg["projekt"] or "x", "ordner": msg["ordner"]},
+                 {cred["id"]: cred})
+    try:
+        return await CODE.browse(m.session, cred, msg["art"], msg["projekt"], msg["ordner"], msg["branch"])
+    except CODE.CodeError as e:
+        raise ValueError(str(e)) from e
+
+
+@command(_t("chat/env") | {vol.Required("chat_id"): str, vol.Required("env"): vol.Any(dict, None)})
+async def ws_chat_env(hass, conn, msg, m, user, st):
+    """Ordner einer Code-Session wählen oder wechseln (beim Start und während der Arbeit)."""
+    chat = await st.async_get_chat(msg["chat_id"])
+    if not chat or not CE.is_code_kind(chat.get("kind")):
+        raise ValueError("Nur Code-Sessions haben einen Ordner")
+    if SC.is_sub(chat):
+        raise ValueError("Eine Teilaufgabe arbeitet im Ordner ihres Hauptchats")
+    if m.active_run(chat["id"]):
+        raise ValueError("Während eine Antwort läuft, lässt sich der Ordner nicht wechseln")
+    env = _code_env_check(m, user.id, st, msg["env"])
+    chat["env"] = env
+    chat.pop("code_seen", None)  # gelesene Stände gelten nur im alten Ordner
+    if CE.active(env):
+        P.grant(chat, env["zugang"])  # selbst gewählt = für diese Session erlaubt
+    await st.async_save_chat(chat, keep_updated=True)
+    for sub_id in SC.descendants(st.meta["chats"], chat["id"]):
+        sub = await st.async_get_chat(sub_id)
+        if sub is not None:
+            sub["env"] = dict(env)
+            sub.pop("code_seen", None)
+            await st.async_save_chat(sub, keep_updated=True)
+    m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
     return st.chat_summary(chat)
 
 
@@ -517,8 +596,8 @@ async def ws_chat_automode(hass, conn, msg, m, user, st):
     if msg["on"]:
         if not m.automode_allowed(user.id) or m.simple(user.id):
             raise ValueError("Der Auto-Modus ist für dich nicht freigegeben.")
-        if chat.get("kind") not in (KIND_CHAT, KIND_COWORK) or SC.is_sub(chat):
-            raise ValueError("Den Auto-Modus gibt es nur in Chats und Coworks – Teilaufgaben folgen ihrem Hauptchat.")
+        if chat.get("kind") not in (KIND_CHAT, KIND_CODE, KIND_COWORK) or SC.is_sub(chat):
+            raise ValueError("Den Auto-Modus gibt es nur in Chats und Code-Sessions – Teilaufgaben folgen ihrem Hauptchat.")
         if not msg["confirmed"]:
             raise ValueError("Bitte bestätigen: Im Auto-Modus handelt LLMitMir ohne zu fragen.")
     AM.set_mode(chat, msg["on"])
@@ -706,7 +785,7 @@ async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
     return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
 
 
-@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "lots", "wrap", "stop", "deny", "skip"])})
+@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "lots", "wrap", "stop", "deny", "skip", *CE.CONFLICT_ANSWERS])})
 async def ws_permission(hass, conn, msg, m, user, st):
     return {"ok": m.answer_permission(user.id, msg["permission_id"], msg["decision"])}
 
@@ -745,6 +824,12 @@ async def ws_project_save(hass, conn, msg, m, user, st):
         if m.is_external(p.get(k) or ""):
             raise ValueError("Externe Modelle lassen sich nicht als Standard eines Projekts festlegen – nur im Chat auswählen.")
     proj = dict(old, **{k: p[k] for k in keep if k in p}, id=pid, updated=now())
+    if "code_env" in p:  # Standard-Ordner für neue Code-Sessions im Projekt (codeenv.py)
+        env = CE.clean_env(p["code_env"], _code_creds(m, st)) if p["code_env"] else None
+        if env and CE.active(env):
+            proj["code_env"] = env
+        else:
+            proj.pop("code_env", None)
     # Das Kennzeichen „von LLMitMir angelegt“ (Projekt „Gespräche“) bleibt, auch wenn die Person das Projekt
     # umbenennt oder die Frist ändert – daran findet LLMitMir es beim nächsten Gespräch wieder.
     if old.get("auto"):
@@ -1710,6 +1795,7 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
         "costs": {u.id: {"months": PR.months(m.billing.ledger, u.id, 12), "limit": m.ext_limit(u.id)} for u in users},
         "sdk": claude_available(),
+        "code": CE.clean_config(cfg.get("code")),   # Admin → Code (codeenv.py)
         "subchats": m.sub_config() | {"code_defaults": m.sub_defaults, "ranges": SC.LIMIT_RANGE,
                                       "neigung_names": list(SC.NEIGUNG)},
         "dashboards": {"tile_budget": (cfg.get("dashboards") or {}).get("tile_budget", TILE_RUN_BUDGET),
@@ -1896,6 +1982,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         except (TypeError, ValueError):
             raise ValueError("Budget und gleichzeitige Läufe sind ganze Zahlen.") from None
         cfg["dashboards"] = {"tile_budget": budget, "tile_parallel": parallel}
+    if "code" in c:
+        # Admin → Code: Grenze je Datei, Code bzw. GitLab/Nextcloud je Person aus
+        cfg["code"] = CE.clean_config(c["code"])
     if "subchats" in c:
         # Admin → Teilaufgaben: Grenzen (Standard und je Person), Regler „Wie gern aufteilen?“, kleine Kontexte
         cfg["subchats"] = SC.clean_config(c["subchats"], m.sub_defaults)

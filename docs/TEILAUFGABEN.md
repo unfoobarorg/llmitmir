@@ -6,7 +6,7 @@ Zusammenfassung zurückmelden. So bleibt der Hauptchat kurz, token-sparsam und a
 
 ## Was eine Teilaufgabe ist
 
-- Ein normaler Chat (bzw. Cowork) mit dem Feld `parent_id` – Verlauf, Modellwechsel, Warteschlange und Dateiansicht
+- Ein normaler Chat (bzw. eine Code-Session) mit dem Feld `parent_id` – Verlauf, Modellwechsel, Warteschlange und Dateiansicht
   funktionieren wie überall. In der einfachen Ansicht gibt es eine Ebene; in der Expertenansicht darf eine Teilaufgabe
   selbst noch einmal aufteilen (zwei Ebenen, siehe unten).
 - Sie übernimmt Art, Projekt, Werkzeugauswahl und die im Hauptchat eingeschalteten Werkzeuge.
@@ -168,7 +168,7 @@ Freigaben erscheinen wie gewohnt im Chat.
 ## Verbrauch
 
 Jede Teilaufgabe zählt ihren Verbrauch selbst (Karte im Hauptchat). Die Kopfzeile des Hauptchats zeigt, wie viele
-Teilaufgaben er hat (und wie viele gerade arbeiten) und die Summe der Tokens samt Teilaufgaben; bei einem Cowork steht
+Teilaufgaben er hat (und wie viele gerade arbeiten) und die Summe der Tokens samt Teilaufgaben; bei einer Code-Session steht
 sie auch unter *Info*.
 
 ## Lebensdauer, Projekte, Löschen

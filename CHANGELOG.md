@@ -54,7 +54,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Admin → Personen → Auto-Modus:** Hauptschalter, „Für alle erlauben“ und Ausnahme je Person; in der MCP-Tabelle eines
   Konnektors die neue Spalte *Auto* je schreibendem Werkzeug. Wer den Schutz lockert (jemand bekommt Auto, ein
   MCP-Werkzeug wird für Auto freigegeben), bestätigt das beim Auto-Save.
-- **Einstellungen → Funktionen → Auto-Modus:** „Neue Coworks im Auto-Modus starten“ (mit Rückfrage beim Einschalten;
+- **Einstellungen → Funktionen → Auto-Modus:** „Neue Code-Sessions im Auto-Modus starten“ (mit Rückfrage beim Einschalten;
   Platzhalter für den späteren Standard neuer Code-Sessions).
 - **Wächter:** Statt der Karte „LLMitMir möchte …“ prüft ein Modell des Hauptanbieters, ob die Aktion zum Auftrag passt.
   Er sieht nur die Nachrichten der Person und den geplanten Aufruf – keine Werkzeug-Ergebnisse. Keine Antwort heißt fragen.
@@ -109,6 +109,24 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   (Chat mit Änderungskarte, ohne neue Texte).
 - **Admin → Weitere Dienste → Nachrichten:** Schalter „Nachrichten generieren“ (blendet Popup und Einstiege aus) und
   „Schreibstil lernen“ (sperrt Analyse und Beobachtungen; vorhandene Profile bleiben nutzbar), beide standardmäßig an.
+
+### LLMitMir Code statt Cowork (ADR-0016)
+- **Code ersetzt Cowork:** Oben in der Seitenleiste schaltet **Chat | Code** um. Unter *Code* stehen die Code-Sessions,
+  neu unter *Neue Code-Session* (`/code`; der alte Weg `/cowork` führt dorthin). Vorhandene Coworks werden beim Laden zu
+  Code-Sessions mit Umgebung *Arbeitsbereich* – Verlauf, Dateien, Freigaben und Projekt bleiben. Nur Expertenansicht.
+- **In einem Ordner arbeiten:** Ein Chip im Eingabefeld wählt die Umgebung – *Arbeitsbereich*, ein **GitLab-Ordner**
+  (über die GitLab-API, ohne Klon und Werkbank; alle Änderungen einer Antwort werden **ein Commit**, unter der Antwort mit
+  Link) oder ein **Nextcloud-Ordner** (WebDAV mit ETag-Prüfung). Neue Werkzeuge `code_list`, `code_read`, `code_write`,
+  `code_edit`, `code_move`, `code_delete`, `code_status`.
+- **Wie Claude Code:** Die `CLAUDE.md` des Ordners und der Ordner darüber gelten von selbst, die eines Unterordners bei
+  Bedarf. Geschrieben wird nur im gewählten Ordner, höchstens 50 MB je Datei.
+- **Konflikte:** Hat sich eine Datei seit dem Lesen geändert, fragt eine Karte (neu anwenden, Kopie, überschreiben);
+  geplante Aufgaben legen immer eine Kopie an.
+- **Aufgaben und Projekte:** Eine geplante Aufgabe kann in einem Ordner arbeiten (`task_save` mit `ordner`, Freigabe
+  `code_write`, ein Commit je Lauf), ein Projekt einen Standard-Ordner haben – Felder *Ordner (Code)* und
+  *Standard-Ordner für Code* auf den Seiten, mit Auto-Save.
+- **Admin → Code:** Grenze je Datei (0–300 MB) und je Person Code, GitLab und Nextcloud ein oder aus, mit Auto-Save.
+  Texte in Einstellungen und Admin sagen jetzt „Code“ bzw. „Code-Session“ statt „Cowork“.
 
 ### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
 - **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim

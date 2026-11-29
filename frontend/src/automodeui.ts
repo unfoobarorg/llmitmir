@@ -25,11 +25,11 @@ export function automodeAdminGroup(raw: any, users: any[], set: (v: AutomodeCfg)
     { desc: t("Im Auto-Modus handelt LLMitMir ohne Karte; ein Wächter prüft jede schreibende Aktion. Mails, Einladungen, Änderungen an LLMitMir selbst, Git-Push und alles, was sich nicht zurückholen lässt, fragen weiter. Nur in der Expertenansicht; die Person schaltet ihn je Chat ein. Erlauben fragt nach, weil es den Schutz lockert.") });
 }
 
-/** Einstellungen → Funktionen: Standard für neue Coworks (nur mit Freigabe des Admins, Expertenansicht). */
+/** Einstellungen → Funktionen: Standard für neue Code-Sessions (nur mit Freigabe des Admins, Expertenansicht). */
 export function automodeSettingsGroup(s: any, allowed: boolean, set: (v: boolean) => void) {
   if (!allowed) return nothing;
   return group(t("Auto-Modus"), html`
-    ${switchRow(t("Neue Coworks im Auto-Modus starten"), t("Gilt für Coworks, die du neu beginnst. In jedem Chat wählst du unten neben dem Modell „Fragen“ oder „Auto“."),
+    ${switchRow(t("Neue Code-Sessions im Auto-Modus starten"), t("Gilt für Code-Sessions, die du neu beginnst. In jedem Chat wählst du unten neben dem Modell „Fragen“ oder „Auto“."),
       !!s.automode_new, set)}
     ${row(t("Was weiter fragt"), t("Mails und Einladungen, Änderungen an Skills, Aufgaben und Zugängen, Git-Push, MCP-Werkzeuge ohne Freigabe für Auto und alles, was sich nicht zurückholen lässt. Nach 3 Rückfragen in Folge pausiert Auto."), nothing)}`,
     { desc: t("LLMitMir handelt ohne zu fragen; ein Wächter prüft, ob die Aktion zu deinem Auftrag passt. Jede Entscheidung steht im Protokoll.") });

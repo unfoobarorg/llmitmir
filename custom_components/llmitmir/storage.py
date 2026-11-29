@@ -27,6 +27,7 @@ from . import automode as AM
 from . import datalock as DL
 from . import subchats as SC
 from . import policy as P
+from . import codeenv as CE
 from .const import (BILLING_STORE_KEY, CONFIG_STORE_KEY, EWS_STORE_KEY, KEY_SHARED, STORAGE_VERSION,
                     TASK_KEY_SAME, TILE_PARALLEL, TILE_RUN_BUDGET)
 
@@ -229,6 +230,8 @@ class UserStore:
             meta["inbox"] = []
         # 1.3.0: Zugänge brauchen eine Freigabe je Agent – bestehende Aufgaben behalten die Zugänge, die es gibt
         migrated = P.migrate_tasks(meta)
+        # Code ersetzt Cowork (ADR-0016): die Übersicht sofort, jeder Chat beim nächsten Laden (async_get_chat)
+        migrated += CE.migrate_meta(meta)
         self.meta = meta
         if migrated:
             self.schedule_save(5)
@@ -274,6 +277,7 @@ class UserStore:
 
         chat = await self.hass.async_add_executor_job(_load)
         if chat is not None:
+            CE.migrate_kind(chat)  # früheres Cowork: wird beim nächsten Speichern als Code geschrieben
             self._chat_cache[chat_id] = chat
             if len(self._chat_cache) > 30:
                 self._chat_cache.pop(next(iter(self._chat_cache)))
@@ -298,6 +302,7 @@ class UserStore:
                         chat = json.load(fh)
                 except (OSError, ValueError):
                     continue
+                CE.migrate_kind(chat)
                 out.append(transform(chat) if transform else chat)
             return out
 
@@ -310,7 +315,8 @@ class UserStore:
     def chat_summary(self, chat: dict) -> dict:
         return {k: chat.get(k) for k in ("id", "kind", "title", "project_id", "task_id", "model", "model_auto", "created",
                                         "updated", "pinned", "status", "usage", "tools", "last_seen", "voice",
-                                        "no_thinking", "tile_id", "connector_setup", "task_setup", "color", "section_id")} | SC.summary_fields(chat) | {
+                                        "no_thinking", "tile_id", "connector_setup", "task_setup", "color", "section_id",
+                                        "env")} | SC.summary_fields(chat) | {
             "messages": len(chat.get("messages") or []), "queued": len(chat.get("queued") or []),
             "automode": AM.summary(chat),  # Auto-Modus des Chats (automode.py)
             # interne Daten im Verlauf: externe Modelle gesperrt (datalock.py)

@@ -1,9 +1,10 @@
-// Home (new chat/cowork), chat list, projects and project detail.
+// Home (new chat/code session), chat list, projects and project detail.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, fmtTime, daysText, confirmDialog, safeElement } from "./ui";
 import { switchCss, switchEl } from "./switch";
-import { store, navigate, isSimple } from "./api";
+import { store, navigate, isSimple, codeVisible } from "./api";
+import "./envpick";
 import { t, tb } from "./i18n";
 import { defaultLabel } from "./modelpick";
 import { draftNew, draftProject, type SendDetail } from "./composer";
@@ -12,10 +13,12 @@ import "./inbox";
 import { openFileViewer } from "./viewer";
 import { ObjectSaver } from "./objsave";
 import { COLORS, colorDot, colorLabel } from "./colors";
+import { isCodeKind, sideMode } from "./codemode";
 
 export async function startChat(d: SendDetail) {
-  const kind = d.mode === "cowork" ? "cowork" : "chat";
-  const chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model, ...(kind === "chat" ? { tools: d.tools } : {}) });
+  const kind = d.mode === "code" ? "code" : "chat";
+  const chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model,
+    ...(kind === "chat" ? { tools: d.tools } : d.env ? { env: d.env } : {}) });
   if (d.automode) await store.api.ws("chat/automode", { chat_id: chat.id, on: true, confirmed: true });  // vorher bestätigt (Moduswahl)
   let names: string[] = [];
   if (d.files.length) names = (await store.api.upload("chat", chat.id, d.files)).files.map((f: any) => f.name);
@@ -31,9 +34,11 @@ function greeting() {
 
 @safeElement("lm-home")
 export class Home extends StoreElement {
-  @property() initialMode: "chat" | "cowork" = "chat";
+  @property() initialMode: "chat" | "code" = "chat";
   @property() projectId: string | null = null;
-  @state() private mode: "chat" | "cowork" = "chat";
+  @state() private mode: "chat" | "code" = "chat";
+  /** Code: gewählter Ordner der neuen Session (ohne Wahl der Standard-Ordner des Projekts, sonst der Arbeitsbereich). */
+  @state() private env: any = null;
   @state() private model = "";
   @state() private busy = false;
   @state() private auto = false;  // Auto-Modus für den neuen Chat (Moduswahl in der Eingabeleiste)
@@ -65,7 +70,7 @@ export class Home extends StoreElement {
     try { await startChat(e.detail); } catch (err: any) { store.notify(String(err.message || err)); }
     this.busy = false;
   }
-  private fill(text: string, mode: "chat" | "cowork") {
+  private fill(text: string, mode: "chat" | "code") {
     this.mode = mode; this.manual = false; this.pickModel();
     const c = this.renderRoot.querySelector("lm-composer") as any;
     c?.setText(text); c?.focus();
@@ -82,14 +87,15 @@ export class Home extends StoreElement {
         <button class="btn" @click=${() => navigate(d.key_mode === "per_user_own" ? "/settings/keys" : "/admin/providers")}>${t("Öffnen")}</button></div>` : nothing}
       <lm-inbox></lm-inbox>
       <h1><lm-spark size="34" .active=${false}></lm-spark>${greeting()}${name ? `, ${name}` : ""}</h1>
-      <lm-composer big ?showMode=${!simple} ?showProject=${!simple} .simple=${simple} .mode=${mode} .model=${this.model} .projectId=${this.projectId} .busy=${this.busy}
+      <lm-composer big ?showProject=${!simple} .simple=${simple} .mode=${mode} .model=${this.model} .projectId=${this.projectId} .busy=${this.busy}
         .automode=${!simple && store.data?.automode_allowed ? (this.auto ? "auto" : "ask") : ""} @automode=${(e: CustomEvent) => (this.auto = e.detail)}
+        .env=${this.env || (store.data?.projects || []).find((x: any) => x.id === this.projectId)?.code_env || null}
         .draftKey=${this.projectId ? draftProject(this.projectId) : draftNew}
-        placeholder=${mode === "cowork" ? t("Was soll ich erledigen?") : t("Wie kann ich helfen?")}
-        @mode=${(e: CustomEvent) => { this.mode = e.detail; this.manual = false; }} @model=${(e: CustomEvent) => { this.model = e.detail; this.manual = true; }}
+        placeholder=${mode === "code" ? t("Was soll ich erledigen?") : t("Wie kann ich helfen?")}
+        @env=${(e: CustomEvent) => { this.env = e.detail; }} @model=${(e: CustomEvent) => { this.model = e.detail; this.manual = true; }}
         @project=${(e: CustomEvent) => { this.projectId = e.detail; this.manual = false; this.pickModel(); }} @send=${this.send}></lm-composer>
       <div class="sugg">
-        <button class="talk" @click=${() => navigate("/voice")}>${icon("voice", 16)} ${t("Gespräch beginnen")}</button>
+        ${mode === "chat" ? html`<button class="talk" @click=${() => navigate("/voice")}>${icon("voice", 16)} ${t("Gespräch beginnen")}</button>` : nothing}
         ${simple ? html`
           <button @click=${() => this.fill(t("Erkläre mir einfach und verständlich: "), "chat")}>${icon("sparkle", 16)} ${t("Etwas erklären lassen")}</button>
           <button @click=${() => this.fill(t("Verbessere diesen Text, freundlich und gut verständlich:\n\n"), "chat")}>${icon("edit", 16)} ${t("Text verbessern")}</button>
@@ -102,9 +108,9 @@ export class Home extends StoreElement {
           <button @click=${() => this.fill(t("Formuliere diese E-Mail freundlich und knapp um:\n\n"), "chat")}>${icon("edit", 16)} ${t("Text überarbeiten")}</button>
           <button @click=${() => this.fill(t("Suche im Web nach "), "chat")}>${icon("web", 16)} ${t("Im Web suchen")}</button>`
         : html`
-          <button @click=${() => this.fill(t("Wie ist der Zustand im Haus? Prüfe Heizung, offene Fenster und auffällige Sensoren und fasse zusammen."), "cowork")}>${icon("home", 16)} ${t("Hausstatus")}</button>
-          <button @click=${() => this.fill(t("Lies die Dateien im Ordner … meines Zugangs … und erstelle eine Übersicht als Tabelle."), "cowork")}>${icon("cloud", 16)} ${t("Dateien auswerten")}</button>
-          <button @click=${() => this.fill(t("Recherchiere zu … und schreibe eine kurze Zusammenfassung mit Quellen in eine Datei."), "cowork")}>${icon("search", 16)} ${t("Recherche")}</button>`}
+          <button @click=${() => this.fill(t("Lege in diesem Ordner eine sinnvolle Projektstruktur nach ADR-Schema an: Unterordner, Markdown-Dateien und eine CLAUDE.md als Index."), "code")}>${icon("folder", 16)} ${t("Struktur anlegen")}</button>
+          <button @click=${() => this.fill(t("Lies die CLAUDE.md und die Notizen in diesem Ordner und fasse den Stand kurz zusammen: was erledigt ist, was offen ist."), "code")}>${icon("list", 16)} ${t("Stand zusammenfassen")}</button>
+          <button @click=${() => this.fill(t("Recherchiere zu … und schreibe eine kurze Zusammenfassung mit Quellen in eine Datei."), "code")}>${icon("search", 16)} ${t("Recherche")}</button>`}
       </div>
       <div class="info">${simple ? t("KI kann Fehler machen – Wichtiges bitte prüfen. Antworten können je nach Auslastung etwas dauern.")
         : `${d?.provider?.name || ""} · ${t("Open-Weight-Modelle – Antworten können je nach Auslastung dauern.")}`}</div>
@@ -128,13 +134,13 @@ export class Projects extends StoreElement {
     return html`<div class="page"><div class="row"><h1 class="grow">${t("Projekte")}</h1>
       <button class="btn primary" @click=${this.create}>${icon("plus", 18)} ${t("Neues Projekt")}</button></div>
       ${isSimple() ? explainer("projects", !ps.length)
-        : html`<p class="hint">${t("Projekte bündeln Anweisungen, Dateien, Zugänge und Skills. Chats und Coworks darin starten mit diesem Kontext.")}</p>`}
+        : html`<p class="hint">${t("Projekte bündeln Anweisungen, Dateien, Zugänge und Skills. Chats und Code-Sessions darin starten mit diesem Kontext.")}</p>`}
       <div class="grid">${ps.map((p: any) => html`<div class="item pc" @click=${() => navigate(`/project/${p.id}`)}>
         <div class="row">${icon("project")}<b class="grow ellipsis">${p.name}</b>${colorDot(p.color, 10)}</div>
         <div class="hint" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${p.description || (p.instructions || "").slice(0, 160) || t("Noch keine Anweisungen.")}</div>
         <div class="row" style="margin-top:auto"><span class="chip">${t("{n} Chats", { n: count(p.id) })}</span>
           ${p.auto ? html`<span class="chip" title=${t("Von LLMitMir angelegt – neue Gespräche landen hier von selbst")}>${icon("sparkle", 13)} ${t("automatisch")}</span>` : nothing}
-          ${Number(p.retention_days) > 0 ? html`<span class="chip" title=${t("Chats und Coworks dieses Projekts werden danach gelöscht")}>${icon("hourglass", 13)} ${daysText(p.retention_days)}</span>` : nothing}${(p.credentials || []).length ? html`<span class="chip">${icon("key", 13)} ${(p.credentials || []).length}</span>` : nothing}
+          ${Number(p.retention_days) > 0 ? html`<span class="chip" title=${t("Chats und Code-Sessions dieses Projekts werden danach gelöscht")}>${icon("hourglass", 13)} ${daysText(p.retention_days)}</span>` : nothing}${(p.credentials || []).length ? html`<span class="chip">${icon("key", 13)} ${(p.credentials || []).length}</span>` : nothing}
           ${(p.skills || []).length ? html`<span class="chip">${icon("skill", 13)} ${(p.skills || []).length}</span>` : nothing}</div></div>`)}
         <div class="item pc new" @click=${this.create}>${icon("plus")} ${t("Neues Projekt")}</div></div></div>`;
   }
@@ -226,24 +232,28 @@ export class ProjectPage extends StoreElement {
           @input=${(e: any) => this.set("name", e.target.value)}><span class="pen">${icon("edit", 18)}</span></label></div>
       <input style="margin:4px 0 18px" placeholder=${t("Kurzbeschreibung")} .value=${p.description || ""} @input=${(e: any) => this.set("description", e.target.value)}>
       ${p.auto ? html`<div class="hint" style="margin:-10px 0 16px">${icon("sparkle", 14)} ${t("Dieses Projekt hat LLMitMir selbst angelegt: Jedes neue Gespräch mit dem Roboter landet hier, damit die Chatliste übersichtlich bleibt. Die Lebensdauer unten gilt ab der letzten Benutzung – du kannst sie ändern oder das Projekt löschen; beim nächsten Gespräch entsteht es neu.")}</div>` : nothing}
-      ${!p.id ? html`<div class="lock">${icon("project", 26)}<b>${t("Neues Projekt")}</b><span class="hint">${t("Gib einen Namen ein und speichere – danach kannst du Dateien hochladen und Chats und Coworks in diesem Projekt starten.")}</span>
+      ${!p.id ? html`<div class="lock">${icon("project", 26)}<b>${t("Neues Projekt")}</b><span class="hint">${t("Gib einen Namen ein und speichere – danach kannst du Dateien hochladen und Chats und Code-Sessions in diesem Projekt starten.")}</span>
         <div class="row" style="justify-content:center;margin-top:6px"><button class="btn" @click=${() => navigate("/projects")}>${t("Abbrechen")}</button>
         <button class="btn primary" @click=${this.save} ?disabled=${!String(p.name || "").trim()}>${icon("check", 16)} ${t("Projekt anlegen")}</button></div></div>
         <h2>${instrLabel}</h2><textarea rows="10" placeholder=${instrPh}
           .value=${p.instructions || ""} @input=${(e: any) => this.set("instructions", e.target.value)}></textarea>` : html`
       <div class="cols"><div>
-        <lm-composer ?showMode=${!simple} .simple=${simple} .projectId=${p.id} .mode=${"chat"} .model=${p.model_chat || d.defaults.chat}
-          .draftKey=${draftProject(p.id)} placeholder=${t("Neuer Chat in diesem Projekt …")}
+        <lm-composer .simple=${simple} .projectId=${p.id} .mode=${simple ? "chat" : sideMode(d.user?.id)} .env=${p.code_env || null}
+          .model=${!simple && sideMode(d.user?.id) === "code" ? p.model_agent || d.defaults.agent : p.model_chat || d.defaults.chat}
+          .draftKey=${draftProject(p.id)} placeholder=${!simple && sideMode(d.user?.id) === "code" ? t("Neue Code-Session in diesem Projekt …") : t("Neuer Chat in diesem Projekt …")}
           @send=${async (e: CustomEvent) => { try { await startChat({ ...e.detail, project_id: p.id }); } catch (err: any) { store.notify(err.message); } }}></lm-composer>
-        <h2>${t("Chats & Coworks")}</h2>
+        <h2>${t("Chats & Code-Sessions")}</h2>
         <div class="list">${chats.length ? chats.map((c: any) => html`<div class="item" @click=${() => navigate(`/chat/${c.id}`)}>
-          ${icon(c.kind === "chat" ? "chat" : c.kind === "cowork" ? "cowork" : "task")}<div class="grow ellipsis">${c.title}</div><span class="hint">${fmtTime(c.updated)}</span></div>`)
+          ${icon(c.kind === "chat" ? "chat" : isCodeKind(c.kind) ? "code" : "task")}<div class="grow ellipsis">${c.title}</div><span class="hint">${fmtTime(c.updated)}</span></div>`)
           : html`<div class="hint">${t("Noch keine Chats in diesem Projekt.")}</div>`}</div>
         <h2>${instrLabel}</h2>
         <textarea rows="12" placeholder=${instrPh}
           .value=${p.instructions || ""} @input=${(e: any) => this.set("instructions", e.target.value)}></textarea>
       </div>
       <div class="side">
+        ${!simple && codeVisible() ? html`<div class="card"><h3>${icon("code", 18)} ${t("Standard-Ordner für Code")}</h3>
+          <div class="hint" style="margin-bottom:8px">${t("Neue Code-Sessions in diesem Projekt starten in diesem Ordner; im Chat lässt er sich wechseln.")}</div>
+          <lm-env-pick .env=${p.code_env || null} @env=${(e: CustomEvent) => this.set("code_env", e.detail?.art && e.detail.art !== "arbeitsbereich" ? e.detail : null)}></lm-env-pick></div>` : nothing}
         <div class="card"><h3>${icon("mdi:palette-outline", 18)} ${t("Farbe")}</h3>
           <div class="sw">${COLORS.map(k => html`<button class=${p.color === k ? "on" : ""} style="background:var(--lm-c-${k})"
             title=${colorLabel(k)} aria-label=${colorLabel(k)} aria-pressed=${p.color === k}
@@ -259,18 +269,18 @@ export class ProjectPage extends StoreElement {
           <div class="hint" style="margin-top:6px">${simple ? t("LLMitMir schaut in diese Dateien, wenn sie für eine Frage wichtig sind.") : t("Das Modell liest sie bei Bedarf mit „Datei lesen“ (Bereich Projekt).")}</div></div>
         <div class="card"><h3>${icon("hourglass", 18)} ${t("Lebensdauer")}</h3>
           <label class="row hint" style="align-items:center;gap:10px">${switchEl(pdays > 0, (on) => this.set("retention_days", on ? (d.retention?.suggest || 30) : 0))}
-            ${t("Chats und Coworks dieses Projekts automatisch löschen")}</label>
+            ${t("Chats und Code-Sessions dieses Projekts automatisch löschen")}</label>
           ${pdays > 0 ? html`<label class="f" style="margin-top:8px"><span>${t("… nach so vielen Tagen")}</span>
             <input type="number" min="1" max=${d.retention?.max || 3650} .value=${String(pdays)}
               @change=${(e: any) => this.set("retention_days", Math.max(1, Number(e.target.value) || 1))}></label>` : nothing}
           <div class="hint" style="margin-top:6px">${pdays > 0
             ? t("Derzeit: {d} ab der letzten Benutzung; danach wird der Chat samt Anhängen, Arbeitsbereich und Sandbox restlos gelöscht.", { d: daysText(pdays) })
-            : t("Aus – die Chats und Coworks dieses Projekts bleiben, bis du sie selbst löschst.")}
+            : t("Aus – die Chats und Code-Sessions dieses Projekts bleiben, bis du sie selbst löschst.")}
             ${t("Angeheftete Chats und die Läufe geplanter Aufgaben bleiben.")}</div></div>
         ${adv(html`<div class="card"><h3>${icon("key", 18)} ${t("Zugänge")}</h3><div class="chips">
           ${(d.credentials || []).map((c: any) => html`<button class=${(p.credentials || []).includes(c.id) ? "on" : ""} @click=${() => this.toggle("credentials", c.id)}>${c.name}</button>`)}
           ${!(d.credentials || []).length ? html`<span class="hint">${t("Noch keine Zugänge angelegt.")}</span>` : nothing}</div>
-          <div class="hint" style="margin-top:8px">${t("Ausgewählte Zugänge sind in allen Chats, Coworks und Aufgaben dieses Projekts vorab erlaubt; in Chats und Coworks sind auch ihre Werkzeuge gleich eingeschaltet. Jeden anderen Zugang muss die Person beim ersten Gebrauch freigeben.")}</div>
+          <div class="hint" style="margin-top:8px">${t("Ausgewählte Zugänge sind in allen Chats, Code-Sessions und Aufgaben dieses Projekts vorab erlaubt; in Chats und Code-Sessions sind auch ihre Werkzeuge gleich eingeschaltet. Jeden anderen Zugang muss die Person beim ersten Gebrauch freigeben.")}</div>
           <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.credentials_only, (on) => this.set("credentials_only", on))} ${t("Nur diese Zugänge erlauben")}</label></div>
         ${d.external?.any_access || p.no_external ? html`<div class="card"><h3>${icon("external", 18)} ${t("Externe Modelle")}</h3>
           <label class="row hint" style="gap:10px">${switchEl(!!p.no_external, (on) => this.set("no_external", on))} ${t("Nie an externe Modelle senden")}</label>
@@ -282,7 +292,7 @@ export class ProjectPage extends StoreElement {
         ${simple ? nothing : html`<div class="card"><h3>${icon("sparkle", 18)} ${t("Modelle")}</h3>
           <label class="f"><span>${t("Chat")}</span><select @change=${(e: any) => this.set("model_chat", e.target.value || null)}>
             <option value="">${defaultLabel("chat")}</option>${models.filter((m: any) => !m.external).map((m: any) => html`<option value=${m.id} ?selected=${p.model_chat === m.id}>${m.name}</option>`)}</select></label>
-          <label class="f" style="margin-top:8px"><span>${t("Cowork / Aufgaben")}</span><select @change=${(e: any) => this.set("model_agent", e.target.value || null)}>
+          <label class="f" style="margin-top:8px"><span>${t("Code / Aufgaben")}</span><select @change=${(e: any) => this.set("model_agent", e.target.value || null)}>
             <option value="">${defaultLabel("agent")}</option>${models.filter((m: any) => !m.external).map((m: any) => html`<option value=${m.id} ?selected=${p.model_agent === m.id}>${m.name}</option>`)}</select></label></div>`}
         <div class="card"><h3>${icon("tools", 18)} ${t("Werkzeuge & Freigaben")}</h3>
           <div class="chips">${Object.entries(groups).filter(([g]) => !["files", "skills", "progress", "ha"].includes(g)).map(([g, info]: any) => {
@@ -290,7 +300,7 @@ export class ProjectPage extends StoreElement {
             return html`<button class=${on ? "on" : ""} @click=${() => {
               const all = Object.keys(groups); const cur = new Set(p.tool_groups ?? all); cur.has(g) ? cur.delete(g) : cur.add(g); this.set("tool_groups", [...cur]); }}>${tb(info.label)}</button>`; })}</div>
           <div class="hint" style="margin:6px 0 0">${t("{ha} ist immer dabei; Schaltaktionen fragen wie unten eingestellt nach.", { ha: tb(groups.ha?.label) || "Home Assistant" })}</div>
-          ${(p.grant_groups || []).length ? html`<div class="hint" style="margin:10px 0 6px">${t("In Chats und Coworks ohne Rückfrage eingeschaltet („Immer erlauben“):")}</div>
+          ${(p.grant_groups || []).length ? html`<div class="hint" style="margin:10px 0 6px">${t("In Chats und Code-Sessions ohne Rückfrage eingeschaltet („Immer erlauben“):")}</div>
             <div class="chips">${(p.grant_groups || []).map((g: string) => html`<button class="on" title=${t("Wieder nachfragen")}
               @click=${() => this.set("grant_groups", (p.grant_groups || []).filter((x: string) => x !== g))}>${tb(groups[g]?.label) || g} ${icon("close", 13)}</button>`)}</div>` : nothing}
           <div class="hint" style="margin:10px 0 6px">${t("Schreibende Aktionen:")}</div>

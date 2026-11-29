@@ -65,6 +65,10 @@ KNOWN_TOOLS = {
     "mail_send", "mail_change", "ews_save", "caldav_entry", "dav_write", "dav_request", "ha_service", "ha_ws",
     "http_request", "notify", "shell", "dashboard_update",
 }
+# LLMitMir Code (ADR-0016): Solange es keine Regel je Umgebung gibt (GitLab versioniert über den Commit am Ende jeder
+# Antwort, Nextcloud je nach Versionen/Papierkorb, Arbeitsbereich unversioniert), fragt Auto bei jedem Code-Werkzeug.
+CODE_TOOLS = {"code_write", "code_edit", "code_move", "code_delete"}
+KNOWN_TOOLS |= CODE_TOOLS
 # Diese brauchen die Fähigkeiten der Nextcloud (Papierkorb, Versionen), die der Aufrufer vorher holt.
 NEEDS_CAPS = {"dav_write", "dav_request"}
 
@@ -300,6 +304,8 @@ def reversibility(name: str, args: dict, *, caps: dict | None = None, made: set[
     if name == "shell":
         # Die Sandbox hat (noch) keine Schnappschüsse: was ein Befehl löscht oder überschreibt, ist weg.
         return RV_UNKNOWN if shell_destructive(args.get("befehl") or "") else RV_SAFE
+    if name in CODE_TOOLS:
+        return RV_UNKNOWN  # vorerst immer fragen (siehe CODE_TOOLS)
     if name.startswith("mcp_"):
         return RV_SAFE if mcp_auto else RV_UNKNOWN
     return RV_UNKNOWN

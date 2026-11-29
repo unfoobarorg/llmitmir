@@ -50,10 +50,12 @@ from . import roletasks as RTK
 from . import views as V
 from . import i18n as I18N
 from . import voice as VO
+from . import codeenv as CE
+from .tools import code as CODE
 from .claude_client import ClaudeClient
 from .claude_client import available as claude_available
 from .const import (AUTO, DEFAULT_CONTEXT, EFFORT_AGENT, EFFORT_CHAT, EXT_MODELS_REFRESH, FALLBACK_AFTER, MODEL_POLL_SECONDS, NEW_MODEL_DAYS, SLOW_AFTER_INTERACTIVE, SLOW_AFTER_TASK, SLOW_AFTER_VOICE,
-                    SLOW_MEMORY, STALL_AFTER, FAST_FIRST_TOKEN, KEY_PER_USER_ADMIN, KEY_PER_USER_OWN, KEY_SHARED, KIND_CHAT, KIND_COWORK,
+                    SLOW_MEMORY, STALL_AFTER, FAST_FIRST_TOKEN, KEY_PER_USER_ADMIN, KEY_PER_USER_OWN, KEY_SHARED, KIND_CHAT, KIND_CODE, KIND_COWORK,
                     KIND_TASK_RUN, KNOWN_CONTEXT, MAX_STEPS_CHAT, MAX_STEPS_CHAT_SIMPLE, MAX_STEPS_COWORK,
                     MAX_STEPS_TASK_HEAVY, MAX_STEPS_SUB, SUB_PARALLEL, SUB_PER_RUN, SUB_PER_RUN_SUB, MAX_STEPS_TILE, MAX_STEPS_TILE_HEAVY,
                     ORIGIN_DASHBOARD,
@@ -76,6 +78,7 @@ CHAT_GROUPS = {"web", "files", "skills", "ha"}
 # be answerable (also right after installation, with no settings touched). Writes still need approval.
 # "llmitmir" (self-knowledge, read-only) is not in GROUPS, so it never shows up as a choice in the UI.
 ALWAYS_GROUPS = {"ha", "llmitmir"}
+# Code-Sessions (früher Cowork) und Läufe geplanter Aufgaben; "code" kommt dazu, wenn die Session in einem Ordner arbeitet
 COWORK_GROUPS = {"web", "ha", "dav", "ews", "mail", "http", "files", "notify", "skills", "progress", "werkbank"}
 
 
@@ -1117,8 +1120,10 @@ class Manager:
 
     async def create_chat(self, user_id: str, kind: str, project_id: str | None = None, model: str | None = None,
                           title: str = "", task_id: str | None = None, tools: list[str] | None = None,
-                          voice: bool = False) -> dict:
+                          voice: bool = False, env: dict | None = None) -> dict:
         st = await self.user_store(user_id)
+        if kind == KIND_COWORK:
+            kind = KIND_CODE  # Code ersetzt Cowork (ADR-0016)
         if voice and kind == KIND_CHAT and not project_id:
             # Ein neues Gespräch ohne eigenes Projekt gehört ins Projekt „Gespräche“ (14 Tage Lebensdauer).
             # Ein Gespräch, das einen vorhandenen Chat fortsetzt, kommt hier gar nicht vorbei.
@@ -1151,11 +1156,16 @@ class Manager:
                 "last_seen": 0 if kind == KIND_TASK_RUN else now(),
                 "messages": [], "usage": {"prompt": 0, "completion": 0, "requests": 0, "context": 0},
                 "progress": [], "tools": tools, DL.KEY: DL.fresh()}
+        if kind == KIND_CODE or (kind == KIND_TASK_RUN and env):
+            # Läufe nehmen die Umgebung der Aufgabe, wie sie gespeichert ist (ein fehlender Zugang meldet sich im Lauf)
+            chat["env"] = CE.clean_env(env, None if kind == KIND_TASK_RUN else st.meta["credentials"]) if env else {"art": CE.ART_WORKSPACE}
+            if CE.active(chat["env"]):
+                P.grant(chat, chat["env"]["zugang"])  # die Person hat den Ordner selbst gewählt
         if voice and kind == KIND_CHAT:
             chat["voice"] = True  # als Sprachgespräch begonnen (Ansicht „Gespräch“); sonst ein normaler Chat
-        if (kind == KIND_COWORK and st.meta["settings"].get("automode_new") and self.automode_allowed(user_id)
+        if (CE.is_code_kind(kind) and st.meta["settings"].get("automode_new") and self.automode_allowed(user_id)
                 and not self.simple(user_id)):
-            AM.set_mode(chat, True)  # „Neue Coworks im Auto-Modus starten“ (Einstellungen, ADR 0012)
+            AM.set_mode(chat, True)  # „Neue Code-Sessions im Auto-Modus starten“ (Einstellungen, ADR 0012)
         await st.async_save_chat(chat)
         self.emit(user_id, {"type": "chat", "chat": st.chat_summary(chat)})
         return chat
@@ -1175,7 +1185,7 @@ class Manager:
             raise ValueError("Chat nicht gefunden")
         if SC.is_sub(parent) and not (background and SC.can_delegate(parent, simple=False)):
             raise ValueError("Diese Teilaufgabe kann selbst keine Teilaufgaben haben")
-        if parent.get("kind") not in (KIND_CHAT, KIND_COWORK):
+        if parent.get("kind") not in (KIND_CHAT, KIND_CODE, KIND_COWORK):
             raise ValueError("Läufe geplanter Aufgaben haben keine Teilaufgaben")
         chat = {"id": new_id("c"), "kind": parent["kind"], "title": SC.clean_title(title or SC.title_from(auftrag)),
                 "project_id": parent.get("project_id"), "task_id": None, "parent_id": parent_id,
@@ -1190,6 +1200,8 @@ class Manager:
                 DL.KEY: DL.fresh()}  # gesperrt ist sie trotzdem, solange ihr Hauptchat es ist (DL.effective)
         if SC.is_sub(parent):
             chat["root_id"] = SC.root_id(parent)  # zweite Ebene: Hauptchat für Dateien, Sperre, Freigaben
+        if parent.get("env"):
+            chat["env"] = dict(parent["env"])  # Teilaufgaben arbeiten im Ordner ihres Hauptchats
         if sub_tools is not None:
             chat["sub_tools"] = list(sub_tools)
         if parent.get("no_thinking"):
@@ -1622,6 +1634,10 @@ class Manager:
                               model_class=self.model_class(chat.get("model") or ""))
             tools = ctx.tool_specs()
             await ctx.preload_images()
+            try:
+                ctx.code_index = await CODE.prepare(ctx)  # CLAUDE.md des Ordners und der Ordner darüber
+            except Exception:  # noqa: BLE001 - ohne Index weiterarbeiten
+                _LOGGER.debug("Code: CLAUDE.md nicht geladen", exc_info=True)
             if is_tile and self.boards:
                 ctx.tile, ctx.tile_record = await self.boards.tile_context(user.id, task)
             last_progress = 0  # step of the last progress_update (or reminder)
@@ -1945,6 +1961,10 @@ class Manager:
             final_status, error = "error", f"{type(e).__name__}: {e}"
         finally:
             try:
+                await self._code_commit(user.id, chat, ctx)
+            except Exception:  # noqa: BLE001 - der Lauf muss trotzdem enden
+                _LOGGER.exception("Run %s: Commit der Code-Änderungen fehlgeschlagen", run.id)
+            try:
                 if error:
                     emsg = {"id": new_id("m"), "role": "assistant", "created": now(), "content": "",
                             "error": error, **({"offer": offer} if offer else {})}
@@ -1993,6 +2013,18 @@ class Manager:
                 # jemand hat während des Laufs weitergeschrieben: jetzt ist die nächste Nachricht dran
                 # (nach Stopp oder Fehler bleibt sie liegen und lässt sich im Chat selbst starten)
                 await self._start_queued(user, st, chat)
+
+    async def _code_commit(self, user_id: str, chat: dict, ctx: "ToolContext") -> None:
+        """GitLab: die Änderungen dieser Antwort als ein Commit; das Ergebnis steht an der letzten Antwort."""
+        res = await CODE.flush(ctx)
+        if not res:
+            return
+        target = next((m for m in reversed(chat["messages"]) if m.get("role") == "assistant"), None)
+        if target is None:
+            target = {"id": new_id("m"), "role": "assistant", "created": now(), "content": ""}
+            chat["messages"].append(target)
+        target["code_commit"] = res
+        self.emit(user_id, {"type": "message", "chat_id": chat["id"], "message": target})
 
     # ------------------------------------------------------------- Teilaufgaben (Delegation)
     def _sub_model(self, ctx: "ToolContext", choice: Any) -> tuple[str, bool, str]:
@@ -2682,6 +2714,9 @@ class Manager:
         item = self.permissions.get(pid)
         if not item or item[0] != user_id or item[1].done():
             return False
+        if item[2].get("tool") == CE.CONFLICT_TOOL:
+            item[1].set_result(decision if decision in (*CE.CONFLICT_ANSWERS, "deny", "skip") else "deny")
+            return True
         if decision in ("lots", "wrap", "stop") and item[2].get("tool") != "more_steps":
             # "Weitermachen", "Zum Ende kommen" und "Stopp" gibt es nur für das Limit der Modellaufrufe
             decision = "once" if decision == "lots" else "deny"
@@ -2737,6 +2772,35 @@ class ToolContext:
         self._auto_cache: dict[str, tuple[bool, str]] = {}
         self._auto_info: dict = {}
         self._auto_ask: dict = {}
+        # LLMitMir Code: CLAUDE.md des Ordners (tools/code.prepare, vor dem ersten Schritt geladen)
+        self.code_index = ""
+
+    @property
+    def code_env(self) -> dict:
+        """Umgebung dieser Session (codeenv.py): Arbeitsbereich, GitLab- oder Nextcloud-Ordner; Läufe geplanter
+        Aufgaben nehmen die Umgebung der Aufgabe."""
+        if self.task is not None and self.task.get("env") and not self.chat.get("env"):
+            return self.task["env"]
+        return CE.env_of(self.chat, self.root_chat)
+
+    def code_prompt(self) -> str:
+        env = self.code_env
+        name = CODE.cred_name(self)
+        git = env.get("art") == CE.ART_GITLAB
+        out = (f"## Ordner dieser Session\nDu arbeitest in **{CE.describe(env, name)}**. Pfade sind relativ zu diesem "
+               "Ordner; außerhalb liest und schreibst du nichts. Werkzeuge: `code_list`, `code_read`, `code_write`, "
+               "`code_edit` (eine Textstelle ersetzen), `code_move`, `code_delete`, `code_status`. Eine vorhandene Datei "
+               "vor dem Überschreiben lesen. Gib bei jeder Änderung `zweck` kurz an. ")
+        out += ("Alle Änderungen einer Antwort werden am Ende **ein Commit** auf dem Branch – du committest nicht selbst; "
+                "Gelöschtes bleibt in der Git-Historie. " if git else
+                "Änderungen landen sofort in der Nextcloud (alte Fassungen bleiben in deren Versionen). ")
+        out += ("Hat sich eine Datei geändert, seit du sie gelesen hast, entscheidet die Person (neu lesen und anwenden, "
+                "Kopie, überschreiben). Lege Struktur und Notizen so an, wie es die CLAUDE.md des Ordners beschreibt; "
+                "gibt es keine und baust du eine Struktur auf, lege eine `CLAUDE.md` mit einem kurzen Index an. "
+                "CLAUDE.md in Unterordnern bekommst du mitgeliefert, sobald du dort arbeitest.")
+        if self.code_index:
+            out += "\n\n## Anweisungen aus dem Ordner (CLAUDE.md)\n" + self.code_index
+        return out
 
     @property
     def external(self) -> bool:
@@ -2819,12 +2883,14 @@ class ToolContext:
             g.add("mcp")  # freigegebene Werkzeuge von MCP-Servern verbundener Konnektoren
         if self.chat["kind"] == KIND_CHAT:
             g.discard("progress")
+        elif CE.active(self.code_env):
+            g.add("code")           # Code-Session mit Ordner (GitLab, Nextcloud)
         if self.chat.get("connector_setup") and self.task is None:
             g.add("konnektor")      # geführte Einrichtung eines Konnektors (tools/connector.py)
         qmode = self.manager.queue_mode(self.user_id, self.task)
         if SC.is_sub(self.chat):
             g.add("teilergebnis")   # eine Teilaufgabe meldet ihr Ergebnis (und stellt im Hintergrund Rückfragen)
-        if (self.task is None and self.chat["kind"] in (KIND_CHAT, KIND_COWORK)
+        if (self.task is None and self.chat["kind"] in (KIND_CHAT, KIND_CODE, KIND_COWORK)
                 and SC.can_delegate(self.chat, not qmode)
                 and self.manager.sub_mode(self.user_id) != SC.MODE_OFF):
             g.add("unterchat")      # Läufe geplanter Aufgaben starten keine Teilaufgaben; die zweite Ebene auch nicht
@@ -2853,7 +2919,7 @@ class ToolContext:
         if self.chat.get("sub_tools") is not None:
             # der Hauptchat hat die Werkzeuge der Teilaufgabe eingegrenzt
             g &= set(self.chat["sub_tools"]) | {"files", "skills", "progress"}
-        return (g | ALWAYS_GROUPS | {"unterchat", "teilergebnis", "konnektor", "zwischen"}) & self.available_groups()
+        return (g | ALWAYS_GROUPS | {"unterchat", "teilergebnis", "konnektor", "zwischen", "code"}) & self.available_groups()
 
     def project_groups(self) -> set[str]:
         """Werkzeuggruppen, die das Projekt in seinen Chats und Coworks einschaltet (policy.project_groups)."""
@@ -2969,15 +3035,17 @@ class ToolContext:
                 "## Arbeitsweise (Kachel)\nArbeite zielstrebig und sparsam: nur die Werkzeugaufrufe, die du für die Daten "
                 "der Kachel brauchst – keine Schrittliste (`progress_update`), keine Dateien, kein langer Bericht. Am Ende "
                 "`dashboard_update` und ein, zwei Sätze, was du gefunden hast.")
-        elif self.chat["kind"] in (KIND_COWORK, KIND_TASK_RUN):
+        elif self.chat["kind"] in (KIND_CODE, KIND_COWORK, KIND_TASK_RUN):
             parts.append(
-                "## Arbeitsweise (Cowork)\nDu arbeitest selbstständig an einer Aufgabe. Plane zuerst mit `progress_update` "
+                "## Arbeitsweise (Code)\nDu arbeitest selbstständig an einer Aufgabe. Plane zuerst mit `progress_update` "
                 "(3–8 Schritte). Die Person sieht die Liste live: Sobald du mit einem neuen Schritt beginnst, "
                 "`progress_update` mit `aktuell` = seiner Nummer aufrufen, im selben Zug wie das nächste Werkzeug. "
                 "Nutze die Werkzeuge, prüfe Ergebnisse, rate nichts. "
                 "Lege Ergebnisse mit `file_write` als Datei ab, wenn sie länger sind. Fasse am Ende knapp zusammen: "
                 "was erledigt ist, was offen ist, Rückfragen. Bist du fertig, rufe `progress_update` mit `aktuell` = "
                 "Anzahl der Schritte + 1 auf, damit die Liste abgeschlossen ist, bevor du den Bericht schreibst.")
+            if CE.active(self.code_env):
+                parts.append(self.code_prompt())
         setup = self.chat.get("connector_setup")
         if setup and self.task is None:
             k = CN.by_id(self.manager.config.data, setup.get("connector_id"))
@@ -3334,12 +3402,16 @@ class ToolContext:
         allowed = set(self.task.get("allow_write") or []) if self.task is not None else set()
         if self.task is not None and "werkbank" in (self.task.get("requires") or []):
             allowed.add("shell")
+        if "code_write" in allowed:
+            allowed.update(CE.WRITE_TOOLS)  # Schreibfreigabe „Im Ordner schreiben“ (Git/Nextcloud)
         allowed.discard("dashboard_update")
         if self.is_tile_run:
             allowed.add("dashboard_update")
         return allowed
 
     def permission_for(self, tool_name: str) -> str:
+        # Code: eine Freigabe „Im Ordner schreiben“ gilt für Schreiben, Ändern und Verschieben (Löschen bleibt eigen)
+        tool_name = "code_write" if tool_name in CE.WRITE_TOOLS else tool_name
         if self.task is not None:
             return PERM_ALLOW if tool_name in self.task_write_allowed() else PERM_DENY
         if SC.sub_allows(self.chat, tool_name):
@@ -3415,6 +3487,8 @@ class ToolContext:
             return msg
         if dyn:
             args = dict(args, zugang=dyn[1]["name"])  # der Zugang des Konnektors: Freigabe, Datenregeln, Protokoll
+        elif tool and tool.group == "code" and (cn := CODE.cred_name(self)):
+            args = dict(args, zugang=cn)  # der Zugang der Umgebung: Freigabe, „nur lesen“, Protokoll
         msg["args"] = json.loads(C.scrub(json.dumps(args, ensure_ascii=False), self._secrets))
         if tool and tool.redact:
             msg["args"] = tool.redact(self, msg["args"])
@@ -3503,7 +3577,7 @@ class ToolContext:
                                status="denied")
                     return msg
                 if decision == "always":
-                    self._remember_allow(name)
+                    self._remember_allow("code_write" if name in CE.WRITE_TOOLS else name)
                 # im Sprachgespraech gilt die Erlaubnis fuer den Rest des Gespraechs (auch bei „einmal“)
                 VO.remember(self.chat, name)
         if tool.gate is not None and (need := tool.gate(self, args)):
