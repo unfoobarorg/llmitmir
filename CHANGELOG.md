@@ -23,6 +23,25 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Suchtext von der Server-IP an DuckDuckGo.
 - **Test-Knopf** im Admin-Bereich (*Websuche testen*): eine Suche über alle Engines, Antwort je Engine.
 
+### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
+- **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim
+  Verlassen des Feldes. Unten steht acht Sekunden lang „Gespeichert · … [Rückgängig]“, mit Zähler bei mehreren Änderungen.
+- **Schlüssel, Passwörter und Tokens** speichert erst „Übernehmen“ am Feld.
+- **Heikle Änderungen fragen nach** (Schlüssel, Basis-URL, Konnektor oder Werkbank entfernen, Schutz lockern, sich selbst aussperren).
+  Der Server nimmt sie nur mit Bestätigung an.
+- **Zwei Admins überschreiben sich nicht mehr:** Jeder Bereich hat eine Versionsnummer; bei einem Konflikt lädt die Seite neu.
+- **Zugriffsprotokoll:** Auto-Saves innerhalb einer Minute ergeben einen Eintrag mit Zähler, „Rückgängig“ einen eigenen.
+  Skills werden nach Änderungen an Richtlinien erst nach 30 Sekunden Ruhe neu geprüft.
+- **Auch für alle Personen:** persönliche Einstellungen, Projekte, Aufgaben, Skills, Zugänge, Dashboards und Kacheln speichern
+  automatisch, auch in der einfachen Ansicht. Neu angelegt wird weiter mit „Anlegen“. Rückfrage bei Löschen (neu auch für
+  einzelne Dateien), neuen Passwörtern und Schlüsseln, kürzerer Aufbewahrung und gelockertem Schutz (Schreibrechte,
+  externe Modelle). Zwei Geräte oder zwei Personen überschreiben sich nicht mehr (Versionsnummer je Objekt).
+
+### Kontextanzeige nach einem Modellwechsel
+- **Richtige Größe sofort:** Wechselt man im Chat das Modell, rechnet die Kontextanzeige im Eingabefeld gleich mit der
+  Größe des neuen Modells. Vorher stand bis zur nächsten Antwort noch die Größe des alten Modells da. Der Server merkt
+  sich dazu, für welches Modell er die Größe zuletzt gemeldet hat (`usage.context_model`).
+
 ### Globale Suche statt Seite „Chats“, Farbmarken
 - **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
   sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,
@@ -77,6 +96,21 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Stillstand mitten in der Antwort:** Sendet ein Modell nach den ersten Tokens 5 Minuten lang nichts mehr, endet der
   Lauf mit einer Meldung (bisher erst nach 15 Minuten oder gar nicht). Reißt die Verbindung mitten in der Antwort ab,
   fragt LLMitMir nicht mehr still von vorn – vorher standen Text und Gedanken dann doppelt da.
+
+### Zwischenprompts und Teilaufgaben auf zwei Ebenen (Expertenansicht)
+- **Zwischenprompts:** Eine Nachricht, die während einer Antwort kommt, sieht das Modell schon an der nächsten
+  Schrittgrenze und ordnet sie ein: eingebaut, Aufgabe geändert oder kommt danach dran. Eine graue Zeile mit Icon zeigt
+  die Entscheidung. Ohne Einordnung gilt „danach“, am Ende der Aufgabe kommt sie dran.
+- **Hauptchat sofort frei:** Teilaufgaben laufen im Hintergrund, ihr Ergebnis kommt als Meldung in dieselbe
+  Warteschlange und startet den Chat von selbst. `unterchat_warten`, wenn das Modell die Ergebnisse gleich braucht.
+- **Zweite Ebene:** Eine Teilaufgabe darf selbst noch einmal aufteilen (höchstens 3 je Antwort). Meldungen und
+  Rückfragen (`rueckfrage_stellen`) gehen nur an den direkten Elternchat; Freigaben erscheinen in allen Chats darüber.
+- **Stopp und Alle anhalten:** Stopp hält nur den eigenen Lauf an, *Alle anhalten* im Hauptchat den ganzen Baum.
+- **Admin → Modelle → Teilaufgaben:** Grenzen als Standard und je Person, Regler *Wie gern aufteilen?* und eine Stufe
+  mehr bei kleinem Kontextfenster (abschaltbar).
+- **Weiterschreiben und Freigaben:** Eine neue Nachricht beantwortet nur die offenen Karten des eigenen Chats, nicht
+  die von laufenden Teilaufgaben.
+- Die einfache Ansicht bleibt vorerst, wie sie war.
 
 ### Freigaben
 - **Weiterschreiben beantwortet offene Karten:** Schreibt die Person eine neue Nachricht, während Freigaben oder

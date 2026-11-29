@@ -54,7 +54,7 @@ async def test_stop_export_and_anomalies(hass, llmitmir, hass_ws_client, hass_re
         res = await _ok(admin, "admin/audit_export_test")
     assert "HTTP 500" in res["state"]["webhook"]["error"]
     assert (await _ok(admin, "admin/anomalies"))["items"] == []
-    await _ok(admin, "admin/save", config={"allowed_users": [hass_read_only_user.id]})
+    await _ok(admin, "admin/save", config={"allowed_users": [hass_read_only_user.id]}, confirmed=True)
     other = await hass_ws_client(hass, hass_read_only_access_token)
     for typ, kw in (("admin/revoke", {"user_id": "x"}), ("admin/agent_stop", {"agent_id": "x"}), ("admin/anomalies", {}),
                     ("admin/audit_export_test", {})):

@@ -17,6 +17,7 @@ from . import audit as AU
 from . import policy as P
 from . import datalock as DL
 from . import skillcheck as SK
+from . import configrev as CR
 from . import connectors as CN
 from . import mcp as MCP
 from . import auditexport as AX
@@ -77,6 +78,12 @@ def command(schema: dict, admin: bool = False):
             st = await m.user_store(user.id)
             try:
                 res = await func(hass, connection, msg, m, user, st)
+            except CR.Conflict as e:  # Auto-Save: jemand hat inzwischen gespeichert (configrev.py)
+                connection.send_error(msg["id"], "conflict", str(e))
+                return
+            except CR.NeedsConfirm as e:  # heikle Änderung: die Oberfläche fragt nach und schickt confirmed mit
+                connection.send_error(msg["id"], "confirm", str(e))
+                return
             except (ValueError, KeyError, PermissionError) as e:
                 connection.send_error(msg["id"], "invalid", str(e))
                 return
@@ -95,6 +102,19 @@ HANDLERS: list = []
 
 def _t(s: str) -> dict:
     return {vol.Required("type"): f"{DOMAIN}/{s}"}
+
+
+async def _autosave_guard(hass, user, old: dict | None, msg: dict, what: str, sensitive: list[str]) -> None:
+    """Auto-Save eines Objekts (Projekt, Aufgabe, Skill, Zugang, Einstellungen): Version prüfen (``base`` = die Version,
+    die die Oberfläche kennt), dann heikle Änderungen nur mit ``confirmed`` (configrev.py)."""
+    if CR.obj_stale(old, msg.get("base")):
+        by = (old or {}).get("changed_by") or ""
+        if by == user.id:
+            raise CR.Conflict(what, me=True)
+        u = await hass.auth.async_get_user(by) if by else None
+        raise CR.Conflict(what, u.name if u else "")
+    if sensitive and not msg.get("confirmed"):
+        raise CR.NeedsConfirm(sensitive)
 
 
 def _models_for_users(m, user_id: str) -> list[dict]:
@@ -434,8 +454,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     await st.async_save_chat(chat, keep_updated=True)  # moving/renaming does not make a chat "new"
     m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
     if "project_id" in msg:
-        # die Teilaufgaben ziehen mit ihrem Hauptchat um
-        for sub_id in SC.children(st.meta["chats"], chat["id"]):
+        # die Teilaufgaben (beide Ebenen) ziehen mit ihrem Hauptchat um
+        for sub_id in SC.descendants(st.meta["chats"], chat["id"]):
             sub = await st.async_get_chat(sub_id)
             if sub and sub.get("project_id") != chat.get("project_id"):
                 sub["project_id"] = chat.get("project_id")
@@ -617,6 +637,12 @@ async def ws_chat_stop(hass, conn, msg, m, user, st):
     return {"stopped": m.stop(user.id, msg["chat_id"])}
 
 
+@command(_t("chat/stop_tree") | {vol.Required("chat_id"): str})
+async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
+    """„Alle anhalten“: Hauptchat und alle seine Teilaufgaben (beide Ebenen)."""
+    return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
+
+
 @command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "lots", "wrap", "stop", "deny", "skip"])})
 async def ws_permission(hass, conn, msg, m, user, st):
     return {"ok": m.answer_permission(user.id, msg["permission_id"], msg["decision"])}
@@ -642,10 +668,12 @@ async def ws_file_save_text(hass, conn, msg, m, user, st):
 
 
 # ---------------------------------------------------------------- projects
-@command(_t("project/save") | {vol.Required("project"): dict})
+@command(_t("project/save") | {vol.Required("project"): dict, vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_project_save(hass, conn, msg, m, user, st):
     p = msg["project"]
     pid = p.get("id") or new_id("p")
+    await _autosave_guard(hass, user, st.meta["projects"].get(pid), msg, "project",
+                          CR.project_sensitive(st.meta["projects"].get(pid), p))
     old = st.meta["projects"].get(pid, {"created": now()})
     keep = ("name", "description", "instructions", "icon", "color", "credentials", "skills", "credentials_only",
             "skills_only", "model_chat", "model_agent", "tool_groups", "grant_groups", "permissions", "no_external",
@@ -664,6 +692,7 @@ async def ws_project_save(hass, conn, msg, m, user, st):
         proj["color"] = CO.clean(proj.get("color"))   # Farbmarke (colors.py), "" = keine
     # Lebensdauer der Chats und Coworks dieses Projekts (0 = unbegrenzt, ohne Angabe 7 Tage)
     proj["retention_days"] = RT.clean_days(proj.get("retention_days"))
+    CR.obj_bump(proj, old, user.id)
     st.meta["projects"][pid] = proj
     await st.async_save_meta()
     m.emit(user.id, {"type": "meta", "section": "projects"})
@@ -700,9 +729,10 @@ def _guard_connector_item(m, item: dict | None, what: str, via_connector: bool) 
 
 
 @command(_t("skill/save") | {vol.Required("skill"): dict, vol.Optional("via_connector", default=False): bool,
-                             vol.Optional("connection_id"): vol.Any(str, None)})
+                             vol.Optional("connection_id"): vol.Any(str, None), vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_skill_save(hass, conn, msg, m, user, st):
     old = st.meta["skills"].get(msg["skill"].get("id") or "")
+    await _autosave_guard(hass, user, old, msg, "skill", [])
     _guard_connector_item(m, old if old and old.get("connection_id") else None, "Der Skill", msg["via_connector"])
     connection = None
     if msg.get("connection_id") and not (old or {}).get("connection_id"):
@@ -712,7 +742,15 @@ async def ws_skill_save(hass, conn, msg, m, user, st):
             raise ValueError("Diese Verbindung gibt es nicht (mehr).")
         if CN.skill_of(st.meta["skills"], connection["id"]):
             raise ValueError("Zu dieser Verbindung gibt es schon einen Skill.")
-    return await M.save_skill(m, user.id, st, msg["skill"], connection=connection)
+    # Auto-Save: geprüft wird erst, wenn eine Weile nichts mehr geändert wurde (sonst bei jeder Tipp-Pause)
+    skill = await M.save_skill(m, user.id, st, msg["skill"], connection=connection, check_delay=SKILL_CHECK_DELAY)
+    CR.obj_bump(skill, old, user.id)
+    await st.async_save_meta()
+    return skill
+
+
+SKILL_CHECK_DELAY = 30.0   # Skill-Prüfung nach dem Speichern im Panel (Auto-Save)
+CRED_CHECK_DELAY = 5.0     # Zugang erst prüfen, wenn eine Weile nichts mehr geändert wurde
 
 
 @command(_t("skill/delete") | {vol.Required("skill_id"): str, vol.Optional("via_connector", default=False): bool})
@@ -739,15 +777,34 @@ async def _check_one(m, st, user_id: str, cid: str) -> dict | None:
     return res
 
 
-@command(_t("credential/save") | {vol.Required("credential"): dict, vol.Optional("via_connector", default=False): bool})
+@command(_t("credential/save") | {vol.Required("credential"): dict, vol.Optional("via_connector", default=False): bool,
+                                  vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_cred_save(hass, conn, msg, m, user, st):
-    _guard_connector_item(m, st.meta["credentials"].get(msg["credential"].get("id") or ""), "Der Zugang", msg["via_connector"])
+    old = st.meta["credentials"].get(msg["credential"].get("id") or "")
+    _guard_connector_item(m, old, "Der Zugang", msg["via_connector"])
+    await _autosave_guard(hass, user, old, msg, "credential", CR.credential_sensitive(
+        old, msg["credential"], C.secret_fields(old) if old else set()))
     cred = await M.save_credential(m, user.id, st, msg["credential"])
-    # Nach dem Speichern im Hintergrund pruefen: ein falsch eingetragenes Passwort faellt so sofort auf,
-    # ohne dass das Speichern auf eine Zeitueberschreitung warten muss.
-    if cred.get("type") != "other":
-        hass.async_create_task(_check_one(m, st, user.id, cred["id"]))
+    CR.obj_bump(cred, old, user.id)
+    await st.async_save_meta()
+    # Nach dem Speichern im Hintergrund pruefen: ein falsch eingetragenes Passwort faellt so sofort auf, ohne dass das
+    # Speichern auf eine Zeitueberschreitung warten muss. Nur wenn sich Adresse, Anmeldung oder Geheimnis geaendert
+    # haben (build_credential verwirft dann die alte Pruefung) – und erst nach einer kurzen Ruhe (Auto-Save).
+    if cred.get("type") != "other" and (old is None or "check" not in cred):
+        _check_later(hass, m, st, user.id, cred["id"])
     return mask_credential(cred, C.secret_fields(cred))
+
+
+def _check_later(hass, m, st, user_id: str, cid: str) -> None:
+    timers = m.__dict__.setdefault("_cred_check_timers", {})
+    old = timers.pop(cid, None)
+    if old is not None:
+        old.cancel()
+    if CRED_CHECK_DELAY <= 0:  # Tests
+        hass.async_create_task(_check_one(m, st, user_id, cid))
+        return
+    timers[cid] = hass.loop.call_later(CRED_CHECK_DELAY, lambda: (timers.pop(cid, None),
+                                                                  hass.async_create_task(_check_one(m, st, user_id, cid))))
 
 
 # ---------------------------------------------------------------- Konnektoren (connectors.py)
@@ -997,13 +1054,14 @@ async def _task_for(m, user, task_id: str, need_edit: bool = False) -> tuple[str
     return owner_id, owner_st, task
 
 
-@command(_t("task/save") | {vol.Required("task"): dict})
+@command(_t("task/save") | {vol.Required("task"): dict, vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_task_save(hass, conn, msg, m, user, st):
     # Die Verknüpfung mit einem zentralen Skill entsteht nur im Einrichtungs-Chat eines Vorschlags (skillcheck.py)
     t = {k: v for k, v in msg["task"].items() if k != "central_skill_id"}
     owner_id, owner_st, old = user.id, st, None
     if t.get("id"):
         owner_id, owner_st, old = await _task_for(m, user, t["id"], need_edit=True)
+    await _autosave_guard(hass, user, old, msg, "task", [])  # Version; heikle Änderungen erst nach den Rechten (unten)
     editor = old is not None and owner_id != user.id
     if not editor:
         ext = m.external_view(user.id)
@@ -1032,7 +1090,10 @@ async def ws_task_save(hass, conn, msg, m, user, st):
         DB.check_interval(t.get("schedule") or old.get("schedule") or {}, dt_util.now())
         if t.get("enabled") and old.get("paused") == "unplaced":
             raise ValueError("Die Kachel liegt auf keinem Dashboard – platziere sie, dann läuft die Aufgabe wieder.")
+    await _autosave_guard(hass, user, None, msg, "task", CR.task_sensitive(old, t))
     task = await M.save_task(m, owner_id, owner_st, t)
+    CR.obj_bump(task, old, user.id)
+    await owner_st.async_save_meta()
     if new_prompt:
         task["pending_approval"] = TE.pending(old, user.id, now())
         await owner_st.async_save_meta()
@@ -1278,10 +1339,12 @@ async def ws_task_preview(hass, conn, msg, m, user, st):
 
 
 # ---------------------------------------------------------------- settings / usage / misc
-@command(_t("settings/save") | {vol.Required("settings"): dict})
+@command(_t("settings/save") | {vol.Required("settings"): dict, vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_settings_save(hass, conn, msg, m, user, st):
     s = msg["settings"]
     cur = st.meta["settings"]
+    await _autosave_guard(hass, user, cur, msg, "settings", CR.settings_sensitive(cur, s))
+    before = _settings_snapshot(st)
     for k in ("model_chat", "model_agent", "model_sub"):
         if m.is_external(s.get(k) or ""):
             raise ValueError("Externe Modelle lassen sich nicht als Standard festlegen – nur im Chat oder bei einer Aufgabe auswählen.")
@@ -1367,9 +1430,18 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
         ui = I18N.clean_ui(s["ui_lang"])
         if ui:
             cur["ui_lang"] = ui
+    if _settings_snapshot(st) != before:  # nur echte Änderungen zählen (nicht die Sprache, die das Panel meldet)
+        CR.obj_bump(cur, cur, user.id)
     await st.async_save_meta()
     m.emit(user.id, {"type": "usage", "usage": m.usage_snapshot(user.id)})
-    return {"ok": True}
+    return {"ok": True, "rev": int(cur.get("rev") or 0)}
+
+
+def _settings_snapshot(st) -> str:
+    import json
+
+    s = {k: v for k, v in st.meta["settings"].items() if k not in ("rev", "changed_by", "ui_lang")}
+    return json.dumps([s, st.meta.get("memory") or ""], sort_keys=True, default=str)
 
 
 @command(_t("usage/history"))
@@ -1465,6 +1537,8 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
         "costs": {u.id: {"months": PR.months(m.billing.ledger, u.id, 12), "limit": m.ext_limit(u.id)} for u in users},
         "sdk": claude_available(),
+        "subchats": m.sub_config() | {"code_defaults": m.sub_defaults, "ranges": SC.LIMIT_RANGE,
+                                      "neigung_names": list(SC.NEIGUNG)},
         "dashboards": {"tile_budget": (cfg.get("dashboards") or {}).get("tile_budget", TILE_RUN_BUDGET),
                        "tile_parallel": m.boards.parallel() if m.boards else 1},
         "audit": {"retention_days": m.audit_retention(), "export": AX.view((cfg.get("audit") or {}).get("export") or {}),
@@ -1472,6 +1546,8 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "credentials_policy": {"allow_central": M.allow_central(m), "free_credentials": CN.free_allowed(cfg),
                                "lock_chats": DL.enabled(cfg)},
         "idm": IDM.view(cfg.get("idm") or {}),
+        # Auto-Save: Stand je Bereich, den die Oberfläche beim Speichern als „base“ zurückschickt (configrev.py)
+        "revisions": {k: CR.rev(cfg.get(CR.REVISIONS), k) for k in (cfg.get(CR.REVISIONS) or {})},
         "auth_providers": sorted({p.type for p in m.hass.auth.auth_providers}),
         "connectors": cfg.get("connectors") or [],
         # zentrale Skills und Skill-Richtlinien (skillcheck.py) – nur in dieser Admin-Ansicht sichtbar
@@ -1523,10 +1599,18 @@ async def ws_admin_get(hass, conn, msg, m, user, st):
     return _admin_view(m, await _users(hass), await _devices(hass, m))
 
 
-@command(_t("admin/save") | {vol.Required("config"): dict}, admin=True)
+@command(_t("admin/save") | {vol.Required("config"): dict, vol.Optional("base"): dict, vol.Optional("confirmed"): bool,
+                              vol.Optional("undo"): bool}, admin=True)
 async def ws_admin_save(hass, conn, msg, m, user, st):
     c = msg["config"]
     cfg = m.config.data
+    # Auto-Save (configrev.py): erst prüfen, dann ändern – ein Konflikt oder eine fehlende Bestätigung ändert nichts
+    if old := CR.stale(cfg.get(CR.REVISIONS), msg.get("base"), list(c)):
+        by = (cfg.get(CR.REVISIONS) or {}).get(old[0], {}).get("by") or ""
+        u = await hass.auth.async_get_user(by) if by else None
+        raise CR.Conflict(old[0], u.name if u and by != user.id else "")
+    if not msg.get("confirmed") and (what := CR.admin_sensitive(cfg, c, user.id)):
+        raise CR.NeedsConfirm(what)
     cfg_before = AU.config_snapshot(cfg)  # welche Bereiche sich ändern, kommt ins Zugriffsprotokoll (nur die Namen)
     if "provider" in c:
         p = c["provider"]
@@ -1626,6 +1710,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         except (TypeError, ValueError):
             raise ValueError("Budget und gleichzeitige Läufe sind ganze Zahlen.") from None
         cfg["dashboards"] = {"tile_budget": budget, "tile_parallel": parallel}
+    if "subchats" in c:
+        # Admin → Teilaufgaben: Grenzen (Standard und je Person), Regler „Wie gern aufteilen?“, kleine Kontexte
+        cfg["subchats"] = SC.clean_config(c["subchats"], m.sub_defaults)
     recheck = False
     if "central_skills" in c or "skill_policies" in c:
         before = SK.config_hash(cfg)
@@ -1663,17 +1750,60 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
             if k in c["models"]:
                 mm[k] = c["models"][k]
         cfg["models"] = mm
+    changed = [k for k in AU.changed_sections(cfg_before, cfg) if k != CR.REVISIONS]
+    if changed:
+        cfg[CR.REVISIONS] = CR.bump(cfg.get(CR.REVISIONS), changed, user.id)
     await m.config.async_save()
-    if changed := AU.changed_sections(cfg_before, cfg):
+    if changed:
         # Admin-Einstellungen (Sperren, Aufbewahrung, Export, Konnektoren, Richtlinien …): wer wann welchen Bereich
-        m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="admin_save",
-                       target={"object": AU.clip(", ".join(changed), 120)}, outcome="ok", decision="rule")
+        _audit_admin(hass, m, user, "admin_undo" if msg.get("undo") else "admin_save", changed)
     for uid in list(m.subscribers):
         m.emit(uid, {"type": "meta", "section": "all"})
     m.emit_models()
-    if recheck:  # Richtlinien oder zentrale Skills geändert: alle Skills neu prüfen (im Hintergrund)
-        SK.start(m, SK.recheck_all(m), "llmitmir skill recheck")
+    if recheck:  # Richtlinien oder zentrale Skills geändert: alle Skills neu prüfen – erst 30 s nach der letzten Änderung
+        _recheck_later(hass, m)
     return _admin_view(m, await _users(hass), await _devices(hass, m))
+
+
+ADMIN_AUDIT_WINDOW = 60.0   # so lange zählen weitere Auto-Saves desselben Admins im selben Bereich als ein Eintrag
+RECHECK_DELAY = 30.0        # Skill-Neuprüfung erst, wenn eine Weile nichts mehr geändert wurde
+
+
+def _audit_admin(hass, m, user, tool: str, changed: list[str]) -> None:
+    """Admin-Änderung protokollieren (nur Bereichsnamen). Rückgängig immer einzeln, Auto-Saves zusammengefasst."""
+    target = {"object": AU.clip(", ".join(changed), 120)}
+    if tool == "admin_undo" or ADMIN_AUDIT_WINDOW <= 0:  # Rückgängig immer einzeln; 0 = nicht zusammenfassen (Tests)
+        m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool=tool, target=target, outcome="ok", decision="rule")
+        return
+    co = m.__dict__.setdefault("_admin_audit", CR.Coalescer(ADMIN_AUDIT_WINDOW))
+    key = (user.id, ", ".join(changed))
+    if not co.hit(key, time.time()):
+        return
+    m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool=tool, target=target, outcome="ok", decision="rule")
+
+    hass.loop.call_later(ADMIN_AUDIT_WINDOW, _audit_flush, m, tool)
+
+
+def _audit_flush(m, tool: str, now: float | None = None) -> None:
+    """Abgelaufene Fenster: ein Eintrag mit Zähler für die nur gezählten Auto-Saves."""
+    co = m.__dict__.get("_admin_audit")
+    if co is None:
+        return
+    for (uid, objs), n in co.due((now or time.time()) + 0.01):
+        m.audit.record(AU.EV_ADMIN, {"id": f"admin-{uid}", "kind": "admin", "owner": uid}, "", tool=tool,
+                       target={"object": AU.clip(objs, 120)}, outcome="ok", decision="rule", count=n)
+
+
+def _recheck_later(hass, m) -> None:
+    old = m.__dict__.get("_recheck_timer")
+    if old is not None:
+        old.cancel()
+    if RECHECK_DELAY <= 0:  # Tests
+        m.__dict__["_recheck_timer"] = None
+        SK.start(m, SK.recheck_all(m), "llmitmir skill recheck")
+        return
+    m.__dict__["_recheck_timer"] = hass.loop.call_later(
+        RECHECK_DELAY, lambda: SK.start(m, SK.recheck_all(m), "llmitmir skill recheck"))
 
 
 @command(_t("admin/search_index_trim"), admin=True)
