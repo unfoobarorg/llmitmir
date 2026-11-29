@@ -311,6 +311,24 @@
   den Skill dann unter *Skills → Zentrale Skills* – nur lesend, mit ihren Aufgaben dazu. Die Verknüpfung entsteht nur im
   Einrichtungs-Chat und nur zu einem Skill mit aktivem Vorschlag; zieht der Admin den Vorschlag zurück, laufen bestehende
   Aufgaben weiter; schaltet er den Skill aus oder löscht ihn, meldet der Lauf das im Bericht.
+- **Rollen & Teams** (Grundlage, Admin-Seiten folgen; Vorgabe: aus): Der Admin legt die Organisation als Baum an –
+  Teams unter Gruppen (eine Ebene *Geschäftsführung* ist vorbereitet). Jede Einheit hat Mitglieder und eine oder mehrere
+  **Leitungen**, je als *Leitung* oder *Stellvertretung* (gleichberechtigt; auch Doppelspitzen und fusionierte Gruppen).
+  Jede Person hat höchstens eine Stammeinheit; weitere Zugehörigkeiten gehen über **freie Rollen**. Die festen Rollen
+  *Teammitglied*, *Teamleitung*, *Gruppenleitung* ergeben sich aus dem Baum, freie Rollen füllt der Admin von Hand; Rollen
+  lassen sich umbenennen und beschreiben, erben aber nichts voneinander. Berichtet wird an eine **Einheit**, nicht an eine
+  Person: Alle ihre Leitungen lesen mit; hat sie keine Leitung, geht es eine Ebene höher. **Eine Leitungsrolle gibt keinen
+  Zugriff** auf Chats, Projekte, Dateien, Aufgaben oder Kosten anderer. Jede Person sieht ihre Einheit, deren Leitungen
+  und Mitglieder, wohin sie berichtet, ihre Rollen und alle Vorgaben für sie. Datenblatt: [ROLLEN.md](ROLLEN.md).
+- **Rollenbasierte Skills:** Ein zentraler Skill gilt für alle oder nur für bestimmte Rollen. Die Person sieht ihn unter
+  *Skills* mit dem Hinweis, für welche Rolle er gilt, und kann ihn weder ändern noch ausschalten oder überschreiben.
+- **Pflichtaufgaben:** geplante Aufgaben, die der Admin Rollen vorgibt (Auftrag, Zeitplan, Modell, Werkzeuge,
+  Schreibfreigaben, gebrauchte Zugangsarten). Sie stehen bei jeder Person der Rolle unter *Geplant*, laufen **als sie**
+  (ihr Schlüssel, ihre Zugänge, ihre Rechte) und melden das Ergebnis nur ihr. Ändern, pausieren oder löschen kann sie nur
+  der Admin; die Person ordnet nur ihre eigenen Zugänge zu – bis dahin wartet die Aufgabe auf Einrichtung. Eine Änderung
+  des Admins gilt beim nächsten Lauf bei allen. Pflichtaufgaben laufen nur mit Modellen des Hauptanbieters, nie extern.
+  Sie zählen auf das Tageskontingent der Person (eigens ausgewiesen); ist es aufgebraucht, laufen sie bis zu ihrem eigenen
+  Tagesbudget weiter (Vorgabe 0 = kein Budget darüber hinaus).
 - **Skill-Richtlinien** (*Admin → Skill-Richtlinien*): Prüfungen für alle eigenen Skills – Muster (regulärer Ausdruck),
   Höchstlänge, verbotene Server, Geheimnisse im Klartext oder ein Prüfauftrag in Worten an ein Modell des Hauptanbieters
   (nie extern; der Skill gilt dabei als zu prüfender Text). Je Richtlinie eine Aktion: **sperren** (kein Modell sieht den

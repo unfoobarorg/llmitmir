@@ -36,6 +36,8 @@ from . import retention as RT
 from . import subchats as SC
 from . import providers as PV
 from . import sharing as SH
+from . import org as ORG
+from . import roletasks as RTK
 from . import taskedit as TE
 from . import speech as SP
 from . import views as V
@@ -135,9 +137,33 @@ def _task_view(m, user_id: str, t: dict, owner_id: str | None = None, names: dic
     if pend:
         # ein geänderter Auftrag wartet auf die Bestätigung der Eigentümerin bzw. des Eigentümers (taskedit.py)
         out["pending_by_name"] = (names or {}).get(pend.get("by")) or ""
+    if RTK.is_role_task(t):
+        # Pflichtaufgabe (roletasks.py): gibt die Organisation vor – die Person ordnet nur ihre Zugänge zu
+        out["can_edit"] = False
+        out["locked"] = True
+        defn = RTK.by_id(m.role_defs(), t.get("role_task_id"))
+        if defn:
+            out["role_task"] = RTK.person_view(defn, t, m.role_names())
+        out.pop("role_usage", None)
     if run_chats is not None:
         out["run_chats"] = run_chats
     return out
+
+
+async def _org_mine(m, user) -> dict:
+    """Was die Person über ihre Organisation sieht (Transparenz, ADR-0013): Einheit, Leitungen, Rollen, Vorgaben."""
+    org = m.org()
+    if not org.get("enabled"):
+        return {"enabled": False}
+    roles = m.roles_of(user.id)
+    names = await _names(m, ORG.people(org))
+    view = ORG.person_view(org, user.id, names)
+    st = await m.user_store(user.id)
+    rn = m.role_names()
+    view["role_tasks"] = [RTK.person_view(d, st.meta["tasks"].get(RTK.task_id(d["id"])), rn)
+                          for d in m.role_defs() if RTK.applies(d, roles)]
+    view["role_skills"] = [s for s in SK.visible_central(m.config.data, st.meta["tasks"], roles, rn) if s.get("roles")]
+    return view
 
 
 async def _names(m, user_ids) -> dict:
@@ -222,8 +248,12 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "tasks": await _tasks_view(m, user),
         # Aufgaben-Vorschläge des Admins an zentralen Skills und die zentralen Skills, die die Person über eine
         # eingerichtete Aufgabe nutzt (sichtbar, nicht änderbar) – skillcheck.py
-        "task_suggestions": SK.suggestions_view(m.config.data, st.meta["tasks"], st.meta["settings"].get("hidden_suggestions")),
-        "used_central_skills": SK.visible_central(m.config.data, st.meta["tasks"]),
+        "task_suggestions": SK.suggestions_view(m.config.data, st.meta["tasks"], st.meta["settings"].get("hidden_suggestions"),
+                                                m.roles_of(user.id)),
+        # dazu die rollenbasierten (Paket 17) mit dem Hinweis, für welche Rolle sie gelten
+        "used_central_skills": SK.visible_central(m.config.data, st.meta["tasks"], m.roles_of(user.id), m.role_names()),
+        # Organisation und Vorgaben für diese Person (org.py, roletasks.py) – nur, wenn der Admin sie eingeschaltet hat
+        "org": await _org_mine(m, user),
         # Dashboards, Kacheln und die Kurzform der Kachel-Aufgaben (boards.py)
         "boards": await m.boards.view(user) if m.boards else None,
         "inbox": IB.prune(st.meta.get("inbox"), now(), IB.minutes(st.meta["settings"])),
@@ -1003,6 +1033,8 @@ async def ws_task_save(hass, conn, msg, m, user, st):
     owner_id, owner_st, old = user.id, st, None
     if t.get("id"):
         owner_id, owner_st, old = await _task_for(m, user, t["id"], need_edit=True)
+    if RTK.is_role_task(old):
+        raise PermissionError(RTK.locked_error(old))  # nur die Zugänge: task/role_credentials
     editor = old is not None and owner_id != user.id
     if not editor:
         ext = m.external_view(user.id)
@@ -1117,6 +1149,9 @@ async def ws_task_run(hass, conn, msg, m, user, st):
                               "Eigentümers – vorher läuft die Aufgabe nicht.")
     if _task.get("origin") == ORIGIN_DASHBOARD:
         return {"position": await m.boards.run_now(user, owner_id, _task.get("tile_id") or "")}
+    if RTK.is_role_task(_task) and _task.get("setup_missing"):
+        raise ValueError("Diese Pflichtaufgabe braucht erst einen eigenen Zugang: " + ", ".join(
+            C.TYPES.get(t, {}).get("label", t) for t in _task["setup_missing"]) + ".")
     pos = m.scheduler.enqueue(owner_id, msg["task_id"], "manuell")
     if owner_id != user.id:
         # The run belongs to the owner, but the person who started it should see it in their queue
@@ -1237,6 +1272,8 @@ async def ws_task_share(hass, conn, msg, m, user, st):
     owner_id, owner_st, task = await _task_for(m, user, msg["task_id"])
     if owner_id != user.id:
         raise PermissionError("Wer mit wem teilt, entscheidet nur, wem die Aufgabe gehört.")
+    if RTK.is_role_task(task):
+        raise PermissionError(RTK.locked_error(task))
     allowed = {u.id for u in await _users(hass) if m.allowed(u)}
     users = SH.clean(msg["users"])
     unknown = [uid for uid in users if uid not in allowed]
@@ -1249,6 +1286,31 @@ async def ws_task_share(hass, conn, msg, m, user, st):
     m.emit_task(owner_id, task)
     names = await _names(m, [owner_id, *users])
     return _task_view(m, user.id, task, owner_id, names, await _run_chats(owner_st, task))
+
+
+@command(_t("task/role_credentials") | {vol.Required("task_id"): str, vol.Required("credentials"): [str]})
+async def ws_task_role_credentials(hass, conn, msg, m, user, st):
+    """Das Einzige, was eine Person an einer Pflichtaufgabe ändert: welche eigenen Zugänge sie nutzt (roletasks.py).
+    Der Admin sieht die Zugänge der Personen nicht – deshalb ordnet die Person sie selbst zu."""
+    task = st.meta["tasks"].get(msg["task_id"])
+    if not RTK.is_role_task(task):
+        raise ValueError("Das ist keine Pflichtaufgabe.")
+    defn = RTK.by_id(m.role_defs(), task.get("role_task_id"))
+    if defn is None:
+        raise ValueError("Diese Pflichtaufgabe gibt es nicht mehr.")
+    ids = P.clean_cred_allow(msg["credentials"], st.meta["credentials"])
+    RTK.set_creds(task, defn, ids, st.meta["credentials"])
+    task["updated"] = now()
+    m.scheduler.plan(user.id, task)
+    await st.async_save_meta()
+    m.emit_task(user.id, task)
+    return _task_view(m, user.id, task, user.id, await _names(m, [user.id]), await _run_chats(st, task))
+
+
+@command(_t("org/mine"))
+async def ws_org_mine(hass, conn, msg, m, user, st):
+    """Organisation aus Sicht der Person: Einheit, Leitungen, wohin sie berichtet, Rollen und ihre Vorgaben."""
+    return await _org_mine(m, user)
 
 
 @command(_t("task/people"))
@@ -1627,7 +1689,11 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     if "central_skills" in c or "skill_policies" in c:
         before = SK.config_hash(cfg)
         if "central_skills" in c:
-            cfg["central_skills"] = SK.clean_central(c["central_skills"])
+            cfg["central_skills"] = SK.clean_central(c["central_skills"], ORG.role_ids(m.org()))
+            used = {s["id"] for s in cfg["central_skills"]}
+            gone = [d["name"] for d in m.role_defs() if d.get("central_skill_id") and d["central_skill_id"] not in used]
+            if gone:
+                raise ValueError(f"Die Pflichtaufgabe „{gone[0]}“ nutzt diesen zentralen Skill – erst dort lösen.")
         if "skill_policies" in c:
             cfg["skill_policies"] = SK.clean_policies(c["skill_policies"])
         recheck = SK.config_hash(cfg) != before
@@ -1665,12 +1731,79 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         # Admin-Einstellungen (Sperren, Aufbewahrung, Export, Konnektoren, Richtlinien …): wer wann welchen Bereich
         m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="admin_save",
                        target={"object": AU.clip(", ".join(changed), 120)}, outcome="ok", decision="rule")
+    if "allowed_users" in c:  # Zugriff geändert: Pflichtaufgaben kommen dazu oder entfallen (roletasks.py)
+        await m.sync_all_role_tasks()
     for uid in list(m.subscribers):
         m.emit(uid, {"type": "meta", "section": "all"})
     m.emit_models()
     if recheck:  # Richtlinien oder zentrale Skills geändert: alle Skills neu prüfen (im Hintergrund)
         SK.start(m, SK.recheck_all(m), "llmitmir skill recheck")
     return _admin_view(m, await _users(hass), await _devices(hass, m))
+
+
+# ---------------------------------------------------------------- Rollen & Teams (org.py, roletasks.py, ADR-0013)
+async def _admin_org_view(m, users) -> dict:
+    org = m.org()
+    allowed = {u.id for u in users if m.allowed(u)}
+    names = {u.id: u.name for u in users}
+    return {"org": org, "role_tasks": m.role_defs(), "rev": int(org.get("rev") or 0),
+            "people": sorted(({"id": u.id, "name": u.name, "allowed": u.id in allowed, "active": u.is_active}
+                              for u in users), key=lambda x: x["name"].casefold()),
+            "roles": [{"id": r, "name": ORG.role_name(org, r), "builtin": r in ORG.BUILTIN or r == ORG.ROLE_ALL}
+                      for r in [ORG.ROLE_ALL, *ORG.BUILTIN, *sorted(set(org.get("roles") or {}) - set(ORG.BUILTIN))]],
+            "warnings": ORG.warnings(org, allowed, names),
+            "central_skills": [{"id": s["id"], "name": s["name"], "roles": s.get("roles") or []}
+                               for s in m.config.data.get("central_skills") or []],
+            "credential_types": {k: v["label"] for k, v in C.TYPES.items()}}
+
+
+@command(_t("admin/org"), admin=True)
+async def ws_admin_org(hass, conn, msg, m, user, st):
+    """Organisation, Rollen und Pflichtaufgaben für die Admin-Seite (mit Hinweisen und Stand ``rev``)."""
+    return await _admin_org_view(m, await _users(hass))
+
+
+@command(_t("admin/org_save") | {vol.Optional("org"): dict, vol.Optional("role_tasks"): list,
+                                 vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool}, admin=True)
+async def ws_admin_org_save(hass, conn, msg, m, user, st):
+    """Organisation und/oder Pflichtaufgaben speichern. ``base``: der Stand, den die Oberfläche kennt – hat inzwischen
+    jemand anderes gespeichert, wird abgelehnt. Heikle Änderungen (einschalten, Einheit löschen, Leitung ändern,
+    Schreibrechte einer Pflichtaufgabe) kommen erst mit ``confirmed`` durch; sonst ``{"confirm": [...]}``."""
+    cfg = m.config.data
+    users = await _users(hass)
+    cur = m.org()
+    rev = int(cur.get("rev") or 0)
+    if msg.get("base") is not None and msg["base"] != rev:
+        raise ValueError("Jemand hat Rollen & Teams inzwischen geändert – bitte neu laden.")
+    new_org = ORG.clean(msg["org"], {u.id for u in users}, old=cur) if "org" in msg else cur
+    rids = ORG.role_ids(new_org)
+    for s in cfg.get("central_skills") or []:
+        bad = [r for r in s.get("roles") or [] if r not in rids]
+        if bad:
+            raise ValueError(f"Der zentrale Skill „{s['name']}“ nutzt die Rolle „{ORG.role_name(cur, bad[0])}“ – erst dort entfernen.")
+    old_defs = m.role_defs()
+    defs = RTK.clean(msg["role_tasks"] if "role_tasks" in msg else old_defs, role_ids=rids,
+                     skill_ids={s["id"] for s in cfg.get("central_skills") or []},
+                     is_external=lambda k: PV.is_external(k) or m.is_external(k), cred_types=set(C.TYPES), old=old_defs)
+    confirm = ORG.changes_needing_confirm(cur, new_org) if "org" in msg else []
+    prev = {d["id"]: d for d in old_defs}
+    for d in defs:
+        added = sorted(set(d["allow_write"]) - set((prev.get(d["id"]) or {}).get("allow_write") or []))
+        if added:
+            confirm.append(f"Pflichtaufgabe „{d['name']}“ darf ohne Rückfrage: {', '.join(added)}")
+    if confirm and not msg.get("confirmed"):
+        return {"confirm": confirm}
+    new_org["rev"] = rev + 1
+    cfg["org"] = new_org
+    cfg["role_tasks"] = defs
+    await m.config.async_save()
+    what = [x for x in ("org", "role_tasks") if x in msg]
+    m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="admin_org_save",
+                   target={"object": AU.clip(", ".join(what) or "org", 120)}, outcome="ok", decision="rule")
+    await m.sync_all_role_tasks()
+    for uid in list(m.subscribers):
+        m.emit(uid, {"type": "meta", "section": "all"})
+    return await _admin_org_view(m, users)
 
 
 @command(_t("admin/search_index_trim"), admin=True)

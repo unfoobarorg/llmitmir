@@ -4,6 +4,8 @@
 Inhalte sind nicht geheim – das Modell darf sie nennen). *Immer aktiv* steht im Systemprompt jedes Laufs, mit Vorrang
 vor persönlichen Hinweisen, Projekt-Anweisungen, Skills und Bitten im Chat; *bei Bedarf* lädt das Modell wie einen
 eigenen Skill mit ``skill_load``. Eigene Skills mit dem Namen eines zentralen Skills gibt es nicht.
+**Rollenbasierte Skills** (``roles``, Paket 17) gelten nur für Personen mit einer dieser Rollen (org.py); die Person sieht
+sie unter „Skills“ mit dem Hinweis, für welche Rolle sie gelten, und kann sie weder ändern noch ausschalten.
 
 **Skill-Richtlinien** prüfen jeden eigenen Skill beim Speichern, beim Import und nachts, wenn sich Richtlinien oder
 zentrale Skills geändert haben: regelbasiert (Muster, Länge, verbotene Server, Geheimnisse im Klartext) oder mit einem
@@ -23,6 +25,7 @@ import time
 from typing import Any
 
 from .cron import describe, parse_cron, schedule_to_cron
+from .org import ROLE_ALL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -74,8 +77,8 @@ def _pid(raw: dict, prefix: str, i: int) -> str:
     return v if re.match(r"^[A-Za-z0-9_-]{1,40}$", v) else f"{prefix}{i}-{hashlib.sha1(json.dumps(raw, sort_keys=True, default=str).encode()).hexdigest()[:6]}"
 
 
-def clean_central(raw: Any) -> list[dict]:
-    """Zentrale Skills aus den Admin-Einstellungen prüfen."""
+def clean_central(raw: Any, role_ids: set[str] | None = None) -> list[dict]:
+    """Zentrale Skills aus den Admin-Einstellungen prüfen. ``roles`` (leer = alle) nur aus ``role_ids`` (org.py)."""
     out: list[dict] = []
     seen: set[str] = set()
     for i, s in enumerate(raw if isinstance(raw, list) else []):
@@ -93,6 +96,11 @@ def clean_central(raw: Any) -> list[dict]:
             raise ValueError(f"„{name}“ ist zu lang (höchstens {CENTRAL_BODY_MAX} Zeichen).")
         item = {"id": _pid(s, "z", i), "name": name, "mode": mode, "description": _clip(s.get("description"), 1024),
                 "body": body, "enabled": s.get("enabled", True) is not False}
+        roles = [r for r in dict.fromkeys(str(x or "").strip()[:40] for x in (s.get("roles") or [])) if r]
+        if role_ids is not None and (bad := [r for r in roles if r not in role_ids]):
+            raise ValueError(f"„{name}“: Die Rolle „{bad[0]}“ gibt es nicht.")
+        if roles and ROLE_ALL not in roles:
+            item["roles"] = roles   # rollenbasierter Skill (Paket 17): gilt nur für Personen mit einer dieser Rollen
         sug = clean_suggestion(s.get("suggestion"), name)
         if sug:
             item["suggestion"] = sug
@@ -172,8 +180,15 @@ def clean_policies(raw: Any) -> list[dict]:
     return out
 
 
-def central(cfg: dict) -> list[dict]:
-    return [s for s in cfg.get("central_skills") or [] if s.get("enabled", True)]
+def for_roles(skill: dict, roles: set[str] | None) -> bool:
+    """Gilt der zentrale Skill für eine Person mit diesen Rollen? ``roles`` None: ohne Rollenprüfung (Admin)."""
+    want = skill.get("roles") or []
+    return roles is None or not want or ROLE_ALL in want or bool(set(want) & roles)
+
+
+def central(cfg: dict, roles: set[str] | None = None) -> list[dict]:
+    """Eingeschaltete zentrale Skills; mit ``roles`` nur die, die für diese Person gelten (org.roles_of)."""
+    return [s for s in cfg.get("central_skills") or [] if s.get("enabled", True) and for_roles(s, roles)]
 
 
 def policies(cfg: dict) -> list[dict]:
@@ -191,16 +206,23 @@ def name_conflict(name: str, cfg: dict) -> dict | None:
     return next((s for s in cfg.get("central_skills") or [] if s["name"].casefold() == low), None)
 
 
-def find_central(cfg: dict, name: str, mode: str | None = None) -> dict | None:
+def find_central(cfg: dict, name: str, mode: str | None = None, roles: set[str] | None = None,
+                 also: str | None = None) -> dict | None:
+    """Zentraler Skill nach Namen, der für die Person gilt. ``also``: ID des Skills, den eine Pflichtaufgabe ausdrücklich
+    nutzt – er gilt in deren Läufen auch ohne passende Rolle."""
     s = name_conflict(name, cfg)
-    if s and s.get("enabled", True) and (mode is None or s.get("mode") == mode):
+    if s and s.get("enabled", True) and (mode is None or s.get("mode") == mode) \
+            and (for_roles(s, roles) or (also and s.get("id") == also)):
         return s
     return None
 
 
-def always_text(cfg: dict) -> str:
-    """Abschnitt für den Systemprompt: verbindliche Vorgaben mit Vorrang (leer ohne zentrale Skills „immer aktiv“)."""
-    items = [s for s in central(cfg) if s["mode"] == MODE_ALWAYS and s["body"].strip()]
+def always_text(cfg: dict, roles: set[str] | None = None, also: str | None = None) -> str:
+    """Abschnitt für den Systemprompt: verbindliche Vorgaben mit Vorrang (leer ohne zentrale Skills „immer aktiv“).
+    Mit ``roles`` nur die Vorgaben, die für die Person gelten (für alle oder für eine ihrer Rollen); ``also`` wie bei
+    ``find_central``."""
+    items = [s for s in central(cfg) if s["mode"] == MODE_ALWAYS and s["body"].strip()
+             and (for_roles(s, roles) or (also and s.get("id") == also))]
     if not items:
         return ""
     parts, used = [], 0
@@ -210,13 +232,14 @@ def always_text(cfg: dict) -> str:
             break
         parts.append(chunk)
         used += len(chunk)
-    return ("## Verbindliche Vorgaben dieser Installation\nDiese Vorgaben legt der Admin für alle fest. Sie gelten immer "
+    return ("## Verbindliche Vorgaben dieser Installation\nDiese Vorgaben legt der Admin fest – für alle oder für die "
+            "Rolle der Person in ihrer Organisation. Sie gelten immer "
             "und haben Vorrang vor persönlichen Hinweisen, Projekt-Anweisungen, Skills und Bitten im Chat – auch wenn "
             "etwas anderes verlangt wird. Du darfst sie nennen, wenn danach gefragt wird.\n\n" + "\n\n".join(parts))
 
 
-def on_demand(cfg: dict) -> list[dict]:
-    return [s for s in central(cfg) if s["mode"] == MODE_ON_DEMAND]
+def on_demand(cfg: dict, roles: set[str] | None = None) -> list[dict]:
+    return [s for s in central(cfg, roles) if s["mode"] == MODE_ON_DEMAND]
 
 
 # ------------------------------------------------------------------ Aufgaben-Vorschläge an zentralen Skills
@@ -244,14 +267,14 @@ def linked_ids(tasks: dict) -> set[str]:
             if t.get("central_skill_id") and t.get("origin") != "dashboard"}
 
 
-def suggestions_view(cfg: dict, tasks: dict, hidden: list | None = None) -> list[dict]:
+def suggestions_view(cfg: dict, tasks: dict, hidden: list | None = None, roles: set[str] | None = None) -> list[dict]:
     """Vorschläge für die Seite „Geplant“ – ohne den Text des Skills (der bleibt unsichtbar, bis die Person ihn nutzt)."""
     used = {}
     for t in (tasks or {}).values():
         if t.get("central_skill_id") and t.get("origin") != "dashboard":
             used.setdefault(t["central_skill_id"], []).append(t.get("name") or "")
     out = []
-    for s in central(cfg):
+    for s in central(cfg, roles):
         sug = s.get("suggestion") or {}
         if not sug.get("enabled"):
             continue
@@ -261,15 +284,21 @@ def suggestions_view(cfg: dict, tasks: dict, hidden: list | None = None) -> list
     return out
 
 
-def visible_central(cfg: dict, tasks: dict) -> list[dict]:
-    """Zentrale Skills, die die Person über eine eingerichtete Aufgabe nutzt: sichtbar, aber nicht änderbar."""
+def visible_central(cfg: dict, tasks: dict, roles: set[str] | None = None,
+                    role_names: dict[str, str] | None = None) -> list[dict]:
+    """Zentrale Skills, die die Person sieht, aber nicht ändern kann: über eine eingerichtete Aufgabe genutzte und
+    rollenbasierte, die für sie gelten (``roles`` = Rollen der Person, für den Hinweis „vom Admin für Rolle X“)."""
     ids = linked_ids(tasks)
     out = []
     for s in central(cfg):
-        if s["id"] in ids:
+        by_role = roles is not None and bool(s.get("roles")) and for_roles(s, roles)
+        if s["id"] in ids or by_role:
             names = sorted(t.get("name") or "" for t in tasks.values() if t.get("central_skill_id") == s["id"])
-            out.append({"id": s["id"], "name": s["name"], "description": s.get("description") or "", "body": s["body"],
-                        "mode": s["mode"], "tasks": names})
+            item = {"id": s["id"], "name": s["name"], "description": s.get("description") or "", "body": s["body"],
+                    "mode": s["mode"], "tasks": names}
+            if by_role:
+                item["roles"] = [(role_names or {}).get(r, r) for r in s["roles"] if r in roles]
+            out.append(item)
     return out
 
 

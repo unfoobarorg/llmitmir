@@ -4,6 +4,20 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Rollen & Teams, rollenbasierte Skills und Pflichtaufgaben (Grundlage, ADR-0013)
+- **Organisation:** Teams unter Gruppen (Ebene *Geschäftsführung* vorbereitet), je Einheit Mitglieder und eine oder
+  mehrere Leitungen als *Leitung* oder *Stellvertretung* – auch Doppelspitzen und fusionierte Gruppen. Feste Rollen
+  (Teammitglied, Teamleitung, Gruppenleitung) ergeben sich aus dem Baum, freie Rollen füllt der Admin von Hand. Berichtet
+  wird an die Einheit, alle ihre Leitungen lesen mit; ohne Leitung eine Ebene höher. Standardmäßig aus.
+- **Keine Rechte durch Leitung:** Eine Leitungsrolle gibt keinen Zugriff auf Chats, Projekte, Dateien, Aufgaben oder Kosten
+  anderer. Jede Person sieht ihre Einheit, ihre Leitungen, ihre Rollen und alle Vorgaben für sie (`org/mine`, `bootstrap`).
+- **Rollenbasierte Skills:** Zentrale Skills gelten für alle oder für bestimmte Rollen; die Person sieht sie nur lesend.
+- **Pflichtaufgaben:** geplante Aufgaben je Rolle, zentral definiert, bei der Person nicht änderbar; sie laufen als die Person,
+  nur mit Modellen des Hauptanbieters, und warten auf Einrichtung, bis die Person ihren eigenen Zugang zuordnet
+  (`task/role_credentials`). Eigenes Tagesbudget über ein aufgebrauchtes Kontingent hinaus.
+- Technik: `org.py`, `roletasks.py` (HA-frei, getestet), WebSocket `admin/org`, `admin/org_save` (mit Stand und Rückfrage bei
+  heiklen Änderungen), Datenblatt `docs/ROLLEN.md`. Die Admin-Seiten folgen mit dem Auto-Save.
+
 ### Globale Suche statt Seite „Chats“, Farbmarken
 - **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
   sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,

@@ -109,6 +109,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "skill_policies": [],
     # Nutzerverwaltung mit AD/LDAP (idm.py) – Vorgabe aus
     "idm": {"enabled": False, "managed": {}},
+    # Rollen & Teams (org.py) und Pflichtaufgaben je Rolle (roletasks.py) – Vorgabe aus (ADR-0013)
+    "org": {},
+    "role_tasks": [],
 }
 
 
