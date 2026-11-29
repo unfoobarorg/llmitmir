@@ -2253,6 +2253,8 @@ class ToolContext:
             g = set(self.chat.get("tools") if self.chat.get("tools") is not None else CHAT_GROUPS)
         else:
             g = set(COWORK_GROUPS)
+        if self.task is None:
+            g |= self.project_groups()  # Werkzeuge der vorab erlaubten Zugänge und „Immer erlauben“ im Projekt
         if self.project and self.project.get("tool_groups") is not None:
             g &= set(self.project["tool_groups"]) | {"files", "skills", "progress"}
         if self.task is None:
@@ -2261,6 +2263,13 @@ class ToolContext:
             # der Hauptchat hat die Werkzeuge der Teilaufgabe eingegrenzt
             g &= set(self.chat["sub_tools"]) | {"files", "skills", "progress"}
         return (g | ALWAYS_GROUPS | {"unterchat", "teilergebnis", "konnektor"}) & self.available_groups()
+
+    def project_groups(self) -> set[str]:
+        """Werkzeuggruppen, die das Projekt in seinen Chats und Coworks einschaltet (policy.project_groups)."""
+        if not self.project:
+            return set()
+        mcp_ids = {x[1]["id"] for x in self.mcp_tools().values()}
+        return P.project_groups(self.project, self.creds, mcp_ids)
 
     def askable_groups(self) -> set[str]:
         """Groups that are not switched on but may be used after asking the person (never in unattended runs)."""
@@ -2796,6 +2805,10 @@ class ToolContext:
                     return msg
                 if decision == "always":
                     self._grant_group(tool.group)
+                    if self.project and not SC.is_sub(self.chat) and P.grant_group(self.project, tool.group):
+                        # gilt für alle Chats und Coworks des Projekts (Teilaufgaben: nur für sich, wie bisher)
+                        self.store.schedule_save(0.5)
+                        self.manager.emit(self.user_id, {"type": "meta", "section": "projects"})
                 VO.remember_group(self.chat, tool.group)
             asked = True
         if tool.preview is not None:
