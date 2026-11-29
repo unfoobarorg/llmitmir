@@ -18,7 +18,6 @@ import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 import { fieldLabel } from "./connectors";
 import "./popup";
-import { registerModal, unregisterModal } from "./undobar";
 import { accessState, addGroup, adminView, allowed, catalog, groupAccess, moveGroup, moveModel, patchGroup, removeGroup, setAccess,
   type Groups } from "./modelgroups";
 
@@ -105,7 +104,7 @@ export class AdminPage extends StoreElement {
     .mpop { display: grid; gap: 12px; padding: 16px 18px; overflow: auto; }
     .mpop .mph { display: flex; align-items: center; gap: 8px; }
     .mpop .srow { padding: 6px 0; }
-    .mpop .mph h3 { margin: 0; flex: 1; font-size: 17px; }
+    .mpop .mph h3 { margin: 0; flex: 1; font-size: 17px; padding-right: 40px; }
     .mpop .acc { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 14px; }
     .mpop .acc label { display: flex; align-items: center; gap: 8px; }
     .kfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px; align-items: start; }
@@ -499,8 +498,8 @@ export class AdminPage extends StoreElement {
     const enabled = new Set<string>(a.models?.enabled || []); const q = m.quality || {}; const l = load(m);
     const b = a.billing || {}; const ov = (b.prices || {})[m.key] || {};
     const origin = m.billed ? m.provider_name : (a.provider?.name || t("Hauptanbieter"));
-    return html`<lm-popup open label=${m.name} width="620px" height="fit-content" @close=${close}><div class="mpop">
-      <div class="mph"><h3>${m.name}</h3><button class="iconbtn" title=${t("Schließen")} @click=${close}>${icon("close", 18)}</button></div>
+    return html`<lm-popup open closable place="center" label=${m.name} width="620px" height="fit-content" @close=${close}><div class="mpop">
+      <div class="mph"><h3>${m.name}</h3></div>
       <div class="hint"><span class="chip">${origin}</span> ${m.key}${m.billed ? ` · ${t("extern, kostenpflichtig")}` : m.external ? ` · ${t("leitet an einen kommerziellen Anbieter weiter")}` : ""}</div>
       ${m.billed ? nothing : switchRow(t("Freigegeben"), t("Ausgeschaltet bietet LLMitMir das Modell niemandem an."), enabled.has(m.key),
         (on) => { const s2 = new Set(enabled); on ? s2.add(m.key) : s2.delete(m.key); this.set("models", { ...a.models, enabled: [...s2] }); })}
@@ -525,8 +524,8 @@ export class AdminPage extends StoreElement {
     if (!g) return html`<lm-popup .open=${false} label="" @close=${close}></lm-popup>`;
     const models = adminView(this.mg(), this.catalog()).groups.find(x => x.group.id === g.id)?.models || [];
     const everyone = users.map((u: any) => u.id);
-    return html`<lm-popup open label=${g.name} width="520px" height="fit-content" @close=${close}><div class="mpop">
-      <div class="mph"><h3>${t("Freigabe: {g}", { g: g.name })}</h3><button class="iconbtn" title=${t("Schließen")} @click=${close}>${icon("close", 18)}</button></div>
+    return html`<lm-popup open closable place="center" label=${g.name} width="520px" height="fit-content" @close=${close}><div class="mpop">
+      <div class="mph"><h3>${t("Freigabe: {g}", { g: g.name })}</h3></div>
       <div class="hint">${t("Schaltet alle {n} Modelle der Gruppe für eine Person ein oder aus. Einzelne Modelle änderst du im Modell selbst.", { n: models.length })}</div>
       <div class="acc">${users.map((u: any) => { const st = accessState(this.a.model_access || {}, models, u.id);
         return html`<label>${toggle(st === "all", (on) => this.set("model_access", groupAccess(this.a.model_access || {}, models, u.id, on, everyone)), { label: `${u.name}: ${g.name}` })}${u.name}${st === "some" ? html` <span class="hint">(${t("teilweise")})</span>` : nothing}</label>`; })}</div>
@@ -540,11 +539,6 @@ export class AdminPage extends StoreElement {
   }
   updated() {
     centerActiveNav(this.renderRoot);
-    // Rückgängig-Leiste über dem offenen Popup zeigen (undobar.ts)
-    this.renderRoot.querySelectorAll("lm-popup").forEach((p: any) => void p.updateComplete?.then(() => {
-      const d = p.shadowRoot?.querySelector("dialog"); if (!d) return;
-      if (d.open) registerModal(d); else unregisterModal(d);
-    }));
   }
   /** Models the main provider marks as external (SAIA forwards them to commercial vendors): released per person, like
    *  the billed external models – but without prices, LLMitMir cannot know them. */
