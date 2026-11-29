@@ -57,6 +57,19 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Technik: neues HA-freies Modul `sections.py`; WebSocket-Befehle `section/save`, `section/move`, `section/delete`,
   `section/assign`; neues Feld `section_id` an Projekten und Hauptchats; `frontend/src/sections.ts` (Einteilung, getestet).
 
+### Split-Screen mit Session Rail
+- **Seitenbereich am Chat** (Expertenansicht): Icon oben rechts oder **Strg+.** (⌘.) öffnet rechts einen Bereich, in der
+  Breite verschiebbar (Maus, Pfeiltasten am Griff, Doppelklick = Startbreite). Breite und offen/zu merkt sich jedes Gerät;
+  Coworks starten offen, Chats geschlossen. Auf dem Handy und in schmalen Fenstern liegt er als Vollbild über dem Chat.
+  Die feste rechte Spalte der Coworks geht darin auf.
+- **Session Rail:** Abschnitte *Kontext*, *Geladene Skills*, bei Coworks *Fortschritt* und *Dateien*, dann *Info*.
+  Der Kontext erscheint nach Art aufgeschlüsselt und absteigend (Werkzeuge auch je Gruppe), mit freiem Platz, der
+  Kürzungsgrenze von 75 % und dem, was bei der letzten Anfrage gekürzt wurde. Skills getrennt nach *immer aktiv (vom
+  Admin)* und *in diesem Chat geladen*, mit Größe und Hinweis, wenn sie gekürzt wurden oder herausgefallen sind.
+- **Menü am Kontext-Ring:** neuer Eintrag *Kontext im Detail* öffnet die Rail.
+- Technik: neues HA-freies Modul `ctxparts.py` (Messung je Anfrage, gespeichert als `chat.ctx`, mitgeschickt im Ereignis
+  `usage`); `_fit_context` zählt Kürzungen mit; Erweiterungspunkt `registerSideTab`/`openSide` für weitere Reiter.
+
 ### Globale Suche statt Seite „Chats“, Farbmarken
 - **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
   sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,

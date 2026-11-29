@@ -82,6 +82,7 @@ PYTHONPATH=. pytest tests_ha        # gegen ein echtes Home Assistant – Einric
 | Speicher, Lebensdauer | `storage.py`, `retention.py` |
 | Globale Suche, Farbmarken | `search.py` (HA-frei: Syntax, Bewertung, Index im Arbeitsspeicher; WS `search`, `admin/search_index_trim`), `colors.py`; Popup `frontend/src/search.ts`, `searchquery.ts` (getestet), `popup.ts` |
 | Sektionen der Seitenleiste | `sections.py` (HA-frei: Anlegen, Reihenfolge, Löschen; WS `section/save`, `section/move`, `section/delete`, `section/assign`; Felder `section_id` an Projekt und Hauptchat); Oberfläche `frontend/src/sections.ts` (Einteilung und Ziehen-Regeln, getestet), Aufbau in `main.ts` |
+| Split-Screen, Session Rail | `ctxparts.py` (HA-frei: Kontext einer Anfrage nach Art, gemessen in `ToolContext._measure`, gespeichert als `chat.ctx`); `frontend/src/splitview.ts` (Rahmen, Reiter), `sessionrail.ts`, `splitlogic.ts` (getestet) |
 | Aufgaben, Teilen | `scheduler.py`, `cron.py`, `sharing.py`, `taskedit.py`, `taskkeys.py`, `tasknotify.py`, `inbox.py` |
 | Dashboards | `dashboards.py`, `access.py`, `boards.py` |
 | Zugänge | `credentials.py`, `credcheck.py`, `ews.py`, `ntlm.py`, `mailbox.py` |
@@ -98,6 +99,14 @@ PYTHONPATH=. pytest tests_ha        # gegen ein echtes Home Assistant – Einric
 | Werkzeuge | `tools/` – Übersicht in [WERKZEUGE.md](WERKZEUGE.md) |
 | Frontend | `frontend/src/` (Lit, esbuild, marked + DOMPurify); 3D-Roboter `robot3d.ts`, Sprachgespräch `voice*.ts`, Dashboards `pages3.ts`, `grid.ts`, `tiles/` |
 | Werkbank | `werkbank/` – siehe [WERKBANK.md](WERKBANK.md) |
+
+**Seitenbereich erweitern (Split-Screen):** Ein neuer Reiter meldet sich mit `registerSideTab({ id, icon, label, order, when, render })`
+aus `frontend/src/splitview.ts` an; `when(chat)` legt fest, in welchen Chats es ihn gibt (z. B. nur Code), `render(chat, { target })`
+liefert den Inhalt. Öffnen geht von überall mit `openSide(reiter, ziel)` oder dem Ereignis `lm-open-side`
+(`{ tab, target }`, `bubbles` und `composed`), etwa eine Datei aus dem Chat im Editor. Breite, offen/zu und aufgeklappte
+Abschnitte speichert der Bereich je Gerät; Abschnitte heißen `reiter:abschnitt` (`side.sectionOpen`, `side.setSection`).
+Der Seitenbereich ist kein Popup: Chat und Bereich bleiben gleichzeitig bedienbar. Eingebettete Seiten (iframe) gehören
+nicht in den Rahmen, sondern in den Reiter, der sie braucht – mit eigener Sandbox.
 
 Daten liegen je Person unter `<config>/.storage/llmitmir/<user_id>/` (Chats als Dateien, `files/`, `tiles/`), die
 Admin-Konfiguration in `.storage/llmitmir.config`, das Kostenbuch in `.storage/llmitmir.billing`, das

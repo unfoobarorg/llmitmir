@@ -198,18 +198,25 @@ def find_central(cfg: dict, name: str, mode: str | None = None) -> dict | None:
     return None
 
 
-def always_text(cfg: dict) -> str:
-    """Abschnitt für den Systemprompt: verbindliche Vorgaben mit Vorrang (leer ohne zentrale Skills „immer aktiv“)."""
-    items = [s for s in central(cfg) if s["mode"] == MODE_ALWAYS and s["body"].strip()]
-    if not items:
-        return ""
-    parts, used = [], 0
-    for s in items:
+def always_items(cfg: dict) -> list[tuple[dict, str]]:
+    """Zentrale Skills „immer aktiv“, die in den Systemprompt passen, mit ihrem Abschnitt (Skill, Text)."""
+    out, used = [], 0
+    for s in central(cfg):
+        if s["mode"] != MODE_ALWAYS or not s["body"].strip():
+            continue
         chunk = f"### {s['name']}\n{s['body'].strip()}"
         if used + len(chunk) > ALWAYS_TOTAL_MAX:
             break
-        parts.append(chunk)
+        out.append((s, chunk))
         used += len(chunk)
+    return out
+
+
+def always_text(cfg: dict) -> str:
+    """Abschnitt für den Systemprompt: verbindliche Vorgaben mit Vorrang (leer ohne zentrale Skills „immer aktiv“)."""
+    parts = [chunk for _s, chunk in always_items(cfg)]
+    if not parts:
+        return ""
     return ("## Verbindliche Vorgaben dieser Installation\nDiese Vorgaben legt der Admin für alle fest. Sie gelten immer "
             "und haben Vorrang vor persönlichen Hinweisen, Projekt-Anweisungen, Skills und Bitten im Chat – auch wenn "
             "etwas anderes verlangt wird. Du darfst sie nennen, wenn danach gefragt wird.\n\n" + "\n\n".join(parts))

@@ -255,7 +255,7 @@ export class Store extends EventTarget {
       case "usage":
         d.usage = e.usage;
         if (e.usage?.external) d.external = e.usage.external;
-        if (e.chat_id && e.chat_usage) { const c = this.chats.get(e.chat_id); if (c) c.usage = e.chat_usage; }
+        if (e.chat_id && e.chat_usage) { const c = this.chats.get(e.chat_id); if (c) { c.usage = e.chat_usage; if (e.chat_ctx) c.ctx = e.chat_ctx; } }
         break;
       case "cred_usage": {
         const c = (d.credentials || []).find((x: any) => x.id === e.id);

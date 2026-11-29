@@ -32,6 +32,7 @@ from . import credcheck as CK
 from . import dashboards as DB
 from . import credentials as C
 from . import ctxlimit as CL
+from . import ctxparts as CP
 from . import models as MS
 from . import permissionnotify as PN
 from . import pricing as PR
@@ -1780,6 +1781,9 @@ class Manager:
                 cu["context"] = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
                 cu["context_max"] = self.context_size(chat["model"])
                 cu["context_model"] = chat["model"]  # für welches Modell context_max gilt (Anzeige nach einem Wechsel)
+                if ctx.ctx_measure is not None:
+                    chat["ctx"] = CP.snapshot(ctx.ctx_measure, int(usage.get("prompt_tokens") or 0),
+                                               int(usage.get("completion_tokens") or 0), chat["model"], now(), ctx.skill_ref)
                 content = re.sub(r"<think>(.*?)</think>", "", acc.content, flags=re.S).strip()
                 think = acc.reasoning or "".join(re.findall(r"<think>(.*?)</think>", acc.content, flags=re.S))
                 amsg.update({"content": content, "reasoning": think.strip(), "streaming": False,
@@ -1814,7 +1818,7 @@ class Manager:
                 await st.async_save_chat(chat)
                 self.emit(user.id, {"type": "message", "chat_id": chat["id"], "message": amsg})
                 self.emit(user.id, {"type": "usage", "usage": self.usage_snapshot(user.id), "chat_id": chat["id"],
-                                    "chat_usage": cu})
+                                    "chat_usage": cu, "chat_ctx": chat.get("ctx")})
                 if run.cancel.is_set():
                     final_status = "stopped"
                     break
@@ -2641,6 +2645,9 @@ class ToolContext:
         self.tile_record: dict | None = None
         self._secrets = C.secret_values(store.meta["credentials"])
         self._img: dict[str, str] = {}
+        # Kontext der letzten Anfrage in Zeichen, nach Art (ctxparts.py, Session Rail)
+        self._prompt_sizes: dict[str, int] = {}
+        self.ctx_measure: dict | None = None
         # (Zugangs-ID, Server), die die Person in diesem Lauf einmal freigegeben hat (tools/http.py, gate)
         self.approved_hosts: set[tuple[str, str]] = set()
         # Identität dieses Agenten fürs Zugriffsprotokoll (audit.py) und wer den laufenden Aufruf erlaubt hat
@@ -2820,6 +2827,12 @@ class ToolContext:
         when = (f"Heute ist {WEEKDAYS[n.weekday()]}, der {n:%d.%m.%Y} ({self.hass.config.time_zone}); die Uhrzeit "
                 "steht in eckigen Klammern vor jeder Nachricht der Person. ") if ext else (
                 f"Heute ist {WEEKDAYS[n.weekday()]}, der {n:%d.%m.%Y}, {n:%H:%M} Uhr ({self.hass.config.time_zone}). ")
+        sizes: dict[str, int] = {}  # Zeichen je Baustein (ctxparts.prompt_sizes)
+
+        def add(kind: str, text: str) -> None:
+            parts.append(text)
+            sizes[kind] = sizes.get(kind, 0) + len(text)
+
         parts = [
             f"Du bist LLMitMir, ein hilfreicher, genauer Assistent in Home Assistant. Du sprichst mit {name}. "
             + when +
@@ -2971,24 +2984,24 @@ class ToolContext:
                 "Lange Läufe (Whisper, große Dateien) mit passendem timeout_s starten.")
         rules = SK.always_text(self.manager.config.data)
         if rules:
-            parts.append(rules)  # zentrale Vorgaben des Admins: vor allem, was die Person oder das Projekt festlegt
+            add("admin", rules)  # zentrale Vorgaben des Admins: vor allem, was die Person oder das Projekt festlegt
         mem = (self.store.meta.get("memory") or "").strip()
         if mem:
-            parts.append(f"## Über die Person (persönliche Hinweise)\n{mem[:8000]}")
+            add("memory", f"## Über die Person (persönliche Hinweise)\n{mem[:8000]}")
         if self.project:
-            parts.append(f"## Projekt „{self.project.get('name')}“\n{(self.project.get('instructions') or '').strip()[:20000]}")
+            add("project", f"## Projekt „{self.project.get('name')}“\n{(self.project.get('instructions') or '').strip()[:20000]}")
         skills = [s for s in self.store.meta["skills"].values()
                   if SK.usable(s) and (self.allowed_skills is None or s["id"] in self.allowed_skills)]
         shared = SK.on_demand(self.manager.config.data)  # zentrale Skills „bei Bedarf“ gelten für alle
         if (skills or shared) and "skills" in self.groups():
-            parts.append("## Skills\nLade einen Skill mit `skill_load`, bevor du an seinem Thema arbeitest:\n"
+            add("skills_index", "## Skills\nLade einen Skill mit `skill_load`, bevor du an seinem Thema arbeitest:\n"
                          + "\n".join([f"- **{s['name']}** (zentral): {s.get('description', '')[:400]}" for s in shared]
                                       + [f"- **{s['name']}**: {s.get('description', '')[:400]}" for s in skills]))
         creds = C.describe_for_model(self.creds, self.allowed_creds)
         if creds and self.groups() & {"dav", "http"}:
             broken = [f"- {c.get('name')}: {CK.summary(c)}" for c in self.creds.values()
                       if (self.allowed_creds is None or c["id"] in self.allowed_creds) and CK.failed(c)]
-            parts.append("## Zugänge\nGeheimnisse kennst du nicht und gibst sie nie aus. Nutze Werkzeuge mit dem Namen des "
+            add("creds", "## Zugänge\nGeheimnisse kennst du nicht und gibst sie nie aus. Nutze Werkzeuge mit dem Namen des "
                          "Zugangs (`zugang`) oder Platzhalter `{{cred:Name:feld}}`. "
                          + ("Ein geplanter Lauf darf nur die Zugänge nutzen, die die Aufgabe oder ihr Projekt erlaubt. "
                             if self.task is not None else
@@ -3002,7 +3015,7 @@ class ToolContext:
             visible = {k: c for k, c in self.creds.items() if self.allowed_creds is None or k in self.allowed_creds}
             conn = CN.prompt_section(visible, self.manager.config.data)
             if conn:
-                parts.append(conn)
+                add("creds", conn)
         if self.external and not ext:
             parts.append(
                 "## Externes Modell\nDu läufst gerade als externes Modell bei "
@@ -3018,7 +3031,9 @@ class ToolContext:
                 "für externe Modelle freigegeben sind, stehen dir nicht zur Verfügung; Ergebnisse aus solchen Zugängen sind "
                 "im Verlauf entfernt. Fehlt dir deshalb etwas, sag das klar, statt es zu umgehen. Arbeite sparsam: "
                 "keine unnötigen Werkzeugaufrufe.")
-        return "\n\n".join(parts)
+        text = "\n\n".join(parts)
+        self._prompt_sizes = CP.prompt_sizes(len(text), sizes)
+        return text
 
     def sub_prompt(self) -> str:
         """Abschnitt im Systemprompt einer Teilaufgabe: woher sie kommt und wie sie arbeitet."""
@@ -3074,9 +3089,42 @@ class ToolContext:
                                  "error": m.get("status") == "error", "notes": m.get("notes")})
             elif m["role"] == "sub_result":
                 prepared.append({"role": "user", "content": SC.api_text(m)})
-        req = {"system": self.system_prompt(), "messages": CC.to_messages(prepared), "tools": CC.to_tools(tools),
+        system = self.system_prompt()
+        self._measure([{"role": "system", "content": system}, *prepared], {})
+        req = {"system": system, "messages": CC.to_messages(prepared), "tools": CC.to_tools(tools),
                "tool_choice": {"type": "none"} if final and tools else None}
         return C.scrub_obj(req, self._secrets)
+
+    def tool_sizes(self) -> dict[str, int]:
+        """Werkzeugbeschreibungen der Anfrage in Zeichen je Gruppe (wie tool_specs)."""
+        g = self.groups() | self.askable_groups()
+        by: dict[str, list[dict]] = {}
+        for t in REGISTRY.values():
+            if t.group in g:
+                by.setdefault(t.group, []).append(t.spec())
+        if "mcp" in g:
+            by.setdefault("mcp", []).extend(x[0].spec() for x in self.mcp_tools().values())
+        return CP.tool_chars(by)
+
+    def _measure(self, sent: list[dict], trim: dict) -> None:
+        """Kontext dieser Anfrage nach Art merken (ctxparts.py); ein Fehler darf die Anfrage nie aufhalten."""
+        try:
+            always = [{"name": s["name"], "id": s.get("id"), "chars": len(chunk)}
+                      for s, chunk in SK.always_items(self.manager.config.data)] if self._prompt_sizes.get("admin") else []
+            self.ctx_measure = CP.measure(sent, self._prompt_sizes, self.tool_sizes(), self.chat.get("messages") or [],
+                                          always, trim)
+        except Exception:  # noqa: BLE001 - die Anzeige ist Beiwerk
+            _LOGGER.debug("Kontext nicht aufgeschlüsselt", exc_info=True)
+            self.ctx_measure = None
+
+    def skill_ref(self, name: str) -> tuple[str | None, bool]:
+        """(ID, zentral) eines Skills nach Namen, für den Link in der Session Rail."""
+        low = str(name or "").casefold()
+        z = next((s for s in SK.central(self.manager.config.data) if str(s.get("name", "")).casefold() == low), None)
+        if z:
+            return z.get("id"), True
+        own = next((s for s in self.store.meta["skills"].values() if str(s.get("name", "")).casefold() == low), None)
+        return (own["id"], False) if own else (None, False)
 
     def _locked_names(self) -> set[str]:
         """Names and ids of the Zugänge closed to the current (external) model, case-folded – plus the ids of deleted
@@ -3147,7 +3195,10 @@ class ToolContext:
                 out.append({"role": "user", "content": SC.api_text(m)})
         if ext:
             out = C.scrub_obj(out, self._secrets)  # no stored secret goes out, wherever it might appear
-        return _fit_context(out, self.manager.context_size(model), self.run.ctx_factor)
+        trim: dict = {}
+        out = _fit_context(out, self.manager.context_size(model), self.run.ctx_factor, trim)
+        self._measure(out, trim)
+        return out
 
     def _image_cache(self, name: str) -> str | None:
         return self._img.get(name)
@@ -3659,8 +3710,11 @@ def _estimate(msgs: list[dict]) -> int:
     return int(n / 3.2)
 
 
-def _fit_context(msgs: list[dict], ctx_size: int, factor: float = 1.0) -> list[dict]:
-    """Keep the conversation within ~75 % of the context window (less after the server called a request too long)."""
+def _fit_context(msgs: list[dict], ctx_size: int, factor: float = 1.0, stats: dict | None = None) -> list[dict]:
+    """Keep the conversation within ~75 % of the context window (less after the server called a request too long).
+    ``stats`` zählt mit, wie viele alte Werkzeugergebnisse gekürzt und Nachrichten weggelassen wurden."""
+    stats = stats if stats is not None else {}
+    stats.update(shortened=0, dropped=0)
     budget = int(ctx_size * 0.75 * factor)
     if _estimate(msgs) <= budget:
         return msgs
@@ -3669,9 +3723,12 @@ def _fit_context(msgs: list[dict], ctx_size: int, factor: float = 1.0) -> list[d
     for m in msgs[1:-8]:
         if m["role"] == "tool" and len(m.get("content") or "") > 1500:
             m["content"] = m["content"][:1500] + "\n… (älteres Ergebnis gekürzt)"
+            stats["shortened"] += 1
     # 2) drop oldest turns, but keep tool-call/result pairs together
     while _estimate(msgs) > budget and len(msgs) > 4:
         del msgs[1]
+        stats["dropped"] += 1
         while len(msgs) > 2 and msgs[1]["role"] == "tool":
             del msgs[1]
+            stats["dropped"] += 1
     return msgs
