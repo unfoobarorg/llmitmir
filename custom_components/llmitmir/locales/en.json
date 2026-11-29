@@ -2478,6 +2478,8 @@
   "Nach vorn": "Move forward",
   "Nach hinten": "Move back",
   "Reihenfolge ändern": "Change order",
+  "Version": "Version",
+  "leitet an einen kommerziellen Anbieter weiter": "forwards to a commercial provider",
   "Das Modell hat nur nachgedacht und keine Antwort geschrieben. Bitte noch einmal versuchen.": "The model only thought and wrote no answer. Please try again.",
   "Das Modell hat sein Token-Limit schon beim Nachdenken aufgebraucht und keine Antwort geschrieben. Bitte noch einmal versuchen oder ein anderes Modell wählen.": "The model used up its token limit while thinking and wrote no answer. Please try again or choose another model.",
   "Das Modell hat keine Antwort geschrieben. Bitte noch einmal versuchen.": "The model wrote no answer. Please try again.",

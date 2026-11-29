@@ -4,6 +4,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Schalter, Herkunft der Modelle, Versionsanzeige
+- **Schalter statt Häkchen:** Alle Ein/Aus-Einstellungen im Admin-Portal (Freigaben je Person und Modell, Dienste eines Konnektors,
+  Werkzeug-Freigaben) und in den Einstellungen der Personen (Projekte, Aufgaben, Skills, Sprache, Protokoll) sind jetzt Schalter. Eine
+  gemeinsame Komponente (`frontend/src/switch.ts`) sorgt für gleiches Aussehen in Hell und Dunkel und für Bedienung per Tastatur und
+  Bildschirmleser. Häkchen bleiben bei Mehrfachauswahlen und Bestätigungen.
+- **Herkunft der Modelle:** *Admin → Modelle* zeigt bei jedem Modell, von welchem Anbieter es kommt.
+- **Version immer sichtbar:** Die Versionsnummer steht in jeder Ansicht unten links im Hauptfenster, dezent grau.
+
 ### Chat hängt nicht mehr nach einem Fehler des Anbieters
 - **Fehlermeldung kommt an:** Lehnte der Anbieter eine Anfrage ab, stand die Meldung nur im gespeicherten Verlauf. Die
   offene Ansicht zeigte kurz „Denkt nach …“ und dann nichts, als nähme der Chat keine Nachricht mehr an. Jetzt erscheint

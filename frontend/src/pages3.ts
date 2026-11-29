@@ -4,6 +4,7 @@
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, md, fmtTime, confirmDialog, safeElement } from "./ui";
+import { switchCss, switchEl } from "./switch";
 import { store, navigate, isSimple } from "./api";
 import { t, tb } from "./i18n";
 import { explainer, explainerCss } from "./simple";
@@ -424,7 +425,7 @@ export class TileSheet extends StoreElement {
   @state() private busy = false;
   @state() private entQ = "";
   @state() private cronPreview: any = null;
-  static styles = [base, sheetCss, css`
+  static styles = [base, sheetCss, switchCss, css`
     .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
     .side { position: sticky; top: 0; display: grid; gap: 10px; }
     @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } .side { position: static; order: -1; } .pv { height: 200px; } }
@@ -646,7 +647,7 @@ export class TileSheet extends StoreElement {
       </div>
       ${isSimple() ? nothing : html`<div class="two"><label class="f"><span>${t("Modell")}</span><select @change=${(e: any) => this.set("model", e.target.value || null)}>
           <option value="">automatisch</option>${(d.models || []).filter((m: any) => !m.external).map((m: any) => html`<option value=${m.id} ?selected=${x.model === m.id}>${m.name}</option>`)}</select></label>
-        <label class="row" style="gap:8px;margin-top:22px"><input type="checkbox" style="width:auto" .checked=${!!x.heavy} @change=${(e: any) => this.set("heavy", e.target.checked)}>
+        <label class="row" style="gap:10px;margin-top:22px">${switchEl(!!x.heavy, (on) => this.set("heavy", on))}
           <span>${t("Aufwändig – bis zu 60 statt 30 Modellaufrufe je Lauf")}</span></label></div>`}
       ${this.credPicker(x)}` : html`<div class="hint">${live?.owner_name ? t("Projekt, Modell und Benachrichtigungen legt {owner} fest – die Läufe nutzen deren Zugänge.", { owner: live.owner_name })
         : t("Projekt, Modell und Benachrichtigungen legt die Eigentümerin oder der Eigentümer fest – die Läufe nutzen deren Zugänge.")}</div>`}
@@ -695,8 +696,7 @@ export class TileSheet extends StoreElement {
   private shareTab() {
     const live = this.live;
     if (!live) return html`<div class="hint">${t("Teilen geht nach dem ersten Speichern.")}</div>`;
-    return html`${live.source?.type === "model" ? html`<div class="card"><label class="row" style="gap:10px"><input type="checkbox" style="width:auto" .checked=${!!live.notify_me}
-        @change=${async (e: any) => { try { await store.api.ws("tile/notify", { key: live.key, on: e.target.checked }); await store.loadBoards(); } catch (er: any) { store.notify(er.message); } }}>
+    return html`${live.source?.type === "model" ? html`<div class="card"><label class="row" style="gap:10px">${switchEl(!!live.notify_me, async (on) => { try { await store.api.ws("tile/notify", { key: live.key, on }); await store.loadBoards(); } catch (er: any) { store.notify(er.message); return false; } })}
         <b>${t("Mich benachrichtigen")}</b></label><div class="hint" style="margin-top:4px">${live.rights?.owner ? t("Du bekommst Nachrichten nach der Einstellung unter „Quelle“ – dieser Schalter gilt für Personen, mit denen die Kachel geteilt ist.") : t("Du bekommst eine Nachricht auf dein Gerät, wenn ein Lauf dieser Kachel etwas meldet.")}</div></div>` : nothing}
       <lm-share kind="tile" .item=${live} @saved=${async () => { await store.loadBoards(); }}></lm-share>`;
   }
