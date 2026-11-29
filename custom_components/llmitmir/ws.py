@@ -435,8 +435,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     await st.async_save_chat(chat, keep_updated=True)  # moving/renaming does not make a chat "new"
     m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
     if "project_id" in msg:
-        # die Teilaufgaben ziehen mit ihrem Hauptchat um
-        for sub_id in SC.children(st.meta["chats"], chat["id"]):
+        # die Teilaufgaben (beide Ebenen) ziehen mit ihrem Hauptchat um
+        for sub_id in SC.descendants(st.meta["chats"], chat["id"]):
             sub = await st.async_get_chat(sub_id)
             if sub and sub.get("project_id") != chat.get("project_id"):
                 sub["project_id"] = chat.get("project_id")
@@ -637,6 +637,12 @@ async def ws_chat_switch_model(hass, conn, msg, m, user, st):
 @command(_t("chat/stop") | {vol.Required("chat_id"): str})
 async def ws_chat_stop(hass, conn, msg, m, user, st):
     return {"stopped": m.stop(user.id, msg["chat_id"])}
+
+
+@command(_t("chat/stop_tree") | {vol.Required("chat_id"): str})
+async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
+    """„Alle anhalten“: Hauptchat und alle seine Teilaufgaben (beide Ebenen)."""
+    return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
 
 
 @command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "lots", "wrap", "stop", "deny", "skip"])})
@@ -1488,6 +1494,8 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
         "costs": {u.id: {"months": PR.months(m.billing.ledger, u.id, 12), "limit": m.ext_limit(u.id)} for u in users},
         "sdk": claude_available(),
+        "subchats": m.sub_config() | {"code_defaults": m.sub_defaults, "ranges": SC.LIMIT_RANGE,
+                                      "neigung_names": list(SC.NEIGUNG)},
         "dashboards": {"tile_budget": (cfg.get("dashboards") or {}).get("tile_budget", TILE_RUN_BUDGET),
                        "tile_parallel": m.boards.parallel() if m.boards else 1},
         "audit": {"retention_days": m.audit_retention(), "export": AX.view((cfg.get("audit") or {}).get("export") or {}),
@@ -1649,6 +1657,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         except (TypeError, ValueError):
             raise ValueError("Budget und gleichzeitige Läufe sind ganze Zahlen.") from None
         cfg["dashboards"] = {"tile_budget": budget, "tile_parallel": parallel}
+    if "subchats" in c:
+        # Admin → Teilaufgaben: Grenzen (Standard und je Person), Regler „Wie gern aufteilen?“, kleine Kontexte
+        cfg["subchats"] = SC.clean_config(c["subchats"], m.sub_defaults)
     recheck = False
     if "central_skills" in c or "skill_policies" in c:
         before = SK.config_hash(cfg)

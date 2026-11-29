@@ -300,6 +300,8 @@ export const store = new Store();
 /** Simple view (Laien-Ansicht, the default): no model choice, chats show only request and answer, features explained. */
 export const isSimple = () => store.data?.view?.view !== "expert";
 
+/** Gehört die Freigabe in diesen Chat? Sie erscheint in der Teilaufgabe selbst und in allen Chats darüber. */
+export const permHere = (p: any, id: string) => p.chat_id === id || p.root_chat_id === id || (p.chain || []).includes(id);
 /** Ob „Code“ (heute: Coworks) zu sehen ist – Seitenleiste und Reiter der Suche. Die eine Stelle, an der Code
  *  später auch für die einfache Ansicht freigeschaltet wird. */
 export const codeVisible = () => !isSimple();
