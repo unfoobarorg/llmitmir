@@ -108,7 +108,8 @@ export class MessagePopup extends StoreElement {
 
   private forget() { try { localStorage.removeItem(draftKey(this.context)); } catch { /* ignore */ } }
 
-  private close() { this.dispatchEvent(new CustomEvent("close", { bubbles: true, composed: true })); }
+  // eigenes Ereignis ohne bubbles: ein „close“ aus dem Inneren würde sonst auch das Popup darum schließen (popup.test.ts)
+  private close() { this.dispatchEvent(new CustomEvent("done")); }
 
   private async generate() {
     if (this.busy) return;

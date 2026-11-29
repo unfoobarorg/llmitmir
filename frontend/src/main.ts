@@ -19,6 +19,8 @@ import "./voice";
 import "./popup";
 import { MESSAGE_EVENT, openMessage } from "./message";
 import type { MsgContext } from "./messagelogic";
+import { secretDraftIn } from "./secretfield";
+import { INITIAL, closeAction, isPopupPath, nextPopupState, splitPath, type PopupState } from "./popuproute";
 import { searchKeyLabel } from "./search";
 import { isSearchShortcut } from "./searchquery";
 import { COLORS, colorCss, colorDot, colorLabel, colorTokens } from "./colors";
@@ -43,6 +45,12 @@ export class LLMitMirPanel extends LitElement {
   @state() private msgOpen = false;      // „Nachricht schreiben“ (message.ts)
   @state() private msgCtx: MsgContext | null = null;
   private _onMsg = (e: Event) => { this.msgCtx = (e as CustomEvent).detail || null; this.msgOpen = true; this.drawer = false; };
+  /** Einstellungen und Admin als Popup (popuproute.ts): Seite dahinter und offenes Popup. */
+  @state() private pop: PopupState = INITIAL;
+  private routeSeen = false;
+  private popAsking = false;     // Rückfrage „verwerfen?“ ist offen
+  private popLeaving = false;    // Schließen ist entschieden: der nächste Adresswechsel fragt nicht noch einmal
+  private popTarget = "";        // Ziel, das wegen ungespeicherter Änderungen erst nach der Rückfrage angesteuert wird
   private unsub?: () => Promise<void>;
   private subbing?: Promise<void>;
   private subGen = 0;
@@ -144,6 +152,8 @@ export class LLMitMirPanel extends LitElement {
       display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); animation: fadeIn .2s; }
     .update span { flex: 1 1 100%; }
     .update .btn.primary { margin-left: auto; }
+    /* Einstellungen und Admin im Popup: der Inhalt füllt das Fenster und scrollt selbst */
+    lm-popup > .inpop { flex: 1; min-height: 0; height: auto; }
     .deny { display: grid; place-items: center; height: 100%; text-align: center; padding: 24px; }
     .deny .card { max-width: 440px; }
     /* Chats per Ziehen in ein Projekt verschieben */
@@ -220,8 +230,6 @@ export class LLMitMirPanel extends LitElement {
     this.detachDrag(); this.drag = null; this.dragFrom = null;
   }
 
-  willUpdate() { this.followChat(); }
-
   updated(ch: Map<string, any>) {
     // the list shrank (deleted elsewhere): selection mode is no longer offered
     if (this.selecting && !this.canSelect) this.stopSelecting();
@@ -290,7 +298,62 @@ export class LLMitMirPanel extends LitElement {
     return this.subbing;
   }
 
-  private get path(): string[] { return (this.route?.path || "/").split("/").filter(Boolean); }
+  /** Die Seite im Hauptbereich. Liegt ein Popup (Einstellungen, Admin) darüber, ist es die Seite dahinter. */
+  private get path(): string[] { return splitPath(this.pop.bg); }
+
+  willUpdate(ch: Map<string, any>) {
+    this.routeChanged(ch);
+    this.followChat();  // nach dem Popup-Zustand: path ist die Seite dahinter
+  }
+
+  /** Adresse geändert: Popup (Einstellungen, Admin) auf- oder zumachen, Seite dahinter merken. */
+  private routeChanged(ch: Map<string, any>) {
+    if (!ch.has("route")) return;
+    const path = this.route?.path || "/";
+    const s = this.pop;
+    if (s.popup && !isPopupPath(path) && !this.popLeaving && this.popupUnsaved()) {
+      // Zurück-Taste oder Link aus dem Popup bei ungespeicherten Änderungen: Popup bleibt, erst nachfragen
+      this.popTarget = path;
+      this.pop = { ...s, back: true };
+      navigate(s.popup);
+      this.closePopup();
+      return;
+    }
+    this.popLeaving = false;
+    this.pop = nextPopupState(s, path, !this.routeSeen);
+    this.routeSeen = true;
+  }
+
+  /** Auto-Save speichert alles selbst (auch beim Schließen). Übrig bleibt nur ein getippter Schlüssel ohne „Übernehmen“. */
+  private popupUnsaved(): boolean { return secretDraftIn(this.renderRoot?.querySelector(".inpop")); }
+
+  /** X, Escape, Klick daneben oder Zurück-Taste: steht noch ein nicht übernommener Schlüssel im Feld, erst fragen. */
+  private async closePopup() {
+    if (this.popAsking || !this.pop.popup) return;
+    if (this.popupUnsaved()) {
+      this.popAsking = true;
+      const ok = await confirmDialog(t("Ungespeicherte Änderungen verwerfen?"), t("Verwerfen"), t("Weiter bearbeiten"));
+      this.popAsking = false;
+      if (!ok) { this.popTarget = ""; return; }
+    }
+    const a = closeAction(this.pop, this.popTarget);
+    this.popTarget = ""; this.popLeaving = true;
+    if (a.kind === "back") history.back(); else navigate(a.path, a.replace);
+  }
+
+  private popupView() {
+    const pp = this.pop.popup;
+    if (!pp) return nothing;
+    const [p, tab, sub] = splitPath(pp);
+    const admin = p === "admin";
+    return html`<lm-popup .open=${true} closable place="center" label=${admin ? t("Admin") : t("Einstellungen")} width="1040px"
+        height="min(780px, calc(100dvh - 48px))" maxHeight="780px" style="--popup-bg:var(--lm-bg)" @close=${() => this.closePopup()}>
+      ${admin ? html`<lm-admin class="inpop" .tab=${tab || ""}></lm-admin>` : html`<lm-settings class="inpop" .tab=${tab || ""} .sub=${sub || ""}></lm-settings>`}
+      ${this.searchOpen || this.msgOpen ? nothing : this.toastView()}</lm-popup>`;
+  }
+
+  /** Meldungen erscheinen im obersten offenen Popup – alles darunter ist bei einem Modal verdeckt und inert. */
+  private toastView() { return store.toast ? html`<div class="toast" role="status">${store.toast}</div>` : nothing; }
 
   private toggleCollapse() {
     if (this.small) { this.drawer = !this.drawer; return; }
@@ -840,6 +903,7 @@ export class LLMitMirPanel extends LitElement {
 
   private sidebar() {
     const d = store.data; const p = this.path[0] || ""; const mode = this.mode;
+    const pop = this.pop.popup ? splitPath(this.pop.popup)[0] : "";
     const running = Object.keys(store.runs).length;
     const q = d?.queue || {};
     const taskBusy = (q.running ? 1 : 0) + Object.keys(q.position || {}).length;
@@ -872,8 +936,8 @@ export class LLMitMirPanel extends LitElement {
       <div class="recents">${this.selecting ? nothing : html`${this.pinnedBlock()}${this.sectionTree()}${this.projectTree()}`}${this.recents()}</div>
       <div class="foot"><span class="avatar">${(d?.user?.name || "?").slice(0, 1).toUpperCase()}</span>
         <span class="name grow ellipsis" style="font-size:13.5px">${d?.user?.name}</span>
-        ${d?.user?.is_admin ? html`<button class="iconbtn ${p === "admin" ? "on" : ""}" title=${t("Admin")} @click=${() => navigate("/admin")}>${icon("admin")}</button>` : nothing}
-        <button class="iconbtn ${p === "settings" ? "on" : ""}" title=${t("Einstellungen")} @click=${() => navigate("/settings")}>${icon("settings")}</button></div>
+        ${d?.user?.is_admin ? html`<button class="iconbtn ${pop === "admin" ? "on" : ""}" title=${t("Admin")} @click=${() => navigate("/admin")}>${icon("admin")}</button>` : nothing}
+        <button class="iconbtn ${pop === "settings" ? "on" : ""}" title=${t("Einstellungen")} @click=${() => navigate("/settings")}>${icon("settings")}</button></div>
     </nav>`;
   }
 
@@ -903,8 +967,6 @@ export class LLMitMirPanel extends LitElement {
         return this.wrap(html`<lm-skill .skillId=${id} ?viaConnector=${this.path[2] === "connector"}
         .connectionId=${this.path[2] === "connector" ? this.path[3] || "" : ""}></lm-skill>`);
       case "credential": return this.wrap(html`<lm-credential .credId=${id} ?viaConnector=${this.path[2] === "connector"}></lm-credential>`);
-      case "settings": return this.wrap(html`<lm-settings .tab=${id || ""} .sub=${this.path[2] || ""}></lm-settings>`);
-      case "admin": return this.wrap(html`<lm-admin .tab=${id || ""}></lm-admin>`);
       default: return this.wrap(html`<lm-home initialMode=${this.mode}></lm-home>`);
     }
   }
@@ -932,17 +994,18 @@ export class LLMitMirPanel extends LitElement {
       ${this.small && this.drawer ? html`<div class="backdrop" @click=${() => (this.drawer = false)}></div>` : nothing}
       <main>${this.view()}${store.data.version ? html`<div class="ver">v${store.data.version}</div>` : nothing}</main></div>
       ${this.moveSheet ? this.moveSheetView() : nothing}${this.secSheet ? this.secSheetView() : nothing}
+      ${this.popupView()}
       <lm-popup .open=${this.searchOpen} label=${t("Suchen")} width="720px" height="560px" @close=${() => { this.searchOpen = false; }}>
-        <lm-search .open=${this.searchOpen}></lm-search></lm-popup>
+        <lm-search .open=${this.searchOpen}></lm-search>${this.searchOpen ? this.toastView() : nothing}</lm-popup>
       <lm-popup .open=${this.msgOpen} label=${t("Nachricht schreiben")} width="720px" @close=${() => { this.msgOpen = false; }}>
-        <lm-message .open=${this.msgOpen} .context=${this.msgCtx} @close=${(e: Event) => { e.stopPropagation(); this.msgOpen = false; }}></lm-message></lm-popup>
+        <lm-message .open=${this.msgOpen} .context=${this.msgCtx} @done=${() => { this.msgOpen = false; }}></lm-message>${this.msgOpen && !this.searchOpen ? this.toastView() : nothing}</lm-popup>
       ${this.drag ? html`<div class="dragghost" style="left:${this.drag.x}px;top:${this.drag.y}px">${icon(this.drag.kind === "project" ? "project" : "chat", 15)}
         <span class="ellipsis">${this.drag.title}</span></div>` : nothing}
       ${store.newVersion && store.newVersion !== this.later ? html`<div class="update" role="status">
         <span>${t("LLMitMir wurde aktualisiert (Version {v}). Lade neu, damit du die neue Oberfläche bekommst.", { v: store.newVersion })}</span>
         <button class="btn primary" @click=${() => location.reload()}>${icon("retry", 16)} ${t("Neu laden")}</button>
         <button class="btn ghost" @click=${() => (this.later = store.newVersion)}>${t("Später")}</button></div>` : nothing}
-      ${store.toast ? html`<div class="toast">${store.toast}</div>` : nothing}`;
+      ${this.searchOpen || this.msgOpen || this.pop.popup ? nothing : this.toastView()}`;
   }
 }
 
