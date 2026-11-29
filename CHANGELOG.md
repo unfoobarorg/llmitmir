@@ -18,6 +18,37 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   fest, „Wer darf verbinden?“ je Konnektor (leer = alle). Im Formular für freie Zugänge gibt es den Typ Matrix nicht.
 - Neue Abhängigkeit `matrix-nio[e2e]` 0.26 (mit `vodozemac`).
 
+### Zugänge: Menü ⋯ in jeder Kachel
+- **Drei Punkte ganz rechts in jeder Kachel** der Zugangsliste (beide Ansichten) öffnen ein kleines Menü: *Umbenennen*
+  (direkt in der Kachel), *Duplizieren* und *Löschen*. Ein Klick auf die Kachel öffnet wie bisher den ganzen Zugang.
+- **Duplizieren** übernimmt alle Einstellungen samt Freigabe für externe Modelle, aber keine Passwörter und Tokens und keine
+  Verknüpfungen; die Kopie heißt „… (Kopie)“ und öffnet sich zum Eintragen der neuen Geheimnisse.
+- **Löschen mit Rückfrage:** Wird der Zugang noch benutzt, nennt sie die Skills, Projekte und Aufgaben, die den Verweis verlieren.
+- Zugänge von Konnektoren haben kein Menü (sie ändert man über den Konnektor).
+- Das ⋯ bleibt in jeder Kachel oben rechts, auch wenn Fehlerzeile und Chips umbrechen.
+- **Passt zu GitLab-Prüfung und Popups:** Die Kopie eines GitLab-Zugangs bleibt ein GitLab-Zugang, ihr „Gültig bis“ (aus dem alten Token gelesen) bleibt weg;
+  trägst du den neuen Token mit „Übernehmen“ ein, erscheint das Prüf-Popup wie gewohnt. In den Einstellungen als Popup schließt Escape bei offenem ⋯-Menü
+  oder beim Umbenennen nur das Menü bzw. das Feld, nicht das ganze Popup.
+- **Behoben – Dialoge im Dunkelmodus:** Rückfragen (z. B. „Zugang löschen?“), die Zustimmung zu externen Modellen, die Rückgängig-Leiste und
+  der Dateibetrachter erschienen nach dem ersten Neuladen der Daten hell, auch wenn Home Assistant dunkel war. Der Zustand geht beim Neuladen nicht mehr verloren.
+- **Behoben – Plugins-Seite:** Rechts neben den Reitern *Konnektoren / Skills / Zugänge* erschien ein überflüssiger senkrechter Scrollbalken
+  mit Pfeilen (der Reiter ragte 1 px aus dem Kasten). Die Reiterleiste scrollt nur noch waagerecht, wenn der Platz fehlt. Zwischen den Knöpfen
+  *Alle prüfen / Neuer Zugang* und dem Hinweis darunter ist wieder Abstand.
+
+### Einstellungen und Admin als Popup
+- **Fenster statt eigener Seite:** *Einstellungen* und *Admin* öffnen sich wie in der Claude-Desktop-App als Popup über dem
+  Chat, in beiden Ansichten. Schließen mit dem X oben rechts, mit Escape, mit einem Klick daneben oder mit der Zurück-Taste;
+  der Chat dahinter bleibt stehen. Am Desktop mittig mit fester Höhe und den Bereichen links, auf dem Handy bildschirmfüllend.
+- **Auto-Save im Popup:** Was noch aussteht, speichert das Schließen mit; „Gespeichert · Rückgängig“ erscheint im Popup. Nur
+  wenn in einem Schlüssel- oder Passwortfeld etwas getippt, aber nicht übernommen ist, fragt LLMitMir „Ungespeicherte
+  Änderungen verwerfen?“. Escape im Feld verwirft erst die Eingabe.
+- **Adressen bleiben:** `/llmitmir/settings/…` und `/llmitmir/admin/…` öffnen das Popup; ein Wechsel der Bereiche legt
+  keinen neuen Eintrag im Verlauf an, Zurück schließt das Popup.
+- **Rückfragen und Meldungen über dem Popup:** Bestätigungen und die Zustimmung zu externen Modellen sind jetzt native
+  Dialoge im Top-Layer (Escape bricht ab und schließt nur sie); Meldungen erscheinen im obersten offenen Popup.
+- Technik: `lm-popup` kann ein X, mittige Lage und eine eigene Höhe; neues Modul `popuproute.ts` mit Test.
+- Ein Popup im Popup (z. B. später das Modell-Popup im Admin) schließt mit X oder Klick daneben nur sich selbst.
+
 ### GitLab-Zugänge werden geprüft
 - **Ablaufdatum und Rechte aus GitLab:** Die Prüfung eines Bearer-Tokens, der mit `glpat-` beginnt, dessen Servername „gitlab“ enthält (oder der in der
   Expertenansicht als *GitLab-Token* markiert ist), fragt bei der GitLab-Instanz nach Gültigkeit, Ablaufdatum und Rechten

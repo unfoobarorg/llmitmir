@@ -7,6 +7,20 @@ import { t } from "./i18n";
 
 export const MASK = "•••";
 
+/** Steckt irgendwo darunter (auch in Shadow-DOMs) ein getipptes, noch nicht übernommenes Geheimnis?
+ *  Das Popup für Einstellungen und Admin fragt dann vor dem Schließen nach – alles andere speichert Auto-Save selbst. */
+export function secretDraftIn(root: Element | ShadowRoot | null | undefined): boolean {
+  if (!root) return false;
+  const walk = (r: Element | ShadowRoot): boolean => {
+    for (const el of Array.from(r.querySelectorAll("*"))) {
+      if (el instanceof SecretField && el.pending) return true;
+      if (el.shadowRoot && walk(el.shadowRoot)) return true;
+    }
+    return false;
+  };
+  return (root instanceof Element && root.shadowRoot ? walk(root.shadowRoot) : false) || walk(root);
+}
+
 /** Liegt das Feld in einem Geheimnisfeld? (Der Elementname kann je nach Installation einen Präfix haben.) */
 export const inSecretField = (el: Element | null | undefined) => (el?.getRootNode() as any)?.host instanceof SecretField;
 
@@ -18,6 +32,8 @@ export class SecretField extends LitElement {
   /** Leeres Feld übernehmen = Geheimnis entfernen (nur, wo das erlaubt ist). */
   @property({ type: Boolean }) clearable = false;
   @state() private draft: string | null = null;
+  /** Etwas getippt, aber noch nicht übernommen. */
+  get pending() { return !!this.draft; }
   static styles = [base, css`
     :host { display: flex; gap: 6px; align-items: center; min-width: 0; }
     input { flex: 1; min-width: 0; }
@@ -36,7 +52,7 @@ export class SecretField extends LitElement {
     return html`<input type="password" autocomplete="off" placeholder=${this.placeholder} .value=${show}
         @focus=${(e: any) => { if (e.target.value === MASK) { e.target.value = ""; this.draft = ""; } }}
         @input=${(e: any) => { this.draft = e.target.value; }}
-        @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); this.apply(); } if (e.key === "Escape") this.draft = null; }}
+        @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); this.apply(); } if (e.key === "Escape" && this.draft !== null) { e.preventDefault(); this.draft = null; } }}
         @blur=${() => { if (this.draft === "") this.draft = null; }}>
       ${editing && (this.draft || this.clearable) ? html`<button class="btn primary" type="button" @mousedown=${(e: Event) => e.preventDefault()}
         @click=${() => this.apply()}>${t("Übernehmen")}</button>` : nothing}`;

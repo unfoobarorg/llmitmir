@@ -177,6 +177,32 @@ def matrix_guard(old: dict | None, c: dict) -> dict:
     return c
 
 
+async def rename_credential(m, user_id: str, st, cid: str, name: str) -> dict:
+    """Nur den Namen ändern (Menü der Zugangsliste). Skills und Aufträge, die den Zugang mit seinem alten Namen
+    ansprechen (``{{cred:Name:feld}}``), merken sich den neuen Namen nicht – die Ids der Verknüpfungen bleiben."""
+    cred = st.meta["credentials"].get(cid)
+    if not cred:
+        raise ValueError("Zugang nicht gefunden")
+    cred["name"] = C.clean_name(st.meta["credentials"], cid, name)
+    cred["updated"] = now()
+    await st.async_save_meta()
+    m.emit(user_id, {"type": "meta", "section": "credentials"})
+    return cred
+
+
+async def duplicate_credential(m, user_id: str, st, cid: str) -> dict:
+    """Kopie eines Zugangs ohne Geheimnisse (credentials.duplicate); sie gilt als neuer freier Zugang."""
+    old = st.meta["credentials"].get(cid)
+    if not old:
+        raise ValueError("Zugang nicht gefunden")
+    check_free(m, None)
+    cred = C.duplicate(old, new_id("k"), C.copy_name(st.meta["credentials"], old.get("name") or ""), now())
+    st.meta["credentials"][cred["id"]] = cred
+    await st.async_save_meta()
+    m.emit(user_id, {"type": "meta", "section": "credentials"})
+    return cred
+
+
 async def delete_credential(m, user_id: str, st, cid: str) -> None:
     old = st.meta["credentials"].get(cid)
     if old and old.get("type") == "matrix":

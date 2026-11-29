@@ -625,3 +625,45 @@ def auth_for(cred: dict) -> tuple[dict, Any]:
     if t == "header":
         return {f.get("header") or "X-API-Key": f.get("key", "")}, None
     return {}, None
+
+
+# ---------------------------------------------------------------- Menü der Liste: Umbenennen, Duplizieren
+def clean_name(creds: dict[str, dict], cid: str, name: Any) -> str:
+    """Neuer Name eines Zugangs: nicht leer, höchstens 80 Zeichen, unter den Zugängen eindeutig (Groß/Klein egal)."""
+    new = str(name or "").strip()[:80]
+    if not new:
+        raise ValueError("Name fehlt")
+    if any(o.get("id") != cid and str(o.get("name", "")).casefold() == new.casefold() for o in creds.values()):
+        raise ValueError("Es gibt schon einen Zugang mit diesem Namen")
+    return new
+
+
+def copy_name(creds: dict[str, dict], name: str) -> str:
+    """Name einer Kopie: „X (Kopie)“, bei Bedarf „X (Kopie 2)“ … (der Name bleibt unter 80 Zeichen)."""
+    names = {str(c.get("name", "")).casefold() for c in creds.values()}
+    base = str(name)[:70]
+    for n in range(1, 100):
+        cand = f"{base} (Kopie)" if n == 1 else f"{base} (Kopie {n})"
+        if cand.casefold() not in names:
+            return cand
+    raise ValueError("Zu viele Kopien dieses Zugangs")
+
+
+# Was eine Kopie übernimmt: Einstellungen, nicht die Geschichte des Zugangs (Prüfung, Nutzung, Änderungen des Geheimnisses)
+_COPY_KEYS = ("type", "notes", "valid_until", "secret_fields", "external", "hosts", "readonly", "scope", "services", "access", "gitlab")
+
+
+def duplicate(old: dict, new_id: str, name: str, ts: Any) -> dict:
+    """Kopie eines Zugangs: gleiche Einstellungen (auch die Freigabe für externe Modelle), aber **ohne Geheimnisse** –
+    Passwort und Token trägt die Person neu ein. Keine Verknüpfungen (Skills, Projekte, Aufgaben), keine Prüfung, keine
+    Nutzungszähler. Das „Gültig bis“ eines GitLab-Zugangs gehört zum alten Token und bleibt weg (die Prüfung liest das des neuen).
+    Eine Kopie eines Konnektor-Zugangs gibt es nicht (er gehört zur Verbindung)."""
+    if old.get("connector_id"):
+        raise ValueError("Der Zugang gehört zu einem Konnektor und lässt sich nicht kopieren.")
+    secret = secret_fields(old)
+    cred = {k: json.loads(json.dumps(old[k])) for k in _COPY_KEYS if k in old}
+    cred["fields"] = {k: v for k, v in (old.get("fields") or {}).items() if k not in secret}
+    if is_gitlab(old):
+        cred.pop("valid_until", None)  # bei GitLab-Zugängen aus dem Token gelesen: Ablauf des alten Tokens, nicht des neuen
+    cred.update(id=new_id, name=name, created=ts, updated=ts)
+    return cred
