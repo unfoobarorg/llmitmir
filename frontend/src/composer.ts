@@ -3,8 +3,9 @@ import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
 import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeElement } from "./ui";
 import { store, navigate } from "./api";
-import { contextLimit, stepsLimit, fmtPct, limitRow, limitWarning, limitsCss, showAbsolute, usedFrac, userLimits } from "./limits";
+import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limitsCss, showAbsolute, usedFrac, userLimits } from "./limits";
 import { t, tb, dateLocale } from "./i18n";
+import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
 import { menuSections, type Section } from "./modelgroups";
@@ -110,13 +111,15 @@ export class Composer extends LitElement {
     .file button { border: 0; background: none; cursor: pointer; color: var(--lm-muted); display: grid; }
     .meter { display: inline-flex; align-items: center; gap: 2px; border: 0; background: none; padding: 6px; border-radius: 9px; cursor: pointer; }
     .meter:hover { background: var(--lm-hover); }
-    .stats { padding: 4px 6px 2px; font-size: 13px; display: grid; gap: 8px; min-width: min(290px, calc(100vw - 40px)); text-align: left; }
+    .stats { padding: 4px 6px 2px; font-size: 13px; display: grid; gap: 8px; width: min(330px, calc(100vw - 40px)); box-sizing: border-box; text-align: left; }
     .stats .mh { padding: 6px 4px 0; }
     .stats .lims { padding: 0 4px; gap: 12px; }
     .stats .hint { padding: 0 4px; }
-    .stats .nums { display: grid; gap: 4px; padding: 0 4px; }
-    .stats .k { display: flex; justify-content: space-between; gap: 10px; }
-    .stats .k span:last-child { color: var(--lm-muted); font-variant-numeric: tabular-nums; }
+    /* genaue Zahlen: Zeitraum links, Anfragen und Tokens rechts untereinander statt wild umbrochen */
+    .stats .nums { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; padding: 0 4px; align-items: start; }
+    .stats .nl { white-space: nowrap; }
+    .stats .nv { display: grid; justify-items: end; color: var(--lm-muted); font-variant-numeric: tabular-nums; text-align: right; }
+    .stats .nv span { white-space: nowrap; }
     .stats .mi.more { margin-top: 2px; border-top: 1px solid var(--lm-line); border-radius: 0 0 8px 8px; color: var(--lm-muted); font-size: 13px; }
     .bhint.lim { animation: lim-in .38s cubic-bezier(.2, .9, .25, 1.15) both; }
     .bhint.full { background: color-mix(in srgb, var(--lm-err) 10%, var(--lm-panel)); border-color: color-mix(in srgb, var(--lm-err) 40%, var(--lm-line)); }
@@ -241,10 +244,10 @@ export class Composer extends LitElement {
     clearInterval(this._txTimer);
     this._txTimer = window.setInterval(() => (this.txNow = Date.now()), 500);
     try {
-      const wav = await r.stop();
+      const parts = await r.stop();
       if (run !== this._txRun) return;
-      if (wav.size < 8000) { this.endTranscribing(); return; }
-      const txt = await store.api.transcribe(wav);
+      if (parts.length === 1 && parts[0].size < 8000) { this.endTranscribing(); return; }
+      const txt = await store.api.transcribeParts(parts);
       if (run !== this._txRun) return;  // cancelled meanwhile
       this.endTranscribing();
       if (txt) this.setText((this.text ? this.text.trimEnd() + " " : "") + txt);
@@ -295,7 +298,7 @@ export class Composer extends LitElement {
   private webSpeech() {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) { store.notify(t("Spracheingabe wird von diesem Browser nicht unterstützt.")); return; }
-    const r = new SR(); r.lang = dateLocale(); r.interimResults = false;
+    const r = new SR(); r.lang = speechLocale(store.data?.settings?.speech_lang, dateLocale()); r.interimResults = false;
     r.onresult = (e: any) => this.setText((this.text ? this.text + " " : "") + e.results[0][0].transcript);
     r.start();
   }
@@ -304,10 +307,11 @@ export class Composer extends LitElement {
     const u = store.data?.usage || {};
     const abs = showAbsolute();
     const ls = userLimits();
-    const ctx = contextLimit(this.chatUsage, this.modelInfo.context || 0);
+    const ctx = contextLimit(this.chatUsage, this.model, this.modelInfo.context || 0);
     const calls = this.busy ? stepsLimit(this.runSteps) : null;
     const tok = (x: any) => (x?.prompt || 0) + (x?.completion || 0);
-    const stat = (label: string, x: any) => html`<div class="k"><span>${label}</span><span>${x?.requests || 0} ${t("Anfragen")} · ${fmtNum(tok(x))} ${t("Tokens")}</span></div>`;
+    const stat = (label: string, x: any) => html`<span class="nl">${label}</span>
+      <span class="nv"><span>${fmtInt(x?.requests || 0)} ${t("Anfragen")}</span> <span>${fmtNum(tok(x))} ${t("Tokens")}</span></span>`;
     return html`<div class="stats">
       ${ctx || calls ? html`<div class="mh">${t("Dieser Chat")}</div><div class="lims">
         ${ctx ? limitRow(ctx, { abs, right: t("{p} belegt", { p: fmtPct(ctx.frac) }), note: t("Wird es voll, kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.") }) : nothing}
@@ -438,7 +442,7 @@ export class Composer extends LitElement {
     const busy = this.busy;
     const proj = (store.data?.projects || []).find((p: any) => p.id === this.projectId);
     const qf = usedFrac(userLimits());
-    const ctx = contextLimit(this.chatUsage, this.modelInfo.context || 0);
+    const ctx = contextLimit(this.chatUsage, this.model, this.modelInfo.context || 0);
     const secs = this.rec ? Math.floor((Date.now() - this.recStart) / 1000) : 0;
     return html`${this.limitHint()}${this.busyHint()}${this.emergencyHint()}<div class="box ${this.big ? "big" : ""} ${this.drag ? "drag" : ""}"
         @dragover=${(e: DragEvent) => { e.preventDefault(); this.drag = true; }} @dragleave=${() => (this.drag = false)}
