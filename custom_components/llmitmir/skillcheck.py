@@ -529,13 +529,25 @@ async def _report(m, user_id: str, st, skill: dict, new: list[dict]) -> None:
     m.emit(user_id, {"type": "inbox", "items": IB.prune(st.meta["inbox"], ts, IB.minutes(st.meta["settings"]))})
 
 
-def schedule(m, user_id: str, st, skill_id: str) -> None:
-    """Prüfung im Hintergrund starten (nach dem Speichern oder Import)."""
+def schedule(m, user_id: str, st, skill_id: str, delay: float = 0) -> None:
+    """Prüfung im Hintergrund starten (nach dem Speichern oder Import). ``delay``: erst nach so vielen Sekunden ohne
+    weitere Änderung (Auto-Save im Panel speichert bei jeder Tipp-Pause – eine Modell-Prüfung kostet Kontingent)."""
     if not policies(m.config.data):
         skill = st.meta["skills"].get(skill_id)
         if skill is not None:
             skill["check"] = {"at": time.time(), "hash": config_hash(m.config.data), "findings": [], "pending": False,
                               "state": "ok"}
+        return
+    timers = m.__dict__.setdefault("_skill_check_timers", {})
+    old = timers.pop(skill_id, None)
+    if old is not None:
+        old.cancel()
+    if delay > 0:
+        def _go() -> None:
+            timers.pop(skill_id, None)
+            start(m, check_skill(m, user_id, st, skill_id), f"llmitmir skill check {skill_id}")
+
+        timers[skill_id] = m.hass.loop.call_later(delay, _go)
         return
     start(m, check_skill(m, user_id, st, skill_id), f"llmitmir skill check {skill_id}")
 

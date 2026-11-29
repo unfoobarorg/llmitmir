@@ -27,7 +27,34 @@
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
   *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche) und *Monitoring*.
-  Ungespeicherte Änderungen bleiben beim Wechsel der Bereiche erhalten; eine Leiste unten bietet Speichern und Verwerfen.
+  Jede Änderung speichert automatisch (siehe *Auto-Save*).
+- **Auto-Save mit „Rückgängig“** (`frontend/src/autosave.ts`, `configrev.py`): Im Admin-Portal, in den persönlichen
+  Einstellungen und bei vorhandenen Projekten, Aufgaben, Skills, Zugängen, Dashboards und Kacheln gibt es keinen
+  Speichern-Knopf mehr (`frontend/src/objsave.ts`); **neu angelegt** wird weiter ausdrücklich („Projekt anlegen“,
+  „Aufgabe anlegen“ …), danach speichert alles von selbst. Schalter und Auswahllisten speichern sofort, Text- und Zahlenfelder nach einer Sekunde Tipp-Pause oder beim Verlassen
+  des Feldes. Unten erscheint acht Sekunden lang „Gespeichert · Bereich [Rückgängig]“; mehrere Änderungen zählt die Leiste mit
+  („Rückgängig (3)“), jeder Klick nimmt eine weitere zurück. Tippen im selben Feld zählt als eine Änderung. Die Leiste liegt im
+  Top-Layer des Browsers und ist auch über einem geöffneten Dialog bedienbar. **Schlüssel, Passwörter und Tokens** werden erst
+  mit „Übernehmen“ am Feld gespeichert. **Heikle Änderungen** fragen nach und haben kein Rückgängig: Schlüssel ändern oder
+  entfernen, die Art der Schlüssel wechseln, die Basis-URL des Hauptanbieters ändern, einen Konnektor oder die Werkbank
+  entfernen, „Chats mit internen Daten sperren“ ausschalten, zentrale Systemzugänge erlauben und sich selbst den Zugriff
+  entziehen. Die Liste steht nur im Server (`configrev.admin_sensitive`), er nimmt solche Änderungen nur mit Bestätigung an.
+  Jeder Bereich hat eine **Versionsnummer**: Hat ein anderer Admin ihn inzwischen geändert, wird nicht überschrieben, sondern
+  neu geladen („Anna hat das gerade geändert – neu geladen“). Gespeichert wird immer nur der geänderte Bereich. Ungültige
+  Eingaben (z. B. ein halber Umrechnungskurs) werden rot markiert und nicht gespeichert. Im **Zugriffsprotokoll** steht wie
+  bisher, wer wann welchen Bereich geändert hat (nie Werte); viele Speichervorgänge desselben Admins im selben Bereich
+  innerhalb einer Minute ergeben einen Eintrag mit Zähler, „Rückgängig“ steht als eigener Eintrag (`admin_undo`). Ändern sich
+  zentrale Skills oder Richtlinien, prüft LLMitMir die Skills erst 30 Sekunden nach der letzten Änderung neu.
+  **Auf den Seiten der Personen** fragen nach: Löschen (auch einzelner Dateien), ein neues Passwort oder Token eines Zugangs,
+  ein neuer eigener API- oder Aufgaben-Schlüssel (beide nur mit „Übernehmen“), eine kürzere Aufbewahrung, „Nie an externe
+  Modelle senden“ ausschalten, eine schreibende Aktion im Projekt ohne Nachfrage erlauben, einer Aufgabe Schreibrechte
+  geben, eine Aufgabe im Notfall extern laufen lassen und einen Zugang für externe Modelle freigeben
+  (`configrev.settings_sensitive`, `project_sensitive`, `task_sensitive`, `credential_sensitive`). Jedes Objekt hat eine
+  Versionsnummer (`rev`, bei Dashboards und Kacheln `version`), die persönlichen Einstellungen eine je Person – so
+  überschreiben sich auch zwei Geräte derselben Person oder zwei Personen bei geteilten Aufgaben nicht. Ein eigener Skill
+  wird erst 30 Sekunden nach der letzten Änderung geprüft, ein Zugang fünf Sekunden danach und nur, wenn sich Adresse,
+  Anmeldung oder Geheimnis geändert haben. Persönliche Änderungen stehen nicht im Zugriffsprotokoll. In der einfachen
+  Ansicht zeigt die Leiste nur „Gespeichert · Rückgängig“ ohne Zähler.
 - **Schalter statt Häkchen**: Ein/Aus-Einstellungen (Admin-Portal, Einstellungen, Projekte, Aufgaben, Skills, Spracheinstellungen,
   Protokoll-Seite) sind Schalter. Sie sind eine einzige Komponente (`frontend/src/switch.ts`): ein Knopf mit `role="switch"` und
   `aria-checked`, per Tab erreichbar, mit Leertaste oder Enter bedienbar, in Hell und Dunkel lesbar. Lehnt die Seite eine Änderung ab
@@ -109,7 +136,13 @@
   feste Regeln im Systemprompt, ab halb vollem Kontext ein Hinweis), *nur auf Wunsch* (Standard in der einfachen
   Ansicht) oder *aus*. Wer selbst in einer Teilaufgabe weiterarbeitet, bekommt das neue Ergebnis als Nachtrag im
   Hauptchat (abschaltbar, *Jetzt melden* schickt es sofort). In der einfachen Ansicht laufen Teilaufgaben unsichtbar
-  im Hintergrund („Arbeitet an 3 Teilaufgaben …“). Die Kopfzeile des Hauptchats zeigt den Verbrauch samt Teilaufgaben. Details: [docs/TEILAUFGABEN.md](TEILAUFGABEN.md).
+  im Hintergrund („Arbeitet an 3 Teilaufgaben …“). Die Kopfzeile des Hauptchats zeigt den Verbrauch samt Teilaufgaben.
+  **Expertenansicht:** Teilaufgaben laufen im Hintergrund – der Chat ist sofort wieder frei, ihr Ergebnis kommt als
+  Meldung und startet ihn von selbst (`unterchat_warten`, wenn das Modell es für den nächsten Schritt braucht). Eine
+  Teilaufgabe darf selbst noch einmal aufteilen (höchstens zwei Ebenen, A → B → C); gesprochen wird nur zwischen direkt
+  verbundenen Ebenen, Rückfragen gehen mit `rueckfrage_stellen` nach oben. Freigaben aus C erscheinen in C, B und A.
+  *Stopp* hält nur den eigenen Lauf an, *Alle anhalten* im Kopf des Hauptchats den ganzen Baum. Grenzen (Standard und je
+  Person) und der Regler *Wie gern aufteilen?* stehen unter *Admin → Modelle → Teilaufgaben*. Details: [docs/TEILAUFGABEN.md](TEILAUFGABEN.md).
 - **Gespräch (Sprachgespräch)**: Eine eigene Ansicht – erreichbar von der Startseite, aus der Seitenleiste und aus
   jedem Chat und Cowork über den Knopf *Gespräch* –, in der man mit LLMitMir redet wie am Telefon, beliebig lange und
   über viele Runden. Aus einem Chat heraus setzt das Gespräch dessen Verlauf fort (die letzte Antwort wird einmal
@@ -209,6 +242,12 @@
   Nächstes dran“) und wird beantwortet, sobald der laufende Schritt fertig ist; das Modell sieht sie nicht mitten im Lauf.
   Mehrere Nachrichten stellen sich der Reihe nach an, ein ✕ nimmt eine wieder zurück. Der Knopf ist nur noch dann
   *Stopp*, wenn das Eingabefeld leer ist.
+- **Zwischenprompts** (Expertenansicht): Eine Nachricht, die während einer Antwort kommt, sieht das Modell schon an der
+  nächsten Schrittgrenze (nach einem Werkzeugergebnis, nie mitten im Text) und ordnet sie selbst ein: *eingebaut* (passt
+  in die laufende Aufgabe), *Aufgabe geändert* (es richtet sich neu aus) oder *kommt danach dran* (eigene Sache, nach
+  der laufenden Aufgabe). Bei Unsicherheit und wenn es nicht einordnet, gilt „danach“. Eine graue Zeile mit Icon und einem
+  Satz unter der Nachricht zeigt die Entscheidung. Meldungen von Teilaufgaben laufen durch dieselbe Warteschlange
+  (Rückfragen zuerst, sonst nach Eingang).
 - **Coworks**: Das Modell arbeitet eine Aufgabe selbstständig mit Werkzeugen ab, zeigt Plan, Schritte und Ergebnisdateien.
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
@@ -505,8 +544,9 @@
 - **Freigaben ohne Warten**: Bleibt eine Freigabe unbeantwortet, lässt sich einstellen, dass LLMitMir nach 5, 15 oder 60
   Minuten *ohne diese Aktion weitermacht* – sie auslässt, den Rest erledigt und im Ergebnis nennt, was fehlt.
 - **Weiterschreiben statt antworten**: Schreibt die Person eine neue Nachricht, während Freigaben oder Rückfragen offen
-  sind, gelten diese als *Ohne sie weitermachen*. Das gilt für alle offenen Karten dieses Chats (im Hauptchat auch für
-  die seiner Teilaufgaben), in beiden Ansichten und in jedem offenen Tab. Die neue Nachricht kommt danach wie gewohnt dran.
+  sind, gelten diese als *Ohne sie weitermachen*. Das gilt für alle offenen Karten dieses Chats, in jedem offenen Tab –
+  in der einfachen Ansicht im Hauptchat auch für die seiner Teilaufgaben. In der Expertenansicht ist der Hauptchat frei,
+  während seine Teilaufgaben arbeiten; deren Karten bleiben dort offen. Die neue Nachricht kommt danach wie gewohnt dran.
 - **Freigaben aufs Handy**: Wartet eine Freigabe, kommt eine Push-Nachricht mit Chat, Werkzeug und – bei einem Befehl –
   dessen ersten Zeilen. Sie kommt auch dann, wenn das Panel gerade offen ist: Ein offenes Panel heißt nicht, dass die
   Person hinsieht (Tablet zu Hause, Handy unterwegs), und eine veraltete Verbindung darf die Meldung nicht dauerhaft
