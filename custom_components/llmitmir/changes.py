@@ -30,7 +30,7 @@ except ImportError:  # loaded standalone in tests
 
 NOTIFY = {"always": "nach jedem Lauf", "on_change": "nur bei neuem Ergebnis, Rückfrage oder Fehler",
           "error": "nur bei Fehlern", "never": "nie"}
-TYPE_LABELS = {"webdav": "Nextcloud / WebDAV / CalDAV", "basic": "HTTP Basic Auth", "bearer": "Bearer-Token",
+TYPE_LABELS = {"webdav": "Nextcloud / WebDAV / CalDAV", "basic": "HTTP Basic Auth", "bearer": "Bearer-Token", "gitlab": "GitLab",
                "header": "API-Key im Header", "telegram": "Telegram-Bot", "imap": "E-Mail (IMAP/SMTP)",
                "other": "Sonstiges", "gwdg": "GWDG-Exchange"}
 SERVICE_LABELS = {"mail": "E-Mail-Postfach", "calendar": "Kalender", "contacts": "Kontakte"}
