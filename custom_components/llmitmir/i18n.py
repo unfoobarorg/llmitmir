@@ -62,6 +62,26 @@ def clean_ui(value) -> str | None:
     return v if v in languages() else None
 
 
+# Sprache beim Sprechen (Spracherkennung) – eigene Wahl, unabhängig von der Sprache der Oberfläche. „auto“: Whisper
+# erkennt die gesprochene Sprache selbst. Vorher galt die Sprache der Oberfläche; bei englischer Oberfläche übersetzte
+# Whisper deutsch Gesprochenes dann ins Englische.
+SPEECH_LANGS = ("de", "en", "fr", "es", "it", "nl", "pl", "tr")
+
+
+def clean_speech(value) -> str:
+    """Gespeicherte Wahl für die Spracherkennung prüfen: „auto“ oder eine Sprache aus SPEECH_LANGS."""
+    v = str(value or AUTO).strip().lower()
+    if v == AUTO or v in SPEECH_LANGS:
+        return v
+    raise ValueError("Diese Sprache gibt es für die Spracherkennung nicht.")
+
+
+def speech_lang(settings: dict | None) -> str | None:
+    """Sprache, die der Spracherkennung vorgegeben wird; None = selbst erkennen."""
+    v = str((settings or {}).get("speech_lang") or AUTO).strip().lower()
+    return v if v in SPEECH_LANGS else None
+
+
 def resolve(settings: dict | None, fallback: str | None = None) -> str:
     """Sprache einer Person: ihre Wahl, bei „Automatisch“ die zuletzt vom Panel gemeldete, sonst die von Home Assistant.
 

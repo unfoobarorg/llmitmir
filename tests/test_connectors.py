@@ -178,3 +178,65 @@ def test_login_flow_start_and_poll():
 
     asyncio.run(go())
     assert CN.flow_expired(0, now_ts=CN.FLOW_TIMEOUT + 1) and not CN.flow_expired(0, now_ts=10)
+
+
+def test_admin_switches_off_fields_the_connector_does_not_need():
+    """Nicht gebrauchte Felder: die Person sieht sie nicht, der Zugang behält sie nicht, die Prüfung verlangt sie nicht."""
+    k = CN.clean([{"name": "Ablage", "type": "webdav", "fixed": {"url": "https://cloud.example.org", "share_token": "x"},
+                   "disabled": ["share_token", "nix"]}])[0]
+    assert k["disabled"] == ["share_token"] and k["fixed"] == {"url": "https://cloud.example.org"}  # fest + aus: aus gilt
+    assert CN.user_fields(k) == ["username", "password"] and CN.public_view(k)["disabled"] == ["share_token"]
+    raw = CN.connection_raw(k, {"username": "niko", "password": "pw", "share_token": "t"},
+                            existing={"id": "k1", "name": "Ablage", "fields": {"share_token": "alt"}})
+    assert "share_token" not in raw["fields"] and raw["remove_fields"] == ["share_token"]
+    cred = {"id": "k1", "connector_id": k["id"], "type": "webdav", "fields": {"username": "niko", "share_token": "alt"}}
+    assert CN.enforce(cred, k) and "share_token" not in cred["fields"] and cred["unused_fields"] == ["share_token"]
+    assert not CN.enforce(cred, k)
+    # Bearer ohne Adresse: keine „Feld url fehlt“-Meldung, sondern keine automatische Prüfung
+    CK = load("credcheck")
+    b = CN.clean([{"name": "API", "type": "bearer", "disabled": ["url"], "hosts": ["api.example.org"]}])[0]
+    assert CN.user_fields(b) == ["token"]
+    bc = {"type": "bearer", "fields": {"token": "t"}}
+    CN.enforce(bc, b)
+    res = asyncio.run(CK.check_credential(None, bc))
+    assert res["ok"] and res.get("skipped")
+    for bad, msg in [({"name": "X", "type": "bearer", "disabled": ["url", "token"]}, "Mindestens ein Feld"),
+                     (dict(NC, disabled=["password"]), "Login Flow"),
+                     ({"name": "X", "type": "bearer", "fixed": {"url": "https://mcp.example.org"}, "disabled": ["token"],
+                       "mcp": {"tools": []}}, "MCP")]:
+        with pytest.raises(ValueError, match=msg):
+            CN.clean([bad])
+    # Admin schaltet das Feld wieder ein: der Zugang verliert die Markierung
+    on = CN.clean([dict(b, disabled=[])])[0]
+    assert CN.enforce(bc, on) and "unused_fields" not in bc
+
+
+def test_type_other_has_admin_defined_fields():
+    """Typ Sonstiges: der Admin legt die Felder an – sonst hätte die Person nichts einzutragen."""
+    with pytest.raises(ValueError, match="mindestens ein Feld"):
+        CN.clean([{"name": "Wetter", "type": "other"}])
+    for fields, msg in [([{"name": "api key"}], "Feldname"), ([{"name": "a"}, {"name": "A"}], "doppelt")]:
+        with pytest.raises(ValueError, match=msg):
+            CN.clean([{"name": "Wetter", "type": "other", "custom_fields": fields}])
+    k = CN.clean([{"name": "Wetter", "type": "other", "fixed": {"base": "https://api.wetter.example", "quatsch": ""},
+                   "custom_fields": [{"name": "base", "label": "Adresse"}, {"name": "api_key", "label": "API-Schlüssel", "secret": 1},
+                                     {"name": "", "label": "leere Zeile"}]}])[0]
+    assert [f["name"] for f in k["custom_fields"]] == ["base", "api_key"] and CN.user_fields(k) == ["api_key"]
+    view = CN.public_view(k)
+    assert view["secret"] == ["api_key"] and view["labels"] == {"base": "Adresse", "api_key": "API-Schlüssel"}
+    with pytest.raises(ValueError, match="geheime Feld"):
+        CN.clean([{"name": "W", "type": "other", "custom_fields": [{"name": "k", "secret": True}], "fixed": {"k": "x"}}])
+    with pytest.raises(ValueError, match="gibt es beim Typ"):
+        CN.clean([{"name": "W", "type": "other", "custom_fields": [{"name": "k"}], "fixed": {"anders": "x"}}])
+    raw = CN.connection_raw(k, {"api_key": "geheim", "fremd": "x"})
+    assert raw["fields"] == {"api_key": "geheim", "base": "https://api.wetter.example"} and raw["secret_fields"] == ["api_key"]
+    cred = {"type": "other", "connector_id": k["id"], "fields": {**raw["fields"], "alt": "weg"}}
+    CN.enforce(cred, k)
+    assert cred["secret_fields"] == ["api_key"] and "alt" not in cred["fields"]
+    assert C.secret_fields(cred) == {"api_key"}
+    text = CN.setup_prompt(k, None, None, "Niko")
+    assert "API-Schlüssel (Feld `api_key`) – geheim" in text and "Adresse = https://api.wetter.example" in text
+    # ältere Konnektoren ohne Feldliste: die festen Felder werden zu Feldern
+    old = CN.clean([{"name": "Alt", "type": "other", "fixed": {"base": "https://x.example"}}])[0]
+    assert old["custom_fields"] == [{"name": "base", "label": "", "secret": False}]
+    assert CN.fields_of({"type": "other", "fixed": {"base": "x"}}) == ["base"]
