@@ -1266,6 +1266,80 @@ def test_mailbox_message_parsing():
     assert MB.header_summary(FakeIMAP().msg)["betreff"] == "Grüße"
 
 
+
+SIGNED_WITH_PDF = (
+    b'From: a@gwdg.de\r\nSubject: signiert\r\nMIME-Version: 1.0\r\n'
+    b'Content-Type: multipart/signed; protocol="application/pkcs7-signature"; micalg=sha-256; boundary="S"\r\n\r\n'
+    b'--S\r\nContent-Type: multipart/mixed; boundary="M"\r\n\r\n'
+    b'--M\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHallo\r\n'
+    b'--M\r\nContent-Type: application/pdf; name="a.pdf"\r\nContent-Disposition: attachment; filename="a.pdf"\r\n'
+    b'Content-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQgdGVzdA==\r\n--M--\r\n\r\n'
+    b'--S\r\nContent-Type: application/pkcs7-signature; name="smime.p7s"\r\n'
+    b'Content-Disposition: attachment; filename="smime.p7s"\r\nContent-Transfer-Encoding: base64\r\n\r\nAAAA\r\n--S--\r\n')
+
+
+def test_mail_attachments_in_containers_are_not_empty():
+    """Signierte Mails, verschachtelte Teile und angehängte Nachrichten: kein Anhang mit 0 Byte, keiner verschwindet.
+
+    Vorher lieferte eine S/MIME-signierte Mail einen namenlosen Anhang „anhang-1“ mit 0 Byte (den Container) und die
+    eigentliche PDF fehlte; eine als Anlage weitergeleitete Nachricht (message/rfc822) kam ebenfalls mit 0 Byte.
+    """
+    import email
+    from email.policy import default as POLICY
+
+    MB = _pkg("mailbox")
+    att = MB.attachments(email.message_from_bytes(SIGNED_WITH_PDF, policy=POLICY))
+    assert [(a["name"], a["type"], a["data"]) for a in att] == [("a.pdf", "application/pdf", b"%PDF-1.4 test")]
+    out = MB.parse_message(SIGNED_WITH_PDF)
+    assert out["text"].strip() == "Hallo" and out["anhaenge"] == [{"name": "a.pdf", "typ": "application/pdf", "groesse": 13}]
+
+    forwarded = (b'From: a@gwdg.de\r\nSubject: Fwd\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n'
+                 b'--B\r\nContent-Type: text/plain\r\n\r\nsiehe Anlage\r\n'
+                 b'--B\r\nContent-Type: message/rfc822\r\nContent-Disposition: attachment\r\n\r\n'
+                 b'From: c@example.org\r\nSubject: Rechnung November\r\n\r\nInnen\r\n'
+                 b'--B\r\nContent-Type: message/rfc822; name="alt.eml"\r\nContent-Disposition: attachment; filename="alt.eml"\r\n\r\n'
+                 b'Subject: alt\r\n\r\nalt\r\n--B--\r\n')
+    att = MB.attachments(email.message_from_bytes(forwarded, policy=POLICY))
+    assert [a["name"] for a in att] == ["Rechnung November.eml", "alt.eml"]
+    assert all(a["data"] for a in att)
+    inner = email.message_from_bytes(att[0]["data"], policy=POLICY)
+    assert inner["Subject"] == "Rechnung November" and inner.get_content().strip() == "Innen"
+
+
+def test_ews_send_uses_crlf_mime_with_full_attachments():
+    """Exchange liest MIME nur mit CRLF richtig – mit Pythons nackten LF kamen gesendete Anhänge mit 0 Byte an."""
+    import asyncio
+    import base64
+    import email
+    import re
+    import types
+    from email.policy import default as POLICY
+
+    MB = _pkg("mailbox")
+    EW = _pkg("tools.mail_ews")
+    pdf = bytes(range(256)) * 40
+    bodies = []
+
+    async def fake_call(ctx, cred, body):
+        bodies.append(body)
+        return {"ok": True, "raw": ""}
+
+    original = EW.call
+    EW.call = fake_call
+    try:
+        cred = {"type": "gwdg", "fields": {"username": "a", "password": "pw", "from": "a@gwdg.de"}}
+        out = asyncio.run(EW.send_message(types.SimpleNamespace(), cred, {"an": "b@example.org", "betreff": "Bericht",
+                                                                          "text": "Hallo\nzweite Zeile"},
+                                          [("bericht.pdf", pdf)], None))
+    finally:
+        EW.call = original
+    assert out["ok"] is True and len(bodies) == 1
+    mime = base64.b64decode(re.search(r"<t:MimeContent[^>]*>([^<]+)</t:MimeContent>", bodies[0]).group(1))
+    assert b"\r\n" in mime and not re.search(rb"(?<!\r)\n", mime), "nackte LF in der MIME-Datei"
+    back = email.message_from_bytes(mime, policy=POLICY)
+    assert [(a["name"], a["data"]) for a in MB.attachments(back)] == [("bericht.pdf", pdf)]
+    assert MB.mime_bytes(back) == mime  # stabil: noch einmal geschrieben bleibt es dieselbe Datei
+
 def test_mailbox_read_only_never_changes_anything():
     MB = load("mailbox")
     imap = FakeIMAP()
@@ -2122,7 +2196,7 @@ def test_ews_mail_parsing():
     assert E.mime_content("<x/>") == b""
 
 
-def test_mail_tools_use_ews_for_exchange():
+def test_mail_tools_use_ews_for_exchange(monkeypatch):
     """Ein Exchange-Zugang läuft ohne IMAP/SMTP: die Werkzeuge gehen über EWS, das Recht gilt weiter."""
     import asyncio
     import types
@@ -2150,7 +2224,7 @@ def test_mail_tools_use_ews_for_exchange():
 
     for name, fn in (("folders", fake_folders), ("list_messages", fake_list),
                      ("change_messages", fake_change), ("send_message", fake_send)):
-        setattr(EW, name, fn)
+        monkeypatch.setattr(EW, name, fn)  # nur für diesen Test – spätere Tests brauchen die echten Funktionen
 
     cred = {"id": "k", "name": "GWDG", "type": "gwdg", "services": ["mail"], "access": {"mail": "write"},
             "fields": {"username": "a@gwdg.de", "password": "pw", "ews_url": "https://email.gwdg.de/EWS/Exchange.asmx"}}
@@ -3524,3 +3598,97 @@ def test_speech_imports_edge_tts_in_executor(monkeypatch):
 
     mod, loop_thread = asyncio.run(run())
     assert mod is fake and where and where[0] != loop_thread
+
+# ------------------------------------------------------------- Chat-Titel aus dem Inhalt (chattitle)
+chattitle = load("chattitle")
+
+
+def _tchat(*pairs, **extra):
+    msgs = []
+    for u, a in pairs:
+        msgs.append({"role": "user", "content": u})
+        if a is not None:
+            msgs.append({"role": "assistant", "content": a})
+    return {"id": "c1", "title": chattitle.provisional(pairs[0][0]), "title_auto": True, "messages": msgs, **extra}
+
+
+def test_provisional_title_drops_greetings_and_markdown():
+    assert chattitle.provisional("Hallo, kannst du mir helfen?") == "kannst du mir helfen?"
+    assert chattitle.provisional("Bitte **erkläre** mir RAID 5") == "erkläre mir RAID 5"
+    assert chattitle.provisional("") == "Neuer Chat"
+    assert chattitle.provisional("x" * 80).endswith("…") and len(chattitle.provisional("x" * 80)) == 58
+
+
+@pytest.mark.parametrize("answer,expected", [
+    ("Kündigung Fitnessstudio", "Kündigung Fitnessstudio"),
+    ("Titel: „Heizungsautomation Wohnzimmer“", "Heizungsautomation Wohnzimmer"),
+    ('**"Python: CSV nach Excel"**.', "Python: CSV nach Excel"),
+    ("<think>hm, worum geht es</think>\nUrlaubsplanung Südtirol Juli\n\nErklärung: …", "Urlaubsplanung Südtirol Juli"),
+    ("Frage zu iPhone-Backup in Nextcloud", "iPhone-Backup in Nextcloud"),
+    ("Hilfe bei der Steuererklärung 2026", "der Steuererklärung 2026"),
+    ("", ""),
+    ("Gerne! Der Chat dreht sich vor allem um die Frage, wie man am besten die Heizung im Haus steuert", ""),
+])
+def test_model_answer_becomes_a_clean_short_title(answer, expected):
+    assert chattitle.clean(answer) == expected
+
+
+def test_long_titles_are_cut_at_a_word():
+    t = chattitle.clean("Vergleich Wärmepumpenhersteller Viessmann Vaillant Stiebel-Eltron Buderus")
+    assert len(t) <= chattitle.MAX_CHARS and t.endswith("…") and not t.endswith(" …")
+
+
+def test_title_is_written_after_the_first_answer_and_once_more_later():
+    chat = _tchat(("Wie automatisiere ich meine Heizung?", "So geht es …"))
+    assert chattitle.wanted(chat, "done")
+    assert not chattitle.wanted(chat, "error") and not chattitle.wanted(chat, "stopped")
+    chat["title_gen"] = chattitle.stage(chat)
+    assert not chattitle.wanted(chat, "done")
+    chat["messages"] += [{"role": "user", "content": "und?"}, {"role": "assistant", "content": "ja"}] * 3
+    assert chattitle.stage(chat) == 2 and chattitle.wanted(chat, "done")
+    chat["title_gen"] = 2
+    chat["messages"] += [{"role": "user", "content": "noch was"}, {"role": "assistant", "content": "klar"}] * 5
+    assert not chattitle.wanted(chat, "done")
+
+
+def test_no_title_without_an_answer_text():
+    chat = _tchat(("Schalte das Licht ein", None))
+    chat["messages"].append({"role": "assistant", "content": "", "error": "Anbieter weg"})
+    assert not chattitle.wanted(chat, "done")
+
+
+def test_own_and_fixed_titles_stay():
+    renamed = _tchat(("Hilfe beim Brief", "Klar"), title="Brief an Vermieter", title_auto=False)
+    assert not chattitle.is_auto(renamed) and not chattitle.wanted(renamed, "done")
+    task = _tchat(("Wetterbericht", "Sonnig"), task_id="t1")
+    sub = _tchat(("Recherche", "Ergebnis"), parent_id="c0")
+    assert not chattitle.is_auto(task) and not chattitle.is_auto(sub)
+
+
+def test_older_chats_count_as_automatic_only_with_the_old_title():
+    old = _tchat(("Hallo kannst du mir bei Ansible helfen", "Gern"))
+    del old["title_auto"]
+    assert chattitle.is_auto(old)
+    old["title"] = "Ansible-Rollen"
+    assert not chattitle.is_auto(old)
+    setup = {"id": "c2", "title": "Einrichtung: Nextcloud", "messages": [{"role": "user", "content": "Los geht's"}]}
+    assert not chattitle.is_auto(setup)
+
+
+def test_title_request_shows_start_and_end_of_long_chats():
+    pairs = [(f"Frage {i} " + "x" * 600, f"Antwort {i} " + "y" * 600) for i in range(20)]
+    msgs = chattitle.request(_tchat(*pairs))
+    body = msgs[1]["content"]
+    assert msgs[0]["role"] == "system" and "Antworte nur mit dem Titel" in msgs[0]["content"]
+    assert "Frage 0" in body and "Antwort 0" in body and "Antwort 19" in body and "[…]" in body
+    assert len(body) < 6000
+
+
+def test_title_request_reads_text_parts_and_skips_errors():
+    chat = _tchat(("Was ist auf dem Bild?", None))
+    chat["messages"][0]["content"] = [{"type": "text", "text": "Was zeigt das Foto vom Zählerschrank?"},
+                                      {"type": "image_url", "image_url": {"url": "data:…"}}]
+    chat["messages"] += [{"role": "assistant", "content": "", "error": "Zeitüberschreitung"},
+                         {"role": "assistant", "content": "<think>…</think>Einen Stromzähler."}]
+    body = chattitle.request(chat)[1]["content"]
+    assert "Zählerschrank" in body and "Zeitüberschreitung" not in body and "<think>" not in body

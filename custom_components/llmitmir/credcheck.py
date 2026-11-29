@@ -369,7 +369,12 @@ async def check_credential(session: aiohttp.ClientSession, cred: dict) -> dict:
     """Prueft einen Zugang und liefert das Ergebnis (ohne es zu speichern)."""
     typ = cred.get("type") or "other"
     if typ == "other":
-        return _result(True, "Für diesen Typ gibt es keine automatische Prüfung")
+        return dict(_result(True, "Für diesen Typ gibt es keine automatische Prüfung"), skipped=True)
+    # Konnektor ohne ein Feld, das die Prüfung braucht (vom Admin abgeschaltet): nicht prüfen statt „fehlt“ melden
+    unused = [f for f in REQUIRED.get(typ, ()) if f in (cred.get("unused_fields") or [])]
+    if unused:
+        return dict(_result(True, "Keine automatische Prüfung: Der Konnektor verwendet nicht alle Felder, die sie braucht"),
+                    skipped=True)
     missing = _missing(cred)
     if missing:
         return _result(False, f"Feld „{missing}“ fehlt")

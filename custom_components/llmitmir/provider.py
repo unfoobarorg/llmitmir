@@ -75,6 +75,34 @@ class QuotaExhausted(Exception):
         self.reset_in = reset_in
 
 
+class TranscribeLimit(ProviderError):
+    """Die Spracherkennung ist gerade am Limit des Anbieters: nach ``retry_after`` Sekunden geht es wieder."""
+
+    def __init__(self, message: str, retry_after: float) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+# Woran man ein Limit erkennt, auch wenn der Anbieter es nicht mit 429 meldet (manche Gateways antworten mit 403).
+_LIMIT_WORDS = re.compile(r"rate.?limit|too many requests|request limit|limit (?:reached|exceeded)|quota", re.I)
+_RETRY_SECS = re.compile(r"retry (?:after|in) (\d+(?:\.\d+)?)\s*s", re.I)
+TRANSCRIBE_RETRY = {500, 502, 503, 504}
+
+
+def limit_wait(status: int, headers: Any, text: str) -> float | None:
+    """Ist die Antwort ein Limit? Dann die Sekunden bis zum nächsten Versuch, sonst None.
+
+    SAIA meldet das 10-Sekunden-Limit als 429 mit „Retry after 3 seconds.“ im Text – das Limit gilt für das
+    Konto der Person, nicht für den Schlüssel, deshalb kann es trotz eigener Drosselung kommen.
+    """
+    if status != 429 and not (status in (403, 503) and _LIMIT_WORDS.search(text or "")):
+        return None
+    m = _RETRY_SECS.search(text or "")
+    if m:
+        return float(m.group(1))
+    return _retry_after(headers, 429)
+
+
 @dataclass
 class KeyState:
     """Throttle and limit state of one API key (shared by all users of that key)."""
@@ -207,22 +235,55 @@ class Provider:
             data = await r.json(content_type=None)
         return data.get("data") or []
 
-    async def transcribe(self, key: str, audio: bytes, filename: str, model: str, language: str | None) -> str:
-        await self._throttle(key, True)
-        form = aiohttp.FormData()
-        form.add_field("file", audio, filename=filename, content_type=audio_type(filename))
-        form.add_field("model", model)
-        if language:
-            form.add_field("language", language[:2])
-        async with self.session.post(f"{self.base_url}/audio/transcriptions", data=form,
-                                     headers={"Authorization": f"Bearer {key}"},
-                                     timeout=aiohttp.ClientTimeout(total=180)) as r:
-            self.key_state(key).limits.update(parse_rate_headers(r.headers))
-            self.key_state(key).updated = time.time()
-            if r.status != 200:
-                raise ProviderError(f"HTTP {r.status}: {(await r.text())[:200]}")
-            data = await r.json(content_type=None)
-        return (data.get("text") or "").strip()
+    def busy(self, key: str) -> bool:
+        """Ist das 10-Sekunden-Fenster des Schlüssels schon fast voll? Dann lohnt eine Zwischenabschrift nicht –
+        sie würde sich nur hinter den anderen Anfragen anstellen und die eigentliche Abschrift aufhalten."""
+        st = self.key_state(key)
+        limit10 = int(st.limits.get("limit_requests_10s") or 10)
+        t = time.time()
+        recent = [x for x in st.window if t - x < 10.5]
+        return st.lock.locked() or len(recent) >= max(1, limit10 - 3)
+
+    async def transcribe(self, key: str, audio: bytes, filename: str, model: str, language: str | None,
+                         max_wait: float = 15.0) -> str:
+        """Audio abschreiben. Meldet der Anbieter ein Limit, wird bis zu ``max_wait`` Sekunden gewartet und neu
+        versucht; danach kommt ``TranscribeLimit`` (bzw. ``QuotaExhausted``, wenn Stunde oder Tag verbraucht sind)."""
+        waited = 0.0
+        attempt = 0
+        while True:
+            attempt += 1
+            self._check_daily(key)
+            await self._throttle(key, True)
+            form = aiohttp.FormData()
+            form.add_field("file", audio, filename=filename, content_type=audio_type(filename))
+            form.add_field("model", model)
+            if language:
+                form.add_field("language", language[:2])
+            async with self.session.post(f"{self.base_url}/audio/transcriptions", data=form,
+                                         headers={"Authorization": f"Bearer {key}"},
+                                         timeout=aiohttp.ClientTimeout(total=180)) as r:
+                st = self.key_state(key)
+                lim = parse_rate_headers(r.headers)
+                if lim:
+                    st.limits.update(lim)
+                    st.updated = time.time()
+                if r.status == 200:
+                    data = await r.json(content_type=None)
+                    return (data.get("text") or "").strip()
+                text = (await r.text())[:400]
+                status, headers = r.status, r.headers
+            wait = limit_wait(status, headers, text)
+            is_limit = wait is not None
+            if wait is None and status in TRANSCRIBE_RETRY and attempt < 3:
+                wait = 2.0
+            if wait is None or (not is_limit and waited + wait > max_wait):
+                _LOGGER.warning("LLMitMir: Spracherkennung abgelehnt (HTTP %s): %s", status, text[:200])
+                raise ProviderError(f"HTTP {status}: {text[:200]}")
+            if waited + wait > max_wait:
+                _LOGGER.info("LLMitMir: Spracherkennung am Limit (HTTP %s, %s. Versuch): %s", status, attempt, text[:200])
+                raise TranscribeLimit(f"HTTP {status}: {text[:200]}", max(1.0, wait))
+            waited += wait + 0.3
+            await asyncio.sleep(wait + 0.3)
 
     async def chat_stream(
         self,
@@ -263,6 +324,9 @@ class Provider:
                             continue
                         if r.status in RETRY_STATUS:
                             raise _Retry(f"HTTP {r.status}: {text}", _retry_after(r.headers, r.status))
+                        lw = limit_wait(r.status, r.headers, text)
+                        if lw is not None:  # ein Limit, als 403 gemeldet: warten statt den Schlüssel zu sperren
+                            raise _Retry(f"HTTP 429 (als {r.status} gemeldet): {text}", lw)
                         if r.status in (401, 402, 403):
                             st.block(BLOCK_AUTH, f"Schlüssel abgelehnt (HTTP {r.status})")
                         raise ProviderError(f"HTTP {r.status}: {text}")
