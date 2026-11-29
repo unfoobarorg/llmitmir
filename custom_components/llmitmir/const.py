@@ -83,6 +83,7 @@ MAX_STEPS_TASK_HEAVY = 150  # geplante Aufgabe, die als besonders aufwaendig mar
 MAX_STEPS_SUB = 40          # Teilaufgabe (Unterchat): ein klar umrissener Auftrag
 SUB_PARALLEL = 3            # so viele Teilaufgaben laufen je Person gleichzeitig (SAIA antwortet sonst schnell mit 429)
 SUB_PER_RUN = 8             # so viele Teilaufgaben darf ein Lauf des Hauptchats starten
+SUB_PER_RUN_SUB = 3         # so viele darf ein Lauf einer Teilaufgabe der ersten Ebene starten (zweite Ebene)
 MAX_STEPS_MORE = 15         # steps added each time the person (expert view) allows a little more
 MAX_STEPS_MORE_LOTS = 100   # … or a lot more, when the person does not want to be asked again soon
 MORE_STEPS = {"once": MAX_STEPS_MORE, "lots": MAX_STEPS_MORE_LOTS}  # answer to "more steps?" -> steps added (deny: none)

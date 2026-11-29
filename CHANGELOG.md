@@ -59,6 +59,21 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Lauf mit einer Meldung (bisher erst nach 15 Minuten oder gar nicht). Reißt die Verbindung mitten in der Antwort ab,
   fragt LLMitMir nicht mehr still von vorn – vorher standen Text und Gedanken dann doppelt da.
 
+### Zwischenprompts und Teilaufgaben auf zwei Ebenen (Expertenansicht)
+- **Zwischenprompts:** Eine Nachricht, die während einer Antwort kommt, sieht das Modell schon an der nächsten
+  Schrittgrenze und ordnet sie ein: eingebaut, Aufgabe geändert oder kommt danach dran. Eine graue Zeile mit Icon zeigt
+  die Entscheidung. Ohne Einordnung gilt „danach“, am Ende der Aufgabe kommt sie dran.
+- **Hauptchat sofort frei:** Teilaufgaben laufen im Hintergrund, ihr Ergebnis kommt als Meldung in dieselbe
+  Warteschlange und startet den Chat von selbst. `unterchat_warten`, wenn das Modell die Ergebnisse gleich braucht.
+- **Zweite Ebene:** Eine Teilaufgabe darf selbst noch einmal aufteilen (höchstens 3 je Antwort). Meldungen und
+  Rückfragen (`rueckfrage_stellen`) gehen nur an den direkten Elternchat; Freigaben erscheinen in allen Chats darüber.
+- **Stopp und Alle anhalten:** Stopp hält nur den eigenen Lauf an, *Alle anhalten* im Hauptchat den ganzen Baum.
+- **Admin → Modelle → Teilaufgaben:** Grenzen als Standard und je Person, Regler *Wie gern aufteilen?* und eine Stufe
+  mehr bei kleinem Kontextfenster (abschaltbar).
+- **Weiterschreiben und Freigaben:** Eine neue Nachricht beantwortet nur die offenen Karten des eigenen Chats, nicht
+  die von laufenden Teilaufgaben.
+- Die einfache Ansicht bleibt vorerst, wie sie war.
+
 ### Freigaben
 - **Weiterschreiben beantwortet offene Karten:** Schreibt die Person eine neue Nachricht, während Freigaben oder
   Rückfragen offen sind, gelten sie als „Ohne sie weitermachen“. Danach kommt die neue Nachricht wie gewohnt dran.
