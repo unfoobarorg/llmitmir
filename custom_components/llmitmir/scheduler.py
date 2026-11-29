@@ -208,7 +208,8 @@ class Scheduler:
             self._done[(uid, tid)] = done
             try:
                 chat = await self.m.create_chat(uid, KIND_TASK_RUN, task.get("project_id"), task.get("model") or None,
-                                                title=f"{task.get('name')} · {dt_util.now():%d.%m. %H:%M}", task_id=tid)
+                                                title=f"{task.get('name')} · {dt_util.now():%d.%m. %H:%M}", task_id=tid,
+                                                env=task.get("env") if not tile else None)
                 if tile:
                     chat["tile_id"] = task.get("tile_id")
                 chat["messages"].append({"id": new_id("m"), "role": "user", "content": task.get("prompt") or "",

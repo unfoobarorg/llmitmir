@@ -120,7 +120,8 @@ RETRY_TASK_MAX_WAIT = 6 * 3600
 EVT = "llmitmir_event"
 
 KIND_CHAT = "chat"
-KIND_COWORK = "cowork"
+KIND_CODE = "code"        # LLMitMir Code (ersetzt Cowork, ADR-0016)
+KIND_COWORK = "cowork"    # frühere Art: wird beim Laden zu "code" (codeenv.migrate_kind)
 KIND_TASK_RUN = "task_run"
 
 PERM_ALLOW = "allow"

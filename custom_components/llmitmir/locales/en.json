@@ -2669,5 +2669,18 @@
   "Heißt ein Feld url, ist sein Server automatisch erlaubt; andere Server trägst du oben unter „Weitere erlaubte Server“ ein.": "If a field is called url, its server is allowed automatically; enter other servers above under “More allowed servers”.",
   "Ausgewählte Zugänge sind in allen Chats, Coworks und Aufgaben dieses Projekts vorab erlaubt; in Chats und Coworks sind auch ihre Werkzeuge gleich eingeschaltet. Jeden anderen Zugang muss die Person beim ersten Gebrauch freigeben.": "Selected credentials are pre-approved in all chats, coworks and tasks of this project; in chats and coworks their tools are switched on right away. Any other credential must be approved on first use.",
   "In Chats und Coworks ohne Rückfrage eingeschaltet („Immer erlauben“):": "Switched on in chats and coworks without asking (“Always allow”):",
-  "Wieder nachfragen": "Ask again"
+  "Wieder nachfragen": "Ask again",
+  "Code ist für dich ausgeschaltet – bitte den Admin fragen.": "Code is switched off for you – please ask the admin.",
+  "{x} ist für dich gesperrt – bitte den Admin fragen.": "{x} is blocked for you – please ask the admin.",
+  "Zugang unbekannt": "Unknown credential",
+  "Eine Teilaufgabe arbeitet im Ordner ihres Hauptchats": "A subtask works in the folder of its main chat",
+  "Während eine Antwort läuft, lässt sich der Ordner nicht wechseln": "The folder cannot be changed while an answer is running",
+  "Nur Code-Sessions haben einen Ordner": "Only code sessions have a folder",
+  "Code-Ordner": "Code folder",
+  "Ordner ansehen": "View folder",
+  "Datei ändern": "Edit file",
+  "Datei verschieben": "Move file",
+  "Datei löschen": "Delete file",
+  "Umgebung": "Environment",
+  "Datei wurde zwischendurch geändert": "File was changed in the meantime"
 }

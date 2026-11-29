@@ -6,6 +6,7 @@ from . import sharing as SH
 from . import policy as P
 from . import skillcheck as SK
 from . import connectors as CN
+from . import codeenv as CE
 from .const import ORIGIN_DASHBOARD
 from .cron import schedule_to_cron
 from .storage import new_id, now
@@ -197,6 +198,12 @@ def build_task(st, t: dict, owner_id: str | None = None) -> dict:
                 cred_allow=(P.clean_cred_allow(t["cred_allow"], st.meta["credentials"]) if t.get("cred_allow") is not None
                             else list(old.get("cred_allow") or [])),
                 share=share, updated=now())
+    # LLMitMir Code: Ordner, in dem die Läufe arbeiten (GitLab/Nextcloud); ohne Angabe der Arbeitsbereich wie bisher
+    env = t["env"] if "env" in t else old.get("env")
+    if env and (env.get("art") if isinstance(env, dict) else None) != CE.ART_WORKSPACE:
+        task["env"] = CE.clean_env(env, st.meta["credentials"])
+    else:
+        task.pop("env", None)
     # Nach einem Vorschlag des Admins eingerichtet (skillcheck.py): Die Verknüpfung mit dem zentralen Skill setzt nur
     # der Einrichtungs-Chat (tools/manage.py prüft sie); das Panel lässt sie, wie sie ist.
     central_id = t["central_skill_id"] if "central_skill_id" in t else old.get("central_skill_id")
