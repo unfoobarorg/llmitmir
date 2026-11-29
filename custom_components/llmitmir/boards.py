@@ -19,6 +19,7 @@ from homeassistant.core import callback
 from homeassistant.util import dt as dt_util
 
 from . import access as A
+from . import configrev as CR
 from . import dashboards as D
 from . import inbox as IB
 from . import manage as M
@@ -200,6 +201,7 @@ class Boards:
                "last_run": {k: (task.get("last_run") or {}).get(k) for k in ("status", "finished", "started", "error", "reason")}
                if task.get("last_run") else None}
         out["runs_per_day"] = runs_per_day(sched)
+        out["rev"] = int(task.get("rev") or 0)  # Auto-Save: Version, die die Seite beim Speichern zurückschickt
         pend = task.get("pending_approval") or {}
         out["pending"] = bool(pend)  # geänderte Beschreibung wartet auf die Bestätigung der Eigentümerin/des Eigentümers
         if pend and full:
@@ -331,8 +333,9 @@ class Boards:
             if not self.rights(owner, old, uid)["edit"]:
                 raise PermissionError("Dieses Dashboard darfst du nur ansehen.")
             if raw.get("version") is not None and int(raw["version"]) != int(old.get("version") or 0):
-                who = await self.m.user_name(old.get("changed_by") or owner)
-                raise ValueError(f"Das Dashboard wurde inzwischen von {who} geändert – lade neu und versuche es noch einmal.")
+                # Auto-Save (configrev.py): Konflikt statt Fehler – die Seite lädt neu
+                by = old.get("changed_by") or owner
+                raise CR.Conflict("dashboard", await self.m.user_name(by), me=by == uid)
         else:
             st = await self.m.user_store(uid)
             if len(st.meta["dashboards"]) >= MAX_DASHBOARDS:
@@ -418,8 +421,8 @@ class Boards:
             if not self.rights(owner, old, uid)["edit"]:
                 raise PermissionError("Diese Kachel darfst du nur ansehen.")
             if raw.get("version") is not None and int(raw["version"]) != int(old.get("version") or 0):
-                who = await self.m.user_name(old.get("changed_by") or owner)
-                raise ValueError(f"Die Kachel wurde inzwischen von {who} geändert – lade neu und versuche es noch einmal.")
+                by = old.get("changed_by") or owner
+                raise CR.Conflict("tile", await self.m.user_name(by), me=by == uid)
         else:
             st0 = await self.m.user_store(uid)
             if len(st0.meta["tiles"]) >= MAX_TILES:

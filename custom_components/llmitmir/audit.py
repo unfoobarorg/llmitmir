@@ -231,7 +231,8 @@ def make_event(kind: str, agent: dict, run_id: str, **fields: Any) -> dict:
     if agent.get("project_id"):
         ev["project_id"] = agent["project_id"]
     allowed = {"tool": str, "group": str, "write": bool, "creds": list, "target": dict, "model": str, "model_class": str,
-               "outcome": str, "decision": str, "ms": int, "host": str}
+               "outcome": str, "decision": str, "ms": int, "host": str,
+               "count": int}  # count: zusammengefasste Auto-Saves (ws.py, _audit_admin)
     for k, v in fields.items():
         typ = allowed.get(k)
         if typ is None or v is None or v == "" or v == [] or v == {}:

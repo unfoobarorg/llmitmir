@@ -13,7 +13,7 @@ from .storage import new_id, now
 MASK = "•••"
 
 
-async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = None) -> dict:
+async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = None, check_delay: float = 0) -> dict:
     """Skill speichern. Mit ``connection`` (Zugang einer Konnektor-Verbindung) gehört der Skill fest zu ihr: Er nutzt
     genau diesen Zugang und lässt sich nur über die Seite „Plugins → Konnektoren“ ändern."""
     sid = s.get("id") or new_id("s")
@@ -39,7 +39,7 @@ async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = Non
     st.meta["skills"][sid] = skill
     await st.async_save_meta()
     m.emit(user_id, {"type": "meta", "section": "skills"})
-    SK.schedule(m, user_id, st, sid)
+    SK.schedule(m, user_id, st, sid, delay=check_delay)
     return skill
 
 
@@ -116,6 +116,9 @@ def build_credential(st, c: dict, allow_central: bool = False, require_scope: bo
                 hosts=C.clean_hosts(c["hosts"]) if "hosts" in c else list(old.get("hosts") or []),
                 # „nur lesen“ für Zugänge ohne Dienste (credentials.read_only): schreibende Aufrufe werden abgelehnt
                 readonly=bool(c["readonly"]) if "readonly" in c else bool(old.get("readonly")),
+                # Bearer-Token einer GitLab-Instanz: Ablauf und Rechte werden bei der Prüfung ausgelesen (credcheck.py);
+                # ohne Haken erkennt LLMitMir sie am Vorsatz „glpat-“
+                gitlab=bool(c["gitlab"]) if "gitlab" in c else bool(old.get("gitlab")),
                 updated=now())
     if scope:
         cred["scope"] = scope  # eigener Zugang, persönliche Zugangsdaten oder zentraler Systemzugang
@@ -127,7 +130,8 @@ def build_credential(st, c: dict, allow_central: bool = False, require_scope: bo
     else:
         cred.pop("services", None)
         cred.pop("access", None)
-    if rotated or (old.get("fields") or {}) != fields or old.get("services") != cred.get("services"):
+    if rotated or (old.get("fields") or {}) != fields or old.get("services") != cred.get("services") \
+            or bool(old.get("gitlab")) != bool(cred.get("gitlab")):
         # andere Adresse, anderer Benutzer oder neues Geheimnis: die alte Pruefung sagt nichts mehr aus
         cred.pop("check", None)
     return cred
@@ -152,6 +156,32 @@ async def save_credential(m, user_id: str, st, c: dict, connector: dict | None =
         cred["connector_id"] = connector["id"]
     if k is not None and cred.get("connector_id") == k["id"]:
         CN.enforce(cred, k)
+    st.meta["credentials"][cred["id"]] = cred
+    await st.async_save_meta()
+    m.emit(user_id, {"type": "meta", "section": "credentials"})
+    return cred
+
+
+async def rename_credential(m, user_id: str, st, cid: str, name: str) -> dict:
+    """Nur den Namen ändern (Menü der Zugangsliste). Skills und Aufträge, die den Zugang mit seinem alten Namen
+    ansprechen (``{{cred:Name:feld}}``), merken sich den neuen Namen nicht – die Ids der Verknüpfungen bleiben."""
+    cred = st.meta["credentials"].get(cid)
+    if not cred:
+        raise ValueError("Zugang nicht gefunden")
+    cred["name"] = C.clean_name(st.meta["credentials"], cid, name)
+    cred["updated"] = now()
+    await st.async_save_meta()
+    m.emit(user_id, {"type": "meta", "section": "credentials"})
+    return cred
+
+
+async def duplicate_credential(m, user_id: str, st, cid: str) -> dict:
+    """Kopie eines Zugangs ohne Geheimnisse (credentials.duplicate); sie gilt als neuer freier Zugang."""
+    old = st.meta["credentials"].get(cid)
+    if not old:
+        raise ValueError("Zugang nicht gefunden")
+    check_free(m, None)
+    cred = C.duplicate(old, new_id("k"), C.copy_name(st.meta["credentials"], old.get("name") or ""), now())
     st.meta["credentials"][cred["id"]] = cred
     await st.async_save_meta()
     m.emit(user_id, {"type": "meta", "section": "credentials"})

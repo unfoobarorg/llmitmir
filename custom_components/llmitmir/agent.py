@@ -34,6 +34,7 @@ from . import credentials as C
 from . import ctxlimit as CL
 from . import models as MS
 from . import modelswitch as MW
+from . import modelgroups as MG
 from . import permissionnotify as PN
 from . import pricing as PR
 from . import retention as RT
@@ -180,6 +181,7 @@ class Manager:
         await self.audit.async_load()
         await self.billing.async_load()
         await self.ews.async_load()
+        self.sync_groups()
 
     async def ensure_models(self, user_id: str) -> None:
         """Load the model list if it is still empty or stale (e.g. per-user keys)."""
@@ -229,6 +231,8 @@ class Manager:
                 mm["enabled"] = mm["enabled"] + [n for n in new if n not in mm["enabled"]]
             if new and old:
                 _LOGGER.info("New models available: %s", ", ".join(new))
+            if self.sync_groups(save=False):
+                changed = True
             if changed:
                 await self.config.async_save()
             self.emit_models()
@@ -274,6 +278,7 @@ class Manager:
                 p["models"] = found
                 p["models_at"] = time.time()
         self.config.data["providers"] = provs
+        self.sync_groups(save=False)
         await self.config.async_save()
         self.emit_models()
         return found
@@ -303,6 +308,28 @@ class Manager:
                             "input": m.get("input") or ["text", "image"], "output": m.get("output") or ["text", "thought"],
                             "price": price, "blended": PR.blended(price)})
         return out
+
+    # ------------------------------------------------------------- Modellgruppen (modelgroups.py)
+    def group_catalog(self) -> list[dict]:
+        """Alle gerade angebotenen Modelle aller Anbieter – Grundlage für Gruppen und „Nicht zugeordnet“."""
+        return MG.catalog((self.config.data.get("models") or {}).get("known") or [], self.ext_models())
+
+    def sync_groups(self, save: bool = True) -> bool:
+        """Startgruppen einmalig anlegen, sobald Modelle bekannt sind; sonst „zuletzt angeboten“ fortschreiben und
+        Zuordnungen vergessen, deren Modell seit 90 Tagen fehlt. True = Konfiguration geändert."""
+        cfg = self.config.data
+        cat = self.group_catalog()
+        if MG.KEY not in cfg:
+            changed = MG.migrate(cfg, cat, (cfg.get("provider") or {}).get("name") or "", time.time())
+        else:
+            cfg[MG.KEY] = MG.clean(cfg[MG.KEY])
+            changed = MG.touch(cfg[MG.KEY], cat, time.time())
+        if changed and save:
+            self.config.schedule_save(5)
+        return changed
+
+    def groups_view(self) -> list[dict]:
+        return MG.view(self.config.data.get(MG.KEY))
 
     def ext_model(self, key: str) -> dict | None:
         return next((m for m in self.ext_models() if m["key"] == key), None)
@@ -562,11 +589,16 @@ class Manager:
                         "external": True, "billed": True, "price": {"in": p["in"], "out": p["out"]}, "blended": m["blended"],
                         "mode": self.provider_cfg(pid).get("mode"), "locked": not ps["state"].get(pid, {}).get("unlocked"),
                         "usable": bool(ps["usable"].get(pid)), "why": "" if ok else why})
-        return sorted(main + ext, key=lambda x: x["blended"])  # stable: free models keep their order
+        mg = self.config.data.get(MG.KEY)
+        out = sorted(main + ext, key=lambda x: x["blended"])  # stable: free models keep their order
+        for x in out:  # Gruppe im Modellmenü (None = „Weitere“)
+            x["group"] = MG.group_of(mg, x["id"])
+        return out
 
     def emit_models(self) -> None:
         for uid in list(self.subscribers):
-            self.emit(uid, {"type": "models", "models": self.models_for_user(uid), "defaults": self.defaults_view(uid),
+            self.emit(uid, {"type": "models", "models": self.models_for_user(uid), "model_groups": self.groups_view(),
+                            "defaults": self.defaults_view(uid),
                             "models_updated": self._models_at, "external": self.external_view(uid)})
 
     def defaults_view(self, user_id: str) -> dict:
