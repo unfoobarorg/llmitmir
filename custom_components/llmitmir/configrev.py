@@ -179,6 +179,10 @@ def admin_sensitive(cfg: dict, c: dict, user_id: str) -> list[str]:
             out.append("Chats mit internen Daten nicht mehr für externe Modelle sperren")
         if not op.get("allow_central") and np_.get("allow_central"):
             out.append("zentrale Systemzugänge erlauben")
+    if "search" in c:
+        from . import websearch as _ws  # erst hier: configrev bleibt ohne Abhängigkeit beim Import
+
+        out += _ws.widened(cfg.get("search"), c["search"])
     if "allowed_users" in c:
         new = [str(u) for u in c["allowed_users"] or []]
         if new and user_id not in new and (not cfg.get("allowed_users") or user_id in cfg.get("allowed_users")):

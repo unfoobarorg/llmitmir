@@ -85,7 +85,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "quota_default": {"requests_day": 0, "tokens_day": 0},   # 0 = unlimited
     "quota_users": {},        # user_id -> {"requests_day", "tokens_day"}
     "models": {"enabled": [], "defaults": {}, "context": {}, "known": [], "auto_enable_new": True},
-    "search": {"provider": "duckduckgo", "searxng_url": ""},
+    # Websuche (websearch.py): Dienst, Recherchestufen (Standard und Höchststufe), Rückfall auf DuckDuckGo, Engine-Listen
+    # je Stufe (leer = Vorgabe im Code)
+    "search": {"provider": "duckduckgo", "searxng_url": "", "depth_default": "normal", "depth_max": "gruendlich",
+               "ddg_fallback": True, "engines": {}},
     # Suchindex der globalen Suche im Arbeitsspeicher (search.py): höchstens so viele Chats, alle Personen zusammen
     "search_index": {"limit": 5000},
     # Eigene Stimme des Roboters (speech.py, Microsoft-Edge-Vorlesedienst): ausgeschaltet nimmt das Panel die

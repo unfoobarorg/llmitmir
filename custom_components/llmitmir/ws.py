@@ -41,6 +41,7 @@ from . import sharing as SH
 from . import taskedit as TE
 from . import speech as SP
 from . import views as V
+from . import websearch as WSR
 from . import i18n as I18N
 from .const import (DOMAIN, KEY_MODES, KEY_SHARED, KIND_CHAT, KIND_COWORK, KIND_TASK_RUN, KNOWN_CONTEXT, ORIGIN_DASHBOARD,
                     PRESETS, TASK_KEY_CHOICES, TASK_KEY_MODES, TASK_KEY_OWN, TILE_RUN_BUDGET, VERSION)
@@ -1586,7 +1587,7 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "models": cfg.get("models"), "known_context": KNOWN_CONTEXT,
         "learned_context": CL.view((cfg.get("models") or {}).get("context_learned"), time.time()), "models_live": m.models_for_users(all_known=True),
         "auto_models": {r: MS.pick(m.live_models(), r) or "" for r in MS.ROLES},
-        "search": cfg.get("search"),
+        "search": WSR.view(cfg.get("search")),
         "search_index": _search_index(m).stats(),
         "speech": {"enabled": SP.enabled(cfg), "installed": SP.available()},
         "werkbank": {"url": (cfg.get("werkbank") or {}).get("url", ""), "token": MASK if (cfg.get("werkbank") or {}).get("token") else ""},
@@ -1715,9 +1716,11 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
             else:
                 keys.pop(uid, None)
         cfg["user_keys"] = keys
-    for k in ("allowed_users", "quota_default", "quota_users", "search"):
+    for k in ("allowed_users", "quota_default", "quota_users"):
         if k in c:
             cfg[k] = c[k]
+    if "search" in c:
+        cfg["search"] = WSR.clean(c["search"])
     if "views" in c:
         cfg["views"] = V.clean(c["views"])
     if "speech" in c:
@@ -1921,6 +1924,14 @@ async def ws_werkbank_test(hass, conn, msg, m, user, st):
         return {"ok": True, **(await Werkbank(m.session, url, token).health())}
     except WerkbankError as e:
         return {"ok": False, "error": str(e)}
+
+
+@command(_t("admin/search_test") | {vol.Optional("search"): dict}, admin=True)
+async def ws_search_test(hass, conn, msg, m, user, st):
+    """Websuche testen: eine Suche über alle Engines bis zur Höchststufe, Antwort je Engine (ok, CAPTCHA, 429 …)."""
+    from .tools.web import search_probe
+
+    return await search_probe(m.session, msg.get("search") or m.config.data.get("search"))
 
 
 # ---------------------------------------------------------------- Zugriffsprotokoll (nur Admins)

@@ -63,6 +63,17 @@
   (*sehen/bearbeiten/Benachrichtigung*), Schreibrechte je Werkzeug eines Skills, „Verwenden für“ bei Zugängen, Zugänge je Kachel,
   Zustimmung zu externen Modellen. Noch nicht umgestellt (nächste Runde): „Ergebnisse an den Hauptchat melden“ im Chat und die Option
   „externe Modelle“ im Konnektor-Assistenten.
+- **Websuche mit Recherchestufen** (ADR-0009): Mit einer eigenen SearXNG-Instanz sucht `web_search` in drei Stufen: *schnell*
+  (1–2 Suchmaschinen), *normal* (2–3, Standard) und *gründlich* (4 und mehr). Das Modell wählt je Suche, bei dünnen Treffern oder
+  auf Wunsch der Person höher; höchstens drei gründliche Suchen je Antwort, danach „normal“. Der Admin legt unter *Weitere Dienste*
+  Standard und Höchststufe fest und kann die Engine-Liste je Stufe ändern; eine Engine außerhalb der Listen wird nie gefragt.
+  Meldet SearXNG eine Engine als gesperrt (CAPTCHA, „too many requests“, „access denied“), lässt LLMitMir sie eine Weile aus (3 bis
+  30 Minuten, nur im Speicher) und nimmt einen Ersatz aus der nächsthöheren Stufe. Gleiche Suchen kommen zehn Minuten aus dem
+  Speicher. Das Ergebnis nennt je Treffer die Engines, dazu Antworten und Infoboxen (z. B. Wikipedia), den Parameter `zeitraum` und
+  ausgefallene Engines. Fällt SearXNG ganz aus, versucht LLMitMir DuckDuckGo (Schalter, Standard an: dann geht der Suchtext von der
+  Server-IP dorthin). *Websuche testen* zeigt je Engine „ok“, „CAPTCHA“ oder „too many requests“. Die Expertenansicht zeigt Stufe und
+  Engines an der Werkzeugkarte, die einfache Ansicht nichts außer einem Alltagssatz bei eingeschränkter Suche. Die Engine-Listen
+  sind Startwerte aus einem Heimtest; welche Engines von der Server-IP aus laufen, zeigt erst ein Lauf auf dem Zielserver.
 - **Versionsnummer**: In jeder Ansicht, einfach und Experte, steht die Version von LLMitMir dezent grau unten links im Hauptfenster (rechts neben der Seitenleiste).
 - **Herkunft der Modelle**: Unter *Admin → Modelle → Verfügbare Modelle* nennt eine Spalte *Herkunft* den Anbieter jedes Modells
   (Name des Hauptanbieters; bei Modellen, die er an kommerzielle Anbieter weiterleitet, mit Hinweis). Unter *Admin → Externe Modelle & Kosten*

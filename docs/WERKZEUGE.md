@@ -4,7 +4,7 @@
 
 | Gruppe | Werkzeuge |
 |---|---|
-| Web | `web_search` (DuckDuckGo oder SearXNG), `web_fetch` (Seiten, PDFs, Bilder) |
+| Web | `web_search` (SearXNG mit Recherchestufen oder DuckDuckGo), `web_fetch` (Seiten, PDFs, Bilder) |
 | Home Assistant | `ha_states`, `ha_history`, `ha_service`*, `ha_ws` (Websocket-Befehle, lesend frei, sonst*) – mit den Rechten der Person |
 | Nextcloud / WebDAV | `dav_list`, `dav_read`, `dav_write`*, `dav_request` (PROPFIND/REPORT frei, sonst*), `caldav_events`, `caldav_entry` (Termin über UID lesen; ändern/löschen*), `caldav_changes` (nur Änderungen seit dem letzten Abruf) |
 | Exchange (EWS) | `ews_events`, `ews_contacts`, `ews_save`* |

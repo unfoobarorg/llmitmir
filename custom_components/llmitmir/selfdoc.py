@@ -259,7 +259,7 @@ was die Prüfung meldet, statt es weiter zu versuchen. Bei GitLab-Tokens (Bearer
 Ablaufdatum und Rechte aus und übernimmt das Datum als „Gültig bis“.
 
 ## Werkzeuggruppen
-Websuche & Abrufen (web_search, web_fetch) · Home Assistant (ha_states, ha_history, ha_service, ha_ws – immer an) · \
+Websuche & Abrufen (web_search mit den Tiefen schnell, normal und gruendlich – der Admin legt Standard und Höchststufe fest, mehr Tiefe heißt mehr Suchmaschinen, mehr Wartezeit und mehr Anbieter, die den Suchtext sehen; web_fetch) · Home Assistant (ha_states, ha_history, ha_service, ha_ws – immer an) · \
 Nextcloud/WebDAV/CalDAV (dav_list, dav_read, dav_write, dav_request, caldav_events, caldav_entry, caldav_changes) · \
 Exchange (ews_events, ews_contacts, ews_save) · E-Mail mit einem Exchange- oder IMAP-Zugang (mail_folders, mail_list, \
 mail_read, mail_send, mail_change) · HTTP-Anfragen (http_request) · \

@@ -23,6 +23,30 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   nicht funktioniert (z. B. fehlendes Recht, abgelehnter Token, Adresse falsch). Es liegt über allen Popups, schließt mit „Schließen“,
   Escape oder Klick daneben. „Alle prüfen“ bleibt bei der Liste, damit nicht mehrere Fenster aufgehen.
 
+### Websuche mit Recherchestufen
+- **Drei Stufen:** `web_search` kennt jetzt die Tiefe *schnell* (1–2 Suchmaschinen), *normal* (2–3, Standard) und *gründlich*
+  (4 und mehr). Das Modell wählt je Suche, bei dünnen Treffern oder auf Wunsch der Person höher. Bisher fragte SearXNG
+  immer alle eingeschalteten Suchmaschinen, auch gesperrte. Die Engine-Listen sind Startwerte, bis ein Lauf auf dem
+  Zielserver vorliegt (ADR-0009).
+- **Grenzen vom Admin:** *Admin → Weitere Dienste → Websuche*: Standard- und Höchststufe, Engine-Listen je Stufe (mit
+  „Zurücksetzen“) und der Rückfall auf DuckDuckGo. Höchstens drei gründliche Suchen je Antwort, danach „normal“.
+- **Weniger Sperren:** Meldet SearXNG eine Engine als gesperrt (CAPTCHA, „too many requests“, „access denied“), lässt
+  LLMitMir sie eine Weile aus und nimmt eine Ersatz-Engine aus der nächsthöheren Stufe (nur aus den Listen des Admins).
+  Gleiche Suchen kommen zehn Minuten aus dem Speicher, höchstens drei Suchen laufen gleichzeitig.
+- **Mehr für das Modell:** Treffer nennen, von wie vielen Engines sie kamen; dazu Antworten und Infoboxen (z. B. Wikipedia),
+  bis zu 20 Treffer in der gründlichen Stufe und der Parameter `zeitraum` (nicht jede Engine kann ihn). Das Ergebnis nennt
+  ausgefallene Engines.
+- **Ehrliche Fehler:** Antwortet SearXNG nicht oder mit HTTP-Fehler (z. B. 403 ohne JSON-Format), gibt es eine verständliche
+  Meldung statt eines Absturzes; Zeitlimit 10 statt 30 Sekunden.
+- **Rückfall auf DuckDuckGo** bei Ausfall von SearXNG, standardmäßig an, mit Schalter im Admin-Bereich. Dann geht der
+  Suchtext von der Server-IP an DuckDuckGo.
+- **Test-Knopf** im Admin-Bereich (*Websuche testen*): eine Suche über alle Engines, Antwort je Engine.
+- **Auto-Save mit Rückfrage:** Die Websuche speichert wie die anderen Admin-Bereiche sofort, mit „Rückgängig“. Fragt LLMitMir
+  danach mehr Suchmaschinen (höhere Höchststufe, längere Listen) oder schaltet den DuckDuckGo-Rückfall ein, fragt der
+  Admin-Bereich vorher nach, denn dann sehen mehr Anbieter den Suchtext. Engine-Listen speichern beim Verlassen des Feldes.
+- **Anzeige im Chat (Expertenansicht):** Der Schritt „Websuche“ nennt Stufe und Engines („Gründlich · 4 Engines, 1 ausgefallen“,
+  Tooltip mit Namen und Gründen). Die einfache Ansicht zeigt nichts davon.
+
 ### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
 - **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim
   Verlassen des Feldes. Unten steht acht Sekunden lang „Gespeichert · … [Rückgängig]“, mit Zähler bei mehreren Änderungen.
