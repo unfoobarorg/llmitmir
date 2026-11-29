@@ -34,8 +34,9 @@ die Schlüssel, die LLMitMir dafür hält, öffnen den Verlauf.
 Gewählt: **Option 1**, weil sie verschlüsselte Räume ohne eigene Olm/Megolm-Implementierung abdeckt, auf allen HA-Plattformen
 installierbar ist und geplante Aufgaben weiter lesen können (solange entsperrt).
 
-- **Konto:** das persönliche Konto der Person, nur über einen Konnektor des Admins (Typ Matrix, feste Adresse, optional
-  eine Personenliste). Kein freier Zugang dieses Typs.
+- **Konto:** das persönliche Konto der Person, nur über einen Konnektor des Admins (Typ Matrix, feste Adresse). Wer ihn
+  nutzen darf, legt ein Schalter am Konnektor fest: *Nur diese Personen* (leer = niemand, Voreinstellung) oder *Alle
+  Personen* (mit Rückfrage). Kein freier Zugang dieses Typs.
 - **Anmeldung:** eigenes Gerät „LLMitMir“ über den Device-Code-Ablauf des Anmeldedienstes. Gespeichert werden Refresh-Token
   und Gerät, kein Passwort. Abmelden in der Kontoverwaltung sperrt LLMitMir sofort aus; Löschen des Zugangs meldet ab.
 - **Bestätigung des Geräts:** Die Person gibt den Sicherheitsschlüssel (oder die -phrase) einmal ein. LLMitMir entschlüsselt

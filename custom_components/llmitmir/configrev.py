@@ -173,6 +173,17 @@ def admin_sensitive(cfg: dict, c: dict, user_id: str) -> list[str]:
         new_ids = {k.get("id") for k in c["connectors"] or [] if isinstance(k, dict)}
         if any(k.get("id") not in new_ids for k in cfg.get("connectors") or []):
             out.append("Konnektor entfernen")
+        from .connectors import AUD_ALL, audience
+
+        old = {k.get("id"): k for k in cfg.get("connectors") or []}
+        for k in c["connectors"] or []:
+            if not isinstance(k, dict):
+                continue
+            before = old.get(k.get("id"))
+            # neu angelegt: Voreinstellung „Nur diese Personen“ (connectors.new_audience) – „Alle“ nur ausdrücklich
+            now_all = k.get("audience") == AUD_ALL if before is None else audience(k) == AUD_ALL
+            if now_all and (before is None or audience(before) != AUD_ALL):
+                out.append(f"Konnektor „{k.get('name') or '?'}“ für alle Personen freigeben")
     if "credentials_policy" in c:
         np_, op = c["credentials_policy"] or {}, cfg.get("credentials_policy") or {}
         if op.get("lock_chats", True) is not False and np_.get("lock_chats", True) is False:

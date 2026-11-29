@@ -35,6 +35,10 @@ from . import datarules as DR
 LOGIN_FORM, LOGIN_NEXTCLOUD, LOGIN_MATRIX = "form", "nextcloud_flow", "matrix_device"
 LOGINS = (LOGIN_FORM, LOGIN_NEXTCLOUD, LOGIN_MATRIX)
 MAX_USERS = 200
+# Wer einen Konnektor verbinden darf (Nutzer, 29.11.2026): alle Personen oder nur die eingetragenen – leer heißt dann
+# niemand. Neue Konnektoren beginnen mit „Nur diese Personen“ (Oberfläche); keine Black-List.
+AUD_ALL, AUD_LIST = "all", "list"
+AUDIENCES = (AUD_ALL, AUD_LIST)
 MAX_CONNECTORS = 30
 MAX_CONNECTIONS = 10          # Verbindungen je Person und Konnektor
 FLOW_TIMEOUT = 20 * 60        # so lange wartet LLMitMir auf die Anmeldung im Login Flow
@@ -215,8 +219,7 @@ def clean(raw: Any) -> list[dict]:
                     # Einrichtungsanleitung für den geführten Chat (nur das Modell im Einrichtungs-Chat sieht sie)
                     "setup": _clip(k.get("setup"), INSTRUCTIONS_MAX),
                     "rules": DR.clean_rules(k.get("rules"), name), "mcp": mcp,
-                    # wer den Konnektor verbinden darf (HA-Personen-IDs); leer = alle (Matrix: siehe allowed_for)
-                    "users": _users(k.get("users")),
+                    **_audience(k),
                     "enabled": k.get("enabled", True) is not False})
     if len(out) > MAX_CONNECTORS:
         raise ValueError(f"Höchstens {MAX_CONNECTORS} Konnektoren.")
@@ -231,10 +234,37 @@ def _users(raw: Any) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+def audience(k: dict) -> str:
+    """Stellung des Schalters. Ältere Konnektoren ohne Schalter: mit Liste „Nur diese Personen“, ohne Liste „Alle
+    Personen“ – so ändert sich für sie nichts (bisher hieß eine leere Liste alle)."""
+    aud = k.get("audience")
+    if aud in AUDIENCES:
+        return aud
+    return AUD_LIST if k.get("users") else AUD_ALL
+
+
+def new_audience(raw: Any, old: Any) -> Any:
+    """Neue Konnektoren (ID noch nicht gespeichert) ohne Schalter bekommen „Nur diese Personen“ – also erst für niemanden.
+    Bestehende ohne Schalter behalten ihr bisheriges Verhalten (audience)."""
+    known = {k.get("id") for k in old or [] if isinstance(k, dict)}
+    for k in raw if isinstance(raw, list) else []:
+        if isinstance(k, dict) and k.get("audience") not in AUDIENCES and (not k.get("id") or k.get("id") not in known):
+            k["audience"] = AUD_LIST
+    return raw
+
+
+def _audience(k: dict) -> dict:
+    """Schalter und Liste für die gespeicherte Fassung: bei „Alle Personen“ gibt es keine Liste."""
+    aud = audience(k)
+    return {"audience": aud, "users": _users(k.get("users")) if aud == AUD_LIST else []}
+
+
 def allowed_for(k: dict, user_id: str) -> bool:
-    """Darf diese Person den Konnektor verbinden? Ohne Personenliste: alle."""
-    users = k.get("users") or []
-    return not users or user_id in users
+    """Darf diese Person den Konnektor verbinden und nutzen? „Alle Personen“: ja; „Nur diese Personen“: nur wer in der
+    Liste steht – eine leere Liste heißt niemand."""
+    if audience(k) == AUD_ALL:
+        return True
+    return user_id in (k.get("users") or [])
 
 
 def by_id(cfg: dict, cid: str | None) -> dict | None:
@@ -249,13 +279,16 @@ def free_allowed(cfg: dict) -> bool:
     return (cfg.get("credentials_policy") or {}).get("free_credentials", True) is not False
 
 
-def locked(cred: dict, cfg: dict) -> bool:
-    """Zugang eines Konnektors, den es nicht (mehr) gibt oder der ausgeschaltet ist: gesperrt."""
+def locked(cred: dict, cfg: dict, user_id: str | None = None) -> bool:
+    """Zugang eines Konnektors, den es nicht (mehr) gibt, der ausgeschaltet ist oder den diese Person nicht (mehr) nutzen
+    darf (Schalter „Nur diese Personen“): gesperrt."""
     cid = cred.get("connector_id")
     if not cid:
         return False
     k = by_id(cfg, cid)
-    return k is None or not k.get("enabled", True)
+    if k is None or not k.get("enabled", True):
+        return True
+    return user_id is not None and not allowed_for(k, user_id)
 
 
 def public_view(k: dict) -> dict:

@@ -2810,8 +2810,6 @@
   " · Gerät-Code": " · device code",
   "Im Browser mit Gerät-Code (Matrix)": "In the browser with a device code (Matrix)",
   "Wer darf verbinden?": "Who may connect?",
-  "Nur die angehakten Personen sehen den Konnektor.": "Only the ticked people see the connector.",
-  "Niemand angehakt: Alle Personen mit Zugriff auf LLMitMir sehen den Konnektor.": "Nobody ticked: everyone with access to LLMitMir sees the connector.",
   "Das Entsperr-Kennwort braucht mindestens {n} Zeichen.": "The unlock password needs at least {n} characters.",
   "Die beiden Kennwörter stimmen nicht überein.": "The two passwords do not match.",
   "Das Gerät „LLMitMir“ ist bestätigt.": "The device “LLMitMir” is verified.",
@@ -2850,5 +2848,15 @@
   "Nach jedem Neustart von Home Assistant gesperrt. Solange gesperrt, liest und sendet LLMitMir nichts in Matrix – auch geplante Aufgaben nicht.": "Locked after every Home Assistant restart. While locked, LLMitMir reads and sends nothing in Matrix – scheduled tasks neither.",
   "Einen Matrix-Zugang kann man nicht kopieren – verbinde den Konnektor ein weiteres Mal (neues Gerät, eigene Anmeldung).": "A Matrix credential cannot be copied – connect the connector once more (new device, separate sign-in).",
   "Eine Kopie gibt es bei Matrix nicht: Jede Verbindung ist ein eigenes Gerät mit eigener Anmeldung.": "Matrix has no copies: every connection is a separate device with its own sign-in.",
-  "Weiteres Gerät verbinden": "Connect another device"
+  "Weiteres Gerät verbinden": "Connect another device",
+  "{n} Personen": "{n} people",
+  "Noch niemand eingetragen – der Konnektor ist für keine Person nutzbar.": "Nobody added yet – nobody can use the connector.",
+  "für niemanden": "for nobody",
+  "Nur diese Personen": "Only these people",
+  "Alle Personen": "Everyone",
+  "Alle Personen mit Zugriff auf LLMitMir sehen und nutzen den Konnektor.": "Everyone with access to LLMitMir sees and uses the connector.",
+  "Nur die angehakten Personen sehen und nutzen den Konnektor.": "Only the ticked people see and use the connector.",
+  "Keine Personen": "No people",
+  "Konnektor „{name}“ für alle Personen freigeben": "share connector “{name}” with everyone",
+  "1 Person": "1 person"
 }

@@ -1829,6 +1829,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         by = (cfg.get(CR.REVISIONS) or {}).get(old[0], {}).get("by") or ""
         u = await hass.auth.async_get_user(by) if by else None
         raise CR.Conflict(old[0], u.name if u and by != user.id else "")
+    if "connectors" in c:  # neue Konnektoren: erst für niemanden (Schalter „Nur diese Personen“)
+        c["connectors"] = CN.new_audience(c["connectors"], cfg.get("connectors"))
     if not msg.get("confirmed") and (what := CR.admin_sensitive(cfg, c, user.id)):
         raise CR.NeedsConfirm(what)
     cfg_before = AU.config_snapshot(cfg)  # welche Bereiche sich ändern, kommt ins Zugriffsprotokoll (nur die Namen)

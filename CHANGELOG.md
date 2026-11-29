@@ -15,7 +15,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Oberfläche** (Plugins → Konnektoren, in beiden Ansichten): „Mit <Konnektor> anmelden“ zeigt Code und Link, danach
   Sicherheitsschlüssel und Entsperr-Kennwort, dann die Räume (jeder Haken speichert sofort, mit „Rückgängig“). An der
   Verbindung: gesperrt/entsperrt, Entsperren, Sperren, Räume, „Jetzt prüfen“ mit dem Prüf-Popup. Im Admin: Anmeldeart
-  fest, „Wer darf verbinden?“ je Konnektor (leer = alle). Im Formular für freie Zugänge gibt es den Typ Matrix nicht.
+  fest. Im Formular für freie Zugänge gibt es den Typ Matrix nicht.
+- **Wer darf einen Konnektor nutzen?** Schalter je Konnektor (alle Typen): *Nur diese Personen* (Liste, leer = niemand;
+  Voreinstellung für neue Konnektoren) oder *Alle Personen* (keine Liste; Umstellen fragt nach). Der Server prüft das beim
+  Verbinden und bei jeder Nutzung – wer nicht (mehr) auf der Liste steht, dessen Verbindung ist gesperrt. Bestehende
+  Konnektoren ohne Liste stehen auf *Alle Personen*, es ändert sich für sie nichts.
 - **Menü ⋯ an der Matrix-Verbindung**: Umbenennen, „Weiteres Gerät verbinden“ (statt Duplizieren – eine Kopie wäre
   dasselbe Gerät ohne Schlüssel, das Backend lehnt sie ab) und Trennen (meldet das Gerät ab).
 - Neue Abhängigkeit `matrix-nio[e2e]` 0.26 (mit `vodozemac`).

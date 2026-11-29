@@ -2676,7 +2676,7 @@ class ToolContext:
         cfg = self.manager.config.data
         central = bool((cfg.get("credentials_policy") or {}).get("allow_central"))
         return {k: c for k, c in allc.items()
-                if not P.locked(c, central) and not CN.locked(c, cfg) and (not self.external or c.get("external"))}
+                if not P.locked(c, central) and not CN.locked(c, cfg, self.user_id) and (not self.external or c.get("external"))}
 
     @property
     def allowed_skills(self) -> set[str] | None:

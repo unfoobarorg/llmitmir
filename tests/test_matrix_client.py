@@ -278,7 +278,7 @@ def test_matrix_connector_and_credential_rules():
     assert k["login"] == CN.LOGIN_MATRIX and k["fixed"] == {"url": "https://matrix.example.org"} and k["users"] == ["u1"]
     assert CN.user_fields(k) == []  # die Person trägt nichts ein – Anmeldung im Browser
     assert CN.allowed_for(k, "u1") and not CN.allowed_for(k, "u2")
-    assert CN.allowed_for({**k, "users": []}, "u2")  # ohne Liste: alle
+    assert k["audience"] == CN.AUD_LIST  # mit Liste und ohne Schalter: „Nur diese Personen“
     with pytest.raises(ValueError, match="https"):
         CN.clean([{"name": "M", "type": "matrix", "fixed": {"url": "http://matrix.example.org"}}])
     with pytest.raises(ValueError, match="nur beim Typ Matrix"):
@@ -315,3 +315,59 @@ def test_matrix_credential_is_never_copied():
     copy = C.duplicate({"id": "b1", "name": "API", "type": "bearer", "fields": {"url": "https://x.example", "token": "geheim-123"}},
                        "k3", "API (Kopie)", 1.0)
     assert copy["fields"] == {"url": "https://x.example"}
+
+
+# ------------------------------------------------------------------ Wer darf verbinden? (Schalter, Nutzer 29.11.2026)
+def test_connector_audience_switch():
+    CN = load("connectors")
+    base = {"name": "Nextcloud", "type": "webdav", "fixed": {"url": "https://cloud.example.org"}}
+    # ältere Konnektoren ohne Schalter: ohne Liste „Alle Personen“ (so bleibt alles, wie es war), mit Liste „Nur diese“
+    old_all, old_list = CN.clean([base, {**base, "name": "N2", "users": ["u1"]}])
+    assert old_all["audience"] == CN.AUD_ALL and old_all["users"] == [] and CN.allowed_for(old_all, "irgendwer")
+    assert old_list["audience"] == CN.AUD_LIST and CN.allowed_for(old_list, "u1") and not CN.allowed_for(old_list, "u2")
+    # „Nur diese Personen“ mit leerer Liste: niemand
+    nobody = CN.clean([{**base, "audience": "list", "users": []}])[0]
+    assert not CN.allowed_for(nobody, "u1") and not CN.allowed_for(nobody, "admin")
+    # „Alle Personen“: keine Liste (auch wenn eine mitkommt)
+    everyone = CN.clean([{**base, "audience": "all", "users": ["u1"]}])[0]
+    assert everyone["users"] == [] and CN.allowed_for(everyone, "u2")
+    # unbekannte Stellung: wie ohne Schalter
+    assert CN.clean([{**base, "audience": "blacklist", "users": ["u1"]}])[0]["audience"] == CN.AUD_LIST
+
+
+def test_connector_audience_locks_existing_connections():
+    """Steht eine Person nicht (mehr) auf der Liste, ist ihre bestehende Verbindung gesperrt – der Server prüft das."""
+    CN = load("connectors")
+    k = CN.clean([{"id": "kn1", "name": "Matrix", "type": "matrix", "fixed": {"url": "https://matrix.example.org"},
+                   "audience": "list", "users": ["u1"]}])[0]
+    cfg = {"connectors": [k]}
+    cred = {"id": "c1", "connector_id": "kn1"}
+    assert not CN.locked(cred, cfg, "u1") and CN.locked(cred, cfg, "u2")
+    assert not CN.locked(cred, cfg)  # ohne Person (z. B. Anzeige der Liste): nur Konnektor da und an
+    assert CN.locked(cred, {"connectors": [{**k, "users": []}]}, "u1")
+    assert not CN.locked(cred, {"connectors": [{**k, "audience": "all", "users": []}]}, "u2")
+
+
+def test_switching_to_all_people_needs_confirmation():
+    CR = load("configrev")
+    k_list = {"id": "kn1", "name": "Matrix", "type": "matrix", "audience": "list", "users": ["u1"]}
+    k_all = {**k_list, "audience": "all", "users": []}
+    cfg = {"connectors": [k_list]}
+    assert CR.admin_sensitive(cfg, {"connectors": [k_all]}, "u1") == ["Konnektor „Matrix“ für alle Personen freigeben"]
+    assert CR.admin_sensitive(cfg, {"connectors": [{**k_list, "users": ["u1", "u2"]}]}, "u1") == []  # Liste ändern: frei
+    assert CR.admin_sensitive({"connectors": [k_all]}, {"connectors": [k_list]}, "u1") == []        # einschränken: frei
+    # schon bisher (ohne Schalter, leere Liste) für alle: keine Rückfrage, es ändert sich nichts
+    legacy = {"id": "kn1", "name": "Matrix", "type": "matrix", "users": []}
+    assert CR.admin_sensitive({"connectors": [legacy]}, {"connectors": [k_all]}, "u1") == []
+    # neu angelegt und gleich „Alle“: Rückfrage
+    assert CR.admin_sensitive({"connectors": []}, {"connectors": [k_all]}, "u1") == ["Konnektor „Matrix“ für alle Personen freigeben"]
+
+
+def test_new_connectors_start_for_nobody():
+    CN = load("connectors")
+    old = [{"id": "kn1", "name": "Alt", "type": "webdav"}]
+    raw = [{"id": "kn1", "name": "Alt", "type": "webdav"}, {"name": "Neu", "type": "webdav"}, {"id": "kx", "name": "Neu2", "audience": "all"}]
+    out = CN.new_audience(raw, old)
+    assert "audience" not in out[0]                     # bestehend: bleibt wie bisher (ohne Liste = alle)
+    assert out[1]["audience"] == CN.AUD_LIST            # neu ohne Schalter: nur diese Personen (niemand)
+    assert out[2]["audience"] == CN.AUD_ALL             # ausdrücklich gewählt bleibt
