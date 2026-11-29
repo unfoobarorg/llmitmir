@@ -26,7 +26,6 @@ views = load("views")
 retention = load("retention")
 inbox = load("inbox")
 permnote = load("permissionnotify")
-chatsearch = load("chatsearch")
 docpreview = load("docpreview")
 subchats = load("subchats")
 TZ = timezone(timedelta(hours=1))
@@ -3095,39 +3094,7 @@ def test_permission_push_text_names_the_command():
     assert permnote.tag("abc") == permnote.tag("abc") != permnote.tag("xyz")
 
 
-# ---------------------------------------------------------------- Volltextsuche (F8)
-def test_chat_search_finds_content_not_only_titles():
-    """Gesucht wird im Inhalt, mit Ausschnitt – nicht nur im Titel."""
-    chats = [
-        {"id": "a", "title": "Nebenkosten", "updated": 5, "kind": "chat", "messages": [
-            {"role": "user", "content": "Wie hoch war die Rechnung?", "created": 1},
-            {"role": "tool", "content": "Rechnung Nr. 4711 über 412,80 € vom 03.11.2026", "created": 2,
-             "args": {"pfad": "Belege/2026.pdf"}}]},
-        {"id": "b", "title": "Licht", "updated": 9, "kind": "chat",
-         "messages": [{"role": "user", "content": "mach Licht an", "created": 3}]},
-    ]
-    hits = chatsearch.rank(chats, "412,80")
-    assert [h["chat_id"] for h in hits] == ["a"]
-    assert "412,80" in hits[0]["hits"][0]["snippet"]
-    # Werkzeug-Eingaben zählen mit (Dateiname), Groß-/Kleinschreibung egal
-    assert chatsearch.rank(chats, "belege/2026")[0]["chat_id"] == "a"
-    assert chatsearch.rank(chats, "XYZ") == []
-    # leere Suche liefert nichts, Titel-Treffer werden erkannt
-    assert chatsearch.rank(chats, "  ") == []
-    assert chatsearch.title_match("Nebenkosten", "neben") and not chatsearch.title_match("Licht", "neben")
-    # höchstens drei Treffer je Chat, der jüngste Chat zuerst
-    many = {"id": "c", "title": "viel", "updated": 99, "messages":
-            [{"role": "user", "content": "Treffer " + str(i), "created": i} for i in range(10)]}
-    assert len(chatsearch.search_chat(many, "Treffer")) == chatsearch.PER_CHAT
-    assert chatsearch.rank(chats + [many], "Treffer")[0]["chat_id"] == "c"
-
-
-def test_chat_search_snippet_marks_cut_ends():
-    """Ein Ausschnitt zeigt die Umgebung und markiert abgeschnittene Enden."""
-    text = "x" * 200 + " gesucht " + "y" * 200
-    out = chatsearch.snippet(text, "gesucht", width=10)
-    assert "gesucht" in out and out.startswith("…") and out.endswith("…")
-    assert chatsearch.snippet("nichts", "gesucht") == ""
+# Volltextsuche (F8): jetzt globale Suche, siehe tests/test_search.py
 
 
 # ---------------------------------------------------------------- Word und Excel im Betrachter (F10)

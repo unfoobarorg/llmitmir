@@ -116,6 +116,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 await manager.audit.async_purge()  # Zugriffsprotokoll nach der Frist des Admins
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("Aufräumen des Zugriffsprotokolls fehlgeschlagen")
+            manager.chat_index.expire()   # Suchindex: wer 30 Minuten nicht gesucht hat, fällt heraus
 
         # Skill-Richtlinien (skillcheck.py): nachts alles prüfen, was fällig ist (geänderte Richtlinien, ausstehend)
         async def _skills(_now=None) -> None:

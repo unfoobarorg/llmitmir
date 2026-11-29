@@ -36,6 +36,7 @@ from . import models as MS
 from . import permissionnotify as PN
 from . import pricing as PR
 from . import retention as RT
+from . import search as SE
 from . import providers as PV
 from . import selfdoc as SD
 from . import subchats as SC
@@ -116,6 +117,8 @@ class Manager:
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
         self.config = ConfigStore(hass)
+        # Globale Suche: gefaltete Chattexte im Arbeitsspeicher (search.py); Höchstzahl aus der Admin-Einstellung
+        self.chat_index = SE.ChatIndex()
         self.users: dict[str, UserStore] = {}
         self.subscribers: dict[str, set[Callable[[dict], None]]] = {}
         # Abos je Websocket-Verbindung (id(conn) -> {user_id: {...}}), damit dieselbe Seite sich
