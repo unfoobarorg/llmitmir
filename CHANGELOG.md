@@ -4,6 +4,13 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Sprache beim Sprechen
+- **Eigene Einstellung, unabhängig von der Oberfläche:** *Einstellungen → Allgemein → Sprache → Sprache beim
+  Sprechen*, Standard „Automatisch erkennen“, oder eine feste Sprache. Bisher bekam die Spracherkennung die Sprache der
+  Oberfläche vorgegeben; bei englischer Oberfläche übersetzte Whisper deutsch Gesprochenes ins Englische (im Test:
+  3:47 Minuten deutsch gesprochen, fast alles kam englisch zurück; mit automatischer Erkennung vollständig deutsch).
+  Gilt für Spracheingabe, Sprachgespräch und Tonaufnahmen als Anhang.
+
 ### Behoben
 - **Spracherkennung brach bei Last mit „HTTP 429“ ab.** SAIA begrenzt die Abschriften auf 10 je 10 Sekunden *pro
   Konto* (nicht pro Schlüssel); laufen mehrere Instanzen oder Personen auf demselben Konto, half die eigene Drosselung

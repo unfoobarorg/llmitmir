@@ -1,7 +1,14 @@
 // Spracherkennung: lange Aufnahmen teilen, Zwischenabschriften und Bereitschaft sparsam planen.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PART_SECONDS, STT_RATE, peekGap, splitPcm, standbyGap, toPcm16k, wavBlob } from "../src/sttplan";
+import { PART_SECONDS, STT_RATE, peekGap, speechLocale, splitPcm, standbyGap, toPcm16k, wavBlob } from "../src/sttplan";
+
+test("Sprache beim Sprechen ist unabhängig von der Oberfläche", () => {
+  assert.equal(speechLocale("de", "en-GB"), "de");
+  assert.equal(speechLocale("auto", "en-GB"), "en-GB");   // der Browser kann nicht selbst erkennen
+  assert.equal(speechLocale(undefined, "de-DE"), "de-DE");
+  assert.equal(speechLocale("xx", "de-DE"), "de-DE");
+});
 
 test("kurze Aufnahmen bleiben ein Stück", () => {
   const pcm = new Int16Array(STT_RATE * 30).fill(1000);

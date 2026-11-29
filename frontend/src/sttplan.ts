@@ -4,6 +4,21 @@
 // für das Konto der Person). Im Sprachgespräch kamen sonst leicht 20 bis 40 Anfragen auf eine lange Äußerung,
 // weil jede Zwischenabschrift die ganze bisherige Aufnahme noch einmal schickte.
 
+/** Sprache beim Sprechen: eigene Einstellung, unabhängig von der Oberfläche (wie SPEECH_LANGS in i18n.py).
+ *  Namen in der jeweiligen Sprache, damit man die eigene auch bei fremder Oberfläche findet. */
+export const SPEECH_LANGS: { code: string; name: string }[] = [
+  { code: "de", name: "Deutsch" }, { code: "en", name: "English" }, { code: "fr", name: "Français" },
+  { code: "es", name: "Español" }, { code: "it", name: "Italiano" }, { code: "nl", name: "Nederlands" },
+  { code: "pl", name: "Polski" }, { code: "tr", name: "Türkçe" },
+];
+
+/** Sprache für die Spracherkennung des Browsers (Ersatz ohne Modell beim Anbieter): die eigene Wahl, bei
+ *  „Automatisch“ die Sprache der Oberfläche – der Browser kann die Sprache nicht selbst erkennen. */
+export function speechLocale(choice: string | undefined, uiLocale: string): string {
+  const c = (choice || "auto").toLowerCase();
+  return SPEECH_LANGS.some(l => l.code === c) ? c : uiLocale;
+}
+
 /** Abtastrate, die die Spracherkennung bekommt. */
 export const STT_RATE = 16000;
 /** Höchstens so lang ist ein Stück einer langen Aufnahme (4 Minuten ≈ 7,7 MB; Home Assistant nimmt bis 16 MB an). */

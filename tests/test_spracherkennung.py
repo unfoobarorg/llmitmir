@@ -101,6 +101,27 @@ def test_transcribe_stops_when_hour_or_day_is_used_up():
     assert p.session.calls == []
 
 
+I18N = load("i18n")
+
+
+def test_speech_language_is_independent_of_the_interface_language():
+    # englische Oberfläche, nichts für die Spracherkennung gewählt: Whisper erkennt selbst (kein „en“ mehr)
+    assert I18N.speech_lang({"language": "en", "ui_lang": "en"}) is None
+    assert I18N.resolve({"language": "en"}, "de") == "en"
+    # eigene Wahl gilt, egal was die Oberfläche zeigt
+    assert I18N.speech_lang({"language": "en", "speech_lang": "de"}) == "de"
+    assert I18N.speech_lang({"language": "de", "speech_lang": "en"}) == "en"
+    assert I18N.speech_lang({"speech_lang": "auto"}) is None
+    assert I18N.speech_lang(None) is None
+
+
+def test_speech_language_choice_is_checked():
+    assert I18N.clean_speech("DE") == "de"
+    assert I18N.clean_speech("") == "auto"
+    with pytest.raises(ValueError):
+        I18N.clean_speech("xx")
+
+
 def test_busy_when_the_ten_second_window_is_nearly_full():
     import time
     p = _provider([])

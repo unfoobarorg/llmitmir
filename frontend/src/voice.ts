@@ -23,7 +23,7 @@ import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, menuItemStyles, safeElement } from "./ui";
 import { store, navigate, isSimple, SttLimit } from "./api";
-import { STT_RATE, peekGap, standbyGap } from "./sttplan";
+import { STT_RATE, peekGap, speechLocale, standbyGap } from "./sttplan";
 import { t, tb, dateLocale } from "./i18n";
 import { defaultLabel, modelName } from "./modelpick";
 import { confirmExternal, isExternal } from "./external";
@@ -282,7 +282,7 @@ export class Voice extends StoreElement {
         // Auch ohne Spracherkennung beim Anbieter gilt dieselbe Weiche: Rufname, Stopp und Freigaben werden
         // verstanden – sonst landet die Antwort auf „Wie möchtest du mich nennen?“ als Chatnachricht.
         l.onText = txt => { void this.route(txt, { phase: this.phase, standby: this.standby }); };
-        l.start(this.locale);
+        l.start(speechLocale(store.data?.settings?.speech_lang, this.locale));
       } else throw new Error(t("Für die Spracherkennung ist beim Anbieter kein Modell eingetragen, und dieser Browser hat keine eigene."));
       this.active = true; this.muted = false; this.silenced = true; this.quietSince = performance.now();
       this.timer = setInterval(() => this.tick(), 250);

@@ -247,7 +247,7 @@ class TranscribeView(_Base):
             return self._limit("Die Spracherkennung ist gerade ausgelastet.", 2)
         try:
             m.check_quota(user.id)
-            text = await m.provider.transcribe(key, data, "aufnahme.wav", model, m.lang(user.id),  # Sprache der Oberfläche
+            text = await m.provider.transcribe(key, data, "aufnahme.wav", model, m.speech_lang(user.id),  # Sprache beim Sprechen
                                                max_wait=0 if interim else 15)
         except TranscribeLimit as e:
             return self._limit("Die Spracherkennung ist gerade ausgelastet.", e.retry_after)
