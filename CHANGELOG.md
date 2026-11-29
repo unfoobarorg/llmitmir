@@ -12,7 +12,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Gesperrt nach jedem Neustart**: Tokens und Schlüssel liegen nur verschlüsselt auf der Platte, entsperrt wird mit
   einem eigenen Kennwort. Räume sind opt-in.
 - Werkzeuge `matrix_rooms`, `matrix_read`, `matrix_search`, `matrix_send` (Freigabe). Lesen setzt keine Lesebestätigung.
-- Neue Abhängigkeit `matrix-nio[e2e]` 0.26 (mit `vodozemac`). Die Oberfläche (Anmelden, Entsperren, Räume) folgt.
+- **Oberfläche** (Plugins → Konnektoren, in beiden Ansichten): „Mit <Konnektor> anmelden“ zeigt Code und Link, danach
+  Sicherheitsschlüssel und Entsperr-Kennwort, dann die Räume (jeder Haken speichert sofort, mit „Rückgängig“). An der
+  Verbindung: gesperrt/entsperrt, Entsperren, Sperren, Räume, „Jetzt prüfen“ mit dem Prüf-Popup. Im Admin: Anmeldeart
+  fest, „Wer darf verbinden?“ je Konnektor (leer = alle). Im Formular für freie Zugänge gibt es den Typ Matrix nicht.
+- Neue Abhängigkeit `matrix-nio[e2e]` 0.26 (mit `vodozemac`).
 
 ### GitLab-Zugänge werden geprüft
 - **Ablaufdatum und Rechte aus GitLab:** Die Prüfung eines Bearer-Tokens, der mit `glpat-` beginnt, dessen Servername „gitlab“ enthält (oder der in der

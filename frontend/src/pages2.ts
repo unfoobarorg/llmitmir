@@ -946,7 +946,8 @@ export class CredentialPage extends StoreElement {
             const nt = types[e.target.value] || {};
             this.edit({ ...this.d, type: e.target.value, services: nt.services ? (this.d.services ?? nt.default_services ?? []) : undefined,
               name: this.d.name || (e.target.value === "gwdg" ? "GWDG-Exchange" : e.target.value === "ews" ? "Exchange" : "") }); }}>
-            ${Object.entries(types).map(([k, v]: any) => html`<option value=${k} ?selected=${c.type === k}>${tb(v.label)}</option>`)}</select></label></div>
+            ${Object.entries(types).filter(([k]) => k !== "matrix" || c.type === "matrix")  // Matrix nur über den Konnektor (matrix.ts)
+              .map(([k, v]: any) => html`<option value=${k} ?selected=${c.type === k}>${tb(v.label)}</option>`)}</select></label></div>
         ${c.connector_id ? html`<div class="checkbox">${icon("share", 18)}<div>${t("Verbunden über den Konnektor „{name}“. Adresse und Einstellungen legt der Admin fest; Anmeldedaten und Rechte änderst du auf der Seite des Konnektors.", { name: (store.data?.connectors || []).find((k: any) => k.id === c.connector_id)?.name || "?" })}</div></div>`
           : html`${ty.hint ? html`<div class="hint">${tb(ty.hint)}</div>` : nothing}${this.scopeSection(c)}`}
         ${Object.keys(svcDefs).length ? html`<div class="f"><span>${t("Verwenden für")}</span>

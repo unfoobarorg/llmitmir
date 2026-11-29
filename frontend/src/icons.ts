@@ -139,4 +139,9 @@ export {
   mdiViewGridOutline,
   mdiViewGridPlusOutline,
   mdiWaterOutline,
+  // Matrix (matrix.ts, Werkzeuggruppe matrix)
+  mdiForumOutline,
+  mdiLockOpenVariantOutline,
+  mdiMessageTextOutline,
+  mdiTextSearch,
 } from "@mdi/js";

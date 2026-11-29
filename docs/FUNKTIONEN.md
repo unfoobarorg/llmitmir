@@ -517,6 +517,11 @@
     LLMitMir nichts, auch geplante Aufgaben nicht. Wer nur die Dateien hat, kommt an keinen Schlüssel heran; wer den
     laufenden Server übernimmt, schon.
   - **Räume opt-in**: Am Anfang ist kein Raum freigegeben; die Person wählt Räume und Direktchats einzeln.
+  - **Oberfläche** (*Plugins → Konnektoren*, einfache und Expertenansicht, `frontend/src/matrix.ts`): „Mit <Konnektor>
+    anmelden“ → Code und Link → Sicherheitsschlüssel und Entsperr-Kennwort → Räume → Rechte (nur lesen empfohlen,
+    externe Modelle). An jeder Verbindung: gesperrt/entsperrt, Entsperren mit dem Kennwort, Sperren, Räume ändern
+    (speichert sofort, mit „Rückgängig“), „Jetzt prüfen“. Im Admin legt „Wer darf verbinden?“ fest, welche Personen den
+    Konnektor sehen (gilt für alle Konnektoren; leer = alle).
   - Werkzeuge `matrix_rooms`, `matrix_read`, `matrix_search` (durchsucht je Raum die letzten Nachrichten, auch
     verschlüsselte) und `matrix_send`* (Freigabe, bei „nur lesen“ gesperrt). Lesen setzt keine Lesebestätigung und keine
     Anwesenheit. Entschlüsselte Nachrichten werden nicht zwischengespeichert. Anhänge erscheinen nur als Dateiname.

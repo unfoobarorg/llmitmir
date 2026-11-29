@@ -8,6 +8,7 @@ import { StoreElement, base, icon, confirmDialog, safeElement } from "./ui";
 import { store, navigate } from "./api";
 import { t, tb } from "./i18n";
 import { ext } from "./external";
+import { isMatrix } from "./matrix";
 
 const LABELS: Record<string, string> = { url: "Adresse", username: "Benutzername", password: "Passwort", token: "Token",
   share_token: "Freigabe-Token", header: "Header-Name", key: "Schlüssel", chat_ids: "Chat-IDs", imap_host: "IMAP-Server",
@@ -27,6 +28,7 @@ export function connectorFieldLabel(k: any, f: string): string {
 /** Symbol eines Konnektors nach seinem Typ. */
 export function connectorIcon(k: any): string {
   if (k?.mcp_tools) return "mdi:connection";
+  if (isMatrix(k)) return "mdi:forum-outline";
   return k?.type === "webdav" ? "cloud" : ["imap", "ews", "gwdg"].includes(k?.type) ? "mdi:email-outline" : "key";
 }
 
@@ -159,6 +161,9 @@ export class ConnectorForm extends StoreElement {
 
   private credsStep() {
     const k = this.connector;
+    // Matrix: Anmeldung mit Gerät-Code, Sicherheitsschlüssel und Räume (matrix.ts), danach weiter mit den Rechten
+    if (isMatrix(k)) return html`<lm-matrix-connect .connector=${k} .credential=${this.cred} .name=${this.name}
+      @connected=${(e: CustomEvent) => this.toOptions(e.detail)} @abort=${(e: Event) => { e.stopPropagation(); void this.cancel(); }}></lm-matrix-connect>`;
     const ty = store.data?.credential_types?.[k.type] || {};
     const secret = new Set<string>([...(ty.secret || []), ...(k.secret || [])]);
     const c = this.cred;
@@ -206,18 +211,20 @@ export class ConnectorForm extends StoreElement {
             <div><b>${l}</b><div class="hint">${d}</div></div></label>`)}`}
       ${this.extShown() ? html`<label class="opt ${o.external ? "on" : ""}"><input type="checkbox" .checked=${!!o.external} @change=${(e: any) => set({ external: e.target.checked })}>
           <div><b>${t("Auch für externe Modelle freigeben")}</b><div class="hint">${t("Aus (Standard): Externe Modelle sehen diesen Zugang nicht. An: Was sie damit abrufen, geht an den externen Anbieter – das Passwort selbst nie.")}</div></div></label>` : nothing}
-      <label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
+      ${isMatrix(c) ? nothing : html`<label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
         <input type="date" .value=${o.valid_until || ""} @input=${(e: any) => set({ valid_until: e.target.value })}>
-        <span class="hint">${t("Läuft dein Token ab, warnt LLMitMir zwei Wochen vorher.")}</span></label>
+        <span class="hint">${t("Läuft dein Token ab, warnt LLMitMir zwei Wochen vorher.")}</span></label>`}
       <div class="row" style="flex-wrap:wrap">
         <button class="btn primary" ?disabled=${this.busy} @click=${() => this.finish()}>${icon("check", 16)} ${t("Fertig")}</button>
-        ${this.optionsOnly ? nothing : html`<button class="btn ghost" @click=${() => (this.step = "creds")}>${t("Zurück")}</button>`}
+        ${this.optionsOnly || isMatrix(c) ? nothing : html`<button class="btn ghost" @click=${() => (this.step = "creds")}>${t("Zurück")}</button>`}
         <button class="btn ghost" @click=${() => this.cancel()}>${t("Abbrechen")}</button></div>`;
   }
 
   render() {
     if (!this.connector) return nothing;
-    return html`<div class="cf">${this.optionsOnly ? nothing : this.stepper()}${this.step === "creds" ? this.credsStep() : this.optionsStep()}</div>`;
+    // Matrix hat eine eigene Schrittanzeige (Anmelden, Sicherheitsschlüssel, Räume)
+    const own = isMatrix(this.connector) && this.step === "creds";
+    return html`<div class="cf">${this.optionsOnly || own ? nothing : this.stepper()}${this.step === "creds" ? this.credsStep() : this.optionsStep()}</div>`;
   }
 }
 
@@ -259,12 +266,13 @@ export class ConnectorsPage extends StoreElement {
         ${bad ? html`<span class="chip err" title=${tb(c.check.message)}>${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : html`<span class="chip ok">${icon("check", 13)} ${t("verbunden")}</span>`}</div>
       <div class="hint">${icon("shield", 13)} ${rightsText(c)}${c.external ? ` · ${t("extern frei")}` : ""}${c.valid_until ? ` · ${t("bis")} ${c.valid_until.split("-").reverse().join(".")}` : ""}</div>
       ${bad ? html`<div class="hint" style="color:var(--lm-err)">${tb(c.check.message)}</div>` : nothing}
+      ${isMatrix(c) ? html`<lm-matrix-status .credential=${c}></lm-matrix-status>` : nothing}
       <div class="sk">${icon("skill", 15)} ${sk ? html`<span class="grow ellipsis">${t("Skill")}: ${sk.name}</span>
           <button class="btn ghost tiny" @click=${() => navigate(`/skill/${sk.id}/connector`)}>${t("Bearbeiten")}</button>`
         : html`<span class="grow hint">${t("Kein Skill")}</span>
           <button class="btn ghost tiny" @click=${() => navigate(`/skill/new/connector/${c.id}`)}>${icon("plus", 14)} ${t("Skill hinterlegen")}</button>`}</div>
       <div class="acts">
-        <button class="btn" @click=${() => (this.open = c.id)}>${icon("edit", 14)} ${t("Anmeldedaten")}</button>
+        <button class="btn" @click=${() => (this.open = c.id)}>${icon("edit", 14)} ${isMatrix(c) ? t("Neu anmelden") : t("Anmeldedaten")}</button>
         <button class="btn" @click=${() => (this.open = `${c.id}:opts`)}>${icon("shield", 14)} ${t("Rechte")}</button>
         <button class="btn" @click=${() => openSetupChat(k, c.id)}>${icon("chat", 14)} ${t("Im Chat ändern")}</button>
         <button class="btn ghost" @click=${() => navigate(`/credential/${c.id}/connector`)}>${icon("key", 14)} ${t("Zugang")}</button>
