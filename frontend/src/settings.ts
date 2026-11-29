@@ -18,6 +18,7 @@ import "./secretfield";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 
+import "./stylesettings";
 import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, switchRow, choices, cards, more, itemCard, type NavItem } from "./setui";
 
 /** Gemeinsame Zusatzstile beider Einstellungsseiten (Diagramme, Tabellen, Prompt-Kasten). */
@@ -284,7 +285,9 @@ export class SettingsPage extends StoreElement {
         { desc: t("Teilaufgaben arbeiten mit eigenem Kontext und melden nur eine Zusammenfassung zurück. Fragen, die du freigeben musst, erscheinen auch im Hauptchat.") })}
       ${isSimple() ? nothing : group(t("Werkbank"), html`${werkbankInfo(!!store.data.werkbank?.configured, this.guide, () => (this.guide = !this.guide), store.data.user.is_admin)}
         ${store.data.user.is_admin ? pad(html`<div class="hint">${t("URL und Token trägst du hier ein:")} ${link("/admin/werkbank", t("Admin → Werkbank"))}</div>`) : nothing}`,
-        { desc: t("Programme ausführen, rechnen und Dateien erstellen – in einer abgeschotteten Sandbox.") })}`;
+        { desc: t("Programme ausführen, rechnen und Dateien erstellen – in einer abgeschotteten Sandbox.") })}
+      ${isSimple() || store.data.messages?.enabled === false ? nothing
+        : html`<lm-style-settings .learn=${s.style_learn !== false} @learn=${(e: CustomEvent) => this.set("style_learn", e.detail)}></lm-style-settings>`}`;
   }
 
   /** Benachrichtigungen: Push-Gerät, Freigabe-Meldung, Karten auf der Startseite. */

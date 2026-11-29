@@ -27,6 +27,12 @@ MAX_RECIPIENTS = 50
 _ADDR_RE = re.compile(r"^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$")
 
 
+def clean_config(raw) -> dict:
+    """Admin-Schalter: „Nachrichten generieren“ (enabled) und „Schreibstil lernen“ (style), beide standardmäßig an."""
+    raw = raw if isinstance(raw, dict) else {}
+    return {"enabled": raw.get("enabled", True) is not False, "style": raw.get("style", True) is not False}
+
+
 def channels(available: set[str]) -> list[dict]:
     """Kanäle, die hier gehen (E-Mail nur mit einem Zugang, der senden darf)."""
     return [dict(c) for k, c in CHANNELS.items() if k in available]

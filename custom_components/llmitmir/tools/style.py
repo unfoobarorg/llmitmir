@@ -182,9 +182,14 @@ async def style_analyze(ctx, a: dict):
     buf = _buffer(ctx)
     samples = SP.prepare(buf["items"])
     plan = SP.batches(samples)
-    if not plan:
-        return "Fehler: Noch keine brauchbaren Texte – zuerst mit style_collect Quellen sammeln."
+    old = SP.find_profile(ctx.store.meta["skills"])
+    obs = [o["text"] for o in SP.observations(old)]
     model, hint = _model(ctx), str(a.get("hinweise") or "")
+    if not plan:
+        if old is None or not (obs or hint.strip()):
+            return "Fehler: Noch keine brauchbaren Texte – zuerst mit style_collect Quellen sammeln."
+        # Nachschärfen ohne neue Texte: vorhandenes Profil plus Beobachtungen aus Korrekturen bzw. Hinweise der Person
+        return await _finish(ctx, buf, model, [("bestehendes Profil", {"profil": old.get("body") or ""})], hint, obs, 0)
     sem = asyncio.Semaphore(CONCURRENCY)
     done = 0
 
@@ -200,8 +205,11 @@ async def style_analyze(ctx, a: dict):
     partials = [p for p in await asyncio.gather(*(one(k, t) for k, t in plan)) if any(p[1].values())]
     if not partials:
         return "Fehler: Das Modell hat keine verwertbare Stilbeschreibung geliefert – bitte noch einmal versuchen."
-    old = SP.find_profile(ctx.store.meta["skills"])
-    obs = [o["text"] for o in SP.observations(old)]
+    return await _finish(ctx, buf, model, partials, hint, obs, sum(len(t) for _k, t in plan))
+
+
+async def _finish(ctx, buf: dict, model: str, partials: list, hint: str, obs: list[str], count: int):
+    """Zusammenführen, Probetexte schreiben, Chat sperren – gemeinsam für Lernen und Nachschärfen."""
     profile = SP.clean_profile(SP.parse_json(await ctx.manager.complete(ctx.user_id, model,
                                                                        SP.merge_messages(partials, hint, obs))))
     if SP.empty(profile):
@@ -211,7 +219,7 @@ async def style_analyze(ctx, a: dict):
     buf["draft"] = profile
     # Profil und Probetexte stehen jetzt im Verlauf: der Chat ist für externe Modelle gesperrt wie nach skill_load
     await ctx.manager.mark_internal(ctx.store, ctx.chat, [(DL.KIND_SKILL, SP.PROFILE_NAME)])
-    return {"profil": profile, "probetexte": samples_out, "texte_ausgewertet": sum(len(t) for _k, t in plan),
+    return {"profil": profile, "probetexte": samples_out, "texte_ausgewertet": count,
             "hinweis": "Zeige der Person die Probetexte und frage, was passt und was nicht (z. B. zu förmlich, zu lang). "
                        "Schärfe das Profil danach selbst nach und speichere es mit style_profile_save – sie bestätigt "
                        "die Änderungskarte."}
@@ -267,7 +275,8 @@ register(Tool("style_collect", "llmitmir",
 register(Tool("style_analyze", "llmitmir",
               "Schreibstil lernen, Schritt 2: Wertet die gesammelten Texte in Stufen aus (je Textart, dann "
               "zusammengeführt) und liefert ein Profil und drei Probetexte. Vorher Menge und Kosten nennen und die "
-              "Person fragen." + _INTERNAL,
+              "Person fragen. Ohne gesammelte Texte schärft es das vorhandene Profil mit den Beobachtungen aus "
+              "Korrekturen und den hinweise nach." + _INTERNAL,
               obj({"hinweise": {"type": "string", "description": "was die Person selbst über ihren Stil sagt"}}),
               style_analyze, label="Schreibstil auswerten", icon="mdi:draw-pen"))
 register(Tool("style_profile_save", "llmitmir",

@@ -59,3 +59,8 @@ def test_recent_recipients_and_suggestions():
     assert recent == ["A@x.de", "c@z.de", "b@y.de"]
     assert len(MS.remember_recipients([f"{i}@x.de" for i in range(30)], ["n@x.de"])) == MS.MAX_RECENT
     assert MS.suggestions({"an": "Kim <kim@example.org>"}, ["b@y.de"]) == ["kim@example.org", "b@y.de"]
+
+
+def test_admin_switches_default_on():
+    assert MS.clean_config(None) == {"enabled": True, "style": True}
+    assert MS.clean_config({"enabled": False, "style": "x"}) == {"enabled": False, "style": True}

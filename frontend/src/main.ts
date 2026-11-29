@@ -649,7 +649,7 @@ export class LLMitMirPanel extends LitElement {
         ${ni("/voice", "voice", t("Gespräch"), p === "voice")}
         <button class="ni ${this.searchOpen ? "on" : ""}" title=${t("Suchen ({key})", { key: searchKeyLabel() })} @click=${() => this.openSearch()}>
           ${icon("search")}<span class="lbl">${t("Suchen")}</span><span class="kbd">${searchKeyLabel()}</span></button>
-        ${isSimple() ? nothing : html`<button class="ni ${this.msgOpen ? "on" : ""}" title=${t("Nachricht schreiben")} @click=${() => openMessage(null)}>
+        ${isSimple() || d?.messages?.enabled === false ? nothing : html`<button class="ni ${this.msgOpen ? "on" : ""}" title=${t("Nachricht schreiben")} @click=${() => openMessage(null)}>
           ${icon("compose")}<span class="lbl">${t("Nachricht schreiben")}</span></button>`}
         ${ni("/dashboards", "dashboard", t("Dashboards"), p === "dashboards", boardErrors || null)}
         ${ni("/projects", "project", t("Projekte"), p === "projects" || p === "project")}

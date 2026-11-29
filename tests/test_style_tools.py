@@ -121,3 +121,16 @@ def test_save_needs_a_profile_and_is_a_confirmed_write():
     tool = TOOLS.REGISTRY["style_profile_save"]
     assert tool.write is True and tool.preview is not None and tool.group == "llmitmir"
     assert not TOOLS.REGISTRY["style_collect"].is_write({}) and not TOOLS.REGISTRY["style_analyze"].is_write({})
+
+
+def test_refine_without_new_texts_uses_profile_and_observations():
+    ctx = Ctx()
+    _run(STY.style_profile_save(ctx, {"profil": PROFILE}))
+    assert "style_collect" in _run(STY.style_analyze(ctx, {}))  # Profil ohne Beobachtungen: nichts zum Nachschärfen
+    prof = SP.find_profile(ctx.store.meta["skills"])
+    prof[SP.OBS_KEY] = SP.add_observation([], "Kürzt die Grußformel")
+    ctx.manager.calls.clear()
+    res = _run(STY.style_analyze(ctx, {}))
+    assert res["profil"]["allgemein"] == ["Kurze Sätze"] and res["texte_ausgewertet"] == 0
+    merge = ctx.manager.calls[0][1]["content"]
+    assert "Mein Schreibstil" in merge and "Kürzt die Grußformel" in merge

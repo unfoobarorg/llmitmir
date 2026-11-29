@@ -20,7 +20,12 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   den Text) am Stilprofil; die nächsten Entwürfe berücksichtigen sie.
 - Technik: `styleprofile.py`, `messages.py`, Werkzeuge `style_collect`, `style_analyze`, `style_profile_save`,
   WebSocket `message/options`, `message/generate`, `message/send`, `style/get`, `style/observation_delete`,
-  `style/learn`; Bauteil `lm-message`; ADR 0015. Admin-Schalter und Stilprofil-Seite folgen.
+  `style/learn`; Bauteil `lm-message`; ADR 0015.
+- **Einstellungen → Funktionen → Schreibstil** (Expertenansicht): Stilprofil ansehen oder lernen lassen, „Aus meinen
+  Korrekturen lernen“ an/aus (Auto-Save mit Rückgängig), Beobachtungen einzeln löschen; ab zehn Beobachtungen *Nachschärfen*
+  (Chat mit Änderungskarte, ohne neue Texte).
+- **Admin → Weitere Dienste → Nachrichten:** Schalter „Nachrichten generieren“ (blendet Popup und Einstiege aus) und
+  „Schreibstil lernen“ (sperrt Analyse und Beobachtungen; vorhandene Profile bleiben nutzbar), beide standardmäßig an.
 
 ### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
 - **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim

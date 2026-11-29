@@ -33,7 +33,7 @@ _LOGGER = logging.getLogger(__name__)
 
 def enabled(cfg: dict) -> bool:
     """Admin-Schalter „Nachrichten generieren“ (Standard an)."""
-    return (cfg.get("messages") or {}).get("enabled", True) is not False
+    return MSG.clean_config(cfg.get("messages"))["enabled"]
 
 
 class PanelContext:

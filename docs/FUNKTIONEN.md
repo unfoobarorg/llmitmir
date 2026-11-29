@@ -117,7 +117,10 @@
   Bestätigung den Skill „Mein Schreibstil“ (nur interne Modelle, unter *Skills* einsehbar, änderbar, löschbar). Die
   Rohtexte sieht das Chat-Modell nie, und sie werden nicht gespeichert. Nur mit internen Modellen, nicht in geplanten
   Aufgaben. **Lernen aus Korrekturen** ist an: Wer einen Entwurf stark ändert, hinterlässt eine Beobachtung (z. B. „kürzt
-  Grußformeln“) am Profil, die die nächsten Entwürfe beachten.
+  Grußformeln“) am Profil, die die nächsten Entwürfe beachten. Unter *Einstellungen → Funktionen → Schreibstil* stehen
+  Profil, Schalter und Beobachtungen (einzeln löschbar); ab zehn Beobachtungen schlägt LLMitMir *Nachschärfen* vor – ein
+  Chat, in dem `style_analyze` das Profil ohne neue Texte anpasst, bestätigt über die Änderungskarte. Der Admin schaltet
+  unter *Admin → Weitere Dienste → Nachrichten* beides getrennt ab („Nachrichten generieren“, „Schreibstil lernen“).
 - **Chats ordnen in der Seitenleiste**: Das Menü eines Chats (drei Punkte) bietet *Anheften*, *Umbenennen* (der Titel wird
   direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Im Gespräch sprechen*, *Farbe*, *In Projekt verschieben* und *Löschen*.
   *In Projekt verschieben* ist ein Untermenü mit den Projekten: Mit der Maus klappt es beim Überfahren rechts auf (links,
