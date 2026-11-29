@@ -8,6 +8,7 @@ import { t, tb, dateLocale } from "./i18n";
 import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
+import { confirmSwitch } from "./switchdialog";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
 const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen", "Entziffert Genuschel", "Setzt Satzzeichen",
@@ -42,6 +43,8 @@ export class Composer extends LitElement {
   @property({ type: Boolean }) simple = false;
   /** The chat already has messages (moving it to an external model sends the history along). */
   @property({ type: Boolean }) history = false;
+  /** Kennung des Chats, wenn das Eingabefeld zu einem bestehenden Chat gehört (Prüfung vor dem Modellwechsel). */
+  @property() chatId = "";
   /** Wo dieser Entwurf hingehört (Chat-Kennung, Startseite, Projektseite) – leer heißt: nichts merken. */
   @property() draftKey = "";
   /** „Schnell antworten“: ohne Denkphase – eine Eigenschaft des Chats, nicht der Installation. */
@@ -334,7 +337,16 @@ export class Composer extends LitElement {
   private get modelRole(): Role { return this.mode === "chat" ? "chat" : "agent"; }
 
   private async pickModel(id: string) {
-    if (isExternal(id) && id !== this.model && !(await confirmExternal(id, this.history))) return;
+    if (id === this.model) return;
+    let reminded = false;
+    if (this.history && this.chatId && !this.simple) {
+      // Modellwechsel mitten im Chat: passt der Verlauf, viele Tokens, Kosten? (switchdialog.ts, ADR 0010)
+      const r = await confirmSwitch(this.chatId, id);
+      if (!r) return;
+      ({ model: id, reminded } = r);
+      if (id === this.model) return;
+    }
+    if (isExternal(id) && !(await confirmExternal(id, this.history, reminded))) return;
     this.model = id; this.dispatchEvent(new CustomEvent("model", { detail: id }));
   }
 
