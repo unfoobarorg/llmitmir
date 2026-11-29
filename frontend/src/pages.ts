@@ -11,6 +11,9 @@ import { explainer, explainerCss, more } from "./simple";
 import "./inbox";
 import { openFileViewer } from "./viewer";
 import { COLORS, colorDot, colorLabel } from "./colors";
+import { bgAttrs } from "./backgrounds";
+import { bgCss } from "./bgstyle";
+import { imageUrl } from "./bgimages";
 
 export async function startChat(d: SendDetail) {
   const kind = d.mode === "cowork" ? "cowork" : "chat";
@@ -113,7 +116,7 @@ export class Home extends StoreElement {
 // ---------------------------------------------------------------- projects
 @safeElement("lm-projects")
 export class Projects extends StoreElement {
-  static styles = [base, explainerCss, css`:host { display: block; height: 100%; overflow-y: auto; }
+  static styles = [base, explainerCss, bgCss, css`:host { display: block; height: 100%; overflow-y: auto; }
     .pc { padding: 16px; min-height: 120px; display: grid; align-content: start; gap: 6px; }
     .pc b { font-size: 15px; }
     .item.pc.new { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; border-style: dashed; color: var(--lm-muted); }`];
@@ -125,13 +128,14 @@ export class Projects extends StoreElement {
       <button class="btn primary" @click=${this.create}>${icon("plus", 18)} ${t("Neues Projekt")}</button></div>
       ${isSimple() ? explainer("projects", !ps.length)
         : html`<p class="hint">${t("Projekte bündeln Anweisungen, Dateien, Zugänge und Skills. Chats und Coworks darin starten mit diesem Kontext.")}</p>`}
-      <div class="grid">${ps.map((p: any) => html`<div class="item pc" @click=${() => navigate(`/project/${p.id}`)}>
+      <div class="grid">${ps.map((p: any) => { const bg = isSimple() ? { cls: "", style: "" } : bgAttrs(p, imageUrl);
+        return html`<div class="item pc ${bg.cls}" style=${bg.style} @click=${() => navigate(`/project/${p.id}`)}>
         <div class="row">${icon("project")}<b class="grow ellipsis">${p.name}</b>${colorDot(p.color, 10)}</div>
         <div class="hint" style="display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${p.description || (p.instructions || "").slice(0, 160) || t("Noch keine Anweisungen.")}</div>
         <div class="row" style="margin-top:auto"><span class="chip">${t("{n} Chats", { n: count(p.id) })}</span>
           ${p.auto ? html`<span class="chip" title=${t("Von LLMitMir angelegt – neue Gespräche landen hier von selbst")}>${icon("sparkle", 13)} ${t("automatisch")}</span>` : nothing}
           ${Number(p.retention_days) > 0 ? html`<span class="chip" title=${t("Chats und Coworks dieses Projekts werden danach gelöscht")}>${icon("hourglass", 13)} ${daysText(p.retention_days)}</span>` : nothing}${(p.credentials || []).length ? html`<span class="chip">${icon("key", 13)} ${(p.credentials || []).length}</span>` : nothing}
-          ${(p.skills || []).length ? html`<span class="chip">${icon("skill", 13)} ${(p.skills || []).length}</span>` : nothing}</div></div>`)}
+          ${(p.skills || []).length ? html`<span class="chip">${icon("skill", 13)} ${(p.skills || []).length}</span>` : nothing}</div></div>`; })}
         <div class="item pc new" @click=${this.create}>${icon("plus")} ${t("Neues Projekt")}</div></div></div>`;
   }
 }

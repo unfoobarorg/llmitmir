@@ -4,6 +4,23 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Hintergründe für Chats, Projekte und Sektionen (nur Expertenansicht)
+- **Hintergründe** machen die Seitenleiste persönlicher: Das Menü eines Chats, Projekts oder einer Sektion hat jetzt
+  *Hintergrund …*. Im Dialog wählst du ein **Muster** (Einfarbig, Punkte, Streifen, Karo, Raster, Wellen, Zickzack,
+  Farbverlauf) in einer der **zwölf Farben**, ein **Emoji** (24 Vorschläge oder ein eigenes) oder ein **eigenes Bild**.
+  Er erscheint hinter der Zeile in der Seitenleiste (mit runden Ecken) und auf der Projektkarte, nicht im Chatfenster.
+- **Farbe:** Ein Muster nutzt die Farbmarke des Eintrags; wer es wählt, setzt damit auch die Farbmarke (Punkt, Filter
+  `/farbe` und Sortierung der Suche bleiben stimmig).
+- **Lesbar in Hell und Dunkel:** Der Text behält seine Farbe, die Muster liegen schwach darunter, Emoji und Bilder unter
+  einer Deckschicht. Ein Test prüft für alle zwölf Farben in Hell und Dunkel, dass der Text mindestens 4,5 : 1 Kontrast
+  behält, auch bei vollem Muster. Bei „mehr Kontrast“ im System entfallen die Hintergründe.
+- **Eigene Bilder** (ADR 0011): JPEG, PNG oder WebP bis 2 MB, der Server prüft sie, verkleinert auf 1024 Pixel und
+  kodiert neu – **Ortsangaben und andere Metadaten fallen weg**. Sie sind privat (nur du siehst sie), höchstens 20 je Person;
+  der Admin kann die Höchstzahl ändern (`backgrounds.limit`, 0 = aus). Hochladen und Löschen im Hintergrund-Dialog.
+- Technik: neues HA-freies Modul `backgrounds.py`; WebSocket `background/set`, `background/add`, `background/delete`;
+  Feld `bg` an Chat, Projekt und Sektion; Bilder unter `files/background/img/`; `frontend/src/backgrounds.ts` (Logik,
+  Kontrast), `bgstyle.ts`, `bgimages.ts`, `bgpicker.ts`. Die einfache Ansicht zeigt noch keine Hintergründe.
+
 ### Sektionen in der Seitenleiste (nur Expertenansicht)
 - **Sektionen** ordnen die Seitenleiste: Eine Sektion fasst **Projekte** und **Chats ohne Projekt** zusammen, sonst nichts
   (keine Anweisungen, Rechte oder Kosten). Sie sind nur für dich sichtbar, nicht verschachtelt, und ob sie **auf- oder

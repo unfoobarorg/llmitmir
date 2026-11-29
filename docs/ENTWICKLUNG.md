@@ -82,6 +82,7 @@ PYTHONPATH=. pytest tests_ha        # gegen ein echtes Home Assistant – Einric
 | Speicher, Lebensdauer | `storage.py`, `retention.py` |
 | Globale Suche, Farbmarken | `search.py` (HA-frei: Syntax, Bewertung, Index im Arbeitsspeicher; WS `search`, `admin/search_index_trim`), `colors.py`; Popup `frontend/src/search.ts`, `searchquery.ts` (getestet), `popup.ts` |
 | Sektionen der Seitenleiste | `sections.py` (HA-frei: Anlegen, Reihenfolge, Löschen; WS `section/save`, `section/move`, `section/delete`, `section/assign`; Felder `section_id` an Projekt und Hauptchat); Oberfläche `frontend/src/sections.ts` (Einteilung und Ziehen-Regeln, getestet), Aufbau in `main.ts` |
+| Hintergründe | `backgrounds.py` (HA-frei: Beschreibung, Emoji-Prüfung, Bildprüfung mit Pillow, Höchstzahl; WS `background/set`, `background/add`, `background/delete`; Admin `backgrounds.limit`; Feld `bg`; Ablage `files/background/img/`); Oberfläche `frontend/src/backgrounds.ts` (Logik, Kontrast, getestet), `bgstyle.ts`, `bgimages.ts`, `bgpicker.ts`; ADR 0011 |
 | Aufgaben, Teilen | `scheduler.py`, `cron.py`, `sharing.py`, `taskedit.py`, `taskkeys.py`, `tasknotify.py`, `inbox.py` |
 | Dashboards | `dashboards.py`, `access.py`, `boards.py` |
 | Zugänge | `credentials.py`, `credcheck.py`, `ews.py`, `ntlm.py`, `mailbox.py` |
