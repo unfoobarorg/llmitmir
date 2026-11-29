@@ -4,6 +4,12 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Chat-Titel aus dem Inhalt
+- Chats heißen nicht mehr nach den ersten Wörtern der Nachricht: Nach der ersten Antwort schreibt ein sparsames Modell
+  im Hintergrund einen kurzen Titel (2 bis 5 Wörter), der das Thema benennt; nach der vierten Nachricht wird er einmal
+  nachgeschärft. Selbst umbenannte Chats behalten ihren Namen, ältere automatisch benannte Chats bekommen beim
+  nächsten Lauf einen besseren Titel.
+
 ### Geplante Aufgaben nach Vorschlag des Admins
 - **Vorschlag am zentralen Skill:** *Admin → Zentrale Skills → Als geplante Aufgabe vorschlagen* legt Titel,
   Kurzbeschreibung, vorgeschlagenen Auftrag, Einrichtungshinweise, Zeitplan und Benachrichtigung fest.
