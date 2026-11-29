@@ -800,6 +800,11 @@ class Manager:
         st = self.users.get(user_id)
         return I18N.resolve(st.meta["settings"] if st else None, self.hass.config.language)
 
+    def speech_lang(self, user_id: str) -> str | None:
+        """Sprache beim Sprechen (eigene Einstellung, unabhängig von der Oberfläche); None = Whisper erkennt sie selbst."""
+        st = self.users.get(user_id)
+        return I18N.speech_lang(st.meta["settings"] if st else None)
+
     def simple(self, user_id: str) -> bool:
         """In the simple view nobody picks models: everything runs on the automatic choice."""
         return self.view(user_id)["view"] == V.SIMPLE

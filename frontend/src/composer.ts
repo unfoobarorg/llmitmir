@@ -5,6 +5,7 @@ import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeEle
 import { store, navigate } from "./api";
 import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limitsCss, showAbsolute, usedFrac, userLimits } from "./limits";
 import { t, tb, dateLocale } from "./i18n";
+import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
 
@@ -240,10 +241,10 @@ export class Composer extends LitElement {
     clearInterval(this._txTimer);
     this._txTimer = window.setInterval(() => (this.txNow = Date.now()), 500);
     try {
-      const wav = await r.stop();
+      const parts = await r.stop();
       if (run !== this._txRun) return;
-      if (wav.size < 8000) { this.endTranscribing(); return; }
-      const txt = await store.api.transcribe(wav);
+      if (parts.length === 1 && parts[0].size < 8000) { this.endTranscribing(); return; }
+      const txt = await store.api.transcribeParts(parts);
       if (run !== this._txRun) return;  // cancelled meanwhile
       this.endTranscribing();
       if (txt) this.setText((this.text ? this.text.trimEnd() + " " : "") + txt);
@@ -294,7 +295,7 @@ export class Composer extends LitElement {
   private webSpeech() {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) { store.notify(t("Spracheingabe wird von diesem Browser nicht unterstützt.")); return; }
-    const r = new SR(); r.lang = dateLocale(); r.interimResults = false;
+    const r = new SR(); r.lang = speechLocale(store.data?.settings?.speech_lang, dateLocale()); r.interimResults = false;
     r.onresult = (e: any) => this.setText((this.text ? this.text + " " : "") + e.results[0][0].transcript);
     r.start();
   }
