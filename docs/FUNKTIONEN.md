@@ -61,7 +61,7 @@
   Zustimmung zu externen Modellen. Noch nicht umgestellt (nächste Runde): „Ergebnisse an den Hauptchat melden“ im Chat und die Option
   „externe Modelle“ im Konnektor-Assistenten.
 - **Versionsnummer**: In jeder Ansicht, einfach und Experte, steht die Version von LLMitMir dezent grau unten links im Hauptfenster (rechts neben der Seitenleiste).
-- **Herkunft der Modelle**: Das Modell-Popup unter *Admin → Modelle* nennt den Anbieter jedes Modells (Name des Hauptanbieters;
+- **Herkunft der Modelle**: Unter *Admin → Modelle* steht der Anbieter als Marke an jedem Modell und im Modell-Popup (Name des Hauptanbieters;
   bei Modellen, die er an kommerzielle Anbieter weiterleitet, mit Hinweis). Unter *Admin → Externe Modelle & Kosten*
   steht der Anbieter (Foundry, Anthropic) bei jedem Modell als Marke.
 - **Modellgruppen** (`modelgroups.py`, `frontend/src/modelgroups.ts`): Der Admin ordnet unter *Admin → Modelle* alle Modelle
