@@ -115,4 +115,5 @@ async def read_body(resp, limit: int) -> tuple[bytes, bool]:
 
 def load_all() -> None:
     # import modules for their side effect of registering tools
-    from . import connector, dashboards, dav, ews, files, ha, http, mail, manage, matrix, misc, sub, web, werkbank  # noqa: F401
+    from . import (connector, dashboards, dav, ews, files, ha, http, mail, manage, matrix, misc, sub, web,  # noqa: F401
+                   werkbank, zwischen)

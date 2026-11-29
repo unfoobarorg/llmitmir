@@ -1,7 +1,7 @@
 // LLMitMir panel root: layout, sidebar, routing, event subscription.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { Api, store, navigate, isSimple, codeVisible, hassBus } from "./api";
+import { Api, store, navigate, isSimple, codeVisible, hassBus, permHere } from "./api";
 import { tokens, base, icon, fmtTime, menuItemStyles, confirmDialog, safeElement } from "./ui";
 import { setLang, t, tb } from "./i18n";
 import "./composer";
@@ -89,6 +89,7 @@ export class LLMitMirPanel extends LitElement {
     /* Teilaufgaben: eingerückt unter ihrem Hauptchat, mit eigenem Symbol und Status-Punkt */
     .subs { display: grid; }
     .rc.sub { padding-left: 26px; font-size: 13px; }
+    .subs.l2 .rc.sub { padding-left: 44px; }
     .rc .subt { width: 24px; height: 24px; flex: none; color: var(--lm-muted); }
     .rc .sdot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-right: 2px; background: var(--lm-faint); }
     .rc .sdot.laeuft { background: var(--lm-accent); animation: pulse 1.4s ease-in-out infinite; }
@@ -523,7 +524,7 @@ export class LLMitMirPanel extends LitElement {
 
   /** Wartet in diesem Chat (oder einer seiner Teilaufgaben) eine Freigabe auf Antwort? */
   private waitsForMe(id: string): boolean {
-    return store.permissions.some((p: any) => p.chat_id === id || p.root_chat_id === id);
+    return store.permissions.some((p: any) => permHere(p, id));
   }
 
   @state() private openSubs: Set<string> = (() => { try { return new Set(JSON.parse(localStorage.getItem("llmitmir.openSubs") || "[]")); } catch { return new Set(); } })();
@@ -537,10 +538,15 @@ export class LLMitMirPanel extends LitElement {
   private treeRows(c: any, cur: string) {
     const subs = this.subsOf(c.id);
     if (!subs.length) return this.chatRow(c, cur);
-    const active = subs.some((s: any) => s.sub_status === "laeuft" || s.sub_status === "wartet" || store.runs[s.id]);
-    const open = this.openSubs.has(c.id) || active || subs.some((s: any) => s.id === cur);
+    // zweite Ebene: die Teilaufgaben der Teilaufgaben, noch einmal eingerückt
+    const all = [...subs, ...subs.flatMap((s: any) => this.subsOf(s.id))];
+    const active = all.some((s: any) => s.sub_status === "laeuft" || s.sub_status === "wartet" || store.runs[s.id]);
+    const open = this.openSubs.has(c.id) || active || all.some((s: any) => s.id === cur);
     return html`${this.chatRow(c, cur, { open, toggle: () => this.toggleSubs(c.id, !open) })}
-      ${open ? html`<div class="subs">${subs.map((s: any) => this.chatRow(s, cur))}</div>` : nothing}`;
+      ${open ? html`<div class="subs">${subs.map((s: any) => {
+        const kids = this.subsOf(s.id);
+        return html`${this.chatRow(s, cur)}${kids.length ? html`<div class="subs l2">${kids.map((k: any) => this.chatRow(k, cur))}</div>` : nothing}`;
+      })}</div>` : nothing}`;
   }
 
   /** Status-Punkt einer Teilaufgabe: läuft, wartet, fertig oder Fehler. */
