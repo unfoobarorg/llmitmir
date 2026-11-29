@@ -224,6 +224,11 @@
     freigegeben sind. Modell-Kacheln laufen mit den Zugängen der Eigentümer*in – „für alle“ geht bei ihnen nur als
     *ansehen*, und ändert jemand anderes die Beschreibung, läuft die Kachel erst wieder, wenn die Eigentümer*in bestätigt.
 - **Projekte**: Anweisungen, Dateien, Zugänge (dem Projekt zugeordnete Zugänge sind darin vorab erlaubt), Skills, Modelle und Freigaben als Kontext für Chats, Coworks und Aufgaben.
+  In Chats und Coworks eines Projekts sind die **Werkzeuge seiner Zugänge gleich eingeschaltet** (z. B. „Nextcloud / WebDAV / CalDAV“ für
+  einen Nextcloud-Zugang, „HTTP-Anfragen“ für einen Token, „E-Mail“ und „Exchange (EWS)“ je nach Dienst, „Konnektoren (MCP)“ für einen
+  MCP-Konnektor) – kein neuer Chat fragt dafür erneut. **„Immer erlauben“** für eine Werkzeuggruppe gilt in einem Projekt-Chat für das
+  ganze Projekt (Teilaufgaben: nur für sich); die Projektseite zeigt diese Gruppen unter *Werkzeuge & Freigaben* und nimmt sie mit einem
+  Klick zurück. Was das Projekt dort ausgeschaltet hat, bleibt aus; schreibende Aktionen fragen weiter wie eingestellt.
 - **Lebensdauer**: Chats und Coworks können sich nach einer Frist selbst löschen – je Projekt eine eigene Frist, für
   alles außerhalb eines Projekts eine Frist in den Einstellungen der Person. Standardmäßig ist das aus; wer es
   einschaltet, bekommt 30 Tage vorgeschlagen, jede andere Zahl (bis 3650) geht auch. Gezählt ab der letzten Benutzung,
@@ -316,8 +321,8 @@
   `readOnlyHint`). Die Liste ist **eingefroren**: Beschreibungen und Parameter stammen aus der Freigabe, nicht vom Server –
   neue oder veränderte Werkzeuge gelten erst nach erneutem Abrufen und Freigeben (Schutz vor eingeschleusten Texten).
   Jede Person verbindet den Konnektor mit ihrem eigenen Token. Die Werkzeuge heißen `mcp_<Konnektor>_<Werkzeug>`, stehen
-  in der Werkzeuggruppe „Konnektoren (MCP)“ (im Chat und Cowork nach Rückfrage einschalten, in Aufgaben über deren
-  Werkzeuge) und laufen durch Freigabe je Agent (der Zugang des Konnektors), Schreib-Freigaben, Datenregeln und
+  in der Werkzeuggruppe „Konnektoren (MCP)“ (im Chat und Cowork nach Rückfrage einschalten, in einem Projekt mit dem
+  Zugang des Konnektors gleich eingeschaltet, in Aufgaben über deren Werkzeuge) und laufen durch Freigabe je Agent (der Zugang des Konnektors), Schreib-Freigaben, Datenregeln und
   Zugriffsprotokoll; an den Server gehen nur Argumente aus dem eingefrorenen Schema. Anmeldung per OAuth folgt später.
 - **Datenregeln je Konnektor** (*Admin → Konnektoren → Datenregeln*): Regel = Geltungsbereich (Pfad oder Ordner mit `*`
   und `**`, z. B. `/Gruppen/Finanzen/**`; leer = ganzer Konnektor; Pfade werden vor dem Vergleich vereinheitlicht – dekodiert, ohne `.`/`..`, mit und ohne WebDAV-Präfix wie `files/<Name>/` – und lässt sich ein Pfad nicht sicher bestimmen, gilt die Regel) + **Anweisung in Worten** + für welche Modelle (nur

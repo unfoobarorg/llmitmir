@@ -139,3 +139,39 @@ async def test_the_model_must_name_the_kind_of_a_new_credential(setup):
                                               "felder": {"url": "https://n.example", "token": "x" * 24}})
     assert "Token" in ch["hinweis"] and any(f.get("feld") == "Art" or "Art" in json.dumps(f, ensure_ascii=False)
                                             for f in ch["felder"])
+
+
+async def test_a_project_chat_has_the_tools_of_its_credentials_without_asking(setup):
+    """In einem neuen Chat eines Projekts mit vorab erlaubtem Zugang fragt LLMitMir weder nach dem Zugang noch nach der
+    Werkzeuggruppe – was das Projekt ausgeschaltet hat, bleibt aber aus."""
+    m, ctx, st = setup["m"], setup["ctx"], setup["st"]
+    st.meta["projects"]["p2"] = {"id": "p2", "name": "Wetter", "credentials": [setup["cred"]["id"]]}
+    asked = AsyncMock(return_value="deny")
+    with patch.object(m, "ask_permission", asked):
+        c = ctx({"id": "pc10", "kind": "chat", "project_id": "p2"})
+        assert "http" in c.groups()
+        res = await c.execute(_call())
+        assert res["status"] != "denied" and asked.call_count == 0
+        # ohne Projekt: der Chat fragt nach der Werkzeuggruppe wie bisher
+        assert "http" not in ctx({"id": "pc11", "kind": "chat"}).groups()
+        st.meta["projects"]["p2"]["tool_groups"] = ["web"]
+        assert "http" not in ctx({"id": "pc12", "kind": "chat", "project_id": "p2"}).groups()
+
+
+async def test_always_allow_for_a_tool_group_counts_for_the_whole_project(setup):
+    m, ctx, st = setup["m"], setup["ctx"], setup["st"]
+    st.meta["projects"]["p3"] = {"id": "p3", "name": "Wetter"}
+    asked = AsyncMock(return_value="always")
+    with patch.object(m, "ask_permission", asked):
+        await ctx({"id": "pc13", "kind": "chat", "project_id": "p3"}).execute(_call())
+        assert "http" in st.meta["projects"]["p3"]["grant_groups"]
+        n = asked.call_count                                    # Zugang und Werkzeuggruppe
+        await ctx({"id": "pc14", "kind": "chat", "project_id": "p3"}).execute(_call(cid="t2"))
+        assert asked.call_count == n + 1                        # neuer Chat: nur noch der Zugang wird erfragt
+        assert "cred" in asked.call_args.args[1]
+        # Teilaufgaben merken „Immer erlauben“ weiter nur für sich
+        root = {"id": "pc15", "kind": "chat", "project_id": "p3", "messages": [], "model": "glm-5.3"}
+        await st.async_save_chat(root)
+        st.meta["projects"]["p3"]["grant_groups"] = []
+        await ctx({"id": "pc16", "kind": "chat", "project_id": "p3", "parent_id": "pc15"}).execute(_call(cid="t3"))
+        assert st.meta["projects"]["p3"]["grant_groups"] == []

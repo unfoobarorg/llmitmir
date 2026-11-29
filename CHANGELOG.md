@@ -30,6 +30,12 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   vorgegeben, sagt es, dass nichts einzutragen ist.
 
 ### Behoben
+- **Projekt-Chats fragten trotz vorab erlaubter Konnektoren erneut nach:** Ein Projekt erlaubte den Zugang eines
+  Konnektors zwar vorab, seine Werkzeuggruppe (Nextcloud, E-Mail, Exchange, HTTP, MCP) war in neuen Chats aber aus –
+  jeder neue Chat fragte „Werkzeuggruppe nutzen?“, und „Immer erlauben“ galt nur für diesen einen Chat. Jetzt schaltet
+  ein Projekt die Werkzeuge seiner Zugänge in seinen Chats und Coworks gleich ein, und „Immer erlauben“ für eine
+  Werkzeuggruppe gilt im ganzen Projekt (auf der Projektseite unter *Werkzeuge & Freigaben* zurücknehmbar).
+  Ausgeschaltete Werkzeuge des Projekts und die Rückfragen für schreibende Aktionen bleiben, wie sie sind.
 - **Mail-Anhänge mit 0 Byte** (Exchange und IMAP):
   - *Senden über Exchange (EWS):* Die MIME-Datei ging mit Pythons nackten LF-Zeilenenden an Exchange; Exchange liest
     MIME nur mit CRLF richtig, Anhänge kamen leer an. Gesendet wird jetzt mit CRLF (auch die Kopie in „Gesendet“

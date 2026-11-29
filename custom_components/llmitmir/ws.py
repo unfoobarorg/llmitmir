@@ -573,7 +573,8 @@ async def ws_project_save(hass, conn, msg, m, user, st):
     pid = p.get("id") or new_id("p")
     old = st.meta["projects"].get(pid, {"created": now()})
     keep = ("name", "description", "instructions", "icon", "color", "credentials", "skills", "credentials_only",
-            "skills_only", "model_chat", "model_agent", "tool_groups", "permissions", "no_external", "retention_days")
+            "skills_only", "model_chat", "model_agent", "tool_groups", "grant_groups", "permissions", "no_external",
+            "retention_days")
     for k in ("model_chat", "model_agent"):
         if m.is_external(p.get(k) or ""):
             raise ValueError("Externe Modelle lassen sich nicht als Standard eines Projekts festlegen – nur im Chat auswählen.")
