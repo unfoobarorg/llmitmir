@@ -190,6 +190,10 @@ export class LLMitMirPanel extends LitElement {
   updated(ch: Map<string, any>) {
     // the list shrank (deleted elsewhere): selection mode is no longer offered
     if (this.selecting && !this.canSelect) this.stopSelecting();
+    if (this.focusRename) {
+      const i = this.shadowRoot?.querySelector("input.rns") as HTMLInputElement | null;
+      if (i) { this.focusRename = false; i.focus(); i.select(); }
+    }
     // Die frühere Seite „Chats“ ist jetzt die Suche: alte Links und Lesezeichen öffnen das Popup über der Startseite
     if (this.path[0] === "chats" && store.data) { navigate("/", true); this.openSearch(); }
     if (ch.has("hass") && this.hass) {
@@ -403,14 +407,14 @@ export class LLMitMirPanel extends LitElement {
   }
 
   /** „+“: legt eine Sektion an und öffnet gleich das Feld für den Namen. */
+  /** Das Feld für den Namen erscheint erst, wenn die Sektion in den Daten ist; `updated()` setzt dann den Fokus (focusRename). */
+  private focusRename = false;
+  private startSectionRename(id: string) { this.renamingSection = id; this.focusRename = true; }
+
   private async newSection() {
     try {
       const s = await store.api.ws("section/save", { section: { name: t("Neue Sektion") } });
-      this.renamingSection = s.id;
-      this.updateComplete.then(() => this.updateComplete).then(() => {
-        const i = this.shadowRoot?.querySelector("input.rns") as HTMLInputElement | null;
-        i?.focus(); i?.select();
-      });
+      this.startSectionRename(s.id);
     } catch (e: any) { store.notify(String(e?.message || e)); }
   }
 
@@ -458,7 +462,7 @@ export class LLMitMirPanel extends LitElement {
   private sectionMenu(s: any, i: number, n: number) {
     return html`<lm-menu class="more" direction="down" align="right" @click=${(e: Event) => e.stopPropagation()}>
       <button slot="trigger" class="iconbtn" title=${t("Sektion")}>${icon("dots", 16)}</button>
-      <button class="mi" data-close @click=${() => { this.renamingSection = s.id; this.updateComplete.then(() => { const el = this.shadowRoot?.querySelector("input.rns") as HTMLInputElement | null; el?.focus(); el?.select(); }); }}>${icon("edit", 18)} ${t("Umbenennen")}</button>
+      <button class="mi" data-close @click=${() => this.startSectionRename(s.id)}>${icon("edit", 18)} ${t("Umbenennen")}</button>
       <lm-submenu>
         <button slot="trigger" class="mi">${icon("mdi:palette-outline", 18)} <span class="grow">${t("Farbe")}</span>${colorDot(s.color, 10)}${icon("right", 16)}</button>
         ${COLORS.map(k => html`<button class="mi" data-close @click=${() => this.saveSection(s, { color: k })}>${colorDot(k, 12)} <span class="grow">${colorLabel(k)}</span>${s.color === k ? icon("check", 16) : nothing}</button>`)}
