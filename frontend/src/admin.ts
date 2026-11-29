@@ -26,6 +26,9 @@ const secret = (value: string, change: (v: string) => void, placeholder = t("nic
 export function adminSection(k: string, v: any): [string, any] {
   if (k === "notify_overrides") return ["notify_devices", { overrides: v || {} }];
   if (k === "models") return ["models", { enabled: v.enabled, defaults: v.defaults, context: v.context, auto_enable_new: v.auto_enable_new !== false }];
+  // Teilaufgaben und Suchindex: nur die speicherbaren Felder, nicht die Anzeige (code_defaults, ranges, bytes …)
+  if (k === "subchats") return ["subchats", { defaults: v?.defaults, users: v?.users, neigung: v?.neigung, small_auto: v?.small_auto, small_below: v?.small_below }];
+  if (k === "search_index") return ["search_index", { limit: v?.limit }];
   if (k === "providers") return ["providers", (v || []).map((p: any) => ({ id: p.id, enabled: p.enabled, mode: p.mode, key: p.key, endpoint: p.endpoint, extra_models: p.extra_models }))];
   return [k, v];
 }
@@ -359,7 +362,47 @@ export class AdminPage extends StoreElement {
               ${a.learned_context?.[m.id] ? html`<div class="hint" title=${t("Der Server hat eine zu lange Anfrage mit dieser Grenze abgelehnt. LLMitMir rechnet 30 Tage lang höchstens damit.")}>${t("Server:")} ${Number(a.learned_context[m.id]).toLocaleString(dateLocale())}</div>` : nothing}</td></tr>`; })}</table></div>`,
         { desc: html`${known.length} ${t("Modelle bekannt. Eignung: Chat / Cowork / Bilder / Teilaufgaben (0–100). Kontext leer = Angabe des Anbieters. Lehnt der Server eine Anfrage als zu lang ab, rechnet LLMitMir mit der Grenze, die er nennt (auch unter einem eingetragenen Wert).")}`,
           aside: html`<button class="btn" @click=${this.refresh} ?disabled=${this.loading}>${this.loading ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Liste laden")}</button>` })}
-      ${this.mainExtGroup(users, known)}`;
+      ${this.mainExtGroup(users, known)}
+      ${this.subchatsGroup(users)}`;
+  }
+
+  /** Teilaufgaben: Regler „Wie gern aufteilen?“, Automatik für kleine Kontexte, Grenzen (Standard und je Person). */
+  private subchatsGroup(users: any[]) {
+    const s = this.a.subchats; if (!s) return nothing;
+    const def = s.defaults || {}; const code = s.code_defaults || {}; const per = s.users || {};
+    const set = (patch: any) => this.set("subchats", { ...s, ...patch });
+    const steps = [t("kaum"), t("selten"), t("normal"), t("oft"), t("sehr oft")];
+    const lv = Number.isInteger(s.neigung) ? s.neigung : 2;
+    const cols: [string, string, string][] = [["parallel", t("Gleichzeitig"), t("So viele Teilaufgaben einer Person arbeiten auf einmal (alle Ebenen zusammen); weitere warten.")],
+      ["per_run_root", t("Je Antwort im Hauptchat"), t("So viele Teilaufgaben darf eine Antwort des Hauptchats starten.")],
+      ["per_run_sub", t("Je Antwort in einer Teilaufgabe"), t("Zweite Ebene: so viele darf eine Teilaufgabe selbst starten (0 = keine).")],
+      ["steps", t("Modellaufrufe je Teilaufgabe"), t("Danach meldet sie ein Teilergebnis.")]];
+    const num = (v: string) => v === "" ? undefined : Number(v);
+    const setUser = (uid: string, k: string, v: string) => {
+      const u = { ...(per[uid] || {}) }; const n = num(v);
+      if (n === undefined) delete u[k]; else u[k] = n;
+      const all = { ...per }; if (Object.keys(u).length) all[uid] = u; else delete all[uid];
+      set({ users: all });
+    };
+    return group(t("Teilaufgaben"), html`
+      ${row(t("Wie gern aufteilen?"), html`${t("Wie deutlich das Modell zum Auslagern in Teilaufgaben angehalten wird und ab welcher Kontextfüllung es den Hinweis „lieber auslagern“ bekommt. Gilt für alle, die „Automatisch“ eingestellt haben.")}
+          <b>${steps[lv]}</b>`,
+        html`<input type="range" min="0" max="4" step="1" style="width:180px" .value=${String(lv)} aria-label=${t("Wie gern aufteilen?")}
+          @input=${(e: any) => set({ neigung: Number(e.target.value) })}>
+          <div class="hint row" style="justify-content:space-between;width:180px"><span>${steps[0]}</span><span>${steps[4]}</span></div>`)}
+      ${switchRow(t("Bei kleinem Kontext eine Stufe höher"), t("Modelle mit kleinem Kontextfenster teilen dann früher auf, damit ihr Kontext klein bleibt. Nur Modelle des Hauptanbieters, nicht externe."),
+        s.small_auto !== false, (on) => set({ small_auto: on }))}
+      ${s.small_auto !== false ? row(t("Klein heißt unter"), t("Tokens Kontextfenster."), html`<input class="short" type="number" min="1000" step="1000" .value=${String(s.small_below || 32000)}
+          @input=${(e: any) => set({ small_below: Number(e.target.value) })}>`) : nothing}
+      ${cols.map(([k, l, h]) => row(l, h, html`<input class="short" type="number" min=${s.ranges?.[k]?.[0] ?? 0} max=${s.ranges?.[k]?.[1] ?? 400}
+          placeholder=${String(code[k] ?? "")} .value=${def[k] != null && def[k] !== code[k] ? String(def[k]) : ""}
+          @input=${(e: any) => set({ defaults: { ...def, [k]: num(e.target.value) ?? code[k] } })}>`))}
+      ${pad(html`<div class="hint">${t("Abweichend je Person (leer = Standard). Sinnvoll, wenn jemand beim Anbieter ein höheres Rate-Limit hat.")}</div>`)}
+      <div class="tw"><table><tr><th>${t("Person")}</th>${cols.map(([, l]) => html`<th class="num">${l}</th>`)}</tr>
+        ${users.map((u: any) => html`<tr><td>${u.name}</td>${cols.map(([k]) => html`<td class="num"><input style="width:70px" type="number"
+          placeholder=${String(def[k] ?? code[k] ?? "")} .value=${per[u.id]?.[k] != null ? String(per[u.id][k]) : ""}
+          @input=${(e: any) => setUser(u.id, k, e.target.value)}></td>`)}</tr>`)}</table></div>`,
+      { desc: t("Expertenansicht: Teilaufgaben laufen im Hintergrund, der Chat ist sofort wieder frei, und Teilaufgaben dürfen selbst einmal weiter aufteilen (höchstens zwei Ebenen).") });
   }
   /** Models the main provider marks as external (SAIA forwards them to commercial vendors): released per person, like
    *  the billed external models – but without prices, LLMitMir cannot know them. */
@@ -820,7 +863,30 @@ export class AdminPage extends StoreElement {
             @input=${(e: any) => this.set("dashboards", { ...a.dashboards, tile_budget: Number(e.target.value) })}>`)}
         ${row(t("Gleichzeitige Kachel-Läufe"), t("Eigene Warteschlange neben den geplanten Aufgaben. Mehr gleichzeitige Läufe teilen sich die Limits des Anbieters."),
           html`<select style="min-width:80px" @change=${(e: any) => this.set("dashboards", { ...a.dashboards, tile_parallel: Number(e.target.value) })}>
-            ${[1, 2, 3].map(n => html`<option value=${n} ?selected=${(a.dashboards?.tile_parallel || 1) === n}>${n}</option>`)}</select>`)}`)}`;
+            ${[1, 2, 3].map(n => html`<option value=${n} ?selected=${(a.dashboards?.tile_parallel || 1) === n}>${n}</option>`)}</select>`)}`)}
+      ${this.searchIndexGroup()}`;
+  }
+
+  /** Chatsuche: Größe des Suchindex im Arbeitsspeicher (search.py) und „Jetzt aufräumen“. */
+  private searchIndexGroup() {
+    const si = this.a.search_index || {};
+    const mb = ((si.bytes || 0) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 });
+    return group(t("Chatsuche"), html`
+      ${row(t("Suchindex: höchstens so viele Chats im Arbeitsspeicher"),
+        t("Für alle Personen zusammen. Der Index macht die Suche in Chatinhalten schnell, braucht aber Arbeitsspeicher. 0 = kein Index: Jede Suche liest dann die jüngsten 400 Chats von der Platte (langsamer, ältere Chats werden nicht durchsucht)."),
+        html`<input class="short" type="number" min="0" max="100000" step="500" .value=${String(si.limit ?? 5000)}
+          @input=${(e: any) => this.set("search_index", { ...si, limit: Number(e.target.value) })}>`)}
+      ${row(t("Belegung"), t("Wer {m} Minuten nicht gesucht hat, fällt von selbst heraus. „Jetzt aufräumen“ kürzt sofort auf die gespeicherte Höchstzahl – die am längsten nicht Suchenden zuerst.", { m: si.idle_minutes ?? 30 }),
+        html`<div class="row" style="gap:10px;flex-wrap:wrap"><span class="hint">${t("Chats im Index: {n} · Personen: {p} · etwa {mb} MB", { n: si.chats ?? 0, p: si.people ?? 0, mb })}</span>
+          <button class="btn" @click=${() => this.trimIndex()}>${icon("trash", 16)} ${t("Jetzt aufräumen")}</button></div>`)}`);
+  }
+  private async trimIndex() {
+    if (!(await this.saved())) return;  // erst die eingestellte Höchstzahl speichern, dann darauf kürzen
+    try {
+      const r = await store.api.ws("admin/search_index_trim");
+      this.a = { ...this.a, search_index: r };
+      store.notify(t("{n} Chats aus dem Suchindex entfernt", { n: r.removed }));
+    } catch (e: any) { store.notify(e.message); }
   }
 
   // ================================================================ Rahmen
@@ -864,7 +930,7 @@ export class AdminPage extends StoreElement {
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],
       notifications: [t("Benachrichtigungen"), t("Welches Handy zu welcher Person gehört."), () => this.notifications()],
-      services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe und Dashboards."), () => this.services()],
+      services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe, Dashboards und Chatsuche."), () => this.services()],
       monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jedes Cowork und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<lm-monitoring embedded></lm-monitoring>`],
     };
     const [heading, lead, body] = meta[active];

@@ -26,7 +26,7 @@
   *Datenschutz & Freigaben* (Lebensdauer, Freigaben, erlaubte Server), *Verbrauch*, *API-Schlüssel* (nur wenn der Admin
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
-  *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards) und *Monitoring*.
+  *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche) und *Monitoring*.
   Jede Änderung speichert automatisch (siehe *Auto-Save*).
 - **Auto-Save mit „Rückgängig“** (`frontend/src/autosave.ts`, `configrev.py`): Im Admin-Portal, in den persönlichen
   Einstellungen und bei vorhandenen Projekten, Aufgaben, Skills, Zugängen, Dashboards und Kacheln gibt es keinen
@@ -79,10 +79,32 @@
   (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; lange Diktate gehen in Stücken von
   höchstens 4 Minuten an den Anbieter, ein kurzes Limit des Anbieters wird abgewartet). Stehen in der Seitenleiste mehr als
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.
-  Die Suche über der Liste findet auf Wunsch **auch in den Nachrichten** („Auch in Nachrichten suchen“) und zeigt je
-  Treffer einen Ausschnitt – so lässt sich eine Zahl oder ein Name wiederfinden, ohne sich an den Chat-Titel zu erinnern.
+- **Globale Suche** (ersetzt die frühere Seite *Chats*): *Suchen* in der Seitenleiste oder **Strg+K** (am Mac ⌘K) öffnet ein
+  Popup, auf dem Handy bildschirmfüllend. Es sucht standardmäßig in **allem** – Chats samt **Inhalt** (auch Werkzeug-Eingaben
+  und Fehlermeldungen), Projekte und geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst, je Chat bis zu drei
+  Ausschnitte mit markierten Fundstellen. Werkzeugergebnisse (etwa einer Websuche) erscheinen dabei als lesbarer Text mit
+  dem Hinweis *Werkzeug* – nur die Werte, ohne JSON-Klammern und Feldnamen. Reiter *Alles*, *Chats*, *Code* (heute die Coworks, nur Expertenansicht), *Geplant*
+  (Aufgaben, ihre Läufe und Kachel-Läufe) und *Projekte*; *Artifacts* kommt dazu, sobald es sie gibt. Ohne Suchtext zeigt
+  jeder Reiter die zuletzt geänderten Einträge. Bedienung: Pfeil links/rechts (am Rand des Suchtexts) wechselt den Reiter,
+  Pfeil hoch/runter wählt, Enter öffnet, Escape schließt; unten steht eine Legende der Tasten. **„/“ setzt Filter** mit
+  Vorschlägen beim Tippen: `/projekt`, `/zeit` (heute, 7 Tage, 30 Tage, dieses Jahr), `/modell`, `/farbe`; ein Filter steht
+  dann als Chip im Suchfeld (Backspace entfernt ihn). Sortierung nach Relevanz, Neueste oder Farbe.
+  Bewertung: Alle Wörter müssen vorkommen (irgendwo im Chat), Groß-/Kleinschreibung ist egal, ü = ue, ß = ss; Treffer im
+  Titel zählen deutlich mehr als im Inhalt, am Wortanfang mehr als mitten im Wort, mehr Treffer mehr (gedämpft), neuere
+  Einträge bekommen einen kleinen Bonus. Hinter „?“ unten rechts steht eine kurze Hilfe (auch auf dem Handy und in der
+  einfachen Ansicht, dort nur mehrere Wörter und `"genaue Wortfolge"`). Für Erfahrene: `"genaue Wortfolge"`,
+  Platzhalter `rech*` und `me?er`, `-wort` schließt aus, `a OR b` (auch `ODER`), `titel:wort`. Kaputte Syntax wird einfach
+  als Text gesucht. Die alte Adresse `/llmitmir/chats` öffnet das Popup über der Startseite.
+  **Suchindex**: Damit die Suche im Inhalt schnell ist, hält LLMitMir die Chattexte (vereinfacht, nur zum Vergleichen) im
+  Arbeitsspeicher, je Person; geänderte Chats werden beim nächsten Suchen neu gelesen, wer 30 Minuten nicht gesucht hat,
+  fällt heraus. Der Admin legt unter *Admin → Weitere Dienste → Chatsuche* die Höchstzahl für alle Personen zusammen fest
+  (Standard 5000, 0 = kein Index: jede Suche liest dann die jüngsten 400 Chats) und sieht die Belegung; *Jetzt aufräumen*
+  kürzt sofort auf die Einstellung.
+- **Farbmarken**: Chats (Menü → *Farbe*) und Projekte (Projektseite → *Farbe*) bekommen eine von zwölf Grundfarben. Sie
+  erscheint als Punkt in der Seitenleiste und in der Suche, die danach filtert (`/farbe`) und sortiert. Gespeichert wird nur
+  der Name der Farbe; spätere Hintergründe hängen sich an diese Grundfarbe.
 - **Chats ordnen in der Seitenleiste**: Das Menü eines Chats (drei Punkte) bietet *Anheften*, *Umbenennen* (der Titel wird
-  direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Im Gespräch sprechen*, *In Projekt verschieben* und *Löschen*.
+  direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Im Gespräch sprechen*, *Farbe*, *In Projekt verschieben* und *Löschen*.
   *In Projekt verschieben* ist ein Untermenü mit den Projekten: Mit der Maus klappt es beim Überfahren rechts auf (links,
   wenn rechts kein Platz ist), auf dem Handy per Tippen; liegt der Chat schon in einem Projekt, gibt es dort auch *Aus Projekt
   entfernen*. Pfeiltasten, Pfeil rechts/links und Escape bedienen das Menü ohne Maus. Alternativ lässt sich ein Chat (in beiden Ansichten) mit der Maus
@@ -114,7 +136,13 @@
   feste Regeln im Systemprompt, ab halb vollem Kontext ein Hinweis), *nur auf Wunsch* (Standard in der einfachen
   Ansicht) oder *aus*. Wer selbst in einer Teilaufgabe weiterarbeitet, bekommt das neue Ergebnis als Nachtrag im
   Hauptchat (abschaltbar, *Jetzt melden* schickt es sofort). In der einfachen Ansicht laufen Teilaufgaben unsichtbar
-  im Hintergrund („Arbeitet an 3 Teilaufgaben …“). Die Kopfzeile des Hauptchats zeigt den Verbrauch samt Teilaufgaben. Details: [docs/TEILAUFGABEN.md](TEILAUFGABEN.md).
+  im Hintergrund („Arbeitet an 3 Teilaufgaben …“). Die Kopfzeile des Hauptchats zeigt den Verbrauch samt Teilaufgaben.
+  **Expertenansicht:** Teilaufgaben laufen im Hintergrund – der Chat ist sofort wieder frei, ihr Ergebnis kommt als
+  Meldung und startet ihn von selbst (`unterchat_warten`, wenn das Modell es für den nächsten Schritt braucht). Eine
+  Teilaufgabe darf selbst noch einmal aufteilen (höchstens zwei Ebenen, A → B → C); gesprochen wird nur zwischen direkt
+  verbundenen Ebenen, Rückfragen gehen mit `rueckfrage_stellen` nach oben. Freigaben aus C erscheinen in C, B und A.
+  *Stopp* hält nur den eigenen Lauf an, *Alle anhalten* im Kopf des Hauptchats den ganzen Baum. Grenzen (Standard und je
+  Person) und der Regler *Wie gern aufteilen?* stehen unter *Admin → Modelle → Teilaufgaben*. Details: [docs/TEILAUFGABEN.md](TEILAUFGABEN.md).
 - **Gespräch (Sprachgespräch)**: Eine eigene Ansicht – erreichbar von der Startseite, aus der Seitenleiste und aus
   jedem Chat und Cowork über den Knopf *Gespräch* –, in der man mit LLMitMir redet wie am Telefon, beliebig lange und
   über viele Runden. Aus einem Chat heraus setzt das Gespräch dessen Verlauf fort (die letzte Antwort wird einmal
@@ -214,6 +242,12 @@
   Nächstes dran“) und wird beantwortet, sobald der laufende Schritt fertig ist; das Modell sieht sie nicht mitten im Lauf.
   Mehrere Nachrichten stellen sich der Reihe nach an, ein ✕ nimmt eine wieder zurück. Der Knopf ist nur noch dann
   *Stopp*, wenn das Eingabefeld leer ist.
+- **Zwischenprompts** (Expertenansicht): Eine Nachricht, die während einer Antwort kommt, sieht das Modell schon an der
+  nächsten Schrittgrenze (nach einem Werkzeugergebnis, nie mitten im Text) und ordnet sie selbst ein: *eingebaut* (passt
+  in die laufende Aufgabe), *Aufgabe geändert* (es richtet sich neu aus) oder *kommt danach dran* (eigene Sache, nach
+  der laufenden Aufgabe). Bei Unsicherheit und wenn es nicht einordnet, gilt „danach“. Eine graue Zeile mit Icon und einem
+  Satz unter der Nachricht zeigt die Entscheidung. Meldungen von Teilaufgaben laufen durch dieselbe Warteschlange
+  (Rückfragen zuerst, sonst nach Eingang).
 - **Coworks**: Das Modell arbeitet eine Aufgabe selbstständig mit Werkzeugen ab, zeigt Plan, Schritte und Ergebnisdateien.
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
@@ -492,8 +526,9 @@
 - **Freigaben ohne Warten**: Bleibt eine Freigabe unbeantwortet, lässt sich einstellen, dass LLMitMir nach 5, 15 oder 60
   Minuten *ohne diese Aktion weitermacht* – sie auslässt, den Rest erledigt und im Ergebnis nennt, was fehlt.
 - **Weiterschreiben statt antworten**: Schreibt die Person eine neue Nachricht, während Freigaben oder Rückfragen offen
-  sind, gelten diese als *Ohne sie weitermachen*. Das gilt für alle offenen Karten dieses Chats (im Hauptchat auch für
-  die seiner Teilaufgaben), in beiden Ansichten und in jedem offenen Tab. Die neue Nachricht kommt danach wie gewohnt dran.
+  sind, gelten diese als *Ohne sie weitermachen*. Das gilt für alle offenen Karten dieses Chats, in jedem offenen Tab –
+  in der einfachen Ansicht im Hauptchat auch für die seiner Teilaufgaben. In der Expertenansicht ist der Hauptchat frei,
+  während seine Teilaufgaben arbeiten; deren Karten bleiben dort offen. Die neue Nachricht kommt danach wie gewohnt dran.
 - **Freigaben aufs Handy**: Wartet eine Freigabe, kommt eine Push-Nachricht mit Chat, Werkzeug und – bei einem Befehl –
   dessen ersten Zeilen. Sie kommt auch dann, wenn das Panel gerade offen ist: Ein offenes Panel heißt nicht, dass die
   Person hinsieht (Tablet zu Hause, Handy unterwegs), und eine veraltete Verbindung darf die Meldung nicht dauerhaft

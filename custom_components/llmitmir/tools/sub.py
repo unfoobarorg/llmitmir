@@ -1,8 +1,10 @@
 """Teilaufgaben (Unterchats): Arbeit an eigene Chats mit eigenem Kontext verteilen.
 
-Der Hauptchat startet Teilaufgaben und wartet im selben Schritt, bis sie fertig sind (wie das Task-Werkzeug in Claude
-Code); mehrere Aufrufe in einem Schritt laufen parallel. Zurück kommt nur die Zusammenfassung, nie der Verlauf.
-Die Teilaufgabe selbst meldet ihr Ergebnis mit ``ergebnis_melden``.
+Einfache Ansicht: Der Hauptchat startet Teilaufgaben und wartet im selben Schritt, bis sie fertig sind (wie das
+Task-Werkzeug in Claude Code); mehrere Aufrufe in einem Schritt laufen parallel. Expertenansicht: Teilaufgaben laufen
+im Hintergrund, der Chat ist sofort wieder frei, Ergebnisse und Rückfragen kommen als Meldung (``unterchat_warten``,
+wenn er sie für den nächsten Schritt braucht); Teilaufgaben der ersten Ebene dürfen selbst aufteilen.
+Zurück kommt nur die Zusammenfassung, nie der Verlauf. Die Teilaufgabe meldet ihr Ergebnis mit ``ergebnis_melden``.
 """
 from __future__ import annotations
 
@@ -30,6 +32,25 @@ async def unterchat_ergebnis(ctx, a: dict):
         return {"id": sub_id, "titel": meta.get("title"), "stand": st, "zusammenfassung": "",
                 "hinweis": "Noch kein Ergebnis gemeldet."}
     return SC.tool_result(sub, res)
+
+
+async def unterchat_warten(ctx, a: dict):
+    return await ctx.manager.wait_subs(ctx, a)
+
+
+async def rueckfrage_stellen(ctx, a: dict):
+    sub = ctx.chat.get("sub")
+    if not ctx.chat.get("parent_id") or sub is None:
+        return "Fehler: Nur eine Teilaufgabe stellt Rückfragen."
+    if not sub.get("hintergrund") or sub.get("von") != SC.VON_AGENT:
+        return ("Fehler: Hier gibt es keine Rückfragen – der Hauptchat wartet auf dein Ergebnis. Schreibe offene Fragen "
+                "in dein Ergebnis (ergebnis_melden).")
+    text = str(a.get("frage") or "").strip()
+    if not text:
+        return "Fehler: Die Frage fehlt."
+    sub["rueckfrage"] = SC.clip(text, 2000)
+    ctx.run.end_after_tools = True  # nach diesem Schritt endet die Antwort; die Antwort kommt als neue Nachricht
+    return {"ok": True, "hinweis": "Die Frage ist gestellt. Deine Antwort endet jetzt; die Antwort kommt als neue Nachricht."}
 
 
 async def ergebnis_melden(ctx, a: dict):
@@ -78,6 +99,23 @@ register(Tool(
     "Liest die letzte Zusammenfassung einer Teilaufgabe dieses Chats (nie ihren Verlauf).",
     obj({"id": {"type": "string"}}, ["id"]),
     unterchat_ergebnis, label="Ergebnis einer Teilaufgabe lesen", icon="mdi:subdirectory-arrow-right", max_chars=0))
+
+register(Tool(
+    "unterchat_warten", "unterchat",
+    "Wartet auf Ergebnisse deiner Teilaufgaben, die du für deinen nächsten Schritt brauchst (z. B. zum Vergleichen oder "
+    "bevor du dein eigenes Ergebnis meldest). Ohne ids auf alle, die noch arbeiten. Sonst nicht nötig: Ergebnisse kommen "
+    "auch von selbst als Meldung.",
+    obj({"ids": {"type": "array", "items": {"type": "string"}, "description": "optional: nur diese Teilaufgaben"},
+         "max_minuten": {"type": "number", "description": "höchstens so lange warten (Standard 30)"}}),
+    unterchat_warten, label="Auf Teilaufgaben warten", icon="mdi:timer-sand"))
+
+register(Tool(
+    "rueckfrage_stellen", "teilergebnis",
+    "Stellt dem Chat, der dich gestartet hat, eine kurze Rückfrage, wenn dir für deinen Auftrag eine Angabe fehlt, die "
+    "du nicht selbst herausfinden kannst. Danach endet deine Antwort; die Antwort kommt als neue Nachricht. Nicht für "
+    "Freigaben – die fragt LLMitMir selbst bei der Person an.",
+    obj({"frage": {"type": "string", "description": "die Frage, kurz und eindeutig"}}, ["frage"]),
+    rueckfrage_stellen, label="Rückfrage stellen", icon="mdi:comment-question-outline"))
 
 register(Tool(
     "ergebnis_melden", "teilergebnis",
