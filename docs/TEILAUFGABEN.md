@@ -2,7 +2,9 @@
 
 Ein Hauptchat kann Arbeit in **Teilaufgaben** auslagern: eigene Chats mit eigenem Verlauf, die nur eine
 Zusammenfassung zurückmelden. So bleibt der Hauptchat kurz, token-sparsam und aufgeräumt. In der Oberfläche heißt das
-„Teilaufgabe“, im Code „Unterchat“ (`parent_id`, `sub`).
+„Teilaufgabe“, im Code „Unterchat“ (`parent_id`, `sub`). Das Modell versteht alle üblichen Namen als dasselbe:
+Teilaufgabe, Unterchat, Subagent, englisch subtask, subchat oder sub-agent (`SC.BEGRIFFE` im Systemprompt, dazu in der
+Beschreibung von `unterchat_starten`). Bittet die Person ausdrücklich darum, startet es eine.
 
 ## Was eine Teilaufgabe ist
 
