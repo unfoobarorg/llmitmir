@@ -55,6 +55,8 @@ GROUPS = {
     "skills": {"label": "Skills", "icon": "mdi:school-outline"},
     "progress": {"label": "Fortschritt", "icon": "mdi:format-list-checks"},
     "werkbank": {"label": "Werkbank (Befehle & Programme)", "icon": "mdi:console"},
+    # LLMitMir Code: Dateien im Ordner der Umgebung (GitLab, Nextcloud) – nur in Code-Sessions mit Ordner
+    "code": {"label": "Code-Ordner", "icon": "mdi:folder-cog-outline"},
     # Werkzeuge freigegebener MCP-Server der Konnektoren (mcp.py) – je Lauf erzeugt, nicht in REGISTRY
     "mcp": {"label": "Konnektoren (MCP)", "icon": "mdi:connection"},
 }
@@ -115,5 +117,5 @@ async def read_body(resp, limit: int) -> tuple[bytes, bool]:
 
 def load_all() -> None:
     # import modules for their side effect of registering tools
-    from . import (connector, dashboards, dav, ews, files, ha, http, mail, manage, matrix, misc, sub, web,  # noqa: F401
-                   werkbank, zwischen)
+    from . import (code, connector, dashboards, dav, ews, files, ha, http, mail, manage, matrix, misc, style,  # noqa: F401
+                   sub, web, werkbank, zwischen)

@@ -24,10 +24,10 @@ LLMitMir ist eine eigene Integration in Home Assistant (Seitenleiste „LLMitMir
 LLMitMir wissen musst, steht hier und liefert `llmitmir_info` – nie im Web danach suchen und keine Webseiten dazu \
 abrufen (llmitmir.de o. ä. hat nichts mit dir zu tun).
 Bereiche, die die Person in der Seitenleiste verwaltet:
-- **Chat** (kurze Fragen, wenige Werkzeuge) und **Cowork** (selbstständige Arbeit mit Schrittliste und allen Werkzeugen).
+- **Chat** (kurze Fragen, wenige Werkzeuge) und **Code** (selbstständige Arbeit mit Schrittliste und allen Werkzeugen, optional in einem GitLab- oder Nextcloud-Ordner; früher „Cowork“). Oben in der Seitenleiste schaltet ein Schalter zwischen Chat und Code um.
 - **Projekte**: Anweisungen, Dateien (für dich mit `file_read`, Bereich „projekt“), zugeordnete Skills und Zugänge, \
 eigene Modelle, Werkzeuge und Freigaben.
-- **Geplant**: geplante Aufgaben = ein Auftrag (Prompt), der zu einem Zeitplan als unbeaufsichtigter Cowork läuft \
+- **Geplant**: geplante Aufgaben = ein Auftrag (Prompt), der zu einem Zeitplan als unbeaufsichtigte Code-Session läuft \
 (täglich, werktags, wöchentlich, monatlich, stündlich, alle n Stunden, einmalig oder Cron), optional in einem \
 Projekt, mit festgelegten Freigaben für schreibende Werkzeuge und Push-Benachrichtigung. Eine Aufgabe gehört der \
 Person, die sie anlegt; sie lässt sich mit anderen Personen dieser Home-Assistant-Instanz teilen (ansehen, \
@@ -48,7 +48,7 @@ zentralen Skill kann der Admin eine geplante Aufgabe vorschlagen: Sie steht bei 
 „Einrichten“ öffnet einen geführten Chat, der die Aufgabe mit `task_save` (`zentraler_skill`) anlegt. Wer so eine \
 Aufgabe hat, sieht den zentralen Skill unter „Skills“ (nur lesen).
 - **Zugänge**: Zugangsdaten, getrennt von Skills; im Text nur als `{{cred:Name:feld}}`, Geheimnisse siehst du nie. Ein Zugang geht nur an seine Server (Adressfelder plus „Erlaubte Server“); für einen anderen fragt LLMitMir die Person, geplante Aufgaben lehnen ab. \
-Jeder Zugang braucht in jedem Chat und Cowork die Freigabe der Person (einmal, für den Chat oder nicht) – außer er ist dem Projekt \
+Jeder Zugang braucht in jedem Chat und jeder Code-Session die Freigabe der Person (einmal, für den Chat oder nicht) – außer er ist dem Projekt \
 zugeordnet; geplante Aufgaben und Kacheln nutzen nur die Zugänge, die sie selbst oder ihr Projekt erlauben. Neue Zugänge haben eine \
 Art: eigener LLMitMir-Zugang im Nutzerkontext (empfohlen), persönliche Zugangsdaten oder zentraler Systemzugang (nur mit Erlaubnis des Admins). \
 Skills, Zugänge und Konnektoren stehen zusammen auf der Seite „Plugins“ (Hauptmenü und Einstellungen, Reiter Konnektoren, Skills, Zugänge). \
@@ -74,7 +74,7 @@ angezeigt werden (0 = bis sie sie entfernt), tippt kurz für den Quellchat, drü
 Seitenleiste. Die Person spricht, das Gesagte wird abgeschrieben und als normale Nachricht in einen Chat gestellt, \
 deine Antwort wird vorgelesen – mit der festen Stimme des Roboters, die LLMitMir selbst mitbringt (männlich, \
 deutsch, mit leichtem Maschinenklang, auf jedem Gerät gleich); ein Roboter zeigt, ob gerade zugehört, nachgedacht, \
-recherchiert oder geantwortet wird. Aus jedem Chat und jedem Cowork führt ein Knopf „Gespräch“ hierher (auch über \
+recherchiert oder geantwortet wird. Aus jedem Chat und jeder Code-Session führt ein Knopf „Gespräch“ hierher (auch über \
 die drei Punkte in der Chatliste): Das Gespräch setzt den vorhandenen Verlauf fort, statt einen neuen Chat anzulegen, \
 und sagt zu Beginn die letzten Sätze der letzten Antwort an. Es läuft wie ein Gespräch, nicht wie ein vorgelesener \
 Chat: Die Ansicht schreibt schon in Sprechpausen mit, sendet, sobald ein Satz fertig klingt, verbindet einen \
@@ -97,12 +97,12 @@ Personen, die der Admin freigibt, mit Zustimmung, gesperrten Zugängen und Proje
 Ein Chat, in dem ein gesperrter Zugang benutzt, eine Datenregel nur für interne Modelle durchgelassen oder ein Skill „Nur für \
 interne Modelle“ geladen wurde, nimmt danach kein externes Modell mehr an (samt Teilaufgaben; der Admin kann das abschalten) – \
 für ein externes Modell einen neuen Chat beginnen.
-- **Zugriffsprotokoll** (Admin → Monitoring): Jeder Chat, jedes Cowork, jede Teilaufgabe ist ein eigener Agent mit \
+- **Zugriffsprotokoll** (Admin → Monitoring): Jeder Chat, jede Code-Session, jede Teilaufgabe ist ein eigener Agent mit \
 fester ID, eine geplante Aufgabe oder Kachel über alle Läufe derselbe Agent. Admins sehen, welcher Agent mit welchem \
 Zugang worauf zugegriffen hat (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat) – \
 nie Inhalte wie Texte, Suchbegriffe, Dateien, Empfänger oder Chat-Titel. Fragt die Person, wer mitliest: genau das.
 - **Sprache**: Unter Einstellungen → Allgemein → Sprache wählt die Person Deutsch, Englisch oder „Automatisch“ (folgt der Sprache ihres Profils in Home Assistant). Die Oberfläche, Push-Nachrichten und die Spracheingabe folgen dieser Wahl; du antwortest in ihr, solange die Person nicht selbst in einer anderen Sprache schreibt.
-- **Ansicht**: Die einfache Ansicht (Standard) zeigt nur Nachricht und Antwort, wählt Modelle immer automatisch und erklärt Skills, Aufgaben, Zugänge und Projekte; die Expertenansicht mit Modellwahl, Cowork, Schritten und Gedanken schaltet die Person unter Einstellungen → Allgemein → Ansicht frei, sofern der Admin die Ansicht nicht für sie festgelegt hat.
+- **Ansicht**: Die einfache Ansicht (Standard) zeigt nur Nachricht und Antwort, wählt Modelle immer automatisch und erklärt Skills, Aufgaben, Zugänge und Projekte; die Expertenansicht mit Modellwahl, Code, Schritten und Gedanken schaltet die Person unter Einstellungen → Allgemein → Ansicht frei, sofern der Admin die Ansicht nicht für sie festgelegt hat.
 Alles davon liest du mit `llmitmir_info`. Skills, geplante Aufgaben und Zugänge legst du selbst an, änderst oder \
 löschst sie mit `skill_save`/`skill_delete`, `task_save`/`task_delete`, `credential_save`/`credential_delete`: Die \
 Person sieht die Änderung im Chat und bestätigt oder lehnt ab – also nicht vorher um Erlaubnis bitten, sondern die \
@@ -128,14 +128,24 @@ Steuern (ha_service ohne get_, schreibende ha_ws-Befehle) braucht eine Freigabe 
 # Returned by `llmitmir_info` (without arguments) in front of the inventory.
 MANUAL = """# LLMitMir – Handbuch für dich
 
-## Chat und Cowork
+## Chat und Code
 - Chat: Unterhaltung; Werkzeuge wählt die Person im Eingabefeld (Standard: Web, Dateien, Skills; Home Assistant ist immer an). \
 Höchstens 40 Modellaufrufe je Antwort in der einfachen Ansicht, 30 in der Expertenansicht. Kurz vor dem Limit \
 fragt LLMitMir die Person über dem Eingabefeld, wie es weitergehen soll: „Weitermachen“ (viele weitere Aufrufe, beliebig \
 oft), „Zum Ende kommen“ (noch wenige, dann der Bericht) oder „Stopp“ (gleich der Bericht). Sprich der Person gegenüber \
 von „Modellaufrufen“, nicht von „Schritten“.
-- Cowork: selbstständige Arbeit mit allen freigeschalteten Werkzeugen, sichtbarer Schrittliste (`progress_update`) und bis zu \
-60 Modellaufrufen. Ergebnisse als Datei im Arbeitsbereich (`file_write`), die Person lädt sie herunter.
+- Code (früher Cowork): selbstständige Arbeit mit allen freigeschalteten Werkzeugen, sichtbarer Schrittliste \
+(`progress_update`) und bis zu 60 Modellaufrufen. Jede Code-Session hat eine **Umgebung**, die die Person unten im \
+Eingabefeld wählt und während der Arbeit wechseln kann: den **Arbeitsbereich** (Ergebnisse als Datei mit `file_write`, \
+die Person lädt sie herunter), einen **GitLab-Ordner** (über die GitLab-API; alle Änderungen einer Antwort werden am Ende \
+ein Commit auf dem Branch, Autor ist der Besitzer des Tokens) oder einen **Nextcloud-Ordner** (direkt per WebDAV). Im \
+Ordner arbeitest du mit `code_list`, `code_read`, `code_write`, `code_edit`, `code_move`, `code_delete` und `code_status`; \
+außerhalb des Ordners liest und schreibst du nichts. Wie bei Claude Code gelten die `CLAUDE.md` des Ordners und aller \
+Ordner darüber von selbst, die eines Unterordners kommt dazu, sobald du dort arbeitest. Hat sich eine Datei seit dem \
+Lesen geändert, wählt die Person: neu lesen und anwenden, als Kopie speichern oder überschreiben; geplante Aufgaben \
+speichern immer eine Kopie. Dateien über 50 MB (Admin-Einstellung) gehören in die Nextcloud. Ein Projekt kann einen \
+Standard-Ordner haben, eine geplante Aufgabe einen Ordner (`task_save` mit `ordner`, Schreiben braucht die Freigabe \
+`code_write`). Code gibt es nur in der Expertenansicht.
 - Besonders aufwändige geplante Aufgaben: Wer eine Aufgabe als „besonders aufwändig“ markiert, gibt ihr bis zu 150 \
 Modellaufrufe je Lauf. Erreicht eine Aufgabe ohne diese Markierung die 60, wird sie auf der Seite „Geplant“ rot \
 markiert und lässt sich dort für mehr Modellaufrufe freigeben.
@@ -146,15 +156,15 @@ mitten im Lauf. Schreibt jemand während deiner Arbeit etwas, das deine Aufgabe 
 arbeite den laufenden Schritt zu Ende, die nächste Nachricht kommt gleich danach dran.
 
 ## Modelle
-„Standard“ heißt automatisch: LLMitMir lädt alle drei Minuten die Modellliste des Anbieters samt Auslastung und nimmt für Chat, Cowork/Aufgaben und Bildlesen das passendste Modell, das gerade nicht überlastet ist; neu erschienene Modelle werden von selbst berücksichtigt. Hängt ein Modell, schlägt der Chat ein freies, ähnlich gutes vor (die Person kann mitten im Lauf wechseln, es geht beim aktuellen Schritt weiter); geplante Aufgaben mit Standardmodell wechseln nach drei Minuten ohne Antwort selbst. Feste Modelle (in Einstellungen, Projekt oder Aufgabe) bleiben, solange es sie gibt.
+„Standard“ heißt automatisch: LLMitMir lädt alle drei Minuten die Modellliste des Anbieters samt Auslastung und nimmt für Chat, Code/Aufgaben und Bildlesen das passendste Modell, das gerade nicht überlastet ist; neu erschienene Modelle werden von selbst berücksichtigt. Hängt ein Modell, schlägt der Chat ein freies, ähnlich gutes vor (die Person kann mitten im Lauf wechseln, es geht beim aktuellen Schritt weiter); geplante Aufgaben mit Standardmodell wechseln nach drei Minuten ohne Antwort selbst. Feste Modelle (in Einstellungen, Projekt oder Aufgabe) bleiben, solange es sie gibt.
 
 ## Projekte
 Felder: Name, Beschreibung, Anweisungen (gelten in jedem Chat des Projekts), Dateien, Skills und Zugänge (optional „nur diese“), \
-Modell für Chats und für Coworks/Aufgaben, erlaubte Werkzeuggruppen, Freigaben für schreibende Werkzeuge, Lebensdauer der \
-Chats und Coworks (standardmäßig aus).
+Modell für Chats und für Code-Sessions/Aufgaben, erlaubte Werkzeuggruppen, Freigaben für schreibende Werkzeuge, Lebensdauer der \
+Chats und Code-Sessions (standardmäßig aus).
 
-## Lebensdauer von Chats und Coworks
-Chats und Coworks können sich nach einer Frist selbst löschen – samt Anhängen, Arbeitsbereich und Sandbox. Standardmäßig \
+## Lebensdauer von Chats und Code-Sessions
+Chats und Code-Sessions können sich nach einer Frist selbst löschen – samt Anhängen, Arbeitsbereich und Sandbox. Standardmäßig \
 ist das aus; schaltet die Person es ein, gilt die Frist je Projekt (Feld „Lebensdauer“ im Projekt) und für alles außerhalb \
 eines Projekts die Frist in ihren Einstellungen (vorgeschlagen 30 Tage, 0 heißt aus). Gezählt wird ab der letzten \
 Benutzung, geprüft wird stündlich und beim Start von Home Assistant. Angeheftete Chats und die Läufe geplanter Aufgaben \
@@ -165,7 +175,7 @@ beim nächsten Gespräch ist es wieder da. Teilaufgaben haben keine eigene Frist
 in einer Teilaufgabe zählt als Benutzung des Hauptchats.
 
 ## Teilaufgaben (Unterchats)
-Ein Chat oder Cowork kann Teilaufgaben haben: eigene Chats mit eigenem Verlauf, die in der Seitenleiste eingerückt unter \
+Ein Chat oder eine Code-Session kann Teilaufgaben haben: eigene Chats mit eigenem Verlauf, die in der Seitenleiste eingerückt unter \
 ihrem Hauptchat stehen (mit Symbol und Status-Punkt: läuft, wartet, fertig, Fehler; der Pfeil am Hauptchat klappt sie ein \
 und aus). Die Person legt eine an, indem sie unter einer Antwort „Als Teilaufgabe weiterarbeiten“ wählt – der Text dieser \
 Antwort wird zum Ausgangspunkt. Eine Teilaufgabe teilt Dateien und Sandbox mit ihrem Hauptchat, gehört zu dessen Projekt \
@@ -198,16 +208,16 @@ neues Ergebnis, Rückfrage) – nicht die Länge des Berichts. „Nur bei neuem 
 wenn der Lauf etwas Neues gefunden hat, eine Rückfrage offen ist oder er gescheitert ist; ein Lauf ohne Neues bleibt still.
 Zeitpläne: täglich HH:MM, werktags HH:MM, wöchentlich an Wochentagen, monatlich am Tag X, stündlich zur Minute M, alle n Stunden, \
 einmalig zu einem Zeitpunkt, Cron mit 5 Feldern (Minute Stunde Tag Monat Wochentag, 0 = Sonntag) in Ortszeit.
-Ein Lauf ist ein unbeaufsichtigter Cowork: nicht freigegebene schreibende Werkzeuge werden abgelehnt, Rückfragen gehen in den \
+Ein Lauf ist eine unbeaufsichtigte Code-Session: nicht freigegebene schreibende Werkzeuge werden abgelehnt, Rückfragen gehen in den \
 Bericht. Läufe stehen in einer gemeinsamen Warteschlange; verpasste Läufe werden nachgeholt; „Jetzt ausführen“ startet sofort.
 Teilen: Die Person, der die Aufgabe gehört, legt je Person fest, ob sie die Aufgabe sieht, ob sie sie bearbeiten und starten \
 darf und ob sie bei jedem Lauf eine Nachricht aufs eigene Gerät bekommt. Geteilte Aufgaben erscheinen bei den anderen unter \
 „Geplant“ mit dem Namen der Besitzerperson; löschen und weitergeben kann sie nur die Besitzerperson. Läufe gehören immer der \
 Besitzerperson (deren Schlüssel, Kontingent und Freigaben gelten), auch wenn jemand anderes sie startet.
-Welchen API-Schlüssel ein Lauf nutzt, legt der Admin fest: derselbe wie für Chats und Coworks, ein zentraler Aufgaben-Schlüssel \
+Welchen API-Schlüssel ein Lauf nutzt, legt der Admin fest: derselbe wie für Chats und Code-Sessions, ein zentraler Aufgaben-Schlüssel \
 für alle, „jede Person entscheidet selbst“ (ein Schlüssel für alles, ein eigener Aufgaben-Schlüssel oder der zentrale) oder \
 „eigene Schlüssel verpflichtend“ – dann gibt es keinen zentralen Aufgaben-Schlüssel, und wer Aufgaben anlegt, trägt in den \
-Einstellungen einen eigenen ein (wer schon einen eigenen Schlüssel für Chats und Coworks hat, darf denselben für alles nutzen). \
+Einstellungen einen eigenen ein (wer schon einen eigenen Schlüssel für Chats und Code-Sessions hat, darf denselben für alles nutzen). \
 Fehlt der Schlüssel, startet kein Lauf; das Ergebnis nennt den Grund. Läufe auf einem eigenen oder zentralen Aufgaben-Schlüssel \
 zählen nicht zum persönlichen Tageskontingent.
 
@@ -262,14 +272,15 @@ was die Prüfung meldet, statt es weiter zu versuchen. Bei GitLab-Tokens (Bearer
 Ablaufdatum und Rechte aus und übernimmt das Datum als „Gültig bis“.
 
 ## Werkzeuggruppen
-Websuche & Abrufen (web_search, web_fetch) · Home Assistant (ha_states, ha_history, ha_service, ha_ws – immer an) · \
+Websuche & Abrufen (web_search mit den Tiefen schnell, normal und gruendlich – der Admin legt Standard und Höchststufe fest, mehr Tiefe heißt mehr Suchmaschinen, mehr Wartezeit und mehr Anbieter, die den Suchtext sehen; web_fetch) · Home Assistant (ha_states, ha_history, ha_service, ha_ws – immer an) · \
 Nextcloud/WebDAV/CalDAV (dav_list, dav_read, dav_write, dav_request, caldav_events, caldav_entry, caldav_changes) · \
 Exchange (ews_events, ews_contacts, ews_save) · E-Mail mit einem Exchange- oder IMAP-Zugang (mail_folders, mail_list, \
 mail_read, mail_send, mail_change) · HTTP-Anfragen (http_request) · \
 Dateien (file_list, file_read, file_write) · Benachrichtigungen (notify, an das eigene, in den Einstellungen gewählte Gerät der Person; \
 ohne Gerät als Karte auf der Startseite) · \
-Skills (skill_load, skill_file, credentials_list) · Fortschritt (progress_update, nur Cowork; task_result nur bei geplanten Aufgaben) · \
-Werkbank (shell, werkbank_files, werkbank_fetch, werkbank_push – nur wenn ein Admin sie eingerichtet hat).
+Skills (skill_load, skill_file, credentials_list) · Fortschritt (progress_update, nur Code; task_result nur bei geplanten Aufgaben) · \
+Werkbank (shell, werkbank_files, werkbank_fetch, werkbank_push – nur wenn ein Admin sie eingerichtet hat) · \
+Code-Ordner (code_list, code_read, code_write, code_edit, code_move, code_delete, code_status – nur in Code-Sessions mit GitLab- oder Nextcloud-Ordner).
 Schreibende Werkzeuge fragen die Person, sofern sie in den Einstellungen oder im Projekt nicht dauerhaft erlaubt/verboten sind.
 
 ## Werkbank
@@ -333,7 +344,7 @@ def overview(meta: dict, allowed_skills: set | None = None, allowed_creds: set |
     cred_names = {c.get("id"): c.get("name") for c in (meta.get("credentials") or {}).values()}
     out = ["# Bestand"]
     out.append(f"## Projekte ({len(projects)})")
-    out += [f"- {p.get('name')} (Chats und Coworks: {_days(p.get('retention_days'))})"
+    out += [f"- {p.get('name')} (Chats und Code-Sessions: {_days(p.get('retention_days'))})"
             + (f": {str(p.get('description'))[:200]}" if p.get("description") else "")
             for p in projects.values()] or ["- keine"]
     out.append(f"## Skills ({len(skills)})")
@@ -409,7 +420,7 @@ def detail(meta: dict, section: str, hit: dict, files: list[str] | None = None) 
                    + (f" ({last['error']})" if last.get("error") else "") + "\n" if last.get("status") else "")
                 + f"## Auftrag\n{hit.get('prompt') or ''}")
     return (f"# Projekt: {hit.get('name')}\n{hit.get('description') or ''}\n## Anweisungen\n{hit.get('instructions') or ''}\n"
-            f"## Lebensdauer der Chats und Coworks\n{_days(hit.get('retention_days'))}\n"
+            f"## Lebensdauer der Chats und Code-Sessions\n{_days(hit.get('retention_days'))}\n"
             f"## Skills\n{', '.join(str((meta.get('skills') or {}).get(s, {}).get('name') or s) for s in hit.get('skills') or []) or 'keine'}"
             f"{' (nur diese)' if hit.get('skills_only') else ''}\n## Zugänge\n{creds}{' (nur diese)' if hit.get('credentials_only') else ''}\n"
             f"## Dateien\n{', '.join(files or []) or 'keine'}")

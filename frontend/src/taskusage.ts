@@ -20,7 +20,7 @@ const dayLabel = (d: string) => new Date(d + "T12:00:00").toLocaleDateString(dat
 export function taskKeyLabel(source: string) {
   if (source === "shared") return t("zentraler Aufgaben-Schlüssel");
   if (source === "own") return t("eigener Aufgaben-Schlüssel");
-  return t("gleicher Schlüssel wie Chats & Coworks");
+  return t("gleicher Schlüssel wie Chats & Code-Sessions");
 }
 
 /** Tageslimit des Schlüssels als Prozent-Zeile (alle Nutzungen auf diesem Schlüssel). */
@@ -68,7 +68,7 @@ export function taskUsageCard(tk: any, days: any[] | null, abs?: boolean) {
     notes: [
       tk.fallback ? html`<span class="warnline">${icon("alert", 13)} ${t("Der gewählte Aufgaben-Schlüssel ist nicht eingetragen – Aufgaben nutzen so lange den normalen Schlüssel.")}</span>` : null,
       tk.missing ? html`<span class="warnline">${icon("alert", 13)} ${t("Ohne eigenen Aufgaben-Schlüssel starten keine Läufe – der Admin lässt Aufgaben nur mit eigenen Schlüsseln laufen.")}</span>` : null,
-      !tk.separate && !tk.fallback ? t("Aufgaben teilen sich die Limits mit Chats und Coworks.") : null,
+      !tk.separate && !tk.fallback ? t("Aufgaben teilen sich die Limits mit Chats und Code-Sessions.") : null,
       tk.separate ? t("Läufe auf diesem Schlüssel zählen nicht zum persönlichen Tageskontingent.") : null,
     ],
   });

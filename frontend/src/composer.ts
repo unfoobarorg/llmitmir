@@ -1,34 +1,51 @@
 // The message composer: textarea, attachments, voice, mode, tools, model picker and usage meters.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
-import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeElement } from "./ui";
+import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeElement, confirmDialog } from "./ui";
 import { store, navigate } from "./api";
+import { openSide } from "./splitview";
 import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limitsCss, showAbsolute, usedFrac, userLimits } from "./limits";
 import { t, tb, dateLocale } from "./i18n";
 import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
+import "./envpick";
+import { menuSections, type Section } from "./modelgroups";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
 const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen", "Entziffert Genuschel", "Setzt Satzzeichen",
   "Bringt es zu Papier"];
 
-export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "cowork"; tools: string[] | null; project_id: string | null; }
+export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "code"; tools: string[] | null; project_id: string | null; automode?: boolean; env?: any; }
+
+const AUTO_OK = "llmitmir.automodeExplained";
+/** Auto-Modus einschalten (ADR 0012): beim ersten Mal in diesem Browser mit Erklärung und Bestätigung. */
+export async function confirmAutomode(): Promise<boolean> {
+  try { if (localStorage.getItem(AUTO_OK) === "1") return true; } catch { /* storage blocked */ }
+  const ok = await confirmDialog(t("Im Auto-Modus handelt LLMitMir, ohne zu fragen. Ein Wächter prüft jede schreibende Aktion, ob sie zu deinem Auftrag passt. Gefragt wird weiter bei Mails und Einladungen, bei Änderungen an Skills, Aufgaben und Zugängen, bei Git-Push und bei allem, was sich nicht zurückholen lässt. Jede Entscheidung steht im Protokoll."), t("Auto-Modus einschalten"));
+  if (ok) { try { localStorage.setItem(AUTO_OK, "1"); } catch { /* ignore */ } }
+  return ok;
+}
 
 /** Entwürfe: halb getippter Text und Anhänge bleiben beim Wechseln erhalten – je Chat und
- *  je Startseite bzw. Projektseite (neuer Chat/Cowork). Nur im Browser – nach einem Neuladen
+ *  je Startseite bzw. Projektseite (neuer Chat/neue Code-Session). Nur im Browser – nach einem Neuladen
  *  der Seite fängt alles leer an. */
 const DRAFTS = new Map<string, { text: string; files: File[] }>();
 
-/** Schlüssel der Entwürfe für die Felder, in denen ein neuer Chat oder Cowork beginnt. */
+/** Schlüssel der Entwürfe für die Felder, in denen ein neuer Chat oder eine Code-Session beginnt. */
 export const draftNew = "neu:startseite";
 export const draftProject = (projectId: string) => `neu:projekt:${projectId}`;
 
 @safeElement("lm-composer")
 export class Composer extends LitElement {
   @property() placeholder = "";
-  @property() mode: "chat" | "cowork" = "chat";
-  @property({ type: Boolean }) showMode = false;
+  /** Chat oder Code – entscheidet der Schalter oben in der Seitenleiste (codemode.ts). */
+  @property() mode: "chat" | "code" = "chat";
+  /** Code: Umgebung (Ordner) der Session; mit `envChat` wechselt der Chip sie im laufenden Chat. */
+  @property({ type: Object }) env: any = null;
+  @property() envChat = "";
+  /** Ordner steht fest (Lauf einer Aufgabe, Teilaufgabe): der Chip zeigt ihn nur an. */
+  @property({ type: Boolean }) envFixed = false;
   @property({ type: Boolean }) showProject = false;
   @property() projectId: string | null = null;
   @property() model = "";
@@ -48,7 +65,12 @@ export class Composer extends LitElement {
   @property({ type: Boolean }) noThinking = false;
   /** Interne Daten im Verlauf: Grund, warum externe Modelle gesperrt sind (leer = frei, external.chatLock). */
   @property() lockText = "";
+  /** Auto-Modus: "" = nicht verfügbar (keine Moduswahl), sonst "ask" oder "auto" (automode.py). */
+  @property() automode: "" | "ask" | "auto" = "";
+  @property({ type: Boolean }) autoPaused = false;
   @state() private text = "";
+  /** Im Modellmenü aufgeklappte Gruppen, die der Admin eingeklappt starten lässt. */
+  @state() private openGroups = new Set<string>();
   @state() private files: File[] = [];
   @state() private rec: VoiceRecorder | null = null;
   @state() private recStart = 0;
@@ -85,6 +107,7 @@ export class Composer extends LitElement {
     .model { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--lm-muted); font-size: 13px;
       padding: 6px 8px; border-radius: 9px; cursor: pointer; max-width: 210px; }
     .model:hover { background: var(--lm-hover); color: var(--lm-text); }
+    .model.auto { color: var(--lm-accent); }
     /* Hinweis ueber dem Eingabefeld: Text bekommt mindestens 12em, der Knopf rutscht
        sonst in die naechste Zeile statt den Text auf ein Wort je Zeile zu quetschen */
     .bhint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 6px 8px; padding: 9px 10px 9px 12px;
@@ -174,7 +197,8 @@ export class Composer extends LitElement {
     if (this.busy && !this.canQueue) { this.stopRun(); return; }
     const text = this.text.trim();
     if (!text && !this.files.length) return;
-    const d: SendDetail = { text, files: this.files, model: this.model, mode: this.mode, tools: this.tools, project_id: this.projectId };
+    const d: SendDetail = { text, files: this.files, model: this.model, mode: this.mode, tools: this.tools, project_id: this.projectId,
+      ...(this.automode === "auto" ? { automode: true } : {}), ...(this.mode === "code" ? { env: this.env } : {}) };
     this.dispatchEvent(new CustomEvent<SendDetail>("send", { detail: d }));
     this.text = ""; this.files = [];
     if (this.draftKey) DRAFTS.delete(this.draftKey);
@@ -313,6 +337,7 @@ export class Composer extends LitElement {
       ${ctx || calls ? html`<div class="mh">${t("Dieser Chat")}</div><div class="lims">
         ${ctx ? limitRow(ctx, { abs, right: t("{p} belegt", { p: fmtPct(ctx.frac) }), note: t("Wird es voll, kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.") }) : nothing}
         ${calls ? limitRow(calls, { abs, note: t("Wird es knapp, fragt LLMitMir, wie es weitergehen soll.") }) : nothing}</div>` : nothing}
+      ${ctx && !this.simple ? html`<button class="mi more" data-close @click=${() => openSide("rail", "context", this)}>${icon("panel", 16)}<span class="grow">${t("Kontext im Detail")}</span></button>` : nothing}
       <div class="mh">${t("Nutzungslimits")}</div>
       ${ls.length ? html`<div class="lims">${ls.map(l => limitRow(l, { abs }))}</div>`
         : html`<div class="hint">${u.has_key === false ? t("Noch kein API-Schlüssel hinterlegt.") : t("Für dich gilt kein Tageskontingent. Die Limits des Schlüssels erscheinen nach der ersten Anfrage.")}</div>`}
@@ -343,11 +368,9 @@ export class Composer extends LitElement {
     const role = this.modelRole;
     const def = d?.defaults?.[role];
     const rec = d?.defaults?.auto?.[role];
-    // cheapest first; among the free models the best fit for the job, so the strong and currently free ones are on top
-    const list = [...this.models].sort((a, b) => (a.blended || 0) - (b.blended || 0) || (b.quality?.[role] || 0) - (a.quality?.[role] || 0));
-    const free = list.filter(m => !m.external); const paid = list.filter(m => m.billed);
-    // external models of the main provider (SAIA forwards them to commercial vendors): free for the person, same rules
-    const outside = list.filter(m => m.external && !m.billed);
+    // Gruppen des Admins (modelgroups.ts): oben das aktive Modell, darunter die Gruppen; ohne Gruppe unter „Weitere“
+    const groups = d?.model_groups || [];
+    const { active, sections } = menuSections(this.models, groups, this.model, role, groups.length ? t("Weitere") : t("Modelle"));
     // interne Daten im Verlauf: kein externes Modell mehr (das aktuelle bleibt sichtbar, falls der Chat noch darauf steht)
     const sealed = (m: any) => !!this.lockText && m.external && m.id !== this.model;
     const row = (m: any) => { const l = load(m); const off = sealed(m) || (m.billed && (m.locked || !m.usable));
@@ -362,14 +385,28 @@ export class Composer extends LitElement {
           <div class="sub">${m.billed ? html`${m.provider_name} · ~${fmtEur(stepCost(m.price), 3)} ${t("je Modellaufruf")}${off && why ? html` · ${why}` : nothing}`
             : html`${m.external ? `${t("extern")} · ` : ""}${l && l.level ? html`<span style="color:${l.color}">${l.text}</span> · ` : nothing}${(m.input || []).includes("image") ? `${t("Bilder")} · ` : ""}${(m.output || []).includes("thought") ? `${t("denkt nach")} · ` : ""}${fmtNum(m.context)} ${t("Kontext")}`}</div></div>
         ${m.id === this.model ? icon("check", 18) : nothing}</button>`; };
-    const lockNote = this.lockText && (outside.length || paid.length)
+    const anyExt = this.models.some(m => m.external);
+    const lockNote = this.lockText && anyExt
       ? html`<div class="hint" style="padding:2px 10px 6px;display:flex;gap:6px">${icon("lock", 14)}<span>${this.lockText}</span></div>` : nothing;
-    return html`<div class="mh">${t("Modell")}</div>
-      ${free.map(row)}${lockNote ? html`<div class="msep"></div>${lockNote}` : nothing}
-      ${outside.length ? html`<div class="msep"></div><div class="mh">${t("Extern (über den Hauptanbieter)")}</div>${outside.map(row)}
-        <div class="hint" style="padding:2px 10px 6px">${t("Der Hauptanbieter leitet diese Modelle an kommerzielle Anbieter weiter – keine sensiblen Daten eingeben. Zugänge gibt es dort nur, wenn du sie für externe Modelle freigegeben hast.")}</div>` : nothing}
-      ${paid.length ? html`<div class="msep"></div><div class="mh">${t("Kostenpflichtig (extern)")}</div>${paid.map(row)}
-        <div class="hint" style="padding:2px 10px 6px">${t("{p} deines Monatsbudgets verbraucht.", { p: fmtPct(ext().limit_eur ? (ext().month_eur || 0) / ext().limit_eur : 0) })}${showAbsolute() ? ` (${t("{a} von {b}", { a: fmtEur(ext().month_eur || 0), b: fmtEur(ext().limit_eur || 0) })})` : ""} ${t("Externe Modelle laufen bei einem anderen Anbieter – keine sensiblen Daten eingeben.")} ${paid.some(m => m.locked) ? t("„Nur im Notfall“ heißt: erst wählbar, wenn die Anbieter davor gerade nicht nutzbar sind.") : ""}</div>` : nothing}
+    const note = (x: any) => html`<div class="hint" style="padding:2px 10px 6px">${x}</div>`;
+    // Sicherheitshinweise kommen automatisch, egal wie der Admin gruppiert – sein Hinweistext steht zusätzlich darüber
+    const autoNotes = (ms: any[]) => {
+      const outside = ms.some(m => m.external && !m.billed); const paid = ms.filter(m => m.billed);
+      return html`${outside ? note(t("Der Hauptanbieter leitet diese Modelle an kommerzielle Anbieter weiter – keine sensiblen Daten eingeben. Zugänge gibt es dort nur, wenn du sie für externe Modelle freigegeben hast.")) : nothing}
+        ${paid.length ? note(html`${t("{p} deines Monatsbudgets verbraucht.", { p: fmtPct(ext().limit_eur ? (ext().month_eur || 0) / ext().limit_eur : 0) })}${showAbsolute() ? ` (${t("{a} von {b}", { a: fmtEur(ext().month_eur || 0), b: fmtEur(ext().limit_eur || 0) })})` : ""} ${t("Externe Modelle laufen bei einem anderen Anbieter – keine sensiblen Daten eingeben.")} ${paid.some(m => m.locked) ? t("„Nur im Notfall“ heißt: erst wählbar, wenn die Anbieter davor gerade nicht nutzbar sind.") : ""}`) : nothing}`;
+    };
+    const section = (sec: Section) => {
+      const key = sec.id || "";
+      const closed = sec.collapsed && !this.openGroups.has(key);
+      const head = sec.collapsed
+        ? html`<button class="mi mgh" aria-expanded=${!closed} @click=${(e: Event) => { e.stopPropagation(); const o = new Set(this.openGroups); closed ? o.add(key) : o.delete(key); this.openGroups = o; }}>
+            <span class="grow mh" style="padding:0">${sec.name}</span><span class="hint">${sec.models.length}</span>${icon(closed ? "right" : "down", 16)}</button>`
+        : html`<div class="mh">${sec.name}</div>`;
+      return html`<div class="msep"></div>${head}${closed ? nothing : html`${sec.hint ? note(sec.hint) : nothing}${sec.models.map(row)}${autoNotes(sec.models)}`}`;
+    };
+    return html`${active ? html`<div class="mh">${t("Modell")}</div>${row(active)}${autoNotes([active])}` : nothing}
+      ${lockNote !== nothing ? html`<div class="msep"></div>${lockNote}` : nothing}
+      ${sections.map(section)}
       <div class="msep"></div>
       <button class="mi" @click=${() => { this.noThinking = !this.noThinking;
         this.dispatchEvent(new CustomEvent("nothinking", { detail: this.noThinking })); this.requestUpdate(); }}>
@@ -410,7 +447,7 @@ export class Composer extends LitElement {
         sel.has(g) ? sel.delete(g) : sel.add(g); this.tools = [...sel];
         this.dispatchEvent(new CustomEvent("tools", { detail: this.tools })); this.requestUpdate(); }}>
         ${icon(groups[g]?.icon || "tools", 18)}<span class="grow">${tb(groups[g]?.label) || g}</span>${sel.has(g) ? icon("check", 18) : nothing}</button>`)}
-      <div class="hint" style="padding:4px 10px 6px">${t("{ha} ist immer dabei. Im Cowork stehen alle Werkzeuge zur Verfügung; schreibende Aktionen fragen nach.", { ha: tb(groups.ha?.label) || "Home Assistant" })}</div>`;
+      <div class="hint" style="padding:4px 10px 6px">${t("{ha} ist immer dabei. In Code stehen alle Werkzeuge zur Verfügung; schreibende Aktionen fragen nach.", { ha: tb(groups.ha?.label) || "Home Assistant" })}</div>`;
   }
 
   private projectMenu() {
@@ -446,14 +483,14 @@ export class Composer extends LitElement {
         <label class="iconbtn" title=${t("Anhängen")}>${icon("attach")}<input type="file" multiple hidden
           @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}></label>
         ${this.mode === "chat" && !this.simple ? html`<lm-menu direction="up"><button slot="trigger" class="iconbtn ${this.tools?.length ? "" : ""}" title=${t("Werkzeuge")}>${icon("tools")}</button>${this.toolsMenu()}</lm-menu>` : nothing}
-        ${this.showMode ? html`<span class="seg">
-          <button class=${this.mode === "chat" ? "on" : ""} @click=${() => this.setMode("chat")}>${icon("chat", 16)}<span class="hide-s">${t("Chat")}</span></button>
-          <button class=${this.mode === "cowork" ? "on" : ""} @click=${() => this.setMode("cowork")}>${icon("cowork", 16)}<span class="hide-s">Cowork</span></button></span>` : nothing}
+        ${this.mode === "code" && !this.simple ? html`<lm-env-pick .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed || (busy && !!this.envChat)}
+          @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>` : nothing}
         ${this.showProject ? html`<lm-menu direction="up"><button slot="trigger" class="model" title=${t("Projekte")}>${icon("project", 16)}<span class="ellipsis hide-s">${proj?.name || t("Projekt")}</span></button>${this.projectMenu()}</lm-menu>` : nothing}
         <span class="grow"></span>
         ${this.simple ? nothing : html`<lm-menu direction="up" align="right"><button slot="trigger" class="meter" title=${[ctx ? t("Kontext: {p} belegt", { p: fmtPct(ctx.frac) }) : "", t("Nutzungslimits: {p} verbraucht", { p: fmtPct(qf) })].filter(Boolean).join(" · ")}>
           ${ctx ? html`<lm-ring .value=${ctx.frac} label=${t("Kontext")}></lm-ring>` : nothing}<lm-ring .value=${qf} label=${t("Nutzungslimits")}></lm-ring></button>
           ${this.usageMenu()}</lm-menu>
+        ${this.automode ? this.autoMenu() : nothing}
         <lm-menu direction="up" align="right"><button slot="trigger" class="model" title=${t("Modell")}>${(this.modelInfo as any).billed ? icon("euro", 14) : (this.modelInfo as any).external ? icon("external", 14) : loadDot(this.modelInfo, 7)}<span class="ellipsis">${this.modelInfo.name || t("Modell wählen")}</span>${icon("down", 16)}</button>${this.modelMenu()}</lm-menu>`}
         ${!busy && !this.rec && (this.transcribing || (!this.text.trim() && !this.files.length)) ? html`<button class="send" title=${t("Spracheingabe")} style="background:var(--lm-hover);color:var(--lm-text)"
             @click=${this.toggleRec} ?disabled=${this.transcribing}>${icon("mic")}</button>`
@@ -463,11 +500,21 @@ export class Composer extends LitElement {
       </div></div>`;
   }
 
-  private setMode(m: "chat" | "cowork") {
-    this.mode = m;
-    const d = store.data?.defaults || {};
-    const proj = (store.data?.projects || []).find((p: any) => p.id === this.projectId);
-    this.model = (m === "chat" ? proj?.model_chat || d.chat : proj?.model_agent || d.agent) || this.model;
-    this.dispatchEvent(new CustomEvent("mode", { detail: m }));
+  /** Moduswahl „Fragen / Auto“ neben dem Modell (nur Expertenansicht, nur wenn der Admin es erlaubt). */
+  private autoMenu() {
+    const on = this.automode === "auto";
+    const pick = async (want: boolean) => {
+      if (want === on && !(want && this.autoPaused)) return;  // pausiert: „Auto“ erneut wählen macht weiter
+      if (want && !(await confirmAutomode())) return;
+      this.dispatchEvent(new CustomEvent("automode", { detail: want }));
+    };
+    return html`<lm-menu direction="up" align="right"><button slot="trigger" class="model ${on ? "auto" : ""}"
+        title=${on ? (this.autoPaused ? t("Auto-Modus pausiert – LLMitMir fragt wieder") : t("Auto-Modus: handelt ohne zu fragen")) : t("Fragt vor schreibenden Aktionen")}>
+        ${icon(on ? (this.autoPaused ? "mdi:pause-circle-outline" : "mdi:lightning-bolt-outline") : "mdi:hand-back-right-outline", 14)}<span class="hide-s">${on ? t("Auto") : t("Fragen")}</span>${icon("down", 16)}</button>
+      <div class="mh">${t("Schreibende Aktionen")}</div>
+      <button class="mi ${on ? "" : "sel"}" data-close @click=${() => pick(false)}>${icon("mdi:hand-back-right-outline", 18)}<span class="grow">${t("Fragen")}<div class="hint">${t("Vor jeder schreibenden Aktion fragen")}</div></span></button>
+      <button class="mi ${on ? "sel" : ""}" data-close @click=${() => pick(true)}>${icon("mdi:lightning-bolt-outline", 18)}<span class="grow">${t("Auto")}<div class="hint">${t("Ohne Fragen handeln, Heikles fragt weiter")}</div></span></button>
+      ${on && this.autoPaused ? html`<div class="hint" style="padding:6px 12px">${t("Pausiert: LLMitMir hat mehrmals nachfragen müssen. Wähle „Auto“ erneut, um weiterzumachen.")}</div>` : nothing}
+    </lm-menu>`;
   }
 }

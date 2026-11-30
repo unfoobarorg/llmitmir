@@ -57,8 +57,9 @@ def _skill(ctx, name: str) -> dict | None:
 
 
 async def skill_load(ctx, a: dict):
-    z = SK.find_central(ctx.manager.config.data, a.get("name"), SK.MODE_ON_DEMAND)
-    if z:  # zentraler Skill „bei Bedarf“ (Admin): gilt für alle, ohne Dateien
+    z = SK.find_central(ctx.manager.config.data, a.get("name"), SK.MODE_ON_DEMAND, getattr(ctx, "roles", None),
+                        getattr(ctx, "role_skill_id", None))
+    if z:  # zentraler Skill „bei Bedarf“ (Admin): für alle oder die Rolle der Person, ohne Dateien
         body = str(z.get("body", ""))
         teil = ST.section(body, a.get("bereich")) if a.get("bereich") else body
         return f"# Skill: {z['name']} (zentrale Vorgabe dieser Installation)\n{z.get('description', '')}\n\n{teil}"
@@ -73,7 +74,7 @@ async def skill_load(ctx, a: dict):
                        "er wird noch geprüft." if st_ == "pending" else "er ist ausgeschaltet.")
                     + " Ohne ihn weiterarbeiten und das der Person sagen.")
         return "Fehler: Skill nicht gefunden. Verfügbar: " + ", ".join(
-            [z["name"] for z in SK.on_demand(ctx.manager.config.data)]
+            [z["name"] for z in SK.on_demand(ctx.manager.config.data, getattr(ctx, "roles", None))]
             + [x["name"] for x in ctx.store.meta["skills"].values()
                if (ctx.allowed_skills is None or x["id"] in ctx.allowed_skills) and SK.usable(x)])
     files = await ctx.store.async_list_files("skill", s["id"])

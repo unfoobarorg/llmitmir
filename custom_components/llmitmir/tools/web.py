@@ -1,4 +1,4 @@
-"""Web search (DuckDuckGo HTML or SearXNG) and page fetching."""
+"""Web search (DuckDuckGo HTML or SearXNG with research stages, see websearch.py) and page fetching."""
 from __future__ import annotations
 
 import asyncio
@@ -11,6 +11,7 @@ from html.parser import HTMLParser
 
 import aiohttp
 
+from .. import websearch as WS
 from . import Tool, obj, read_body, register
 
 UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36 LLMitMir"
@@ -208,30 +209,163 @@ async def fetch(ctx, method: str, url: str, *, limit: int, credentialed: bool = 
     return {"error": f"Fehler: mehr als {max_redirects} Weiterleitungen"}
 
 
-async def web_search(ctx, a: dict):
-    q = str(a.get("anfrage") or a.get("query") or "").strip()
-    if not q:
-        return "Fehler: leere Suchanfrage"
-    cfg = ctx.manager.config.data.get("search") or {}
-    session = ctx.session
-    if cfg.get("provider") == "searxng" and cfg.get("searxng_url"):
-        url = cfg["searxng_url"].rstrip("/") + "/search"
-        async with session.get(url, params={"q": q, "format": "json", "language": a.get("sprache") or "de"},
-                               timeout=aiohttp.ClientTimeout(total=30)) as r:
-            data = await r.json(content_type=None)
-        res = [{"titel": x.get("title"), "url": x.get("url"), "auszug": (x.get("content") or "")[:300]}
-               for x in (data.get("results") or [])[:8]]
-    else:
+PAUSES = WS.Pauses()
+CACHE = WS.Cache()
+_SEM: asyncio.Semaphore | None = None
+
+
+def _sem() -> asyncio.Semaphore:
+    """Höchstens WS.PARALLEL Suchen gleichzeitig (Brave sperrt nach 2 Anfragen, Google nach 1)."""
+    global _SEM
+    if _SEM is None:
+        _SEM = asyncio.Semaphore(WS.PARALLEL)
+    return _SEM
+
+
+async def _searxng(session, base: str, params: dict) -> tuple[dict | None, str]:
+    """Eine Suche bei SearXNG: (Antwort, Fehlertext). Der Fehlertext nennt nie die Adresse (nur der Admin kennt sie)."""
+    try:
+        async with _sem():
+            async with session.get(base.rstrip("/") + "/search", params=params,
+                                   timeout=aiohttp.ClientTimeout(total=WS.TIMEOUT)) as r:
+                if r.status == 403:
+                    return None, "HTTP 403 (SearXNG erlaubt das Format JSON nicht: search.formats)"
+                if r.status != 200:
+                    return None, f"HTTP {r.status}"
+                data = await r.json(content_type=None)
+    except asyncio.TimeoutError:
+        return None, "Zeitüberschreitung"
+    except (aiohttp.ClientError, ValueError, UnicodeError):
+        return None, "nicht erreichbar oder ungültige Antwort"
+    if not isinstance(data, dict):
+        return None, "ungültige Antwort"
+    return data, ""
+
+
+async def _ddg(session, q: str) -> tuple[list | None, str]:
+    """DuckDuckGo-HTML: (Treffer, Fehlertext)."""
+    try:
         async with session.post("https://html.duckduckgo.com/html/", data={"q": q, "kl": "de-de"},
                                 headers={"User-Agent": UA, "Referer": "https://html.duckduckgo.com/"},
                                 timeout=aiohttp.ClientTimeout(total=30)) as r:
             if r.status != 200:
-                return f"Fehler: Suche nicht möglich (HTTP {r.status}). DuckDuckGo begrenzt automatische Anfragen – später erneut versuchen."
+                return None, f"HTTP {r.status}. DuckDuckGo begrenzt automatische Anfragen – später erneut versuchen."
             html = await r.text()
-        res = parse_ddg(html)
-        if not res and "anomaly" in html.lower():
-            return "Fehler: DuckDuckGo verlangt gerade eine Bestätigung (zu viele Anfragen). Später erneut versuchen."
-    return {"anfrage": q, "ergebnisse": res} if res else f"Keine Ergebnisse für „{q}“."
+    except (aiohttp.ClientError, asyncio.TimeoutError):
+        return None, "nicht erreichbar"
+    res = parse_ddg(html)
+    if not res and "anomaly" in html.lower():
+        return None, "DuckDuckGo verlangt gerade eine Bestätigung (zu viele Anfragen). Später erneut versuchen."
+    return res, ""
+
+
+def _deep_used(ctx) -> int:
+    """Gründliche Suchen in dieser Antwort bisher (am Lauf gemerkt)."""
+    return getattr(getattr(ctx, "run", None), "_deep_searches", 0)
+
+
+def _count_deep(ctx) -> None:
+    run = getattr(ctx, "run", None)
+    if run is not None:
+        try:
+            run._deep_searches = _deep_used(ctx) + 1
+        except AttributeError:
+            pass
+
+
+async def _via_searxng(ctx, c: dict, q: str, lang: str, a: dict) -> tuple[dict | str | None, str]:
+    """Suche mit Stufe: (Ergebnis, Fehlertext). Ergebnis None heißt: SearXNG hat nicht geliefert (Rückfall prüfen)."""
+    stage, note = WS.resolve_stage(c, a.get("tiefe"))
+    notes = [note]
+    stage, note = WS.apply_deep_limit(stage, _deep_used(ctx))
+    notes.append(note)
+    tr = WS.time_range_of(a.get("zeitraum"))
+    if a.get("zeitraum") and not tr:
+        notes.append("Zeitraum unbekannt, ohne Einschränkung gesucht (möglich: tag, woche, monat, jahr).")
+    elif tr:
+        notes.append("Nicht jede Suchmaschine kann den Zeitraum einschränken.")
+    parsed, engines, plan, key = {}, [], {}, ()
+    for _attempt in range(2):
+        plan = WS.plan_engines(c, stage, PAUSES.active())
+        engines = plan["engines"]
+        if not engines:
+            return None, "alle Suchmaschinen dieser Stufe sind gerade gesperrt (CAPTCHA oder zu viele Anfragen)"
+        key = WS.cache_key(c["searxng_url"], q, stage, lang, tr, engines)
+        if (hit := CACHE.get(key)) is not None:
+            return hit, ""
+        params = {"q": q, "format": "json", "language": lang, "engines": ",".join(engines)}
+        if tr:
+            params["time_range"] = tr
+        data, err = await _searxng(ctx.session, c["searxng_url"], params)
+        if data is None:
+            return None, err
+        if stage == "gruendlich":
+            _count_deep(ctx)
+        parsed = WS.parse_response(data, WS.HITS[stage])
+        for e, reason in parsed["failed"].items():
+            PAUSES.mark(e, reason)
+        if parsed["results"] or parsed["answers"] or parsed["infoboxes"] or not parsed["failed"]:
+            break  # sonst einmal mit Ersatz für die gerade ausgefallenen Engines wiederholen
+    if plan["paused"]:
+        notes.append(f"Gesperrte Engines ausgelassen: {', '.join(plan['paused'])}.")
+    if plan["spare"]:
+        notes.append(f"Ersatz aus höherer Stufe: {', '.join(plan['spare'])}.")
+    if not (parsed["results"] or parsed["answers"] or parsed["infoboxes"]):
+        if parsed["failed"] and all(e in parsed["failed"] for e in engines):
+            why = ", ".join(f"{e} ({r})" for e, r in parsed["failed"].items())
+            return None, f"alle befragten Suchmaschinen sind ausgefallen: {why}"
+        return f"Keine Ergebnisse für „{q}“.", ""
+    res = WS.build_result(q, stage, parsed, engines, notes)
+    CACHE.put(key, res)
+    return res, ""
+
+
+async def web_search(ctx, a: dict):
+    q = str(a.get("anfrage") or a.get("query") or "").strip()
+    if not q:
+        return "Fehler: leere Suchanfrage"
+    c = WS.clean(ctx.manager.config.data.get("search"))
+    lang = str(a.get("sprache") or "de")
+    err = ""
+    if c["provider"] == "searxng" and c["searxng_url"]:
+        res, err = await _via_searxng(ctx, c, q, lang, a)
+        if res is not None:
+            return res
+        if not c["ddg_fallback"]:
+            return f"Fehler: Suche nicht möglich – SearXNG: {err}."
+    hits, derr = await _ddg(ctx.session, q)
+    if hits is None:
+        return (f"Fehler: Suche nicht möglich – SearXNG: {err}; DuckDuckGo: {derr}" if err
+                else f"Fehler: Suche nicht möglich ({derr})")
+    if not hits:
+        return f"Keine Ergebnisse für „{q}“."
+    out: dict = {"anfrage": q, "ergebnisse": hits}
+    if err:
+        out["rueckfall"] = "duckduckgo"
+        out["hinweis"] = f"SearXNG hat nicht geliefert ({err}); die Treffer stammen aus dem Rückfall DuckDuckGo (keine Stufen)."
+    elif a.get("tiefe"):
+        out["hinweis"] = "Die Suche über DuckDuckGo kennt keine Tiefe; sie wurde ignoriert."
+    return out
+
+
+async def search_probe(session, cfg) -> dict:
+    """Test im Admin-Bereich: eine Suche über alle Engines bis zur Höchststufe, Antwort je Engine (ok, CAPTCHA, 429 …)."""
+    c = WS.clean(cfg)
+    if c["provider"] != "searxng" or not c["searxng_url"]:
+        return {"ok": False, "error": "Kein SearXNG eingestellt.", "engines": []}
+    lists = WS.engine_lists(cfg)
+    engines: list[str] = []
+    for st in WS.STAGES[: WS.STAGES.index(c["depth_max"]) + 1]:
+        engines += [e for e in lists[st] if e not in engines]
+    data, err = await _searxng(session, c["searxng_url"], {"q": "Home Assistant", "format": "json", "language": "de",
+                                                            "engines": ",".join(engines)})
+    if data is None:
+        return {"ok": False, "error": err, "engines": []}
+    parsed = WS.parse_response(data, WS.HITS["gruendlich"])
+    for e, reason in parsed["failed"].items():
+        PAUSES.mark(e, reason)
+    rows = WS.probe_report(engines, parsed)
+    return {"ok": any(r["status"] == "ok" for r in rows), "error": "", "engines": rows, "hits": len(parsed["results"])}
 
 
 async def web_fetch(ctx, a: dict):
@@ -259,8 +393,17 @@ async def web_fetch(ctx, a: dict):
     return await extract_document(ctx, name, data, ctype, frage=a.get("frage"))
 
 
-register(Tool("web_search", "web", "Sucht im Web (DuckDuckGo oder SearXNG) und liefert Titel, URL und Auszug der Treffer.",
-              obj({"anfrage": {"type": "string"}, "sprache": {"type": "string", "description": "z. B. de"}}, ["anfrage"]),
+register(Tool("web_search", "web",
+              "Sucht im Web (SearXNG oder DuckDuckGo) und liefert Titel, URL und Auszug der Treffer, bei Faktenfragen auch "
+              "Antworten und Infoboxen. Tiefe: „schnell“ (1–2 Suchmaschinen), „normal“ (Standard) oder „gruendlich“ (4 und mehr, "
+              "langsamer, höchstens 3 je Antwort) – nur bei dünnen oder widersprüchlichen Treffern oder auf Wunsch der Person "
+              "höher wählen. Die Ergebnisse schwanken je Suchmaschine: „engines_ausgefallen“ im Ergebnis nennt gesperrte, "
+              "„engines“ je Treffer, von wie vielen Suchmaschinen er kam. Kein Datum bei den Treffern: für Aktuelles die Seite "
+              "mit web_fetch öffnen.",
+              obj({"anfrage": {"type": "string"}, "sprache": {"type": "string", "description": "z. B. de oder en"},
+                   "tiefe": {"type": "string", "enum": list(WS.STAGES)},
+                   "zeitraum": {"type": "string", "enum": ["tag", "woche", "monat", "jahr"],
+                                "description": "nur Neueres; nicht jede Suchmaschine kann das"}}, ["anfrage"]),
               web_search, label="Websuche", icon="mdi:magnify"))
 register(Tool("web_fetch", "web", "Ruft eine Webseite oder Datei (PDF, Bild, Text) ab und liefert den lesbaren Inhalt.",
               obj({"url": {"type": "string"}, "links": {"type": "boolean", "description": "Links mit ausgeben"},

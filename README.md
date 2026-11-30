@@ -14,8 +14,8 @@ OpenAI-compatible provider (preset: GWDG / KISSKI SAIA).*
 ### Was LLMitMir kann
 
 - **Chats** mit Streaming, Anhängen (Bilder, PDF, Word, Excel, Tonaufnahmen) und Spracheingabe
-- **Coworks**: Das Modell erledigt Aufgaben selbstständig mit Werkzeugen – Web, Home Assistant, Nextcloud/CalDAV,
-  Exchange, E-Mail, HTTP-APIs, Dateien. Was etwas verändert, braucht eine Freigabe.
+- **Code** (früher Coworks): Das Modell erledigt Aufgaben selbstständig mit Werkzeugen, auf Wunsch in einem GitLab- oder
+  Nextcloud-Ordner mit CLAUDE.md und einem Commit je Antwort. Was etwas verändert, braucht eine Freigabe.
 - **Sprachgespräch** mit einem 3D-Roboter, freihändig – etwa im Auto oder am Tablet
 - **Geplante Aufgaben**, gebaut für langsame, ausgelastete Modelle; teilbar mit anderen Personen
 - **Dashboards** aus Kacheln – Daten live aus Home Assistant oder aus geplanten Läufen
@@ -87,8 +87,8 @@ GitHub ist ein Spiegel. Bauen, Tests, CI und Aufbau: [docs/ENTWICKLUNG.md](docs/
 ### What LLMitMir does
 
 - **Chats** with streaming, attachments (images, PDF, Word, Excel, audio recordings) and voice input
-- **Coworks**: the model works through tasks on its own with tools – web, Home Assistant, Nextcloud/CalDAV, Exchange,
-  e-mail, HTTP APIs, files. Anything that changes something needs approval.
+- **Code** (formerly coworks): the model works through tasks on its own with tools, optionally in a GitLab or Nextcloud
+  folder with CLAUDE.md and one commit per answer. Anything that changes something needs approval.
 - **Talk mode** with a 3D robot, hands-free – in the car or on a tablet
 - **Scheduled tasks**, built for slow, busy models; shareable with other people
 - **Dashboards** made of tiles – data live from Home Assistant or from scheduled runs

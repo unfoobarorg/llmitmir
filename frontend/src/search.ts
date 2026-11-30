@@ -292,7 +292,7 @@ export class SearchPopup extends StoreElement {
     if (x.type === "project") return "project";
     if (x.type === "task") return "task";
     if (x.parent_id) return "subtask";
-    if (x.kind === "cowork" || x.kind === "code") return "cowork";
+    if (x.kind === "cowork" || x.kind === "code") return "code";
     if (x.kind === "task_run" || x.tile_id) return "task";
     return "chat";
   }
@@ -301,7 +301,7 @@ export class SearchPopup extends StoreElement {
     const proj = (id: string) => (store.data?.projects || []).find((p: any) => p.id === id)?.name;
     const kind = x.type === "project" ? t("Projekt") : x.type === "task" ? t("Geplante Aufgabe")
       : x.parent_id ? t("Teilaufgabe") : x.tile_id ? t("Kachel-Lauf") : x.kind === "task_run" ? t("Aufgabenlauf")
-      : x.kind === "cowork" ? t("Cowork") : t("Chat");
+      : x.kind === "cowork" || x.kind === "code" ? t("Code") : t("Chat");
     return [kind, x.type === "task" ? x.schedule_text : "", x.project_id ? proj(x.project_id) : "", x.updated ? fmtTime(x.updated) : ""]
       .filter(Boolean).join(" · ");
   }

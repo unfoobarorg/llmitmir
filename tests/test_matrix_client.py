@@ -371,3 +371,11 @@ def test_new_connectors_start_for_nobody():
     assert "audience" not in out[0]                     # bestehend: bleibt wie bisher (ohne Liste = alle)
     assert out[1]["audience"] == CN.AUD_LIST            # neu ohne Schalter: nur diese Personen (niemand)
     assert out[2]["audience"] == CN.AUD_ALL             # ausdrücklich gewählt bleibt
+
+
+def test_matrix_send_always_asks_in_auto_mode():
+    """Auto-Modus (ADR-0012): Eine Matrix-Nachricht geht an andere Menschen – wie eine Mail fragt sie immer."""
+    AM = load("automode")
+    assert AM.blocked("matrix_send", {"zugang": "Matrix", "raum": "Team", "text": "Hallo"}) == AM.WHY_OUTWARD_MATRIX
+    assert AM.reversibility("matrix_send", {}) == AM.RV_SAFE
+    assert "matrix_send" in AM.KNOWN_TOOLS

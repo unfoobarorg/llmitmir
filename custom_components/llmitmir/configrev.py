@@ -13,6 +13,9 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from . import automode as AM
+from . import modelgroups as MG
+
 REVISIONS = "revisions"  # Schlüssel in der Admin-Konfiguration: {Bereich: {"rev", "by", "at"}}
 MASK = "•••"
 
@@ -160,6 +163,11 @@ def admin_sensitive(cfg: dict, c: dict, user_id: str) -> list[str]:
         if any(_secret_changed(p.get("key"), (old.get(p.get("id")) or {}).get("key")) for p in c["providers"] or []
                if "key" in p):
             out.append("Schlüssel eines Notfall-Anbieters ändern")
+    if "code" in c:
+        # LLMitMir Code: die Grenze je Datei ganz aufheben lockert den Schutz (große Dateien in Git, ADR-0016)
+        nm, om = (c["code"] or {}).get("max_file_mb"), (cfg.get("code") or {}).get("max_file_mb", 50)
+        if nm not in (None, "") and float(nm or 0) == 0 and float(om or 0) != 0:
+            out.append("Grenze je Datei für Code aufheben")
     if "werkbank" in c:
         nw, ow = c["werkbank"] or {}, cfg.get("werkbank") or {}
         if ow.get("url") and not str(nw.get("url") or "").strip():
@@ -169,6 +177,9 @@ def admin_sensitive(cfg: dict, c: dict, user_id: str) -> list[str]:
     if "idm" in c and "bind_password" in (c["idm"] or {}):
         if _secret_changed(c["idm"]["bind_password"], (cfg.get("idm") or {}).get("bind_password")):
             out.append("Passwort des Verzeichnis-Kontos ändern")
+    if "model_groups" in c:
+        for name in MG.removed(cfg.get(MG.KEY), c["model_groups"]):
+            out.append(f"Modellgruppe „{name}“ löschen")
     if "connectors" in c:
         new_ids = {k.get("id") for k in c["connectors"] or [] if isinstance(k, dict)}
         if any(k.get("id") not in new_ids for k in cfg.get("connectors") or []):
@@ -184,12 +195,20 @@ def admin_sensitive(cfg: dict, c: dict, user_id: str) -> list[str]:
             now_all = k.get("audience") == AUD_ALL if before is None else audience(k) == AUD_ALL
             if now_all and (before is None or audience(before) != AUD_ALL):
                 out.append(f"Konnektor „{k.get('name') or '?'}“ für alle Personen freigeben")
+    if "automode" in c and AM.loosened(cfg.get("automode"), c["automode"]):
+        out.append("den Auto-Modus für weitere Personen erlauben")  # Schutz lockern (ADR 0012)
+    if "connectors" in c and AM.mcp_auto_added(cfg.get("connectors"), c["connectors"]):
+        out.append("MCP-Werkzeuge für den Auto-Modus freigeben")
     if "credentials_policy" in c:
         np_, op = c["credentials_policy"] or {}, cfg.get("credentials_policy") or {}
         if op.get("lock_chats", True) is not False and np_.get("lock_chats", True) is False:
             out.append("Chats mit internen Daten nicht mehr für externe Modelle sperren")
         if not op.get("allow_central") and np_.get("allow_central"):
             out.append("zentrale Systemzugänge erlauben")
+    if "search" in c:
+        from . import websearch as _ws  # erst hier: configrev bleibt ohne Abhängigkeit beim Import
+
+        out += _ws.widened(cfg.get("search"), c["search"])
     if "allowed_users" in c:
         new = [str(u) for u in c["allowed_users"] or []]
         if new and user_id not in new and (not cfg.get("allowed_users") or user_id in cfg.get("allowed_users")):
@@ -224,6 +243,8 @@ def settings_sensitive(cur: dict, s: dict) -> list[str]:
         out.append("deinen Schlüssel für geplante Aufgaben ändern")
     if "retention_days" in s and shorter_retention(s["retention_days"], cur.get("retention_days")):
         out.append(RETENTION)
+    if s.get("automode_new") is True and not cur.get("automode_new"):
+        out.append("neue Code-Sessions im Auto-Modus starten")  # Schutz lockern (ADR 0012)
     return out
 
 

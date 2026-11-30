@@ -4,8 +4,11 @@ from __future__ import annotations
 from . import credentials as C
 from . import sharing as SH
 from . import policy as P
+from . import roletasks as RTK
 from . import skillcheck as SK
+from . import styleprofile as SP
 from . import connectors as CN
+from . import codeenv as CE
 from .const import ORIGIN_DASHBOARD
 from .cron import schedule_to_cron
 from .storage import new_id, now
@@ -28,6 +31,8 @@ async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = Non
                  enabled=bool(s.get("enabled", True)),
                  # „Nur für interne Modelle“ (datalock.py); fehlt das Feld (Änderung im Chat), bleibt es, wie es war
                  internal_only=bool(s.get("internal_only", old.get("internal_only", False))), updated=now())
+    if s.get(SP.MARK):
+        skill[SP.MARK] = True  # das Stilprofil der Person (styleprofile.py); bleibt es, auch wenn sie es umbenennt
     if connection is not None:
         skill.update(connection_id=connection["id"], connector_id=connection.get("connector_id"),
                      credentials=[connection["id"]])
@@ -219,6 +224,8 @@ async def delete_credential(m, user_id: str, st, cid: str) -> None:
     for s in st.meta["skills"].values():
         if cid in (s.get("credentials") or []):
             s["credentials"].remove(cid)
+    if hasattr(m, "sync_role_tasks"):  # Pflichtaufgaben, die den Zugang nutzten, warten wieder auf Einrichtung
+        m.sync_role_tasks(user_id, st)
     await st.async_save_meta()
     m.emit(user_id, {"type": "meta", "section": "all"})
 
@@ -226,6 +233,9 @@ async def delete_credential(m, user_id: str, st, cid: str) -> None:
 def build_task(st, t: dict, owner_id: str | None = None) -> dict:
     tid = t.get("id") or new_id("t")
     old = st.meta["tasks"].get(tid, {"created": now(), "runs": []})
+    if RTK.is_role_task(old) or str(tid).startswith(RTK.PREFIX):
+        # Pflichtaufgaben entstehen und ändern sich nur über die Definition des Admins (roletasks.sync)
+        raise PermissionError(RTK.locked_error(old) if RTK.is_role_task(old) else "Diese Kennung ist vergeben.")
     sched = t.get("schedule") or old.get("schedule") or {"type": "daily", "time": "08:00"}
     schedule_to_cron(sched)  # validates
     # Sharing: the owner decides who else sees the task, who may change it and who gets a notification of their own
@@ -246,6 +256,12 @@ def build_task(st, t: dict, owner_id: str | None = None) -> dict:
                 cred_allow=(P.clean_cred_allow(t["cred_allow"], st.meta["credentials"]) if t.get("cred_allow") is not None
                             else list(old.get("cred_allow") or [])),
                 share=share, updated=now())
+    # LLMitMir Code: Ordner, in dem die Läufe arbeiten (GitLab/Nextcloud); ohne Angabe der Arbeitsbereich wie bisher
+    env = t["env"] if "env" in t else old.get("env")
+    if env and (env.get("art") if isinstance(env, dict) else None) != CE.ART_WORKSPACE:
+        task["env"] = CE.clean_env(env, st.meta["credentials"])
+    else:
+        task.pop("env", None)
     # Nach einem Vorschlag des Admins eingerichtet (skillcheck.py): Die Verknüpfung mit dem zentralen Skill setzt nur
     # der Einrichtungs-Chat (tools/manage.py prüft sie); das Panel lässt sie, wie sie ist.
     central_id = t["central_skill_id"] if "central_skill_id" in t else old.get("central_skill_id")
@@ -283,6 +299,8 @@ async def save_task(m, user_id: str, st, t: dict) -> dict:
 
 
 async def delete_task(m, user_id: str, st, tid: str) -> None:
+    if RTK.is_role_task(st.meta["tasks"].get(tid)):
+        raise PermissionError(RTK.locked_error(st.meta["tasks"][tid]))
     t = st.meta["tasks"].pop(tid, None)
     if t:
         t["enabled"] = False
