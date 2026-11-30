@@ -1,0 +1,144 @@
+"""„Nachricht schreiben“ gegen ein echtes Home Assistant: Optionen, Entwurf ohne Werkzeuge, Senden mit Prüfungen.
+
+Gesendet wird nicht wirklich: ``tools.mail.deliver`` ist ersetzt. Geprüft wird, was davor und danach passiert –
+Recht des Zugangs, Empfänger, Zugriffsprotokoll, gemerkte Empfänger, Lernen aus Korrekturen.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+
+DOMAIN = "llmitmir"
+MODEL = "glm-5.3"
+
+
+async def _ws(client, typ: str, **kw) -> dict:
+    await client.send_json_auto_id({"type": f"{DOMAIN}/{typ}", **kw})
+    return await client.receive_json()
+
+
+def _with_models(m) -> None:
+    from custom_components.llmitmir import models as MS
+
+    fresh = [{"id": MODEL, "name": "GLM 5.3", "status": "ready", "demand": 0, "input": ["text"], "output": ["text"]}]
+    known, _ = MS.merge_known([], fresh, time.time())
+    m.config.data["models"] = {"known": known, "enabled": [MODEL]}
+    m.config.data["shared_key"] = "sk-test"
+    m._models_at = time.time()
+
+
+async def _creds(m, uid: str) -> None:
+    st = await m.user_store(uid)
+    st.meta["credentials"].update({
+        "k1": {"id": "k1", "name": "Testpostfach", "type": "imap", "scope": "dedicated",
+               "fields": {"imap_host": "imap.example.org", "smtp_host": "smtp.example.org", "username": "jo@example.org",
+                          "password": "pw-test"}},  # secret-scan:ignore – Testwert
+        "k2": {"id": "k2", "name": "Nextcloud", "type": "webdav", "scope": "dedicated",
+               "fields": {"url": "https://cloud.example.org", "username": "jo", "password": "pw-test"}},  # secret-scan:ignore
+    })
+    await st.async_save_meta()
+
+
+async def test_options_list_only_credentials_that_may_send(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m = llmitmir["manager"]
+    await _creds(m, hass_admin_user.id)
+    client = await hass_ws_client(hass)
+    msg = await _ws(client, "message/options", context={"art": "mail", "an": "Kim <kim@example.org>"})
+    assert msg["success"], msg
+    r = msg["result"]
+    assert r["enabled"] and [c["id"] for c in r["channels"]] == ["mail"]
+    assert [z["name"] for z in r["zugaenge"]] == ["Testpostfach"]
+    assert r["empfaenger"] == ["kim@example.org"] and r["lernen"] is True and r["stil"]["vorhanden"] is False
+
+
+async def test_generate_uses_an_internal_model_without_tools(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m = llmitmir["manager"]
+    _with_models(m)
+    bodies: list[dict] = []
+
+    async def fake_stream(key, body, **kw):
+        bodies.append(body)
+        yield {"choices": [{"delta": {"content": json.dumps({"betreff": "", "text": "Hi Kim, passt!"})},
+                            "finish_reason": "stop"}]}
+
+    m.provider.chat_stream = fake_stream
+    client = await hass_ws_client(hass)
+    msg = await _ws(client, "message/generate", channel="mail", prompt="kurz zusagen",
+                    context={"art": "mail", "betreff": "Workshop", "text": "Passt Montag?"})
+    assert msg["success"], msg
+    assert msg["result"]["text"] == "Hi Kim, passt!" and msg["result"]["betreff"] == "Re: Workshop"
+    assert bodies and "tools" not in bodies[0] and bodies[0]["model"] == MODEL
+    assert "Passt Montag?" in bodies[0]["messages"][1]["content"]
+
+
+async def test_send_checks_rights_and_writes_the_audit_log(hass, llmitmir, hass_ws_client, hass_admin_user, monkeypatch):
+    from custom_components.llmitmir.tools import mail as ML
+
+    m = llmitmir["manager"]
+    uid = hass_admin_user.id
+    await _creds(m, uid)
+    sent: list[dict] = []
+
+    async def fake_deliver(ctx, acc, a, files):
+        sent.append(a)
+        return {"ok": True, "an": a["an"], "betreff": a["betreff"], "kopie": "in „Sent“ abgelegt"}
+
+    monkeypatch.setattr(ML, "deliver", fake_deliver)
+    client = await hass_ws_client(hass)
+
+    bad = await _ws(client, "message/send", channel="mail", zugang="Testpostfach", an="kaputt", text="Hallo")
+    assert not bad["success"] and "kaputt" in bad["error"]["message"]
+    nomail = await _ws(client, "message/send", channel="mail", zugang="Nextcloud", an="kim@example.org", text="Hallo")
+    assert not nomail["success"] and not sent
+
+    ok = await _ws(client, "message/send", channel="mail", zugang="Testpostfach", an="kim@example.org", betreff="Re: X",
+                   text="Hallo Kim", context={"art": "mail", "antwort_auf": {"uid": "42", "zugang": "Testpostfach"}})
+    assert ok["success"], ok
+    assert sent[-1]["antwort_auf"] == {"uid": "42", "ordner": "INBOX"} and sent[-1]["zugang"] == "Testpostfach"
+    st = await m.user_store(uid)
+    assert st.meta["messages"]["recent"] == ["kim@example.org"]
+    evs = [e for e in m.audit._buffer if e.get("tool") == "mail_send"]
+    assert [e["outcome"] for e in evs] == ["ok"] and evs[0]["user"] == uid and evs[0]["write"] is True
+    assert evs[0]["creds"][0]["name"] == "Testpostfach"
+    assert not any("Hallo Kim" in json.dumps(e, ensure_ascii=False) for e in m.audit._buffer)  # nie der Inhalt
+
+
+async def test_strong_correction_leaves_an_observation_on_the_profile(hass, llmitmir, hass_ws_client, hass_admin_user,
+                                                                      monkeypatch):
+    from custom_components.llmitmir import styleprofile as SP
+    from custom_components.llmitmir.tools import mail as ML
+
+    m = llmitmir["manager"]
+    _with_models(m)
+    uid = hass_admin_user.id
+    await _creds(m, uid)
+    st = await m.user_store(uid)
+    st.meta["skills"]["s1"] = {"id": "s1", "name": SP.PROFILE_NAME, "body": "# Mein Schreibstil", "enabled": True,
+                               "internal_only": True, SP.MARK: True}
+
+    async def fake_deliver(ctx, acc, a, files):
+        return {"ok": True, "an": a["an"], "betreff": a["betreff"]}
+
+    async def fake_stream(key, body, **kw):
+        yield {"choices": [{"delta": {"content": "Kürzt die Grußformel"}, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(ML, "deliver", fake_deliver)
+    m.provider.chat_stream = fake_stream
+    client = await hass_ws_client(hass)
+    draft = "Sehr geehrte Frau Muster, vielen Dank für Ihre Nachricht. Gerne komme ich am Montag um zehn Uhr vorbei."
+    ok = await _ws(client, "message/send", channel="mail", zugang="Testpostfach", an="kim@example.org",
+                   text="Hi Kim, Montag 10 passt.", draft=draft)
+    assert ok["success"], ok
+    for _ in range(50):
+        await asyncio.sleep(0.02)
+        if SP.observations(st.meta["skills"]["s1"]):
+            break
+    obs = SP.observations(st.meta["skills"]["s1"])
+    assert [o["text"] for o in obs] == ["Kürzt die Grußformel"]
+    got = await _ws(client, "style/get")
+    assert got["result"]["beobachtungen"][0]["text"] == "Kürzt die Grußformel" and got["result"]["lernen"] is True
+    off = await _ws(client, "style/learn", on=False)
+    assert off["success"] and st.meta["settings"]["style_learn"] is False
+    deleted = await _ws(client, "style/observation_delete", observation_id=obs[0]["id"])
+    assert deleted["success"] and deleted["result"]["beobachtungen"] == []

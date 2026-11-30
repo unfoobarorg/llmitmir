@@ -30,7 +30,7 @@ DEFAULT_DAYS = 0      # Standard: automatisches Löschen ist aus
 SUGGEST_DAYS = 30     # Vorschlag, sobald die Person das Löschen einschaltet
 MAX_DAYS = 3650       # zehn Jahre – „beliebig“ heißt nicht „unendlich viele Ziffern“
 KEEP = 0              # 0 Tage = aus, also unbegrenzt aufbewahren
-KINDS = ("chat", "cowork")   # task_run gehört zur Aufgabe und bleibt
+KINDS = ("chat", "code", "cowork")   # task_run gehört zur Aufgabe und bleibt
 
 # Automatisches Projekt für Sprachgespräche (siehe oben)
 VOICE_PROJECT_NAME = "Gespräche"

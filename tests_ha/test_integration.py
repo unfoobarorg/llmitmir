@@ -466,3 +466,48 @@ async def test_global_search_finds_content_ranks_titles_and_keeps_people_apart(
     assert res["indexed"] is False and res["items"][0]["id"] == inhalt["id"]
     msg = await _ws(other, "admin/search_index_trim")
     assert not msg["success"] and msg["error"]["code"] == "unauthorized"
+
+
+async def test_sections_group_projects_and_chats_and_belong_to_one_person(
+        hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user, hass_read_only_access_token):
+    """Sektionen: anlegen, einsortieren, Chats in Projekten folgen ihrem Projekt, Löschen lässt alles bestehen."""
+    admin = await hass_ws_client(hass)
+    await _allow(admin, hass_admin_user.id, hass_read_only_user.id)
+    arbeit = await _ok(admin, "section/save", section={"name": "  Arbeit ", "color": "blue"})
+    privat = await _ok(admin, "section/save", section={"name": "Privat"})
+    assert arbeit["name"] == "Arbeit" and arbeit["open"] is True and arbeit["color"] == "blue"
+    assert not (await _ws(admin, "section/save", section={"name": "   "}))["success"]
+    assert not (await _ws(admin, "section/save", section={"id": "gibtsnicht", "name": "X"}))["success"]
+    proj = await _ok(admin, "project/save", project={"name": "Umzug"})
+    loose = await _ok(admin, "chat/create", kind="chat")
+    inproj = await _ok(admin, "chat/create", kind="chat", project_id=proj["id"])
+    # Projekt und freier Chat kommen in die Sektion, ein Chat im Projekt nicht einzeln
+    assert (await _ok(admin, "section/assign", kind="project", item_id=proj["id"], section_id=arbeit["id"]))["section_id"] == arbeit["id"]
+    assert (await _ok(admin, "section/assign", kind="chat", item_id=loose["id"], section_id=arbeit["id"]))["section_id"] == arbeit["id"]
+    assert not (await _ws(admin, "section/assign", kind="chat", item_id=inproj["id"], section_id=arbeit["id"]))["success"]
+    assert not (await _ws(admin, "section/assign", kind="chat", item_id=loose["id"], section_id="gibtsnicht"))["success"]
+    # ein Chat, der in ein Projekt zieht, verlässt seine Sektion (er steht dann in der des Projekts)
+    await _ok(admin, "chat/update", chat_id=loose["id"], project_id=proj["id"])
+    chats = {c["id"]: c for c in (await _ok(admin, "bootstrap"))["chats"]}
+    assert not chats[loose["id"]].get("section_id")
+    # Reihenfolge
+    res = await _ok(admin, "section/move", section_id=privat["id"], step=-1)
+    assert [s["id"] for s in res["sections"]] == [privat["id"], arbeit["id"]]
+    boot = await _ok(admin, "bootstrap")
+    assert [s["id"] for s in boot["sections"]] == [privat["id"], arbeit["id"]]
+    assert next(p for p in boot["projects"] if p["id"] == proj["id"])["section_id"] == arbeit["id"]
+    # auf/zu wird gespeichert
+    await _ok(admin, "section/save", section={"id": arbeit["id"], "open": False})
+    assert next(s for s in (await _ok(admin, "bootstrap"))["sections"] if s["id"] == arbeit["id"])["open"] is False
+    # die andere Person sieht keine Sektionen und kann sie nicht ändern
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await _ok(other, "bootstrap"))["sections"] == []
+    assert not (await _ws(other, "section/delete", section_id=arbeit["id"]))["success"]
+    # Löschen: Projekt und Chats bleiben, nur die Zuordnung fällt weg
+    await _ok(admin, "section/assign", kind="chat", item_id=(await _ok(admin, "chat/create", kind="chat"))["id"], section_id=arbeit["id"])
+    await _ok(admin, "section/delete", section_id=arbeit["id"])
+    boot = await _ok(admin, "bootstrap")
+    assert [s["id"] for s in boot["sections"]] == [privat["id"]]
+    assert next(p for p in boot["projects"] if p["id"] == proj["id"]).get("section_id") in ("", None)
+    assert not any(c.get("section_id") for c in boot["chats"])
+    assert len(boot["chats"]) == 3

@@ -17,6 +17,11 @@ import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 import { fieldLabel } from "./connectors";
+import { websuche } from "./websearchui";
+import { searchSection } from "./websearch";
+import { automodeAdminGroup } from "./automodeui";
+import { orgSection, orgUiStart, rolePicker, type OrgHost, type OrgUi } from "./orgadmin";
+import { adminCode } from "./admincode";
 import "./popup";
 import { accessState, addGroup, adminView, allowed, catalog, groupAccess, moveGroup, moveModel, patchGroup, removeGroup, setAccess,
   type Groups } from "./modelgroups";
@@ -31,6 +36,7 @@ export function adminSection(k: string, v: any): [string, any] {
   if (k === "models") return ["models", { enabled: v.enabled, defaults: v.defaults, context: v.context, auto_enable_new: v.auto_enable_new !== false }];
   // Teilaufgaben und Suchindex: nur die speicherbaren Felder, nicht die Anzeige (code_defaults, ranges, bytes …)
   if (k === "subchats") return ["subchats", { defaults: v?.defaults, users: v?.users, neigung: v?.neigung, small_auto: v?.small_auto, small_below: v?.small_below }];
+  if (k === "search") return ["search", searchSection(v)];
   if (k === "search_index") return ["search_index", { limit: v?.limit }];
   if (k === "providers") return ["providers", (v || []).map((p: any) => ({ id: p.id, enabled: p.enabled, mode: p.mode, key: p.key, endpoint: p.endpoint, extra_models: p.extra_models }))];
   return [k, v];
@@ -60,6 +66,8 @@ export class AdminPage extends StoreElement {
   @state() private gDrag = -1;
   /** Geöffneter zentraler Skill in der Kachel-Übersicht (Index), -1 = Übersicht. */
   @state() private zsOpen = -1;
+  /** Rollen & Teams (orgadmin.ts): geöffnete Einheit, Rolle, Pflichtaufgabe. */
+  @state() private orgUi: OrgUi = orgUiStart();
   static styles = [base, settingsCss, extraCss, taskUsageCss, css`
     .kntiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; padding: 14px 16px; }
     .kntile { display: flex; gap: 10px; align-items: flex-start; text-align: left; padding: 12px; border: 1px solid var(--lm-line); border-radius: 12px;
@@ -190,6 +198,7 @@ export class AdminPage extends StoreElement {
         { desc: html`${t("Ohne Freigabe sieht die Person den Eintrag in der Seitenleiste, bekommt aber keinen Zugriff (HA kann Seitenleisten-Einträge nicht pro Person ausblenden).")}
           ${!a.allowed_users.length ? html` <b>${t("Solange niemand freigegeben ist, haben nur Admins Zugriff.")}</b>` : ""}` })}
       ${this.viewGroup(users)}
+      ${automodeAdminGroup(this.a.automode, users, (v) => this.set("automode", v, { now: true }))}
       ${this.idmGroup()}`;
   }
   private viewGroup(users: any[]) {
@@ -290,7 +299,7 @@ export class AdminPage extends StoreElement {
           secret(a.shared_key, (v) => this.set("shared_key", v), "")) : nothing}
         ${a.key_mode === "per_user_admin" ? html`<div class="tw"><table><tr><th>${t("Person")}</th><th>${t("Schlüssel")}</th></tr>${users.map((u: any) => html`<tr><td>${u.name}</td>
           <td>${secret(a.user_keys[u.id], (v) => this.set("user_keys", { ...a.user_keys, [u.id]: v }))}</td></tr>`)}</table></div>` : nothing}`,
-        { desc: t("Mit welchem Schlüssel Chats und Coworks beim Hauptanbieter laufen.") })}
+        { desc: t("Mit welchem Schlüssel Chats und Code-Sessions beim Hauptanbieter laufen.") })}
       ${this.taskKeyGroup()}
       ${this.providersGroup()}`;
   }
@@ -298,8 +307,8 @@ export class AdminPage extends StoreElement {
     const a = this.a; const tm = a.task_key_mode || "same"; const tu = a.task_usage || {};
     return group(t("Schlüssel für geplante Aufgaben"), html`
       ${choices("tkm", [
-        { value: "same", label: t("Gleicher Schlüssel wie für alles andere"), desc: t("Geplante Aufgaben teilen sich die Limits mit Chats und Coworks.") },
-        { value: "shared", label: t("Zentraler Aufgaben-Schlüssel für alle"), desc: t("Alle geplanten Aufgaben aller Personen laufen über einen eigenen Schlüssel – spontane Chats und Coworks behalten ihr volles Kontingent.") },
+        { value: "same", label: t("Gleicher Schlüssel wie für alles andere"), desc: t("Geplante Aufgaben teilen sich die Limits mit Chats und Code-Sessions.") },
+        { value: "shared", label: t("Zentraler Aufgaben-Schlüssel für alle"), desc: t("Alle geplanten Aufgaben aller Personen laufen über einen eigenen Schlüssel – spontane Chats und Code-Sessions behalten ihr volles Kontingent.") },
         { value: "user", label: t("Jede Person entscheidet selbst"), desc: t("Ein Schlüssel für alles, ein eigener Aufgaben-Schlüssel oder der zentrale Aufgaben-Schlüssel (wenn du einen einträgst).") },
         { value: "own", label: t("Jede Person muss einen eigenen Schlüssel verwenden"), desc: t("Kein zentraler Schlüssel für Aufgaben. Wer bereits einen eigenen Schlüssel für Chats hat, darf denselben für alles nutzen – ein gemeinsamer Schlüssel gilt nie für Aufgaben.") },
       ], tm, (k) => this.set("task_key_mode", k))}
@@ -316,7 +325,7 @@ export class AdminPage extends StoreElement {
           todayLabel: t("Alle Aufgaben aller Personen heute"), today: tu.central.today, limits: tu.central.limits, days: tu.central.days }) : nothing}
       ${tu.shared && (tm !== "shared" || !tu.central) ? usageBlock({ title: t("Geplante Aufgaben auf dem gemeinsamen Schlüssel"), label: t("gemeinsamer Schlüssel"),
           todayLabel: t("Alle Aufgaben aller Personen heute"), today: tu.shared.today, limits: tu.shared.limits, days: tu.shared.days,
-          notes: [t("Nur Läufe geplanter Aufgaben; Chats und Coworks auf diesem Schlüssel sind hier nicht mitgezählt.")] }) : nothing}`,
+          notes: [t("Nur Läufe geplanter Aufgaben; Chats und Code-Sessions auf diesem Schlüssel sind hier nicht mitgezählt.")] }) : nothing}`,
       { desc: t("Damit geplante Aufgaben nicht das Kontingent für spontane Chats aufbrauchen.") });
   }
   private setProv(pid: string, patch: any) { this.set("providers", this.a.providers.map((p: any) => (p.id === pid ? { ...p, ...patch } : p))); }
@@ -368,7 +377,7 @@ export class AdminPage extends StoreElement {
     const known = a.models.known || [];
     const defs = a.models.defaults || {};
     const live: Record<string, any> = Object.fromEntries((a.models_live || []).map((m: any) => [m.id, m]));
-    const roles: [string, string, string][] = [["chat", t("Chats"), t("Normale Unterhaltungen.")], ["agent", t("Coworks und Aufgaben"), t("Längere Arbeit mit Werkzeugen.")],
+    const roles: [string, string, string][] = [["chat", t("Chats"), t("Normale Unterhaltungen.")], ["agent", t("Code und Aufgaben"), t("Längere Arbeit mit Werkzeugen.")],
       ["vision", t("Bilder und Scans lesen"), t("Wenn ein Bild, ein Scan oder ein PDF gelesen werden muss.")], ["sub", t("Teilaufgaben"), t("Sparsames Modell für abgezweigte Teilarbeit.")]];
     return html`
       ${group(t("Standardmodelle"), html`
@@ -771,7 +780,7 @@ export class AdminPage extends StoreElement {
         const fields: any = { ...(x.fixed || {}), [secretField]: this.mcpSecret[i] || "" };
         const r = await store.api.ws("admin/mcp_tools", { url: x.fixed?.url || "", auth_type: x.type, fields });
         const old = new Map(tools.map((tl: any) => [tl.name, tl]));
-        setTools(r.tools.map((tl: any) => old.has(tl.name) ? { ...tl, enabled: old.get(tl.name).enabled, write: old.get(tl.name).write } : tl));
+        setTools(r.tools.map((tl: any) => old.has(tl.name) ? { ...tl, enabled: old.get(tl.name).enabled, write: old.get(tl.name).write, auto: old.get(tl.name).auto } : tl));
         store.notify(t("{n} Werkzeuge abgerufen – bitte einzeln freigeben", { n: r.tools.length }));
       } catch (e: any) { store.notify(e.message); }
       this.mcpBusy = -1;
@@ -783,10 +792,11 @@ export class AdminPage extends StoreElement {
         <div class="row" style="flex-wrap:wrap;gap:6px"><input type="password" autocomplete="off" style="flex:1;min-width:160px" placeholder=${t("Dein Token nur für den Abruf (wird nicht gespeichert)")}
           .value=${this.mcpSecret[i] || ""} @input=${(e: any) => (this.mcpSecret = { ...this.mcpSecret, [i]: e.target.value })}>
           <button class="btn" ?disabled=${this.mcpBusy === i || !x.fixed?.url} @click=${fetchTools}>${icon("retry", 15)} ${t("Werkzeuge abrufen")}</button></div>
-        ${tools.length ? html`<div class="tw"><table><tr><th>${t("Frei")}</th><th>${t("Werkzeug")}</th><th>${t("schreibt")}</th></tr>
+        ${tools.length ? html`<div class="tw"><table><tr><th>${t("Frei")}</th><th>${t("Werkzeug")}</th><th>${t("schreibt")}</th><th title=${t("Im Auto-Modus ohne Rückfrage (der Wächter prüft weiter)")}>${t("Auto")}</th></tr>
           ${tools.map((tl: any, j: number) => html`<tr><td>${toggle(tl.enabled !== false, (on) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, enabled: on } : u))), { label: `${tl.name}: ${t("Frei")}` })}</td>
             <td><b>${tl.name}</b><div class="hint">${tl.description}</div></td>
-            <td>${toggle(!!tl.write, (on) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, write: on } : u))), { label: `${tl.name}: ${t("schreibt")}` })}</td></tr>`)}</table></div>`
+            <td>${toggle(!!tl.write, (on) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, write: on, auto: on && u.auto } : u))), { label: `${tl.name}: ${t("schreibt")}` })}</td>
+            <td>${toggle(!!tl.write && !!tl.auto, (on) => setTools(tools.map((u: any, n: number) => (n === j ? { ...u, auto: on } : u))), { label: `${tl.name}: ${t("Auto")}`, disabled: !tl.write })}</td></tr>`)}</table></div>`
           : html`<div class="hint">${t("Noch keine Werkzeuge abgerufen.")}</div>`}</div>` : nothing}`;
   }
   /** Datenregeln eines Konnektors (datarules.py): Bereich, Anweisung in Worten, für welche Modelle. */
@@ -809,6 +819,12 @@ export class AdminPage extends StoreElement {
 
   // ================================================================ Skills
   private skills() { return html`${this.centralSkillsGroup()}${this.skillPoliciesGroup()}`; }
+
+  // ================================================================ Rollen & Teams (orgadmin.ts)
+  private orgHost(): OrgHost {
+    return { a: this.a, set: (k, v, o) => this.set(k, v, o), ui: this.orgUi, setUi: (p) => { this.orgUi = { ...this.orgUi, ...p }; },
+      models: store.data?.models || [], tools: store.data?.tools || {} };
+  }
   /** Zentrale Skills: gelten für alle, in der Oberfläche der Personen unsichtbar (skillcheck.py).
    *  Übersicht als Kacheln wie bei den Konnektoren; ein Klick öffnet den Skill zum Bearbeiten. */
   private centralSkillsGroup() {
@@ -846,6 +862,9 @@ export class AdminPage extends StoreElement {
           <label class="f"><span>${t("Gilt")}</span><select @change=${(e: any) => set({ mode: e.target.value })}>
             <option value="always" ?selected=${x.mode !== "on_demand"}>${t("immer aktiv")}</option><option value="on_demand" ?selected=${x.mode === "on_demand"}>${t("bei Bedarf")}</option></select></label></div>
         ${x.mode === "on_demand" ? html`<label class="f"><span>${t("Beschreibung: wann der Skill gilt")}</span><input .value=${x.description || ""} @input=${(e: any) => set({ description: e.target.value })}></label>` : nothing}
+        ${this.a.org?.enabled ? html`<div class="f"><span>${t("Gilt für")}</span>
+          ${rolePicker(this.a.org_info?.roles || [], x.roles?.length ? x.roles : ["all"], (next) => set({ roles: next.includes("all") || !next.length ? [] : next }))}
+          <span class="hint">${t("Für bestimmte Rollen: Die Personen sehen den Skill dann unter „Skills“, können ihn aber nicht ändern.")}</span></div>` : nothing}
         <label class="f"><span>${t("Anleitung (Markdown)")}</span><textarea rows="12" class="code" .value=${x.body || ""} @input=${(e: any) => set({ body: e.target.value })}></textarea></label>
         ${this.suggestionEditor(x, i)}</div>`)}`;
   }
@@ -978,16 +997,12 @@ export class AdminPage extends StoreElement {
   private services() {
     const a = this.a;
     return html`
-      ${group(t("Websuche"), html`
-        ${row(t("Suchdienst"), a.search.provider === "searxng" ? t("Eigene SearXNG-Instanz.") : t("DuckDuckGo funktioniert ohne Schlüssel über die einfache HTML-Seite und kann bei vielen Anfragen kurz sperren."),
-          html`<select @change=${(e: any) => this.set("search", { ...a.search, provider: e.target.value })}>
-            <option value="duckduckgo" ?selected=${a.search.provider !== "searxng"}>${t("DuckDuckGo (ohne Schlüssel)")}</option>
-            <option value="searxng" ?selected=${a.search.provider === "searxng"}>${t("SearXNG (eigene Instanz)")}</option></select>`)}
-        ${a.search.provider === "searxng" ? row(t("SearXNG-URL"), null, html`<input class="code" .value=${a.search.searxng_url || ""} @input=${(e: any) => this.set("search", { ...a.search, searxng_url: e.target.value })}>`) : nothing}`)}
+      ${websuche({ a, set: (k, v, o) => this.set(k, v, o), saved: () => this.saved(), requestUpdate: () => this.requestUpdate() })}
       ${group(t("Sprachausgabe"), html`
         ${switchRow(t("Eigene Stimme des Roboters"), html`${t("Klingt auf jedem Gerät gleich. Dafür geht jeder vorgelesene Antworttext an den Vorlesedienst von Microsoft Edge (über das Paket edge-tts). Ausgeschaltet liest die Sprachausgabe von Home Assistant oder des Browsers vor – dann verlässt kein Antworttext Home Assistant für die Stimme.")}
             ${a.speech?.installed === false ? html`<br><span style="color:var(--lm-err)">${t("Das Paket edge-tts ist nicht installiert.")}</span>` : nothing}`,
           a.speech?.enabled !== false, (on) => this.set("speech", { ...(a.speech || {}), enabled: on }))}`)}
+      ${this.messagesGroup()}
       ${group(t("Dashboards"), html`
         ${row(t("Modell-Läufe je Person und Tag"), t("So oft dürfen Kacheln mit Modell-Quelle je Person am Tag laufen (0 = ohne Grenze). Kacheln aus Home Assistant zählen nicht."),
           html`<input class="short" type="number" min="0" max="10000" .value=${String(a.dashboards?.tile_budget ?? 96)}
@@ -996,6 +1011,16 @@ export class AdminPage extends StoreElement {
           html`<select style="min-width:80px" @change=${(e: any) => this.set("dashboards", { ...a.dashboards, tile_parallel: Number(e.target.value) })}>
             ${[1, 2, 3].map(n => html`<option value=${n} ?selected=${(a.dashboards?.tile_parallel || 1) === n}>${n}</option>`)}</select>`)}`)}
       ${this.searchIndexGroup()}`;
+  }
+
+  /** Nachricht schreiben und Schreibstil lernen (ADR 0015): zwei Schalter, beide standardmäßig an. */
+  private messagesGroup() {
+    const m = this.a.messages || {};
+    return group(t("Nachrichten"), html`
+      ${switchRow(t("Nachrichten generieren"), t("Popup „Nachricht schreiben“ an Chat-Antworten, gelesenen Mails und in der Seitenleiste (Expertenansicht). Entwürfe schreibt ein internes Modell ohne Werkzeuge; gesendet wird nur auf Knopfdruck der Person."),
+        m.enabled !== false, (on) => this.set("messages", { ...m, enabled: on }))}
+      ${switchRow(t("Schreibstil lernen"), t("Personen können aus eigenen Texten (gesendete Mails, Dokumente) ein Stilprofil lernen lassen, und Korrekturen an Entwürfen werden als Beobachtung gemerkt. Nur mit internen Modellen; Rohtexte werden nicht gespeichert. Ausschalten, wenn der Datenschutz das in deiner Organisation verlangt – vorhandene Profile bleiben nutzbar."),
+        m.style !== false, (on) => this.set("messages", { ...m, style: on }))}`);
   }
 
   /** Chatsuche: Größe des Suchindex im Arbeitsspeicher (search.py) und „Jetzt aufräumen“. */
@@ -1034,6 +1059,8 @@ export class AdminPage extends StoreElement {
       { id: "costs", label: t("Externe Modelle & Kosten"), icon: "euro" },
       { id: "credentials", label: t("Zugänge & Konnektoren"), icon: "key", sep: true },
       { id: "skills", label: t("Skills"), icon: "skill" },
+      { id: "org", label: t("Rollen & Teams"), icon: "mdi:sitemap-outline", badge: a.org?.enabled && a.org_info?.warnings?.length ? "!" : null },
+      { id: "code", label: t("Code"), icon: "code" },
       { id: "werkbank", label: t("Werkbank"), icon: "mdi:console" },
       { id: "notifications", label: t("Benachrichtigungen"), icon: "bell" },
       { id: "services", label: t("Weitere Dienste"), icon: "mdi:application-cog-outline" },
@@ -1058,10 +1085,13 @@ export class AdminPage extends StoreElement {
       costs: [t("Externe Modelle & Kosten"), t("Kostenpflichtige Modelle: Preise, wer sie nutzen darf und wie viel."), () => this.costs()],
       credentials: [t("Zugänge & Konnektoren"), t("Wie Personen andere Systeme anbinden und was mit ihren Daten passieren darf."), () => this.credentials()],
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
+      org: [t("Rollen & Teams"), t("Wer in welchem Team arbeitet, wer leitet – und welche Vorgaben für welche Rolle gelten."), () => orgSection(this.orgHost())],
+      code: [t("Code"), t("Arbeit in GitLab- und Nextcloud-Ordnern: wie groß eine Datei sein darf und wer Code nutzt."),
+        () => adminCode(this.a.code, this.users(), (v) => this.set("code", v))],
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],
       notifications: [t("Benachrichtigungen"), t("Welches Handy zu welcher Person gehört."), () => this.notifications()],
       services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe, Dashboards und Chatsuche."), () => this.services()],
-      monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jedes Cowork und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<lm-monitoring embedded></lm-monitoring>`],
+      monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jede Code-Session und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<lm-monitoring embedded></lm-monitoring>`],
     };
     const [heading, lead, body] = meta[active];
     return settingsLayout({ title: t("Admin"), items, active, pick: (id) => this.pick(id), heading, lead, body: body(),

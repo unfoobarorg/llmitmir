@@ -255,6 +255,12 @@ def system_block(text: str) -> str:
             "zusammengefasst; danach folgen die neueren wörtlich.\n\n" + text.strip())
 
 
+def measure_parts(text: str) -> list[dict]:
+    """Für die Session Rail (``ctxparts.measure``): Die Zusammenfassung steht im Systemprompt, zählt dort aber als
+    eigene Art „Zusammenfassung“. Deshalb geht sie beim Messen als eigene Nachricht ``role: "summary"`` mit."""
+    return [{"role": ROLE, "content": text}] if text else []
+
+
 def should_summarize(prev_model: str, model: str, prev_ctx: int, ctx: int, tokens: int,
                      summarized_tokens: int | None) -> bool:
     """Automatisch zusammenfassen (Q9, Q14): nur direkt nach einem Wechsel auf ein Modell mit kleinerem Kontext, wenn

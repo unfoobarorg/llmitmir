@@ -1,8 +1,9 @@
 // The message composer: textarea, attachments, voice, mode, tools, model picker and usage meters.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
-import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeElement } from "./ui";
+import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeElement, confirmDialog } from "./ui";
 import { store, navigate } from "./api";
+import { openSide } from "./splitview";
 import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limitsCss, showAbsolute, usedFrac, userLimits } from "./limits";
 import { t, tb, dateLocale } from "./i18n";
 import { speechLocale } from "./sttplan";
@@ -10,28 +11,43 @@ import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
 import { confirmSwitch } from "./switchdialog";
 import { tooSmall } from "./modelswitch";
+import "./envpick";
 import { menuSections, type Section } from "./modelgroups";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
 const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen", "Entziffert Genuschel", "Setzt Satzzeichen",
   "Bringt es zu Papier"];
 
-export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "cowork"; tools: string[] | null; project_id: string | null; }
+export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "code"; tools: string[] | null; project_id: string | null; automode?: boolean; env?: any; }
+
+const AUTO_OK = "llmitmir.automodeExplained";
+/** Auto-Modus einschalten (ADR 0012): beim ersten Mal in diesem Browser mit Erklärung und Bestätigung. */
+export async function confirmAutomode(): Promise<boolean> {
+  try { if (localStorage.getItem(AUTO_OK) === "1") return true; } catch { /* storage blocked */ }
+  const ok = await confirmDialog(t("Im Auto-Modus handelt LLMitMir, ohne zu fragen. Ein Wächter prüft jede schreibende Aktion, ob sie zu deinem Auftrag passt. Gefragt wird weiter bei Mails und Einladungen, bei Änderungen an Skills, Aufgaben und Zugängen, bei Git-Push und bei allem, was sich nicht zurückholen lässt. Jede Entscheidung steht im Protokoll."), t("Auto-Modus einschalten"));
+  if (ok) { try { localStorage.setItem(AUTO_OK, "1"); } catch { /* ignore */ } }
+  return ok;
+}
 
 /** Entwürfe: halb getippter Text und Anhänge bleiben beim Wechseln erhalten – je Chat und
- *  je Startseite bzw. Projektseite (neuer Chat/Cowork). Nur im Browser – nach einem Neuladen
+ *  je Startseite bzw. Projektseite (neuer Chat/neue Code-Session). Nur im Browser – nach einem Neuladen
  *  der Seite fängt alles leer an. */
 const DRAFTS = new Map<string, { text: string; files: File[] }>();
 
-/** Schlüssel der Entwürfe für die Felder, in denen ein neuer Chat oder Cowork beginnt. */
+/** Schlüssel der Entwürfe für die Felder, in denen ein neuer Chat oder eine Code-Session beginnt. */
 export const draftNew = "neu:startseite";
 export const draftProject = (projectId: string) => `neu:projekt:${projectId}`;
 
 @safeElement("lm-composer")
 export class Composer extends LitElement {
   @property() placeholder = "";
-  @property() mode: "chat" | "cowork" = "chat";
-  @property({ type: Boolean }) showMode = false;
+  /** Chat oder Code – entscheidet der Schalter oben in der Seitenleiste (codemode.ts). */
+  @property() mode: "chat" | "code" = "chat";
+  /** Code: Umgebung (Ordner) der Session; mit `envChat` wechselt der Chip sie im laufenden Chat. */
+  @property({ type: Object }) env: any = null;
+  @property() envChat = "";
+  /** Ordner steht fest (Lauf einer Aufgabe, Teilaufgabe): der Chip zeigt ihn nur an. */
+  @property({ type: Boolean }) envFixed = false;
   @property({ type: Boolean }) showProject = false;
   @property() projectId: string | null = null;
   @property() model = "";
@@ -53,6 +69,9 @@ export class Composer extends LitElement {
   @property({ type: Boolean }) noThinking = false;
   /** Interne Daten im Verlauf: Grund, warum externe Modelle gesperrt sind (leer = frei, external.chatLock). */
   @property() lockText = "";
+  /** Auto-Modus: "" = nicht verfügbar (keine Moduswahl), sonst "ask" oder "auto" (automode.py). */
+  @property() automode: "" | "ask" | "auto" = "";
+  @property({ type: Boolean }) autoPaused = false;
   @state() private text = "";
   /** Im Modellmenü aufgeklappte Gruppen, die der Admin eingeklappt starten lässt. */
   @state() private openGroups = new Set<string>();
@@ -92,6 +111,7 @@ export class Composer extends LitElement {
     .model { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--lm-muted); font-size: 13px;
       padding: 6px 8px; border-radius: 9px; cursor: pointer; max-width: 210px; }
     .model:hover { background: var(--lm-hover); color: var(--lm-text); }
+    .model.auto { color: var(--lm-accent); }
     /* Hinweis ueber dem Eingabefeld: Text bekommt mindestens 12em, der Knopf rutscht
        sonst in die naechste Zeile statt den Text auf ein Wort je Zeile zu quetschen */
     .bhint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 6px 8px; padding: 9px 10px 9px 12px;
@@ -181,7 +201,8 @@ export class Composer extends LitElement {
     if (this.busy && !this.canQueue) { this.stopRun(); return; }
     const text = this.text.trim();
     if (!text && !this.files.length) return;
-    const d: SendDetail = { text, files: this.files, model: this.model, mode: this.mode, tools: this.tools, project_id: this.projectId };
+    const d: SendDetail = { text, files: this.files, model: this.model, mode: this.mode, tools: this.tools, project_id: this.projectId,
+      ...(this.automode === "auto" ? { automode: true } : {}), ...(this.mode === "code" ? { env: this.env } : {}) };
     this.dispatchEvent(new CustomEvent<SendDetail>("send", { detail: d }));
     this.text = ""; this.files = [];
     if (this.draftKey) DRAFTS.delete(this.draftKey);
@@ -320,6 +341,7 @@ export class Composer extends LitElement {
       ${ctx || calls ? html`<div class="mh">${t("Dieser Chat")}</div><div class="lims">
         ${ctx ? limitRow(ctx, { abs, right: t("{p} belegt", { p: fmtPct(ctx.frac) }), note: t("Wird es voll, kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.") }) : nothing}
         ${calls ? limitRow(calls, { abs, note: t("Wird es knapp, fragt LLMitMir, wie es weitergehen soll.") }) : nothing}</div>` : nothing}
+      ${ctx && !this.simple ? html`<button class="mi more" data-close @click=${() => openSide("rail", "context", this)}>${icon("panel", 16)}<span class="grow">${t("Kontext im Detail")}</span></button>` : nothing}
       <div class="mh">${t("Nutzungslimits")}</div>
       ${ls.length ? html`<div class="lims">${ls.map(l => limitRow(l, { abs }))}</div>`
         : html`<div class="hint">${u.has_key === false ? t("Noch kein API-Schlüssel hinterlegt.") : t("Für dich gilt kein Tageskontingent. Die Limits des Schlüssels erscheinen nach der ersten Anfrage.")}</div>`}
@@ -442,7 +464,7 @@ export class Composer extends LitElement {
         sel.has(g) ? sel.delete(g) : sel.add(g); this.tools = [...sel];
         this.dispatchEvent(new CustomEvent("tools", { detail: this.tools })); this.requestUpdate(); }}>
         ${icon(groups[g]?.icon || "tools", 18)}<span class="grow">${tb(groups[g]?.label) || g}</span>${sel.has(g) ? icon("check", 18) : nothing}</button>`)}
-      <div class="hint" style="padding:4px 10px 6px">${t("{ha} ist immer dabei. Im Cowork stehen alle Werkzeuge zur Verfügung; schreibende Aktionen fragen nach.", { ha: tb(groups.ha?.label) || "Home Assistant" })}</div>`;
+      <div class="hint" style="padding:4px 10px 6px">${t("{ha} ist immer dabei. In Code stehen alle Werkzeuge zur Verfügung; schreibende Aktionen fragen nach.", { ha: tb(groups.ha?.label) || "Home Assistant" })}</div>`;
   }
 
   private projectMenu() {
@@ -478,14 +500,14 @@ export class Composer extends LitElement {
         <label class="iconbtn" title=${t("Anhängen")}>${icon("attach")}<input type="file" multiple hidden
           @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}></label>
         ${this.mode === "chat" && !this.simple ? html`<lm-menu direction="up"><button slot="trigger" class="iconbtn ${this.tools?.length ? "" : ""}" title=${t("Werkzeuge")}>${icon("tools")}</button>${this.toolsMenu()}</lm-menu>` : nothing}
-        ${this.showMode ? html`<span class="seg">
-          <button class=${this.mode === "chat" ? "on" : ""} @click=${() => this.setMode("chat")}>${icon("chat", 16)}<span class="hide-s">${t("Chat")}</span></button>
-          <button class=${this.mode === "cowork" ? "on" : ""} @click=${() => this.setMode("cowork")}>${icon("cowork", 16)}<span class="hide-s">Cowork</span></button></span>` : nothing}
+        ${this.mode === "code" && !this.simple ? html`<lm-env-pick .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed || (busy && !!this.envChat)}
+          @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>` : nothing}
         ${this.showProject ? html`<lm-menu direction="up"><button slot="trigger" class="model" title=${t("Projekte")}>${icon("project", 16)}<span class="ellipsis hide-s">${proj?.name || t("Projekt")}</span></button>${this.projectMenu()}</lm-menu>` : nothing}
         <span class="grow"></span>
         ${this.simple ? nothing : html`<lm-menu direction="up" align="right"><button slot="trigger" class="meter" title=${[ctx ? t("Kontext: {p} belegt", { p: fmtPct(ctx.frac) }) : "", t("Nutzungslimits: {p} verbraucht", { p: fmtPct(qf) })].filter(Boolean).join(" · ")}>
           ${ctx ? html`<lm-ring .value=${ctx.frac} label=${t("Kontext")}></lm-ring>` : nothing}<lm-ring .value=${qf} label=${t("Nutzungslimits")}></lm-ring></button>
           ${this.usageMenu()}</lm-menu>
+        ${this.automode ? this.autoMenu() : nothing}
         <lm-menu direction="up" align="right"><button slot="trigger" class="model" title=${t("Modell")}>${(this.modelInfo as any).billed ? icon("euro", 14) : (this.modelInfo as any).external ? icon("external", 14) : loadDot(this.modelInfo, 7)}<span class="ellipsis">${this.modelInfo.name || t("Modell wählen")}</span>${icon("down", 16)}</button>${this.modelMenu()}</lm-menu>`}
         ${!busy && !this.rec && (this.transcribing || (!this.text.trim() && !this.files.length)) ? html`<button class="send" title=${t("Spracheingabe")} style="background:var(--lm-hover);color:var(--lm-text)"
             @click=${this.toggleRec} ?disabled=${this.transcribing}>${icon("mic")}</button>`
@@ -495,11 +517,21 @@ export class Composer extends LitElement {
       </div></div>`;
   }
 
-  private setMode(m: "chat" | "cowork") {
-    this.mode = m;
-    const d = store.data?.defaults || {};
-    const proj = (store.data?.projects || []).find((p: any) => p.id === this.projectId);
-    this.model = (m === "chat" ? proj?.model_chat || d.chat : proj?.model_agent || d.agent) || this.model;
-    this.dispatchEvent(new CustomEvent("mode", { detail: m }));
+  /** Moduswahl „Fragen / Auto“ neben dem Modell (nur Expertenansicht, nur wenn der Admin es erlaubt). */
+  private autoMenu() {
+    const on = this.automode === "auto";
+    const pick = async (want: boolean) => {
+      if (want === on && !(want && this.autoPaused)) return;  // pausiert: „Auto“ erneut wählen macht weiter
+      if (want && !(await confirmAutomode())) return;
+      this.dispatchEvent(new CustomEvent("automode", { detail: want }));
+    };
+    return html`<lm-menu direction="up" align="right"><button slot="trigger" class="model ${on ? "auto" : ""}"
+        title=${on ? (this.autoPaused ? t("Auto-Modus pausiert – LLMitMir fragt wieder") : t("Auto-Modus: handelt ohne zu fragen")) : t("Fragt vor schreibenden Aktionen")}>
+        ${icon(on ? (this.autoPaused ? "mdi:pause-circle-outline" : "mdi:lightning-bolt-outline") : "mdi:hand-back-right-outline", 14)}<span class="hide-s">${on ? t("Auto") : t("Fragen")}</span>${icon("down", 16)}</button>
+      <div class="mh">${t("Schreibende Aktionen")}</div>
+      <button class="mi ${on ? "" : "sel"}" data-close @click=${() => pick(false)}>${icon("mdi:hand-back-right-outline", 18)}<span class="grow">${t("Fragen")}<div class="hint">${t("Vor jeder schreibenden Aktion fragen")}</div></span></button>
+      <button class="mi ${on ? "sel" : ""}" data-close @click=${() => pick(true)}>${icon("mdi:lightning-bolt-outline", 18)}<span class="grow">${t("Auto")}<div class="hint">${t("Ohne Fragen handeln, Heikles fragt weiter")}</div></span></button>
+      ${on && this.autoPaused ? html`<div class="hint" style="padding:6px 12px">${t("Pausiert: LLMitMir hat mehrmals nachfragen müssen. Wähle „Auto“ erneut, um weiterzumachen.")}</div>` : nothing}
+    </lm-menu>`;
   }
 }

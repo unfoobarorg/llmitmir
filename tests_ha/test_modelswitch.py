@@ -89,6 +89,8 @@ async def test_switch_to_a_smaller_model_summarizes_with_the_source_model_and_ba
     assert summary[0]["upto"] == "a9" and summary[0]["view"] == "intern"
     assert sum(1 for x in saved["messages"] if x["role"] == "user") == 11  # Originalnachrichten bleiben (Q6)
     assert saved["usage"]["context_model"] == "klein"
+    # Session Rail (ctxparts.py): die Zusammenfassung erscheint als eigene Art „Zusammenfassung“
+    assert any(p["kind"] == "summary" and p["tokens"] > 0 for p in saved["ctx"]["parts"])
 
     # zurück auf das große Modell: wieder der volle Verlauf, keine neue Zusammenfassung
     bodies.clear()
