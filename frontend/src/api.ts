@@ -113,6 +113,7 @@ export interface RunState { run_id: string; status: string; detail: any; started
 
 /** Ereignis des Stores für neue Textstücke einer laufenden Antwort (statt "change"). */
 export const DELTA = "delta";
+const EARLY_MAX = 500;
 
 /** Global reactive store; components re-render on "change" (Textstücke: DELTA). */
 export class Store extends EventTarget {
@@ -170,8 +171,13 @@ export class Store extends EventTarget {
     this.runs = this.data.runs || {};
     this.permissions = this.data.permissions || [];
     this.inbox = this.data.inbox || [];
+    // Ereignisse, die vor dem ersten Bootstrap kamen (Abo und Bootstrap starten gleichzeitig), jetzt in Reihenfolge
+    const early = this.early; this.early = [];
+    for (const e of early) this.handle(e);
     this.changed();
   }
+  /** Ereignisse vor dem ersten Bootstrap (höchstens EARLY_MAX). */
+  private early: any[] = [];
   /** Dashboards, Kacheln und Kachel-Aufgaben neu holen – ohne den ganzen Bootstrap. */
   async loadBoards() {
     if (this.boardsLoading) return this.boardsLoading;
@@ -208,7 +214,7 @@ export class Store extends EventTarget {
   }
   handle(e: any) {
     const d = this.data;
-    if (!d) return;
+    if (!d) { if (this.early.length < EARLY_MAX) this.early.push(e); return; }
     switch (e.type) {
       case "chat": {
         const i = d.chats.findIndex((c: any) => c.id === e.chat.id);

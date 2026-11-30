@@ -5,6 +5,7 @@ import asyncio
 import base64
 import binascii
 import functools
+import logging
 import secrets
 import time
 from typing import Any
@@ -68,6 +69,13 @@ def _mgr(hass: HomeAssistant):
     return hass.data[DOMAIN]["manager"]
 
 
+_LOGGER = logging.getLogger(__name__)
+
+# Langsame Befehle landen mit Dauer im Debug-Log (logger: custom_components.llmitmir.ws) – leichtes Nachverfolgen,
+# wo die Oberfläche wartet, ohne zusätzliche Messwerkzeuge.
+SLOW_COMMAND = 0.5
+
+
 def command(schema: dict, admin: bool = False):
     """Register helper: access check, user store, error handling."""
 
@@ -88,6 +96,7 @@ def command(schema: dict, admin: bool = False):
                 connection.send_error(msg["id"], "unauthorized", "Kein Zugriff auf LLMitMir")
                 return
             st = await m.user_store(user.id)
+            started = time.monotonic()
             try:
                 res = await func(hass, connection, msg, m, user, st)
             except CR.Conflict as e:  # Auto-Save: jemand hat inzwischen gespeichert (configrev.py)
@@ -99,6 +108,10 @@ def command(schema: dict, admin: bool = False):
             except (ValueError, KeyError, PermissionError) as e:
                 connection.send_error(msg["id"], "invalid", str(e))
                 return
+            finally:
+                took = time.monotonic() - started
+                if took > SLOW_COMMAND:
+                    _LOGGER.debug("Langsamer Befehl %s: %.2f s", msg.get("type"), took)
             if res is not _NO_RESULT:
                 connection.send_result(msg["id"], res)
 

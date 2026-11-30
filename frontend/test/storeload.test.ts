@@ -50,3 +50,11 @@ test("Textstücke wecken nur DELTA-Hörer, nicht die ganze Oberfläche", async (
   s.handle({ type: "run", chat_id: "c1", status: "done" });
   assert.equal(change, 1);   // alles andere wie bisher
 });
+
+test("Ereignisse vor dem ersten Bootstrap gehen nicht verloren", async () => {
+  const { s } = storeCounting();
+  const loading = s.load();   // Abo läuft schon, Bootstrap noch unterwegs
+  s.handle({ type: "chat", chat: { id: "neu", title: "Frisch", updated: 5 } });
+  await loading;
+  assert.equal(s.data.chats[0]?.id, "neu");
+});

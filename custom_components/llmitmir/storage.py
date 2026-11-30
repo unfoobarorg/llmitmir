@@ -258,16 +258,26 @@ class UserStore:
             self.schedule_save(5)
 
     def _write(self, rel: str, data: Any) -> None:
+        """Schreiben (im Thread). ``data`` ist schon fertiger JSON-Text (``_snapshot``) oder ein Objekt."""
         path = os.path.join(self.base, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        write_utf8_file_atomic(path, json.dumps(data, ensure_ascii=False), private=True)
+        text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
+        write_utf8_file_atomic(path, text, private=True)
+
+    @staticmethod
+    def _snapshot(data: Any) -> str:
+        """Stand zum Schreiben festhalten – einmal als Text im Event-Loop (der Chat kann sich danach weiter ändern).
+
+        Vorher: ``json.loads(json.dumps(…))`` als Kopie im Loop und im Thread noch einmal ``json.dumps`` – bei großen
+        Chats (Werkzeugergebnisse, Bilder) doppelte Arbeit, die Home Assistant kurz anhielt."""
+        return json.dumps(data, ensure_ascii=False)
 
     async def async_save_meta(self) -> None:
         if self._save_handle:  # eine verzögerte Speicherung ist hiermit erledigt
             self._save_handle.cancel()
             self._save_handle = None
         async with self._write_lock:
-            data = json.loads(json.dumps(self.meta))
+            data = self._snapshot(self.meta)
             await self.hass.async_add_executor_job(self._write, "meta.json", data)
 
     def schedule_save(self, delay: float = 2.0) -> None:
@@ -349,7 +359,7 @@ class UserStore:
         self._chat_cache[chat["id"]] = chat
         self.meta["chats"][chat["id"]] = self.chat_summary(chat)
         async with self._write_lock:
-            data = json.loads(json.dumps(chat))
+            data = self._snapshot(chat)
             await self.hass.async_add_executor_job(self._write, f"chats/{chat['id']}.json", data)
         self.schedule_save(0.5)
 

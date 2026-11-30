@@ -262,8 +262,8 @@ export class LLMitMirPanel extends LitElement {
     try {
       this.access = await store.api.ws("access");
       if (!this.access.allowed) return;
-      await store.load();
-      await this.subscribe();
+      // Abo und Bootstrap gleichzeitig (ein Hin und Her weniger); Ereignisse vor dem Bootstrap hebt der Store auf
+      await Promise.all([store.load(), this.subscribe()]);
       this.listenReady();
     } catch (e: any) { store.error = String(e?.message || e); this.requestUpdate(); }
     finally { this.initing = false; }
