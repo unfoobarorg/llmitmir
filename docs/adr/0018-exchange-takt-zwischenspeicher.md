@@ -44,8 +44,10 @@ Zahl der Anfragen. Microsoft nennt die Standardwerte nicht, ein Client kann sie 
 Option 2.
 
 - **Weniger Aufrufe**: `mail_list` mit `suche`/`absender` ist eine Volltextsuche des Servers (AQS, `QueryString`) über
-  alle Mailordner in **einem** FindItem (mehrere `ParentFolderIds`; ohne Papierkorb, Junk, Entwürfe). Kann der Server
-  kein AQS, gilt der alte Weg (Betreff), weiterhin in einem Aufruf; das wird je Server gemerkt. Zeitraum und „ungelesen“
+  alle Mailordner in **einem** FindItem (mehrere `ParentFolderIds`; ohne Papierkorb, Junk, Entwürfe). Der GWDG-Exchange
+  lehnt AQS über mehrere Ordner ab („Shared folder search cannot be performed on multiple folders“, gemessen
+  30.11.2026): Dann Volltext je Ordner für Posteingang, Gesendete und die größten Ordner (höchstens 8), alle übrigen in
+  einem Aufruf über den Betreff. Kann ein Server gar kein AQS, gilt der alte Weg (Betreff). Beides wird je Server gemerkt. Zeitraum und „ungelesen“
   filtert dann der Client. `mail_read` liest bis zu 20 Mails, je GetItem 10, als Text mit nur dem neuen Teil
   (`UniqueBody`), höchstens 8.000 Zeichen je Mail; `vollstaendig: true` liefert alles (MIME), Anhänge nur auf Wunsch.
   `verlauf: true` holt den ganzen Verlauf mit `GetConversationItems` in einem Aufruf.
@@ -81,7 +83,11 @@ Option 2.
 
 ## Folgen
 
-- Messung vorher/nachher mit einer echten Aufgabe im lokalen Home Assistant (Exchange-Anfragen, Dauer, Bremsen).
+- Messung am 30.11.2026 im lokalen Home Assistant mit dem GWDG-Exchange (deepseek-v4.1-flash): Testaufgabe 53 → 40 s,
+  Nachfrage „Hat Frank geantwortet?“ 143 → 6–10 s, Exchange-Anfragen je Aufgabe von geschätzt ~450 auf 20–40, keine
+  Bremse; Qualität gleich oder besser. Kleines Modell ohne Reasoning (qwen3-30b-a3b-instruct): sparsam, sucht aber zu
+  eng und lief einmal in eine Schleife (der Zwischenspeicher fing über 100 Wiederholungen ab).
+- `MaximumBodySize` liest der GWDG-Exchange als Bytes, nicht als KB (Doku): angegeben werden deshalb Bytes.
 - Kommen von der GWDG die echten Drosselungswerte, können sie als Startwert des Budgets dienen.
-- Offen bis zum Test am echten Server: ob AQS über mehrere Ordner und `UniqueBody` in `GetConversationItems` so
-  antworten wie dokumentiert. Die Rückfallwege (Betreff-Suche, MIME je Mail) bleiben deshalb im Code.
+- Rückfallwege (Betreff-Suche, MIME je Mail) bleiben im Code für andere Exchange-Server.
+- Eigenes Thema außerhalb von Exchange: Schutz der Agentenschleife gegen identische Wiederholungen.

@@ -6,8 +6,9 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
-  Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe) in einem Aufruf. Kann ein Server das
-  nicht, gilt der alte Weg (Betreff), ebenfalls in einem Aufruf.
+  Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner
+  (GWDG-Exchange), sucht LLMitMir Posteingang, Gesendete und die größten Ordner einzeln im Volltext und den Rest in einem
+  Aufruf über den Betreff; kann er es gar nicht, gilt der alte Weg (Betreff).
 - **`mail_read` liest bis zu 20 Mails auf einmal** (`uids`), standardmäßig nur den neuen Teil jeder Mail ohne zitierte
   Vorgeschichte (höchstens 8.000 Zeichen); `vollstaendig: true` liefert alles. **`verlauf: true`** holt den ganzen
   Mailverlauf über alle Ordner, auch Gesendetes, in einem Aufruf.
