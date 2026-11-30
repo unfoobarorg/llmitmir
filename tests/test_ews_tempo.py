@@ -198,7 +198,7 @@ def test_get_items_text_and_conversation_requests():
 GET_ITEM = f"""<s:Envelope {NS}><s:Body><m:GetItemResponse><m:ResponseMessages>
 <m:GetItemResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:Items>
 <t:Message><t:ItemId Id="U1" ChangeKey="K1"/><t:ParentFolderId Id="F1"/><t:Subject>Re: Haushalt</t:Subject>
-<t:Body BodyType="Text">Passt so.\n\n-----Ursprüngliche Nachricht-----\nAlter Text</t:Body>
+<t:Body BodyType="Text" IsTruncated="true">Passt so.\n\n-----Ursprüngliche Nachricht-----\nAlter Text</t:Body>
 <t:Attachments><t:FileAttachment><t:AttachmentId Id="X"/><t:Name>plan.pdf</t:Name><t:Size>1200</t:Size></t:FileAttachment>
 <t:ItemAttachment><t:AttachmentId Id="Y"/><t:Name>weitergeleitet</t:Name></t:ItemAttachment></t:Attachments>
 <t:DateTimeReceived>2026-11-30T09:00:00Z</t:DateTimeReceived>
@@ -232,6 +232,7 @@ def test_parse_full_new_part_attachments_and_truncation():
     assert first["text"] == "Passt so." and first["neuer_teil"] and "Alter Text" in first["text_voll"]
     assert first["von"] == "Erika <erika@x.de>" and first["an"] == "Ich <ich@x.de>"
     assert [a["name"] for a in first["anhaenge"]] == ["plan.pdf", "weitergeleitet"]
+    assert not first["gekuerzt"], "der ganze Text ist abgeschnitten, der gezeigte neue Teil nicht"
     assert first["conversation_id"] == "C1" and first["ordner_id"] == "F1"
     assert rows[1]["gekuerzt"] and rows[1]["text"] == "Erster Text" and not rows[1]["neuer_teil"]
     assert [r["uid"] for r in E.parse_full(CONV)] == ["U2", "U0", "U1"]
@@ -325,7 +326,7 @@ def test_mail_list_falls_back_when_the_server_has_no_fulltext(monkeypatch):
     out = asyncio.run(EW.list_messages(ctx, CRED, {"suche": "Haushalt"}))
     finds = [b for b in bodies if "<m:FindItem" in b]
     assert len(finds) == 2 and "<m:Restriction>" in finds[1] and finds[1].count("<t:FolderId") == 2
-    assert out["gezeigt"] == 2
+    assert out["gezeigt"] == 2 and "nur im Betreff" in out["volltext"]
     EC.reset()
     bodies.clear()
     asyncio.run(EW.list_messages(ctx, CRED, {"suche": "Haushalt"}))

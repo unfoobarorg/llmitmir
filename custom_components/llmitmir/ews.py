@@ -668,6 +668,10 @@ def _addr(box: dict) -> str:
     return f"{name} <{mail}>" if name and mail and name != mail else (mail or name)
 
 
+def _truncated(el: ET.Element | None) -> bool:
+    return el is not None and (el.get("IsTruncated") or "").lower() == "true"
+
+
 def parse_full(xml: str | bytes) -> list[dict]:
     """Nachrichten aus GetItem bzw. GetConversationItems mit Text – je Mail ein Wörterbuch.
 
@@ -717,7 +721,9 @@ def parse_full(xml: str | bytes) -> list[dict]:
                 "text": new or full,
                 "text_voll": full,
                 "neuer_teil": bool(new) and new != full,
-                "gekuerzt": any(b is not None and (b.get("IsTruncated") or "").lower() == "true" for b in (body, unique)),
+                # gekürzt zählt nur für den Text, der gezeigt wird – ist der neue Teil vollständig da, ist es egal,
+                # dass der Server den ganzen Text (mit allen Zitaten) abgeschnitten hat
+                "gekuerzt": _truncated(unique if new else body),
                 "anhaenge": atts,
                 "conversation_id": (conv.get("Id") or "") if conv is not None else "",
                 "ordner_id": (parent.get("Id") or "") if parent is not None else "",

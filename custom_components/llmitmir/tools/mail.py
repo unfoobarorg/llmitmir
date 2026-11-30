@@ -333,7 +333,7 @@ register(Tool("mail_read", "mail",
                    "verlauf": {"type": "boolean", "description": "Exchange: den ganzen Verlauf dazu (Antworten, "
                                "Weiterleitungen, auch Gesendetes)"},
                    "vollstaendig": {"type": "boolean", "description": "Exchange: ganzer Text samt Zitaten statt nur "
-                                    "des neuen Teils"},
+                                    "des neuen Teils – selten nötig, die älteren Mails liefert verlauf"},
                    "anhaenge_speichern": {"type": "boolean"}}, ["zugang"]),
               _safe(mail_read), label="Mail lesen", icon="mdi:email-open-outline"))
 register(Tool("mail_send", "mail",

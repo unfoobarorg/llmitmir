@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import email
 import json
+import logging
 import time
 from email.policy import default as POLICY
 
@@ -22,6 +23,7 @@ from .. import ewscache as EC
 from .. import mailbox as MB
 
 MAX_ATTACH = 25_000_000
+_LOGGER = logging.getLogger(__name__)
 
 
 class MailEwsError(Exception):
@@ -231,6 +233,7 @@ async def _search_in(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl: in
     want = min(250, anzahl * 5) if filtered else anzahl
     fields = await _mail_fields(ctx, cred)
     out = None
+    why = "auf diesem Server abgeschaltet"
     if _aqs_ok(ctx, cred):
         try:
             out = _check(await call(ctx, cred, E.find_messages(folder_ids, max_entries=want, fields=fields,
@@ -239,23 +242,25 @@ async def _search_in(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl: in
             raise
         except MailEwsError as e:
             # Kein AQS (älterer Server, Suchdienst aus). Gemerkt wird das nur bei einer eindeutigen Ablehnung.
-            if E.field_error(str(e)) or "query" in str(e).casefold():
+            why = str(e)[:300]
+            _LOGGER.warning("Exchange-Volltextsuche nicht möglich, Rückfall auf Betreff: %s", why)
+            if E.field_error(why) or "query" in why.casefold():
                 await _no_aqs(ctx, cred)
     if out is None:
         args = (a.get("suche"), a.get("von"), a.get("bis"), bool(a.get("ungelesen")), anzahl)
         out = _check(await call(ctx, cred, E.find_messages(folder_ids, *args, fields=fields)), "Nachrichten lesen")
         rows = E.parse_messages(out.get("raw") or "")
-        return _result(ordner, out, rows, str(a.get("absender") or "").strip().casefold())
+        await _folder_names(ctx, cred, rows, folder_ids)
+        result = _result(ordner, out, rows, str(a.get("absender") or "").strip().casefold())
+        # Ehrlich sagen, was gesucht wurde: ohne Volltext nur der Betreff, Absender nur unter den neuesten
+        result["volltext"] = f"nicht verfügbar ({why}) – gesucht wurde nur im Betreff"
+        return result
     rows = E.parse_messages(out.get("raw") or "")
     if not rows and int(out.get("total") or 0):  # Treffer ohne Nachricht: ohne Zusatzfelder noch einmal
         retry = await call(ctx, cred, E.find_messages(folder_ids, max_entries=want, props=False, query=query))
         if retry.get("ok"):
             rows = E.parse_messages(retry.get("raw") or "")
-    if len(folder_ids) > 1:
-        paths = {f.get("id"): f.get("pfad") or f.get("name") for f in await _folder_list(ctx, cred)}
-        for r in rows:
-            if r.get("ordner_id") in paths:
-                r["ordner"] = paths[r["ordner_id"]]
+    await _folder_names(ctx, cred, rows, folder_ids)
     rows = _local_filter(rows, a) if filtered else rows
     rows.sort(key=lambda r: str(r.get("datum") or ""), reverse=True)
     total = max(int(out.get("total") or 0), len(rows)) if not filtered else len(rows)
@@ -264,6 +269,16 @@ async def _search_in(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl: in
     if total > len(rows[:anzahl]):
         result["hinweis"] = "Mehr Treffer als gezeigt – mit Zeitraum (von/bis) oder genaueren Wörtern eingrenzen."
     return result
+
+
+async def _folder_names(ctx, cred: dict, rows: list[dict], folder_ids: list[str]) -> None:
+    """Über mehrere Ordner: den Ordnerpfad jeder Mail dazuschreiben (Ordnerliste ist zwischengespeichert)."""
+    if len(folder_ids) < 2:
+        return
+    paths = {f.get("id"): f.get("pfad") or f.get("name") for f in await _folder_list(ctx, cred)}
+    for r in rows:
+        if r.get("ordner_id") in paths:
+            r["ordner"] = paths[r["ordner_id"]]
 
 
 async def _search_all(ctx, cred: dict, a: dict, anzahl: int) -> dict:
@@ -368,8 +383,9 @@ async def read_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
     shaped = [r if r.get("fehler") else _shape(r, limit, ordner) for r in rows]
     result: dict = dict(shaped[0]) if len(shaped) == 1 else {"nachrichten": shaped}
     if any(r.get("nur_neuer_teil") for r in shaped):
-        result["hinweis"] = ("Gezeigt ist nur der neue Teil jeder Mail (ohne zitierte Vorgeschichte); "
-                             "vollstaendig: true liefert alles, verlauf: true den ganzen Verlauf.")
+        result["hinweis"] = ("Gezeigt ist nur der neue Teil jeder Mail; die zitierten älteren Mails liefert "
+                             "verlauf: true einzeln und kürzer. vollstaendig: true nur, wenn der Originaltext samt "
+                             "Zitaten wirklich gebraucht wird.")
     if a.get("verlauf"):
         convs = list(dict.fromkeys(r.get("conversation_id") for r in rows if r.get("conversation_id")))[:5]
         if not convs:
