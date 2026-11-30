@@ -25,6 +25,7 @@ def _with_models(m, context: int) -> None:
 async def test_answer_stores_context_by_kind_with_trimming_and_skills(hass, llmitmir, hass_ws_client, hass_admin_user):
     m = llmitmir["manager"]
     _with_models(m, 8192)
+    m.config.data["ctx_monitor"] = {"compact": False}  # hier geht es ums Kürzen, nicht ums Zusammenfassen (ADR 0017)
     chat = await m.create_chat(hass_admin_user.id, "chat", model=MODEL)
     st = await m.user_store(hass_admin_user.id)
     st.meta["memory"] = "Ich heiße Test und mag kurze Antworten."

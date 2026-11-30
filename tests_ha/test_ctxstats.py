@@ -26,6 +26,7 @@ def _with_models(m, context: int) -> None:
 async def test_run_counts_fill_and_trimming_per_model(hass, llmitmir, hass_ws_client, hass_admin_user):
     m = llmitmir["manager"]
     _with_models(m, 8192)
+    m.config.data["ctx_monitor"] = {"compact": False}  # hier geht es ums Kürzen, nicht ums Zusammenfassen (ADR 0017)
     chat = await m.create_chat(hass_admin_user.id, "chat", model=MODEL)
     st = await m.user_store(hass_admin_user.id)
     chat = await st.async_get_chat(chat["id"])
@@ -59,14 +60,14 @@ async def test_run_counts_fill_and_trimming_per_model(hass, llmitmir, hass_ws_cl
     assert hass_admin_user.id not in stored and chat["id"] not in stored and "Lorem" not in stored
 
     # Schwelle 70 %: Auto-Save über admin/save, die Auswertung rechnet neu
-    saved = await _ws(admin, "admin/save", config={"ctx_monitor": {"enabled": True, "warn": 70}})
+    saved = await _ws(admin, "admin/save", config={"ctx_monitor": {"enabled": True, "warn": 70, "compact": False}})
     assert saved["success"], saved
-    assert saved["result"]["ctx_monitor"] == {"enabled": True, "warn": 70}
+    assert saved["result"]["ctx_monitor"] == {"enabled": True, "warn": 70, "compact": False, "compact_at": 70}
     res = (await _ws(admin, "admin/ctx_stats", days=7))["result"]
     assert res["warn"] == 70 and res["models"][0]["over_warn"] == 100.0
 
     # ausgeschaltet: nichts mehr zählen
-    await _ws(admin, "admin/save", config={"ctx_monitor": {"enabled": False, "warn": 70}})
+    await _ws(admin, "admin/save", config={"ctx_monitor": {"enabled": False, "warn": 70, "compact": False}})
     msg = await _ws(admin, "chat/send", chat_id=chat["id"], text="Noch einmal")
     await m.runs[msg["result"]["run_id"]].task
     res = (await _ws(admin, "admin/ctx_stats", days=7))["result"]

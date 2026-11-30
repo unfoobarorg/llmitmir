@@ -103,7 +103,9 @@ def test_aufraeumen():
 
 
 def test_einstellung():
-    assert CS.clean_config(None) == {"enabled": True, "warn": 60}
-    assert CS.clean_config({"enabled": False, "warn": "70"}) == {"enabled": False, "warn": 70}
+    assert CS.clean_config(None) == {"enabled": True, "warn": 60, "compact": True, "compact_at": 70}
+    assert CS.clean_config({"enabled": False, "warn": "70", "compact": False, "compact_at": 55}) == {
+        "enabled": False, "warn": 70, "compact": False, "compact_at": 55}
+    assert CS.clean_config({"compact_at": 90})["compact_at"] == 70  # über 75 % kürzt LLMitMir schon
     assert CS.clean_config({"warn": 90})["warn"] == 60
     assert CS.clean_days(30) == 30 and CS.clean_days(12) == 7 and CS.clean_days("x") == 7

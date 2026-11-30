@@ -27,7 +27,7 @@
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
   *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche), *Monitoring* und
-  *Kontextauslastung* (Expertenansicht).
+  *Kontextauslastung* (auch lange Chats zusammenfassen).
   Jede Änderung speichert automatisch (siehe *Auto-Save*).
 - **Auto-Save mit „Rückgängig“** (`frontend/src/autosave.ts`, `configrev.py`): Im Admin-Portal, in den persönlichen
   Einstellungen und bei vorhandenen Projekten, Aufgaben, Skills, Zugängen, Dashboards und Kacheln gibt es keinen
@@ -730,7 +730,11 @@
   nutzen. Fehlt der Schlüssel, startet kein Lauf, und das Ergebnis nennt den Grund. Unter *Geplant* steht, wie viele Anfragen
   und Tokens alle Aufgaben auf diesem Schlüssel je Tag verbrauchen; Läufe auf einem eigenen Aufgaben-Schlüssel zählen nicht zum
   persönlichen Tageskontingent.
-- **Kontextauslastung** (*Admin → Kontextauslastung*, nur für Admins, Expertenansicht, `ctxstats.py`): Bei jedem
+- **Lange Chats zusammenfassen** (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 70 %,
+  50–75 %), fasst das Modell des Chats den älteren Verlauf zusammen; danach gehen Zusammenfassung und neuere Runden
+  mit, die Originale bleiben im Chat. Gleiche Technik wie beim Modellwechsel (Nachricht `summary`, `why: "auto"`).
+  Scheitert es oder ist es ausgeschaltet, kürzt LLMitMir wie bisher.
+- **Kontextauslastung** (*Admin → Kontextauslastung*, nur für Admins, `ctxstats.py`): Bei jedem
   Modellaufruf in Chats, Code, geplanten Aufgaben und Teilaufgaben zählt LLMitMir, wie voll der Kontext war (Tokens der
   Anfrage und Antwort im Verhältnis zur Kontextgröße des Modells), ob gekürzt wurde, ob der Server „zu lang“ meldete und
   ob eine Zusammenfassung mitging; am Ende jedes Laufs dessen höchsten Stand. Die Übersicht zeigt je Modell die

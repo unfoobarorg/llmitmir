@@ -4,7 +4,7 @@
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, fmtNum, fmtTime, safeElement, confirmDialog, decStr } from "./ui";
-import { store, navigate, isSimple } from "./api";
+import { store, navigate } from "./api";
 import { t, tb, dateLocale } from "./i18n";
 import { load, loadDot } from "./modelpick";
 import { taskUsageCss, usageBlock, taskKeyLabel } from "./taskusage";
@@ -13,7 +13,7 @@ import { fmtPct, showAbsolute } from "./limits";
 import { extraCss, werkbankInfo } from "./settings";
 import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, toggle, switchRow, choices, more, empty, itemCard, type NavItem } from "./setui";
 import "./monitoring";
-import "./ctxmonitor";
+import { CTX_DEFAULT } from "./ctxmonitor";
 import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
@@ -1076,8 +1076,7 @@ export class AdminPage extends StoreElement {
       { id: "notifications", label: t("Benachrichtigungen"), icon: "bell" },
       { id: "services", label: t("Weitere Dienste"), icon: "mdi:application-cog-outline" },
       { id: "monitoring", label: t("Monitoring"), icon: "shield", sep: true },
-      // Kontextauslastung (ctxmonitor.ts): vorerst nur in der Expertenansicht
-      ...(isSimple() ? [] : [{ id: "context", label: t("Kontextauslastung"), icon: "mdi:gauge" }]),
+      { id: "context", label: t("Kontextauslastung"), icon: "mdi:gauge" },  // ctxmonitor.ts, auch lange Chats (ADR 0017)
     ];
   }
   private pick(id: string) {
@@ -1105,7 +1104,7 @@ export class AdminPage extends StoreElement {
       notifications: [t("Benachrichtigungen"), t("Welches Handy zu welcher Person gehört."), () => this.notifications()],
       services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe, Dashboards und Chatsuche."), () => this.services()],
       context: [t("Kontextauslastung"), t("Wie voll der Kontext der Modelle im Alltag ist, wie oft LLMitMir kürzen oder zusammenfassen muss – je Modell, ohne Personen und ohne Inhalte."),
-        () => html`<lm-ctx-monitor .cfg=${this.a.ctx_monitor || { enabled: true, warn: 60 }} .change=${(v: any) => this.set("ctx_monitor", v)}></lm-ctx-monitor>`],
+        () => html`<lm-ctx-monitor .cfg=${{ ...CTX_DEFAULT, ...(this.a.ctx_monitor || {}) }} .change=${(v: any) => this.set("ctx_monitor", v)}></lm-ctx-monitor>`],
       monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jede Code-Session und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<lm-monitoring embedded></lm-monitoring>`],
     };
     const [heading, lead, body] = meta[active];

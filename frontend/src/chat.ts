@@ -514,9 +514,13 @@ export class ChatView extends LitElement {
     </div>`;
   }
 
-  /** Modellwechsel: Der ältere Verlauf wurde für ein Modell mit kleinerem Kontext zusammengefasst (modelswitch.py).
+  /** Modellwechsel (ADR 0010) oder langer Chat (ADR 0017): Der ältere Verlauf wurde zusammengefasst (modelswitch.py).
    *  Die Originalnachrichten stehen weiter darüber; die Zusammenfassung lässt sich aufklappen. */
   private summaryRow(m: any) {
+    if (m.why === "auto") return html`<details class="sumrow"><summary>${icon("sparkle", 15)}
+      <span class="grow">${t("Älterer Verlauf zusammengefasst")}${m.covered ? ` · ${t("{n} Nachrichten", { n: m.covered })}` : ""} · ${t("von {a}", { a: modelName(m.by) })}</span></summary>
+      <div class="md">${md(m.content || "")}</div>
+      <div class="hint">${t("Der Chat wurde zu lang für den Kontext des Modells. Statt der älteren Nachrichten bekommt es diese Zusammenfassung; die Nachrichten oben bleiben sichtbar.")}</div></details>`;
     return html`<details class="sumrow"><summary>${icon("sparkle", 15)}
       <span class="grow">${t("Verlauf für {b} zusammengefasst", { b: modelName(m.for) })}${m.covered ? ` · ${t("{n} Nachrichten", { n: m.covered })}` : ""} · ${t("von {a}", { a: modelName(m.by) })}</span></summary>
       <div class="md">${md(m.content || "")}</div>
@@ -682,7 +686,8 @@ export class ChatView extends LitElement {
     if (run.status === "tool") text = (tb(d.label) || t("Werkzeug")) + " …";
     if (run.status === "tool" && String(d.tool || "").startsWith("unterchat_")) text = t("Wartet auf Teilaufgaben …");
     if (run.status === "retry") text = t("Modell ausgelastet – neuer Versuch in {s} s (Versuch {n})", { s: d.seconds, n: d.attempt });
-    if (run.status === "summarizing") text = t("Fasst den bisherigen Verlauf für {b} zusammen …", { b: modelName(d.target) });
+    if (run.status === "summarizing") text = d.why === "auto" ? t("Fasst den älteren Verlauf zusammen …")
+      : t("Fasst den bisherigen Verlauf für {b} zusammen …", { b: modelName(d.target) });
     if (run.status === "quota_wait") text =t("Limit des Schlüssels erreicht – geht in {d} weiter", { d: fmtDuration(d.seconds) });
     if (run.status === "thinking" && d.switched_from) text = isBilled(chat.model) && d.auto
       ? t("Hauptanbieter nicht nutzbar – weiter mit {m} (kostenpflichtig) – denkt nach …", { m: modelName(chat.model) })

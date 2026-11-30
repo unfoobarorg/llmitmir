@@ -22,6 +22,11 @@ BUCKETS = 11               # 0–10 %, 10–20 %, …, 90–100 %, ab 100 % (üb
 HIGH = 80                  # ab hier warnt auch das Eingabefeld (composer.ts)
 WARN_DEFAULT = 60          # „wird dümmer“ ab hier (Nutzer, 30.11.2026)
 WARN_CHOICES = (50, 60, 70)
+# Lange Chats zusammenfassen (ADR 0017): ab dieser Füllung. Über 75 % kürzt LLMitMir schon (agent._fit_context), und
+# Antwort und Werkzeugergebnisse brauchen Platz. Claude Code, Codex und Roo Code fassen erst bei 90–100 % zusammen –
+# für große Fenster; kleine lokale Modelle werden nach NoLiMa/RULER früher schlechter. Deshalb 70 % als Vorgabe.
+COMPACT_DEFAULT = 70
+COMPACT_CHOICES = (50, 55, 60, 65, 70, 75)
 KEEP_DAYS = 400            # so lange bleiben die Tageszähler (danach stündlich gelöscht)
 RANGES = (1, 7, 30, 90, 365)
 
@@ -232,10 +237,19 @@ def clean_warn(v: Any) -> int:
     return n if n in WARN_CHOICES else WARN_DEFAULT
 
 
+def clean_compact(v: Any) -> int:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return COMPACT_DEFAULT
+    return n if n in COMPACT_CHOICES else COMPACT_DEFAULT
+
+
 def clean_config(c: Any) -> dict:
-    """Admin → Kontextauslastung: an/aus und ab wann der „wird dümmer“-Bereich beginnt."""
+    """Admin → Kontextauslastung: Zählen an/aus, ab wann „wird dümmer“, lange Chats zusammenfassen an/aus und ab wann."""
     c = c if isinstance(c, dict) else {}
-    return {"enabled": c.get("enabled", True) is not False, "warn": clean_warn(c.get("warn", WARN_DEFAULT))}
+    return {"enabled": c.get("enabled", True) is not False, "warn": clean_warn(c.get("warn", WARN_DEFAULT)),
+            "compact": c.get("compact", True) is not False, "compact_at": clean_compact(c.get("compact_at", COMPACT_DEFAULT))}
 
 
 def clean_days(v: Any) -> int:

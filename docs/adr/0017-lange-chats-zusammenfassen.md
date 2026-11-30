@@ -36,25 +36,37 @@ Gewünscht ist dasselbe Verhalten wie bei Claude: Wird der Kontext voll, fasst L
 
 ## Entscheidung
 
-Vorschlag: **Option 1, automatisch ab einer Schwelle, ein Mechanismus mit dem Modellwechsel.** Offene Punkte stehen
-als Fragen in `_vorbereitung/unterchats/kontext-monitoring.md` (außerhalb des Repos); dieser Abschnitt wird nach der
-Antwort des Projektinhabers angepasst.
+Gewählt: **Option 1, automatisch ab einer einstellbaren Schwelle, ein Mechanismus mit dem Modellwechsel.** Der
+Projektinhaber hat die Fragen am 30.11.2026 beantwortet (1: Schwelle nach Recherche vorschlagen, einstellbar;
+3b; sonst die Empfehlungen).
 
-- **Auslöser:** Vor jedem Modellaufruf eines Laufs (wo heute `maybe_summarize` prüft): Liegt der Verlauf, mit einer
-  vorhandenen Zusammenfassung gerechnet, über der Schwelle, fasst LLMitMir zusammen, höchstens einmal je Lauf.
-  Schwelle ist die „Wird dümmer“-Schwelle aus dem Monitoring (Admin, Standard 60 %).
-- **Wer:** das Modell des Chats. Ist es kostenpflichtig, das kostenlose Modell des Hauptanbieters mit dem größten
-  Kontext, aus der Sicht für externe Modelle (wie ADR 0010). Der Aufruf zählt zum Kontingent der Person bzw. zum
-  Aufgaben-Schlüssel.
+- **Schwelle:** 70 % des Kontexts, im Admin einstellbar 50–75 % (*Admin → Kontextauslastung → Lange Chats*). Grund:
+  Claude Code (je nach Version ca. 75–95 %, inzwischen einstellbar), Codex (90 %) und Roo Code (100 %) fassen spät
+  zusammen, aber mit großen Fenstern. Lokale Werkzeuge (LM Studio, Ollama) schneiden standardmäßig nur ab. Messungen
+  (NoLiMa, RULER, „Context Rot“) zeigen, dass viele Modelle schon bei 32k Tokens deutlich nachlassen. Über 75 % kürzt
+  LLMitMir ohnehin, und Antwort und Werkzeugergebnisse brauchen Platz. Die Monitoring-Schwelle „wird dümmer“ (Standard
+  60 %) bleibt eine eigene Einstellung.
+- **Auslöser:** Vor jedem Modellaufruf eines Laufs (wo `maybe_summarize` prüft), höchstens einmal je Lauf. Gerechnet
+  wird mit dem Verlauf, so wie er mitgehen würde (mit vorhandener Zusammenfassung), plus Systemprompt und Werkzeugen
+  vom letzten Aufruf (Session Rail). Ein Wechsel auf ein kleineres Modell fasst wie bisher sofort zusammen (ADR 0010).
+  Zusammengefasst wird nur, wenn der wörtliche Verlauf seit der letzten Zusammenfassung mehr als ein Viertel des
+  Kontexts ausmacht (so viel bleibt ohnehin wörtlich). Sonst füllen Systemprompt und Werkzeuge ein kleines Modell
+  allein, und jeder Lauf fasste erneut zusammen, ohne etwas zu gewinnen.
+- **Wer:** immer das Modell des Chats, auch wenn es kostenpflichtig ist (3b). Ist es nicht nutzbar, das kostenlose
+  Modell des Hauptanbieters mit dem größten Kontext (wie ADR 0010). Der Aufruf zählt zum Kontingent der Person bzw.
+  zum Aufgaben-Schlüssel; ein kostenpflichtiges Modell kostet Geld (steht in der Admin-Einstellung).
 - **Was bleibt wörtlich:** wie ADR 0010: der Auftrag einer Teilaufgabe und die letzten Runden bis 25 % des Kontexts.
-- **Kette:** Wird es wieder zu lang, arbeitet die neue Zusammenfassung die alte ein.
-- **Sichtbar:** eine aufklappbare Zeile im Chat, Status „Fasst älteren Verlauf zusammen …“, keine Rückfrage.
-- **Kennzeichnung:** Die Nachricht `summary` bekommt `why: "switch" | "auto"`; das Monitoring zählt beide getrennt.
+- **Kette:** Wird es wieder zu lang, arbeitet die neue Zusammenfassung die alte ein. Keine Obergrenze.
+- **Gilt für:** jedes Modell, dessen Kontext nicht größer ist als der, für den sie entstand (Feld `ctx`). Ein größeres
+  Modell bekommt wieder den vollen Verlauf, solange er passt.
+- **Sichtbar:** aufklappbare Zeile „Älterer Verlauf zusammengefasst“, Status „Fasst den älteren Verlauf zusammen …“,
+  keine Rückfrage. Auch in der einfachen Ansicht (dort die kurze Zeile wie beim Wechsel).
+- **Kennzeichnung:** Die Nachricht `summary` hat `why: "switch" | "auto"` und `ctx`; das Monitoring zählt beide getrennt.
 - **Fehlschlag:** kürzen wie bisher, nächster Versuch im nächsten Lauf.
-- **Abschalten:** Admin-Schalter „Lange Chats zusammenfassen“ (Standard an).
+- **Abschalten:** Admin-Schalter „Lange Chats zusammenfassen“ (Standard an), nichts je Person.
 
 Damit gilt der Satz aus ADR 0010 „Automatisch wird nur direkt nach einem Wechsel … zusammengefasst“ nicht mehr; alle
-übrigen Regeln aus ADR 0010 (Sicht, Datenfluss, Kosten beim Wechsel) bleiben.
+übrigen Regeln aus ADR 0010 (Sicht, Datenfluss) bleiben.
 
 ### Folgen
 
@@ -67,10 +79,11 @@ Damit gilt der Satz aus ADR 0010 „Automatisch wird nur direkt nach einem Wechs
 
 ### Überprüfung
 
-- `tests/test_modelswitch.py`: Auslöser über der Schwelle, nicht darunter, mit vorhandener Zusammenfassung gerechnet,
-  höchstens einmal je Lauf, `why` gesetzt.
-- `tests_ha`: Ein langer Chat ohne Wechsel bekommt eine Zusammenfassung, das Modell sieht Zusammenfassung und letzte
-  Runden, das Monitoring zählt „auto“. Ausgeschaltet wird gekürzt wie bisher.
+- `tests/test_modelswitch.py`: Schwelle, Systemprompt und Werkzeuge mitgerechnet, wann eine Zusammenfassung gilt, Bitte
+  ans Modell. `tests/test_ctxstats.py`: Einstellung.
+- `tests_ha/test_modelswitch.py`: Ein langer Chat ohne Wechsel bekommt eine Zusammenfassung vom eigenen Modell, das
+  Modell sieht Zusammenfassung und neuere Runden, das Monitoring zählt „auto“, der nächste Lauf nutzt sie ohne neuen
+  Aufruf. Ausgeschaltet wird gekürzt wie bisher.
 - Im Betrieb: Admin → Kontextauslastung zeigt Anteil gekürzter Aufrufe und Zahl der Zusammenfassungen je Modell.
 
 ## Vor- und Nachteile der Optionen

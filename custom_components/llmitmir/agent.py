@@ -118,6 +118,7 @@ class Run:
     ctx_cut: bool = False         # irgendwo in diesem Lauf gekürzt
     steps: dict = field(default_factory=dict)  # {"used", "limit"}: Modellaufrufe dieses Laufs (Anzeige am Eingabefeld)
     summary_tried: set = field(default_factory=set)  # Modelle, für die dieser Lauf schon zusammenzufassen versuchte
+    compacted: bool = False       # dieser Lauf hat einen zu langen Chat schon zusammengefasst (ADR 0017, höchstens einmal)
     queue_due: list = field(default_factory=list)  # eingeschleuste Einträge, die das Modell in diesem Schritt einordnet
     end_after_tools: bool = False  # nach den Werkzeugen dieses Schritts enden (Rückfrage einer Teilaufgabe)
 
@@ -708,18 +709,24 @@ class Manager:
         return out
 
     async def maybe_summarize(self, run: Run, ctx: "ToolContext", st: UserStore, chat: dict) -> None:
+        """Vor jedem Modellaufruf: nach einem Wechsel auf ein kleineres Modell (ADR 0010) oder wenn der Chat zu lang
+        wird (ADR 0017) den älteren Verlauf zusammenfassen. Scheitert es, kürzt LLMitMir wie bisher."""
+        if not await self._summarize_switch(run, ctx, st, chat):
+            await self._summarize_long(run, ctx, st, chat)
+
+    async def _summarize_switch(self, run: Run, ctx: "ToolContext", st: UserStore, chat: dict) -> bool:
         """Nach einem Wechsel auf ein Modell mit kleinerem Kontext (von Hand nach dem Popup oder automatisch): den
-        älteren Verlauf zusammenfassen, bevor das neue Modell antwortet. Scheitert es, kürzt LLMitMir wie bisher."""
+        älteren Verlauf zusammenfassen, bevor das neue Modell antwortet. True, wenn es versucht wurde."""
         model = chat.get("model") or ""
         prev = (chat.get("usage") or {}).get("context_model") or ""
         if not prev or prev == model or model in run.summary_tried:
-            return
+            return False
         msgs = chat.get("messages") or []
         size = self.context_size(model)
         found = MW.active_summary(msgs, self.is_external(model))
         if not MW.should_summarize(prev, model, self.context_size(prev), size, self.chat_tokens(chat),
                                    MW.with_summary(msgs, found, MW.head(msgs, SC.is_sub(chat))) if found else None):
-            return
+            return False
         run.summary_tried.add(model)
         try:
             await self.summarize(run, ctx, st, chat, prev, model)
@@ -727,9 +734,38 @@ class Manager:
             raise
         except Exception:  # noqa: BLE001 - dann kürzt _fit_context wie bisher
             _LOGGER.info("Run %s: summary for %s failed, history is trimmed instead", run.id, model, exc_info=True)
+        return True
 
-    async def summarize(self, run: Run, ctx: "ToolContext", st: UserStore, chat: dict, source: str, target: str) -> bool:
-        """Den älteren Verlauf für ``target`` zusammenfassen (ADR 0010). True, wenn eine Zusammenfassung entstand."""
+    async def _summarize_long(self, run: Run, ctx: "ToolContext", st: UserStore, chat: dict) -> None:
+        """Langer Chat (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 70 %), fasst das
+        Modell des Chats den älteren Verlauf zusammen, statt dass später still gekürzt wird. Höchstens einmal je Lauf."""
+        cfg = self.ctx_monitor()
+        if not cfg["compact"] or run.compacted:
+            return
+        model = chat.get("model") or ""
+        msgs = chat.get("messages") or []
+        size = self.context_size(model)
+        snap = chat.get("ctx") if isinstance(chat.get("ctx"), dict) and chat["ctx"].get("model") == model else None
+        full = MW.estimate(msgs) + MW.overhead(snap)
+        found = MW.active_summary(msgs, self.is_external(model))
+        keep = MW.head(msgs, SC.is_sub(chat))
+        if not (found and MW.use_summary(found[1], size, full, MW.budget(size, run.ctx_factor))):
+            found = None
+        tokens = MW.compact_tokens(msgs, found, keep, snap) if found else full
+        if not MW.should_compact(tokens, size, cfg["compact_at"], MW.verbatim_tokens(msgs, found, keep)):
+            return
+        run.compacted = True
+        try:
+            await self.summarize(run, ctx, st, chat, model, model, why=MW.WHY_AUTO)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - dann kürzt _fit_context wie bisher
+            _LOGGER.info("Run %s: long chat not summarized, history is trimmed instead", run.id, exc_info=True)
+
+    async def summarize(self, run: Run, ctx: "ToolContext", st: UserStore, chat: dict, source: str, target: str,
+                        why: str = MW.WHY_SWITCH) -> bool:
+        """Den älteren Verlauf für ``target`` zusammenfassen (ADR 0010, langer Chat: ADR 0017). True, wenn eine
+        Zusammenfassung entstand. ``source`` fasst zusammen, wenn es nutzbar ist (beim langen Chat das Modell selbst)."""
         msgs = chat["messages"]
         size = self.context_size(target)
         tail = MW.tail_start(msgs, size)
@@ -748,19 +784,19 @@ class Manager:
         view = ctx.history_view([m for m in msgs[start:tail] if m.get("role") != MW.ROLE], external, vision)
         view = _fit_context([{"role": "system", "content": ""}, *view], self.context_size(by))[1:]
         req = MW.summary_request(view, (old[1].get("content") or "") if old else "", MW.summary_words(size),
-                                 self.model_info(target).get("name") or target)
-        await self._status(run, "summarizing", {"model": by, "target": target})
+                                 self.model_info(target).get("name") or target, why)
+        await self._status(run, "summarizing", {"model": by, "target": target, "why": why})
         text = await asyncio.wait_for(self.complete(run.user_id, by, req, interactive=run.kind != KIND_TASK_RUN,
                                                     cancel=run.cancel, task=ctx.task is not None, temperature=0.2), 300)
         if not text.strip():
             return False
         upto = next(m["id"] for m in reversed(msgs[:tail]) if m.get("role") != MW.ROLE)
-        msg = MW.summary_message(text, upto, by, target, external, new_id("m"), now(), covered=tail)
+        msg = MW.summary_message(text, upto, by, target, external, new_id("m"), now(), covered=tail, why=why, ctx_size=size)
         msgs.append(msg)
         await st.async_save_chat(chat)
         self.emit(run.user_id, {"type": "message", "chat_id": chat["id"], "message": msg})
         _LOGGER.info("Run %s: summarized %d messages with %s for %s", run.id, tail, by, target)
-        self.note_ctx_summary(chat, ctx.task, target, "switch")  # Monitoring: wie oft zusammengefasst wurde
+        self.note_ctx_summary(chat, ctx.task, target, why)  # Monitoring: wie oft zusammengefasst wurde
         return True
 
     def _check_chat_external(self, user_id: str, st: UserStore, chat: dict, model: str) -> None:
@@ -3461,8 +3497,9 @@ class ToolContext:
         locked_names = self._locked_names()
         prepared: list[dict] = []
         msgs, summary, summary_text = self.chat["messages"], "", ""
-        if MW.estimate(msgs) > MW.budget(self.manager.context_size(model)) and (found := MW.active_summary(msgs, True)):
-            # Modellwechsel (modelswitch.py): Zusammenfassung statt der älteren Nachrichten, nur wenn nötig
+        size = self.manager.context_size(model)
+        if (found := MW.active_summary(msgs, True)) and MW.use_summary(found[1], size, MW.estimate(msgs), MW.budget(size)):
+            # Modellwechsel (ADR 0010) oder langer Chat (ADR 0017): Zusammenfassung statt der älteren Nachrichten
             msgs = MW.after_summary(msgs, found, MW.head(msgs, SC.is_sub(self.chat)))
             summary_text = found[1].get("content") or ""
             summary = MW.system_block(summary_text)
@@ -3574,9 +3611,10 @@ class ToolContext:
         out: list[dict] = [{"role": "system", "content": system}, *self.history_view(msgs, ext, vision)]
         size = self.manager.context_size(model)
         summary_text = ""
-        if _estimate(out) > MW.budget(size, self.run.ctx_factor) and (found := MW.active_summary(msgs, ext)):
-            # Modellwechsel (modelswitch.py): Der volle Verlauf passt nicht, also die Zusammenfassung statt der
-            # älteren Nachrichten. Passt er wieder (größeres Modell), bekommt das Modell alles.
+        if (found := MW.active_summary(msgs, ext)) and MW.use_summary(found[1], size, _estimate(out), MW.budget(size, self.run.ctx_factor)):
+            # Modellwechsel (ADR 0010): Der volle Verlauf passt nicht, also die Zusammenfassung statt der älteren
+            # Nachrichten; passt er wieder (größeres Modell), bekommt das Modell alles. Langer Chat (ADR 0017): gilt für
+            # jedes Modell, dessen Kontext nicht größer ist als der, für den sie entstand.
             rest = MW.after_summary(msgs, found, MW.head(msgs, SC.is_sub(self.chat)))
             summary_text = found[1].get("content") or ""
             out = [{"role": "system", "content": system + MW.system_block(summary_text)},

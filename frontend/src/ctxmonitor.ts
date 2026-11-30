@@ -11,7 +11,8 @@ import { group, row, switchRow, choices, more, empty, settingsCss } from "./setu
 import { band, bucketLabel, dayMax, level, pct, segments, splitRows, BUCKETS } from "./ctxstatsview";
 import "./popup";
 
-export type CtxCfg = { enabled: boolean; warn: number };
+export type CtxCfg = { enabled: boolean; warn: number; compact: boolean; compact_at: number };
+export const CTX_DEFAULT: CtxCfg = { enabled: true, warn: 60, compact: true, compact_at: 70 };
 
 const KIND_LABEL: Record<string, string> = { chat: "Chats", code: "Code", task: "Geplante Aufgaben", sub: "Teilaufgaben" };
 
@@ -51,7 +52,7 @@ const styles = css`
 
 @safeElement("lm-ctx-monitor")
 export class CtxMonitor extends StoreElement {
-  @property({ attribute: false }) cfg: CtxCfg = { enabled: true, warn: 60 };
+  @property({ attribute: false }) cfg: CtxCfg = CTX_DEFAULT;
   /** Einstellung ändern – speichert der Admin-Bereich (Auto-Save). */
   @property({ attribute: false }) change: (v: CtxCfg) => void = () => {};
   @state() private days = 7;
@@ -168,6 +169,12 @@ export class CtxMonitor extends StoreElement {
         ${row(t("„Wird dümmer“ ab"), t("Ab dieser Füllung arbeiten Modelle erfahrungsgemäß merklich schlechter. Die Auswertung markiert den Bereich gelb."), nothing)}
         ${choices("ctxwarn", [50, 60, 70].map(v => ({ value: String(v), label: `${v} %`, desc: v === 60 ? t("Empfohlen") : undefined })),
           String(warn), (v) => this.change({ ...c, warn: Number(v) }))}`)}
+      ${group(t("Lange Chats"), html`
+        ${switchRow(t("Lange Chats zusammenfassen"), t("Wird ein Chat zu lang, fasst das Modell des Chats den älteren Verlauf zusammen, statt ihn später still wegzulassen. Die Nachrichten bleiben im Chat sichtbar. Der Aufruf zählt zum Kontingent der Person; bei einem kostenpflichtigen Modell kostet er Geld."),
+          c.compact !== false, (on) => this.change({ ...c, compact: on }))}
+        ${row(t("Zusammenfassen ab"), t("Füllung des Kontexts, ab der LLMitMir zusammenfasst. Über 75 % kürzt LLMitMir ohnehin, und Antwort und Werkzeugergebnisse brauchen Platz."), html`<select ?disabled=${c.compact === false}
+          @change=${(e: any) => this.change({ ...c, compact_at: Number(e.target.value) })}>${[50, 55, 60, 65, 70, 75].map(v => html`<option value=${v} ?selected=${(c.compact_at || 70) === v}>${v} %${v === 70 ? ` (${t("Empfohlen")})` : ""}</option>`)}</select>`, { dim: c.compact === false })}
+        ${more(t("Claude Code, Codex und Roo Code fassen erst bei 90–100 % zusammen – mit großen Kontextfenstern. Kleine lokale Modelle werden nach Messungen (NoLiMa, RULER) schon deutlich früher schlechter, und das Zusammenfassen braucht selbst Platz. 70 % ist deshalb die Vorgabe; wer möglichst nie im Bereich „wird dümmer“ arbeiten will, stellt die Schwelle darauf."))}`)}
       ${group(t("Lokale Modelle (Hauptanbieter)"), !r ? html`<lm-spark></lm-spark>` : html`
         <div class="filters"><select @change=${(e: any) => { this.days = Number(e.target.value); void this.load(); }}>
           ${(RANGES as [number, string][]).map(([d, l]) => html`<option value=${d} ?selected=${this.days === d}>${t(l)}</option>`)}</select>
