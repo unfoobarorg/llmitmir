@@ -236,7 +236,10 @@ export class SettingsPage extends StoreElement {
         ${switchRow(t("Mit Enter senden"), t("Umschalt+Enter macht eine neue Zeile. Auf Touch-Geräten ist Enter immer ein Zeilenumbruch."),
           s.send_on_enter !== false, (on) => this.set("send_on_enter", on))}
         ${simple ? nothing : switchRow(t("Gedanken der Modelle anzeigen"), t("Zeigt, wie das Modell überlegt, bevor es antwortet (eingeklappt)."),
-          s.show_reasoning !== false, (on) => this.set("show_reasoning", on))}`)}
+          s.show_reasoning !== false, (on) => this.set("show_reasoning", on))}
+        ${simple ? nothing : switchRow(t("Vor einem Modellwechsel auf viele Tokens hinweisen"),
+          t("Wechselst du mitten im Chat auf ein kostenloses Modell, sagt LLMitMir, wie viel Verlauf es mitliest. Bei kostenpflichtigen Modellen und wenn der Chat zu lang ist, fragt LLMitMir immer."),
+          !s.switch_quiet, (on) => this.set("switch_quiet", !on))}`)}
       ${orgGroup()}`;
   }
 

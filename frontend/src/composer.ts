@@ -9,6 +9,8 @@ import { t, tb, dateLocale } from "./i18n";
 import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
+import { confirmSwitch } from "./switchdialog";
+import { tooSmall } from "./modelswitch";
 import "./envpick";
 import { menuSections, type Section } from "./modelgroups";
 
@@ -59,6 +61,8 @@ export class Composer extends LitElement {
   @property({ type: Boolean }) simple = false;
   /** The chat already has messages (moving it to an external model sends the history along). */
   @property({ type: Boolean }) history = false;
+  /** Kennung des Chats, wenn das Eingabefeld zu einem bestehenden Chat gehört (Prüfung vor dem Modellwechsel). */
+  @property() chatId = "";
   /** Wo dieser Entwurf hingehört (Chat-Kennung, Startseite, Projektseite) – leer heißt: nichts merken. */
   @property() draftKey = "";
   /** „Schnell antworten“: ohne Denkphase – eine Eigenschaft des Chats, nicht der Installation. */
@@ -359,7 +363,16 @@ export class Composer extends LitElement {
   private get modelRole(): Role { return this.mode === "chat" ? "chat" : "agent"; }
 
   private async pickModel(id: string) {
-    if (isExternal(id) && id !== this.model && !(await confirmExternal(id, this.history))) return;
+    if (id === this.model) return;
+    let reminded = false;
+    if (this.history && this.chatId && !this.simple) {
+      // Modellwechsel mitten im Chat: passt der Verlauf, viele Tokens, Kosten? (switchdialog.ts, ADR 0010)
+      const r = await confirmSwitch(this.chatId, id);
+      if (!r) return;
+      ({ model: id, reminded } = r);
+      if (id === this.model) return;
+    }
+    if (isExternal(id) && !(await confirmExternal(id, this.history, reminded))) return;
     this.model = id; this.dispatchEvent(new CustomEvent("model", { detail: id }));
   }
 
@@ -373,6 +386,9 @@ export class Composer extends LitElement {
     const { active, sections } = menuSections(this.models, groups, this.model, role, groups.length ? t("Weitere") : t("Modelle"));
     // interne Daten im Verlauf: kein externes Modell mehr (das aktuelle bleibt sichtbar, falls der Chat noch darauf steht)
     const sealed = (m: any) => !!this.lockText && m.external && m.id !== this.model;
+    // Modellwechsel (modelswitch.ts, Q10): Modelle, in die der bisherige Verlauf nicht passt, nur markieren
+    const used = this.history && !this.simple ? Number(this.chatUsage?.context) || 0 : 0;
+    const small = (m: any) => m.id !== this.model && tooSmall(used, Number(m.context) || 0);
     const row = (m: any) => { const l = load(m); const off = sealed(m) || (m.billed && (m.locked || !m.usable));
       const why = sealed(m) ? t("Gesperrt: interne Daten im Chat") : tb(m.why);
       return html`<button class="mi ${m.id === this.model ? "sel" : ""}" ?data-close=${!off} ?disabled=${off} style=${off ? "opacity:.55;cursor:default" : ""}
@@ -381,7 +397,8 @@ export class Composer extends LitElement {
           ${m.id === rec && m.id !== def ? html`<span class="badge" style="color:var(--lm-accent)">${t("Empfohlen")}</span>` : nothing}
           ${m.new ? html`<span class="badge" style="color:var(--lm-accent)">${t("neu")}</span>` : nothing}
           ${m.billed && m.locked ? html`<span class="badge">${t("nur im Notfall")}</span>` : nothing}
-          ${m.status === "unavailable" ? html`<span class="badge" style="color:var(--lm-err)">${t("nicht verfügbar")}</span>` : nothing}</div>
+          ${m.status === "unavailable" ? html`<span class="badge" style="color:var(--lm-err)">${t("nicht verfügbar")}</span>` : nothing}
+          ${small(m) ? html`<span class="badge" style="color:var(--lm-warn)" title=${t("Der bisherige Verlauf passt nicht ganz hinein – beim Wechsel schlägt LLMitMir passende Modelle vor oder fasst zusammen.")}>${t("zu klein für diesen Chat")}</span>` : nothing}</div>
           <div class="sub">${m.billed ? html`${m.provider_name} · ~${fmtEur(stepCost(m.price), 3)} ${t("je Modellaufruf")}${off && why ? html` · ${why}` : nothing}`
             : html`${m.external ? `${t("extern")} · ` : ""}${l && l.level ? html`<span style="color:${l.color}">${l.text}</span> · ` : nothing}${(m.input || []).includes("image") ? `${t("Bilder")} · ` : ""}${(m.output || []).includes("thought") ? `${t("denkt nach")} · ` : ""}${fmtNum(m.context)} ${t("Kontext")}`}</div></div>
         ${m.id === this.model ? icon("check", 18) : nothing}</button>`; };

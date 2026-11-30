@@ -35,6 +35,7 @@ from . import credentials as C
 from . import ctxlimit as CL
 from . import ctxparts as CP
 from . import models as MS
+from . import modelswitch as MW
 from . import modelgroups as MG
 from . import permissionnotify as PN
 from . import pricing as PR
@@ -112,6 +113,7 @@ class Run:
     ctx_factor: float = 1.0       # Anteil des Kontext-Budgets, nachdem der Server „zu lang“ gemeldet hat (ctxlimit.py)
     ctx_retries: int = 0          # so oft hat dieser Lauf schon deshalb gekürzt und neu gefragt
     steps: dict = field(default_factory=dict)  # {"used", "limit"}: Modellaufrufe dieses Laufs (Anzeige am Eingabefeld)
+    summary_tried: set = field(default_factory=set)  # Modelle, für die dieser Lauf schon zusammenzufassen versuchte
     queue_due: list = field(default_factory=list)  # eingeschleuste Einträge, die das Modell in diesem Schritt einordnet
     end_after_tools: bool = False  # nach den Werkzeugen dieses Schritts enden (Rückfrage einer Teilaufgabe)
 
@@ -626,7 +628,133 @@ class Manager:
         imgs = "image" in (info.get("input") or []) and any(
             a.lower().rsplit(".", 1)[-1] in ("png", "jpg", "jpeg", "webp")
             for m in chat.get("messages") or [] for a in m.get("attachments") or [])
-        return MS.alternative(self.live_models(), chat.get("model") or "", role, need_image=imgs)
+        live = self.live_models()
+        # Modellwechsel (Q14): lieber eines, das den Verlauf fasst; passt keines, fasst der Lauf danach zusammen
+        tokens = self.chat_tokens(chat)
+        fitting = [m for m in live if MW.fits(tokens, self.context_size(m["id"]))]
+        return (MS.alternative(fitting, chat.get("model") or "", role, need_image=imgs)
+                or MS.alternative(live, chat.get("model") or "", role, need_image=imgs))
+
+    # ------------------------------------------------------------- Modellwechsel mitten im Chat (modelswitch.py)
+    def chat_tokens(self, chat: dict) -> int:
+        """Tokens, mit denen ein anderes Modell für den ganzen Verlauf rechnen muss (Schätzung mit Abstand)."""
+        cu = chat.get("usage") or {}
+        return MW.needed(MW.estimate(chat.get("messages") or []), int(cu.get("context") or 0))
+
+    def context_source(self, model: str) -> str:
+        """Woher die Kontextgröße stammt (ctxlimit.source); ``provider`` für externe Modelle mit Angabe des Anbieters."""
+        if PV.is_external(model):
+            m = self.ext_model(model)
+            return "provider" if m and m.get("context") else "default"
+        mm = self.config.data.get("models") or {}
+        return CL.source((mm.get("context") or {}).get(model), (mm.get("context_learned") or {}).get(model),
+                         KNOWN_CONTEXT.get(model), DEFAULT_CONTEXT, time.time())
+
+    def summarizer(self, user_id: str, source: str, internal_only: bool = False) -> str | None:
+        """Wer zusammenfasst (Q5): das Ausgangsmodell, sonst das kostenlose Modell des Hauptanbieters mit dem größten
+        Kontext. ``internal_only``: der Chat enthält interne Daten, also kein externes Modell."""
+        if source and not (internal_only and self.is_external(source)):
+            if PV.is_external(source):
+                if self.model_selectable(user_id, source)[0]:
+                    return source
+            elif self.model_usable(source) and self.may_use_model(user_id, source):
+                return source
+        best = [m["id"] for m in self.models_for_users()
+                if not m["external"] and m["status"] == "ready" and self.may_use_model(user_id, m["id"])]
+        return max(best, key=self.context_size) if best else None
+
+    async def switch_check(self, user_id: str, chat_id: str, model: str) -> dict:
+        """Vor dem Wechsel (Panel, Expertenansicht): Passt der Verlauf ins neue Modell, was kann es nicht, welche
+        Modelle passen besser, wer würde zusammenfassen. Ändert nichts."""
+        st = await self.user_store(user_id)
+        chat = await st.async_get_chat(chat_id)
+        if not chat:
+            raise ValueError("Chat nicht gefunden")
+        msgs = chat.get("messages") or []
+        info = next((m for m in self.models_for_user(user_id) if m["id"] == model), None) or self.model_info(model)
+        size = self.context_size(model)
+        tokens = self.chat_tokens(chat)
+        ext = self.is_external(model)
+        found = MW.active_summary(msgs, ext)
+        with_sum = MW.needed(MW.with_summary(msgs, found, MW.head(msgs, SC.is_sub(chat)))) if found else None
+        fits_full = MW.fits(tokens, size)
+        fits = fits_full or (with_sum is not None and MW.fits(with_sum, size))
+        lacks = MW.lacks(info, msgs)
+        proj = st.meta["projects"].get(chat.get("project_id") or "") or {}
+        locked = bool(self.chat_lock(st, chat))
+        out: dict[str, Any] = {
+            "model": model, "tokens": tokens, "context": size, "source": self.context_source(model),
+            "fits": fits, "fits_full": fits_full, "summarized": bool(found) and not fits_full, "lacks": lacks,
+            "warn": bool(msgs) and tokens >= MW.WARN_TOKENS, "running": bool(self.active_run(chat_id)),
+            "suggestions": [], "summarizer": None}
+        if not fits:
+            role = "chat" if chat.get("kind") == KIND_CHAT else "agent"
+            # Vorschläge können mindestens, was das gewählte Modell kann (Bilder, Werkzeuge), soweit der Chat es braucht
+            need_image = MW.has_images(msgs) and "image" in (info.get("input") or [])
+            need_tools = MW.uses_tools(msgs) and info.get("tools") is not False
+            out["suggestions"] = [m["id"] for m in MW.suggest(
+                self.models_for_user(user_id), tokens, {model, chat.get("model") or ""}, need_image, need_tools,
+                not (locked or proj.get("no_external")), role)]
+            by = self.summarizer(user_id, chat.get("model") or "", internal_only=locked)
+            if by:
+                out["summarizer"] = {"id": by, "name": self.model_info(by).get("name") or by,
+                                     "billed": PV.is_external(by)}
+        return out
+
+    async def maybe_summarize(self, run: Run, ctx: "ToolContext", st: UserStore, chat: dict) -> None:
+        """Nach einem Wechsel auf ein Modell mit kleinerem Kontext (von Hand nach dem Popup oder automatisch): den
+        älteren Verlauf zusammenfassen, bevor das neue Modell antwortet. Scheitert es, kürzt LLMitMir wie bisher."""
+        model = chat.get("model") or ""
+        prev = (chat.get("usage") or {}).get("context_model") or ""
+        if not prev or prev == model or model in run.summary_tried:
+            return
+        msgs = chat.get("messages") or []
+        size = self.context_size(model)
+        found = MW.active_summary(msgs, self.is_external(model))
+        if not MW.should_summarize(prev, model, self.context_size(prev), size, self.chat_tokens(chat),
+                                   MW.with_summary(msgs, found, MW.head(msgs, SC.is_sub(chat))) if found else None):
+            return
+        run.summary_tried.add(model)
+        try:
+            await self.summarize(run, ctx, st, chat, prev, model)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001 - dann kürzt _fit_context wie bisher
+            _LOGGER.info("Run %s: summary for %s failed, history is trimmed instead", run.id, model, exc_info=True)
+
+    async def summarize(self, run: Run, ctx: "ToolContext", st: UserStore, chat: dict, source: str, target: str) -> bool:
+        """Den älteren Verlauf für ``target`` zusammenfassen (ADR 0010). True, wenn eine Zusammenfassung entstand."""
+        msgs = chat["messages"]
+        size = self.context_size(target)
+        tail = MW.tail_start(msgs, size)
+        keep = MW.head(msgs, SC.is_sub(chat))  # Auftrag einer Teilaufgabe bleibt wörtlich
+        if tail is None or tail <= keep:
+            return False
+        locked = bool(self.chat_lock(st, chat))
+        by = self.summarizer(run.user_id, source, internal_only=locked)
+        if not by:
+            return False
+        # Sicht des strengeren Modells: Ist eines der beiden extern, gelten die Filter für externe Modelle
+        external = self.is_external(by) or self.is_external(target)
+        vision = "image" in (self.model_info(by).get("input") or [])
+        old = MW.active_summary(msgs[:tail], external)
+        start = max(old[0] + 1 if old else 0, keep)
+        view = ctx.history_view([m for m in msgs[start:tail] if m.get("role") != MW.ROLE], external, vision)
+        view = _fit_context([{"role": "system", "content": ""}, *view], self.context_size(by))[1:]
+        req = MW.summary_request(view, (old[1].get("content") or "") if old else "", MW.summary_words(size),
+                                 self.model_info(target).get("name") or target)
+        await self._status(run, "summarizing", {"model": by, "target": target})
+        text = await asyncio.wait_for(self.complete(run.user_id, by, req, interactive=run.kind != KIND_TASK_RUN,
+                                                    cancel=run.cancel, task=ctx.task is not None, temperature=0.2), 300)
+        if not text.strip():
+            return False
+        upto = next(m["id"] for m in reversed(msgs[:tail]) if m.get("role") != MW.ROLE)
+        msg = MW.summary_message(text, upto, by, target, external, new_id("m"), now(), covered=tail)
+        msgs.append(msg)
+        await st.async_save_chat(chat)
+        self.emit(run.user_id, {"type": "message", "chat_id": chat["id"], "message": msg})
+        _LOGGER.info("Run %s: summarized %d messages with %s for %s", run.id, tail, by, target)
+        return True
 
     def _check_chat_external(self, user_id: str, st: UserStore, chat: dict, model: str) -> None:
         if not self.is_external(model):
@@ -1324,6 +1452,9 @@ class Manager:
             # Wie bei Claude: mitten im Lauf weiterschreiben ist erlaubt. Die Nachricht steht sichtbar
             # als "wartet" im Verlauf und wird beantwortet, sobald der laufende Schritt fertig ist.
             # Sie liegt in `queued`, nicht in `messages` – sonst sähe das Modell sie mitten im Lauf.
+            if model and model != chat.get("model") and not self.simple(user.id):
+                self._check_chat_external(user.id, st, chat, model)
+                msg["pick_model"] = model  # gilt, sobald die Nachricht drankommt (_start_queued)
             chat.setdefault("queued", []).append(msg)
             await st.async_save_chat(chat)
             self.emit(user.id, {"type": "queued", "chat_id": chat_id, "items": chat["queued"]})
@@ -1423,6 +1554,10 @@ class Manager:
         else:
             chat.pop("queued", None)
         if msg is not None:
+            want = msg.pop("pick_model", None)
+            if want and want != chat.get("model"):
+                # beim Schreiben gewähltes Modell (Expertenansicht); die Sperre für externe Modelle gilt weiter beim Lauf
+                chat["model"], chat["model_auto"] = want, False
             chat["messages"].append(msg)
         await st.async_save_chat(chat)
         if msg is not None:
@@ -1743,6 +1878,7 @@ class Manager:
                            " Vergiss `task_result` nicht – ohne diesen Aufruf bekommt die Person keine Nachricht.")})
                 if run.switch_to:
                     await self._apply_switch(run, chat, st, None)
+                await self.maybe_summarize(run, ctx, st, chat)  # nach einem Wechsel auf ein kleineres Modell
                 await self._status(run, "thinking", {"step": step + 1})
                 amsg = {"id": new_id("m"), "role": "assistant", "content": "", "reasoning": "", "created": now(),
                         "model": chat["model"], "streaming": True}
@@ -3250,7 +3386,13 @@ class ToolContext:
         model = self.chat["model"]
         locked_names = self._locked_names()
         prepared: list[dict] = []
-        for m in self.chat["messages"]:
+        msgs, summary, summary_text = self.chat["messages"], "", ""
+        if MW.estimate(msgs) > MW.budget(self.manager.context_size(model)) and (found := MW.active_summary(msgs, True)):
+            # Modellwechsel (modelswitch.py): Zusammenfassung statt der älteren Nachrichten, nur wenn nötig
+            msgs = MW.after_summary(msgs, found, MW.head(msgs, SC.is_sub(self.chat)))
+            summary_text = found[1].get("content") or ""
+            summary = MW.system_block(summary_text)
+        for m in msgs:
             if m.get("error") or m.get("streaming"):
                 continue
             if m["role"] == "user":
@@ -3280,8 +3422,8 @@ class ToolContext:
             elif m["role"] == "sub_result":
                 prepared.append({"role": "user", "content": SC.api_text(m)})
         system = self.system_prompt()
-        self._measure([{"role": "system", "content": system}, *prepared], {})
-        req = {"system": system, "messages": CC.to_messages(prepared), "tools": CC.to_tools(tools),
+        self._measure([{"role": "system", "content": system}, *MW.measure_parts(summary_text), *prepared], {})
+        req = {"system": system + summary, "messages": CC.to_messages(prepared), "tools": CC.to_tools(tools),
                "tool_choice": {"type": "none"} if final and tools else None}
         return C.scrub_obj(req, self._secrets)
 
@@ -3317,13 +3459,14 @@ class ToolContext:
         own = next((s for s in self.store.meta["skills"].values() if str(s.get("name", "")).casefold() == low), None)
         return (own["id"], False) if own else (None, False)
 
-    def _locked_names(self) -> set[str]:
+    def _locked_names(self, external: bool | None = None) -> set[str]:
         """Names and ids of the Zugänge closed to the current (external) model, case-folded – plus the ids of deleted
-        Zugänge recorded at tool calls (whether they were released for external models is no longer known)."""
-        locked = self.locked_creds()
-        if not self.external:
+        Zugänge recorded at tool calls (whether they were released for external models is no longer known).
+        ``external`` überschreibt das aktuelle Modell (Zusammenfassung aus der Sicht eines externen Modells)."""
+        if not (self.external if external is None else external):
             return set()
         allc = self.store.meta["credentials"]
+        locked = {k: c for k, c in allc.items() if not c.get("external")}
         gone = {str(i).casefold() for m in self.chat["messages"] for i in m.get("cred_ids") or [] if i not in allc}
         return {str(c.get("name") or "").casefold() for c in locked.values()} | {k.casefold() for k in locked} | gone
 
@@ -3349,11 +3492,33 @@ class ToolContext:
         self._guard_external()
         model = self.chat["model"]
         ext = self.external  # an external model of the main provider: same rules as for Claude
-        locked_names = self._locked_names() if ext else set()
         info = self.manager.model_info(model)
         vision = "image" in (info.get("input") or [])
-        out: list[dict] = [{"role": "system", "content": self.system_prompt()}]
+        system = self.system_prompt()
         msgs = self.chat["messages"]
+        out: list[dict] = [{"role": "system", "content": system}, *self.history_view(msgs, ext, vision)]
+        size = self.manager.context_size(model)
+        summary_text = ""
+        if _estimate(out) > MW.budget(size, self.run.ctx_factor) and (found := MW.active_summary(msgs, ext)):
+            # Modellwechsel (modelswitch.py): Der volle Verlauf passt nicht, also die Zusammenfassung statt der
+            # älteren Nachrichten. Passt er wieder (größeres Modell), bekommt das Modell alles.
+            rest = MW.after_summary(msgs, found, MW.head(msgs, SC.is_sub(self.chat)))
+            summary_text = found[1].get("content") or ""
+            out = [{"role": "system", "content": system + MW.system_block(summary_text)},
+                   *self.history_view(rest, ext, vision)]
+        if ext:
+            out = C.scrub_obj(out, self._secrets)  # no stored secret goes out, wherever it might appear (also system)
+        trim: dict = {}
+        out = _fit_context(out, size, self.run.ctx_factor, trim)
+        # Session Rail (ctxparts.py): die Zusammenfassung zählt als eigene Art, nicht als Teil des Systemprompts
+        self._measure([out[0], *MW.measure_parts(summary_text), *out[1:]], trim)
+        return out
+
+    def history_view(self, msgs: list[dict], external: bool, vision: bool) -> list[dict]:
+        """Der Verlauf im API-Format, so wie ihn ein (externes) Modell sehen darf – ohne Systemprompt und ungekürzt."""
+        ext = external
+        locked_names = self._locked_names(ext) if ext else set()
+        out: list[dict] = []
         for m in msgs:
             if m.get("error") or m.get("streaming"):
                 continue
@@ -3386,9 +3551,6 @@ class ToolContext:
                 out.append({"role": "user", "content": SC.api_text(m)})
         if ext:
             out = C.scrub_obj(out, self._secrets)  # no stored secret goes out, wherever it might appear
-        trim: dict = {}
-        out = _fit_context(out, self.manager.context_size(model), self.run.ctx_factor, trim)
-        self._measure(out, trim)
         return out
 
     def _image_cache(self, name: str) -> str | None:

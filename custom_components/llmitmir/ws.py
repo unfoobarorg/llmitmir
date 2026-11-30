@@ -776,6 +776,12 @@ async def ws_chat_switch_model(hass, conn, msg, m, user, st):
     return await m.switch_model(user.id, msg["chat_id"], msg["model"])
 
 
+@command(_t("chat/switch_check") | {vol.Required("chat_id"): str, vol.Required("model"): str})
+async def ws_chat_switch_check(hass, conn, msg, m, user, st):
+    """Before a model switch: does the history fit, what can the model not do, which models fit (modelswitch.py)."""
+    return await m.switch_check(user.id, msg["chat_id"], msg["model"])
+
+
 @command(_t("chat/stop") | {vol.Required("chat_id"): str})
 async def ws_chat_stop(hass, conn, msg, m, user, st):
     return {"stopped": m.stop(user.id, msg["chat_id"])}
@@ -1623,6 +1629,9 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
     for k in ("model_chat", "model_agent", "model_sub", "permissions", "chat_tools", "show_reasoning", "send_on_enter"):
         if k in s:
             cur[k] = s[k]
+    if "switch_quiet" in s:
+        # Modellwechsel: „Nicht mehr nachfragen“ für den Hinweis auf viele Tokens bei kostenlosen Modellen (modelswitch.py)
+        cur["switch_quiet"] = bool(s["switch_quiet"])
     if "usage_absolute" in s:
         # Limits zeigt das Panel als Prozent; auf Wunsch zusätzlich mit genauen Zahlen (Anfragen, Tokens, Euro)
         cur["usage_absolute"] = bool(s["usage_absolute"])
