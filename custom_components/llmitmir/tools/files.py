@@ -90,7 +90,7 @@ async def transcribe_audio(ctx, name: str, data: bytes) -> str:
         text = await ctx.manager.provider.transcribe(key, data, name, model, ctx.manager.speech_lang(ctx.user_id))
     except Exception as e:  # noqa: BLE001
         return f"Fehler: Spracherkennung fehlgeschlagen ({e})"
-    ctx.store.add_usage(0, 0)
+    ctx.store.add_usage(0, 0, model=model)
     ctx.manager.emit(ctx.user_id, {"type": "usage", "usage": ctx.manager.usage_snapshot(ctx.user_id)})
     if not text:
         return "[Abschrift der Tonaufnahme: keine Sprache erkannt]"

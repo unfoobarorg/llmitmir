@@ -4,7 +4,7 @@ import { property, state, query } from "lit/decorators.js";
 import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeElement, confirmDialog } from "./ui";
 import { store, navigate } from "./api";
 import { openSide } from "./splitview";
-import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limitsCss, showAbsolute, usedFrac, userLimits } from "./limits";
+import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limitsCss, limitsTip, showAbsolute, usedFrac, userLimits } from "./limits";
 import { t, tb, dateLocale } from "./i18n";
 import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
@@ -137,6 +137,10 @@ export class Composer extends LitElement {
     .meter:hover { background: var(--lm-hover); }
     .stats { padding: 4px 6px 2px; font-size: 13px; display: grid; gap: 8px; width: min(330px, calc(100vw - 40px)); box-sizing: border-box; text-align: left; }
     .stats .mh { padding: 6px 4px 0; }
+    .stats .mh.top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .stats .all { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: 12.5px; text-transform: none;
+      letter-spacing: 0; color: var(--lm-accent); white-space: nowrap; }
+    .stats .all:hover { text-decoration: underline; }
     .stats .lims { padding: 0 4px; gap: 12px; }
     .stats .hint { padding: 0 4px; }
     /* genaue Zahlen: Zeitraum links, Anfragen und Tokens rechts untereinander statt wild umbrochen */
@@ -337,16 +341,19 @@ export class Composer extends LitElement {
     const tok = (x: any) => (x?.prompt || 0) + (x?.completion || 0);
     const stat = (label: string, x: any) => html`<span class="nl">${label}</span>
       <span class="nv"><span>${fmtInt(x?.requests || 0)} ${t("Anfragen")}</span> <span>${fmtNum(tok(x))} ${t("Tokens")}</span></span>`;
+    const hover = !this.simple;  // Expertenansicht: genaue Zahlen per Hover (Anfragen von wie vielen)
+    // oben rechts „Alle anzeigen ›“ wie in der Claude-App: Einstellungen → Nutzung (Aufschlüsselung je Modell)
+    const all = html`<button class="all" data-close @click=${() => navigate("/settings/usage")}>${t("Alle anzeigen")} ›</button>`;
+    const head = (label: string, first: boolean) => html`<div class="mh top"><span>${label}</span>${first ? all : nothing}</div>`;
     return html`<div class="stats">
-      ${ctx || calls ? html`<div class="mh">${t("Dieser Chat")}</div><div class="lims">
-        ${ctx ? limitRow(ctx, { abs, right: t("{p} belegt", { p: fmtPct(ctx.frac) }), note: t("Wird es voll, kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.") }) : nothing}
-        ${calls ? limitRow(calls, { abs, note: t("Wird es knapp, fragt LLMitMir, wie es weitergehen soll.") }) : nothing}</div>` : nothing}
+      ${ctx || calls ? html`${head(t("Dieser Chat"), true)}<div class="lims">
+        ${ctx ? limitRow(ctx, { abs, hover, right: t("{p} belegt", { p: fmtPct(ctx.frac) }), note: t("Wird es voll, kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.") }) : nothing}
+        ${calls ? limitRow(calls, { abs, hover, note: t("Wird es knapp, fragt LLMitMir, wie es weitergehen soll.") }) : nothing}</div>` : nothing}
       ${ctx && !this.simple ? html`<button class="mi more" data-close @click=${() => openSide("rail", "context", this)}>${icon("panel", 16)}<span class="grow">${t("Kontext im Detail")}</span></button>` : nothing}
-      <div class="mh">${t("Nutzungslimits")}</div>
-      ${ls.length ? html`<div class="lims">${ls.map(l => limitRow(l, { abs }))}</div>`
+      ${head(t("Nutzungslimits"), !(ctx || calls))}
+      ${ls.length ? html`<div class="lims">${ls.map(l => limitRow(l, { abs, hover }))}</div>`
         : html`<div class="hint">${u.has_key === false ? t("Noch kein API-Schlüssel hinterlegt.") : t("Für dich gilt kein Tageskontingent. Die Limits des Schlüssels erscheinen nach der ersten Anfrage.")}</div>`}
       ${abs ? html`<div class="mh">${t("Genaue Zahlen")}</div><div class="nums">${stat(t("Heute"), u.today)}${u.week ? stat(t("Diese Woche"), u.week) : nothing}${u.month ? stat(t("Diesen Monat"), u.month) : nothing}</div>` : nothing}
-      <button class="mi more" data-close @click=${() => navigate("/settings/usage")}>${icon("gauge", 16)}<span class="grow">${t("Mehr unter Einstellungen → Verbrauch")}</span></button>
     </div>`;
   }
 
@@ -480,7 +487,8 @@ export class Composer extends LitElement {
   render() {
     const busy = this.busy;
     const proj = (store.data?.projects || []).find((p: any) => p.id === this.projectId);
-    const qf = usedFrac(userLimits());
+    const ulims = userLimits();
+    const qf = usedFrac(ulims);
     const ctx = contextLimit(this.chatUsage, this.model, this.modelInfo.context || 0);
     const secs = this.rec ? Math.floor((Date.now() - this.recStart) / 1000) : 0;
     return html`${this.limitHint()}${this.busyHint()}${this.emergencyHint()}<div class="box ${this.big ? "big" : ""} ${this.drag ? "drag" : ""}"
@@ -504,7 +512,7 @@ export class Composer extends LitElement {
           @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>` : nothing}
         ${this.showProject ? html`<lm-menu direction="up"><button slot="trigger" class="model" title=${t("Projekte")}>${icon("project", 16)}<span class="ellipsis hide-s">${proj?.name || t("Projekt")}</span></button>${this.projectMenu()}</lm-menu>` : nothing}
         <span class="grow"></span>
-        ${this.simple ? nothing : html`<lm-menu direction="up" align="right"><button slot="trigger" class="meter" title=${[ctx ? t("Kontext: {p} belegt", { p: fmtPct(ctx.frac) }) : "", t("Nutzungslimits: {p} verbraucht", { p: fmtPct(qf) })].filter(Boolean).join(" · ")}>
+        ${this.simple ? nothing : html`<lm-menu direction="up" align="right"><button slot="trigger" class="meter" title=${[ctx ? t("Kontext: {p} belegt", { p: fmtPct(ctx.frac) }) : "", t("Nutzungslimits: {p} verbraucht", { p: fmtPct(qf) })].filter(Boolean).join(" · ") + (limitsTip(ulims) ? "\n" + limitsTip(ulims) : "")}>
           ${ctx ? html`<lm-ring .value=${ctx.frac} label=${t("Kontext")}></lm-ring>` : nothing}<lm-ring .value=${qf} label=${t("Nutzungslimits")}></lm-ring></button>
           ${this.usageMenu()}</lm-menu>
         ${this.automode ? this.autoMenu() : nothing}

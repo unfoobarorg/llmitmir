@@ -42,6 +42,7 @@ from . import notifydevices as ND
 from . import pricing as PR
 from . import retention as RT
 from . import subchats as SC
+from . import usagemodels as UM
 from . import automode as AM
 from . import providers as PV
 from . import sharing as SH
@@ -2108,7 +2109,9 @@ def _settings_snapshot(st) -> str:
 @command(_t("usage/history"))
 async def ws_usage_history(hass, conn, msg, m, user, st):
     tk = m.task_key_info(user.id, st)["key"]
-    return {"days": st.meta["usage"], "snapshot": m.usage_snapshot(user.id),
+    # je Modell für die Seite „Nutzung“: nur die eigenen Zähler der Person (usagemodels.py)
+    by_model = UM.ranges(st.meta["usage"], (m.billing.ledger or {}).get(user.id))
+    return {"days": st.meta["usage"], "snapshot": m.usage_snapshot(user.id), "by_model": by_model,
             "task_key_days": m.task_key_usage(tk)["days"] if tk else [],
             "external": {"months": PR.months(m.billing.ledger, user.id, 12), "days": PR.days(m.billing.ledger, user.id),
                          "names": {x["key"]: x["name"] for x in m.ext_models()}}}

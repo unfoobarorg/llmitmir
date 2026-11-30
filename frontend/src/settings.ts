@@ -1,4 +1,4 @@
-// Persönliche Einstellungen (Ansicht, Modelle, Benachrichtigungen, Datenschutz, Verbrauch, Import aus Claude).
+// Persönliche Einstellungen (Ansicht, Modelle, Benachrichtigungen, Datenschutz, Nutzung, Import aus Claude).
 // Aufbau wie in den Claude-Einstellungen: links die Bereiche, rechts Gruppen mit Zeilen. Die Admin-Seite steht in admin.ts.
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
@@ -13,6 +13,7 @@ import { modelName } from "./modelpick";
 import werkbankGuide from "../../docs/WERKBANK.md";
 import werkbankGuideEn from "../../docs/WERKBANK.en.md";
 import { taskUsageCard, taskUsageCss } from "./taskusage";
+import { breakdown, quotaShare, RANGES, type Row, type Section } from "./usagebreakdown";
 import { ensureConsent, externalCss, externalExplanation, fmtEur } from "./external";
 import { automodeSettingsGroup } from "./automodeui";
 import "./secretfield";
@@ -29,6 +30,23 @@ export const extraCss = css`
   .bars { display: flex; align-items: flex-end; gap: 3px; height: 120px; padding-top: 10px; }
   .bars div { flex: 1; background: var(--lm-accent); border-radius: 3px 3px 0 0; min-height: 2px; opacity: .85; transition: height .4s; }
   .bars div:hover { opacity: 1; }
+  /* Nutzung je Modell: Name | Balken | Anteil bzw. Zahlen, darunter klein Kontext, Kontingent, extern */
+  .um-f { display: flex; flex-wrap: wrap; gap: 8px; }
+  .um { display: grid; gap: 10px; }
+  .um-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n v" "b b" "s s"; gap: 3px 12px; align-items: center; }
+  .um-n { grid-area: n; min-width: 0; }
+  .um-v { grid-area: v; color: var(--lm-muted); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .um-s { grid-area: s; color: var(--lm-muted); font-size: 12.5px; }
+  .um-bar { grid-area: b; height: 6px; border-radius: 4px; background: var(--lm-hover); overflow: hidden; }
+  .um-bar i { display: block; height: 100%; background: var(--lm-accent); border-radius: 4px; }
+  .um-g { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--lm-line); }
+  .um-g:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+  .um-g .um-n { font-weight: 600; }
+  .um-g .um-bar i { opacity: .55; }
+  @media (min-width: 760px) {
+    .um-row { grid-template-columns: minmax(160px, 240px) minmax(0, 1fr) auto; grid-template-areas: "n b v" "s s s"; gap: 2px 16px; }
+    .um-v { min-width: 9em; text-align: right; }
+  }
   .meter { height: 8px; border-radius: 6px; background: var(--lm-hover); overflow: hidden; }
   .meter > div { height: 100%; background: var(--lm-accent); border-radius: 6px; }
   table { width: 100%; border-collapse: collapse; font-size: 13.5px; } td, th { padding: 9px 8px; border-bottom: 1px solid var(--lm-line); text-align: left; vertical-align: middle; }
@@ -90,6 +108,8 @@ export class SettingsPage extends StoreElement {
   @state() private devicesLoaded = false;
   @state() private history: any = null;
   @state() private usageAt = Date.now();
+  @state() private useRange = 7;        // Nutzung je Modell: Zeitraum in Tagen (usagebreakdown.RANGES)
+  @state() private useGroups = true;    // … nach Modellgruppen oder alle Modelle einzeln
   @state() private imp: any = null;
   @state() private impResult: any = null;
   @state() private guide = false;
@@ -185,7 +205,7 @@ export class SettingsPage extends StoreElement {
       { id: "plugins", label: t("Plugins"), icon: "plugins" },
       { id: "notifications", label: t("Benachrichtigungen"), icon: "bell" },
       { id: "privacy", label: t("Datenschutz & Freigaben"), icon: "mdi:shield-lock-outline" },
-      { id: "usage", label: t("Verbrauch"), icon: "gauge", sep: true },
+      { id: "usage", label: t("Nutzung"), icon: "gauge", sep: true },
       !!keys && { id: "keys", label: t("API-Schlüssel"), icon: "key", badge: tk?.missing || (d?.key_mode === "per_user_own" && !d?.settings?.has_own_key) ? "!" : null },
       !simple && { id: "import", label: t("Import aus Claude"), icon: "import", sep: true },
     ];
@@ -282,7 +302,7 @@ export class SettingsPage extends StoreElement {
             <button class="btn ghost" @click=${async () => { await store.api.ws("external/consent", { accept: false }); await store.load(); store.notify(t("Zustimmung zurückgenommen")); }}>${t("Zurücknehmen")}</button>`
           : html`<button class="btn primary" @click=${async () => { if (await ensureConsent()) store.notify(t("Zugestimmt")); }}>${t("Lesen und zustimmen …")}</button>`)}
       ${e.has_access ? (() => { const f = e.limit_eur ? (e.month_eur || 0) / e.limit_eur : 0;
-        return row(t("Budget diesen Monat"), html`${t("{p} verbraucht", { p: fmtPct(f) })}${this.s.usage_absolute ? ` (${t("{a} von {b}", { a: fmtEur(e.month_eur || 0), b: fmtEur(e.limit_eur || 0) })})` : ""} – ${t("Verlauf unter")} ${link("/settings/usage", t("Verbrauch"))}.`,
+        return row(t("Budget diesen Monat"), html`${t("{p} verbraucht", { p: fmtPct(f) })}${this.s.usage_absolute ? ` (${t("{a} von {b}", { a: fmtEur(e.month_eur || 0), b: fmtEur(e.limit_eur || 0) })})` : ""} – ${t("Verlauf unter")} ${link("/settings/usage", t("Nutzung"))}.`,
           html`<div class="meter" style="width:180px"><div style="width:${Math.min(100, Math.round(100 * f))}%"></div></div>`); })() : nothing}
       ${pad(more(externalExplanation(), t("Was ist bei externen Modellen anders?")))}`,
       { desc: t("Modelle, die nicht im Rechenzentrum des Hauptanbieters laufen. LLMitMir nimmt sie nie von selbst.") });
@@ -412,12 +432,13 @@ export class SettingsPage extends StoreElement {
     const dayLabel = (day: string) => new Date(day + "T12:00:00").toLocaleDateString(dateLocale(), { weekday: "short", day: "numeric", month: "short" });
     return html`
       ${group(t("Nutzungslimits"), html`
-        ${ls.length ? pad(html`<div class="lims wide">${ls.map(l => limitRow(l, { abs }))}</div>`)
+        ${ls.length ? pad(html`<div class="lims wide">${ls.map(l => limitRow(l, { abs, hover: !isSimple() }))}</div>`)
           : pad(html`<div class="hint">${u.has_key === false ? t("Noch kein API-Schlüssel hinterlegt.") : t("Für dich gilt kein Tageskontingent. Die Limits des Schlüssels erscheinen nach der ersten Anfrage.")}</div>`)}
         ${pad(html`<div class="row hint" style="gap:6px">${t("Stand: {time}", { time: fmtTime(this.usageAt / 1000) })}
           <button class="iconbtn" style="width:26px;height:26px" title=${t("Aktualisieren")} @click=${() => this.loadUsage()}>${icon("retry", 15)}</button></div>`)}
         ${pad(more(t("„Diese Stunde“ und „Heute“ zeigen, wie viel vom Schlüssel beim KI-Anbieter und von deinem Tageskontingent schon verbraucht ist – maßgeblich ist jeweils das, was zuerst ausgeht. Das Tageskontingent beginnt um Mitternacht neu, das Budget für externe Modelle am Monatsersten."), t("Wie funktionieren die Limits?")))}`,
         { desc: t("Wie viel du schon verbraucht hast und wann es wieder losgeht.") })}
+      ${this.byModel()}
       ${group(t("Anzeige"), switchRow(t("Genaue Zahlen anzeigen"),
           t("Zeigt zu den Prozenten auch, wie viele Anfragen, Tokens und Euro das sind – hier und am Eingabefeld."),
           abs, (on) => this.set("usage_absolute", on)))}
@@ -436,6 +457,52 @@ export class SettingsPage extends StoreElement {
             Object.entries(cur.models).map(([k, v]: any) => `${names[k] || k}: ${fmtEur(v.eur)} (${v.requests} ${t("Anfragen")})`).join(" · "), html`<b>${fmtEur(cur.eur || 0)}</b>`) : nothing}
         ${pad(html`<div class="bars" style="height:80px">${months.map(m => html`<div title=${abs ? `${m.month}: ${fmtEur(m.eur)} · ${m.requests} ${t("Anfragen")}` : m.month} style="height:${Math.max(2, (m.eur / mmax) * 74)}px"></div>`)}</div>
           <div class="hint">${t("Kosten je Monat, letzte 12 Monate")}</div>`)}`) : nothing}`;
+  }
+
+  /** Nutzung je Modell bzw. Modellgruppe: Anteil, Anfragen, Tokens, Kosten, Kontextgröße, Anteil am Tageskontingent.
+   *  Nur die eigenen Zähler der Person (usage/history → by_model, Server: usagemodels.py). */
+  private byModel() {
+    const d = store.data;
+    const r = this.history?.by_model?.[String(this.useRange)];
+    if (!this.history) return nothing;
+    const abs = !!this.s.usage_absolute;
+    const secs: Section[] = breakdown(r?.models || [], { models: d.models, groups: d.model_groups, names: this.history?.external?.names,
+      other: t("Weitere"), all: t("Alle Modelle"), byGroup: this.useGroups });
+    const quota = this.useRange === 1 ? d.usage?.quota : undefined;
+    const nums = (x: { requests: number; tokens: number; eur?: number }) =>
+      [t("{n} Anfragen", { n: fmtInt(x.requests) }), t("{n} Tokens", { n: fmtNum(x.tokens) }), x.eur ? fmtEur(x.eur) : ""].filter(Boolean).join(" · ");
+    const bar = (share: number) => html`<div class="um-bar"><i style="width:${share > 0 ? Math.max(2, Math.round(share * 100)) : 0}%"></i></div>`;
+    // ohne „Genaue Zahlen“: Anteile, die Zahlen per Hover (wie bei den Limits)
+    const value = (x: { share: number; requests: number; tokens: number; eur?: number }) =>
+      html`<span class="um-v">${abs ? nums(x) : fmtPct(x.share)}</span>`;
+    const row = (x: Row) => {
+      const q = quotaShare(x, quota);
+      const sub = [
+        x.context ? t("Kontext {n} Tokens", { n: fmtNum(x.context) }) : "",
+        !x.billed && q !== null && !x.external ? t("{p} deines Tageskontingents", { p: fmtPct(q) }) : "",
+        abs && x.task_requests ? t("davon {n} in geplanten Aufgaben", { n: fmtInt(x.task_requests) }) : "",
+        x.billed ? t("kostenpflichtig") : x.external ? t("extern") : "",
+      ].filter(Boolean).join(" · ");
+      return html`<div class="um-row" title=${abs ? nothing : nums(x)}>
+        <span class="um-n ellipsis">${x.name}</span>${bar(x.share)}${value(x)}
+        ${sub ? html`<span class="um-s">${sub}</span>` : nothing}</div>`;
+    };
+    const untracked = r?.untracked?.requests || 0;
+    const filters = html`<div class="um-f">
+      <select aria-label=${t("Zeitraum")} @change=${(e: any) => (this.useRange = Number(e.target.value))}>
+        ${RANGES.map(n => html`<option value=${n} ?selected=${n === this.useRange}>${n === 1 ? t("Heute") : t("Letzte {n} Tage", { n })}</option>`)}</select>
+      <select aria-label=${t("Gliederung")} @change=${(e: any) => (this.useGroups = e.target.value === "g")}>
+        <option value="g" ?selected=${this.useGroups}>${t("Nach Modellgruppe")}</option>
+        <option value="m" ?selected=${!this.useGroups}>${t("Alle Modelle einzeln")}</option></select></div>`;
+    return group(t("Nach Modell"), html`
+      ${pad(filters)}
+      ${secs.length ? pad(html`<div class="um">${secs.map(s => html`
+        ${this.useGroups ? html`<div class="um-row um-g" title=${abs ? nothing : nums(s)}><span class="um-n ellipsis">${s.name}</span>${bar(s.share)}${value(s)}</div>` : nothing}
+        ${s.rows.map(row)}`)}</div>`)
+        : pad(html`<div class="hint">${t("In diesem Zeitraum noch keine Nutzung, die einem Modell zugeordnet ist.")}</div>`)}
+      ${untracked ? pad(html`<div class="hint">${t("{n} Anfragen aus der Zeit, bevor LLMitMir je Modell gezählt hat, sind keinem Modell zugeordnet.", { n: fmtInt(untracked) })}</div>`) : nothing}
+      ${pad(more(t("Gezählt werden nur deine eigenen Anfragen, je Tag und Modell, ohne Inhalte. Der Anteil bezieht sich auf die Tokens im Zeitraum. Kosten entstehen nur bei kostenpflichtigen externen Modellen; der Anteil am Tageskontingent erscheint bei „Heute“, wenn der Admin dir eines gegeben hat. Die Spracherkennung zählt Anfragen ohne Tokens."), t("Was wird hier gezählt?")))}`,
+      { desc: t("Tokens, Kosten und Limits je Modell – wofür dein Kontingent draufgeht.") });
   }
 
   /** API-Schlüssel: eigener Schlüssel, Schlüssel für geplante Aufgaben. */
@@ -507,7 +574,7 @@ export class SettingsPage extends StoreElement {
         () => html`<lm-plugins embedded .tab=${this.sub}></lm-plugins>`],
       notifications: [t("Benachrichtigungen"), t("Wie du erfährst, dass etwas fertig ist oder auf dich wartet."), () => this.notifications()],
       privacy: [t("Datenschutz & Freigaben"), t("Wie lange Chats bleiben, was LLMitMir ohne Rückfrage darf und wohin Zugangsdaten gehen."), () => this.privacy()],
-      usage: [t("Verbrauch"), t("Wie viel du LLMitMir nutzt."), () => this.usage()],
+      usage: [t("Nutzung"), t("Wie viel du LLMitMir nutzt: Limits, Tokens und Kosten je Modell."), () => this.usage()],
       keys: [t("API-Schlüssel"), t("Mit welchem Schlüssel deine Anfragen an den KI-Anbieter gehen."), () => this.keys()],
       import: [t("Import aus Claude"), t("Umzug von Claude: Einrichtung und Chatverläufe übernehmen."), () => this.import()],
     };
