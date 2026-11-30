@@ -610,8 +610,9 @@ class Manager:
                         "usable": bool(ps["usable"].get(pid)), "why": "" if ok else why})
         mg = self.config.data.get(MG.KEY)
         out = sorted(main + ext, key=lambda x: x["blended"])  # stable: free models keep their order
-        for x in out:  # Gruppe im Modellmenü (None = „Weitere“)
+        for x in out:  # Gruppe im Modellmenü (None = „Weitere“) und Platz in der Reihenfolge des Admins
             x["group"] = MG.group_of(mg, x["id"])
+            x["rank"] = MG.rank(mg, x["id"])
         return out
 
     def emit_models(self) -> None:
