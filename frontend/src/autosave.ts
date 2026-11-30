@@ -201,10 +201,10 @@ export class AutoSave {
     if (this.state.phase !== "idle") this.set({ phase: "idle", message: "" });
   }
 
-  /** Seite verlassen: Timer weg (vorher flush() aufrufen). */
+  /** Seite verlassen: Tipp-Timer weg (vorher flush() aufrufen). Der Timer, der die Leiste ausblendet, läuft weiter –
+   *  sonst bliebe „Gespeichert · …“ stehen, wenn ein Popup während des Speicherns geschlossen wurde. */
   dispose() {
     for (const p of this.pending.values()) this.clock.clear(p.timer);
-    this.clock.clear(this.hide);
   }
 }
 

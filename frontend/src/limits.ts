@@ -1,5 +1,5 @@
 // Nutzungslimits wie in der Claude-Desktop-App: je Limit ein Balken mit „23 % verbraucht“ und wann es zurücksetzt.
-// Genaue Zahlen (Anfragen, Tokens, Euro) erscheinen nur, wenn die Person sie unter Einstellungen → Verbrauch einschaltet.
+// Genaue Zahlen (Anfragen, Tokens, Euro) erscheinen nur, wenn die Person sie unter Einstellungen → Nutzung einschaltet.
 import { css, html, nothing } from "lit";
 import { store } from "./api";
 import { t, dateLocale, isDe } from "./i18n";
@@ -18,7 +18,7 @@ export interface Limit {
   details: string[];
 }
 
-/** Genaue Zahlen zusätzlich zu den Prozenten? (Einstellungen → Verbrauch) */
+/** Genaue Zahlen zusätzlich zu den Prozenten? (Einstellungen → Nutzung) */
 export const showAbsolute = () => !!store.data?.settings?.usage_absolute;
 
 // Die Rücksetzzeiten im Schnappschuss gelten ab seiner Ankunft: merken, wann wir ihn zum ersten Mal gesehen haben.
@@ -127,17 +127,24 @@ export function stepsLimit(st: { used: number; limit: number } | null | undefine
     details: [t("{a} von {b} Modellaufrufen", { a: fmtInt(st.used || 0), b: fmtInt(st.limit) })] };
 }
 
+/** Tooltip mit den genauen Zahlen der Limits „Diese Stunde“ und „Heute“ (z. B. am Ring des Eingabefelds). */
+export function limitsTip(ls: Limit[]): string {
+  return ls.filter(l => l.id === "hour" || l.id === "day").map(l => `${l.label}: ${l.details.join(" · ")}`).join("\n");
+}
+
 /** Das am stärksten ausgeschöpfte Limit, das gerade bremst (Stunde, Tag) – für den Ring am Eingabefeld. */
 export const usedFrac = (ls: Limit[]) => Math.max(0, ...ls.filter(l => l.id === "hour" || l.id === "day").map(l => l.frac));
 
 const level = (f: number) => (f >= 0.9 ? "e" : f >= 0.7 ? "w" : "");
 
 /** Eine Zeile: Name und Rücksetzzeit links, Balken, „23 % verbraucht“ rechts; darunter auf Wunsch die genauen Zahlen. */
-/** right: eigener Text statt „{p} verbraucht“ (z. B. „34 % belegt“ beim Kontext). */
-export function limitRow(l: Limit, o: { abs?: boolean; right?: string; note?: unknown } = {}) {
+/** right: eigener Text statt „{p} verbraucht“ (z. B. „34 % belegt“ beim Kontext).
+ *  hover: die genauen Zahlen als Tooltip (Expertenansicht), auch wenn sie nicht unter dem Balken stehen. */
+export function limitRow(l: Limit, o: { abs?: boolean; right?: string; note?: unknown; hover?: boolean } = {}) {
   const reset = resetText(l.reset);
   const pct = Math.round(l.frac * 100);
-  return html`<div class="lim">
+  const tip = o.hover && !(o.abs && l.details.length) ? l.details.join("\n") : "";
+  return html`<div class="lim" title=${tip || nothing}>
     <b class="lim-l">${l.label}</b>${reset ? html`<span class="lim-r">${reset}</span>` : nothing}
     <div class="lim-bar" role="progressbar" aria-label=${l.label} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${pct}>
       <i class=${level(l.frac)} style="width:${l.frac > 0 ? Math.max(2, pct) : 0}%"></i></div>

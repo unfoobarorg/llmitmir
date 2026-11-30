@@ -229,3 +229,18 @@ def test_bitte_bei_langem_chat_nennt_kein_neues_modell():
     assert "zu lang für den Kontext des Modells (Qwen)" in req[0]["content"]
     assert "anderes Modell" not in req[0]["content"]
     assert "anderes Modell (Qwen)" in MW.summary_request([{"role": "user", "content": "Hallo"}], "", 500, "Qwen")[0]["content"]
+
+
+def test_manual_summary_counts_like_a_long_chat():
+    """„Session zusammenfassen“ (Session Rail): why „manual“ bleibt erhalten und gilt wie ein langer Chat."""
+    msg = MW.summary_message("Kurz.", "m9", "a", "a", False, "s1", "2026-11-30", covered=4, why=MW.WHY_MANUAL, ctx_size=32768)
+    assert msg["why"] == "manual" and msg["ctx"] == 32768
+    assert MW.use_summary(msg, 32768, 10, 99999) and not MW.use_summary(msg, 65536, 10, 99999)
+    assert MW.summary_message("x", "m", "a", "b", False, "s", "t", why="egal")["why"] == MW.WHY_SWITCH
+    req = MW.summary_request([{"role": "user", "content": "Hallo"}], "", 200, "Modell A", why=MW.WHY_MANUAL)
+    assert "Die Person möchte" in req[0]["content"]
+
+
+def test_overhead_prefers_the_sum_from_the_snapshot():
+    assert MW.overhead({"overhead": 1234, "parts": [{"kind": "system", "tokens": 5}]}) == 1234
+    assert MW.overhead({"parts": [{"kind": "system", "tokens": 5}, {"kind": "history", "tokens": 9}]}) == 5

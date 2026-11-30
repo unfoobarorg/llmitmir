@@ -1,7 +1,7 @@
 // Split-Screen: Breite, Modus, Tasten, gespeicherter Zustand und Aufbereitung des Kontexts (splitlogic.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CHAT_MIN, MIN_WIDTH, START_WIDTH, clampWidth, ctxView, isSideShortcut, keyWidth, layoutMode, parseState,
+import { CHAT_MIN, MIN_WIDTH, START_WIDTH, clampWidth, ctxRows, ctxView, isSideShortcut, keyWidth, layoutMode, parseState,
   sideKind, skillGroups, skillRoute } from "../src/splitlogic";
 
 test("clampWidth: zwischen 280 px und der Hälfte, der Chat bleibt mindestens 420 px breit", () => {
@@ -58,10 +58,11 @@ const CTX = {
     { name: "Klein", source: "loaded", id: "s1", central: false, tokens: 10 }, { name: "Groß", source: "loaded", tokens: 90 }],
 };
 
-test("ctxView: absteigend, frei, Kürzungsgrenze, gegen das gewählte Modell", () => {
+test("ctxView: absteigend, frei, Kürzungsgrenze, gegen das gewählte Modell (ältere Messung)", () => {
   const v = ctxView(CTX, "a", 4000)!;
-  assert.deepEqual(v.rows.map(r => r.kind), ["system", "history", "tools"]);
-  assert.equal(v.used, 1000); assert.equal(v.free, 3000); assert.equal(v.trimAt, 3000);
+  assert.deepEqual(v.rows.map(r => r.kind), ["system", "messages", "tools"]);   // „history“ heißt jetzt „Nachrichten“
+  assert.equal(v.used, 1000); assert.equal(v.free, 2000); assert.equal(v.trimAt, 3000);
+  assert.equal(v.buffer, 1000); assert.equal(v.compactAt, 0); assert.equal(v.limitAt, 3000);
   assert.equal(v.frac, 0.25); assert.equal(v.willTrim, false); assert.equal(v.otherModel, false);
   // Wechsel auf ein kleineres Modell: neue Größe, nächste Antwort wird gekürzt
   const w = ctxView(CTX, "b", 1200)!;
@@ -78,4 +79,20 @@ test("skillGroups und skillRoute: immer aktiv getrennt, herausgefallene zuletzt"
   assert.equal(skillRoute(g.loaded[1]), "/skill/s1");
   assert.equal(skillRoute(g.loaded[0]), "");
   assert.deepEqual(skillGroups(undefined), { always: [], loaded: [] });
+});
+
+test("ctxView: Gruppen mit Einzelheiten, Puffer bis zum Zusammenfassen", () => {
+  const ctx = { model: "a", prompt: 2900, completion: 100, compact_at: 70,
+    parts: [{ kind: "messages", tokens: 2000 }, { kind: "mcp", tokens: 600, items: [{ name: "issues", connector: "GitLab", tokens: 600 }] },
+      { kind: "system", tokens: 400 }] };
+  const v = ctxView(ctx, "a", 4000)!;
+  assert.equal(v.compactAt, 70); assert.equal(v.limitAt, 2800);
+  assert.equal(v.free, 0); assert.equal(v.buffer, 1000);       // über der Schwelle: kein freier Platz mehr
+  assert.equal(v.willCompact, true); assert.equal(v.willTrim, false);
+  assert.deepEqual(v.rows.find(r => r.kind === "mcp")!.items, [{ name: "issues", connector: "GitLab", tokens: 600 }]);
+  // alte Messung: Werkzeuggruppen aus ctx.tools werden Einzelheiten, admin/memory/project werden „Anweisungen“
+  const old = ctxRows({ parts: [{ kind: "tools", tokens: 50 }, { kind: "admin", tokens: 10 }, { kind: "memory", tokens: 5 }],
+    tools: [{ group: "web", tokens: 50 }] }, 100);
+  assert.deepEqual(old.map(r => [r.kind, r.tokens]), [["tools", 50], ["instructions", 15]]);
+  assert.deepEqual(old[0].items, [{ group: "web", tokens: 50 }]);
 });
