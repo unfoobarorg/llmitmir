@@ -25,11 +25,17 @@ class MailEwsError(Exception):
     """Fehler, der so wie er ist an das Modell geht."""
 
 
+class MailEwsBusy(MailEwsError):
+    """Exchange bremst – nicht weiter fragen (auch nicht im nächsten Ordner)."""
+
+
 async def call(ctx, cred: dict, body: str) -> dict:
     """SOAP-Anfrage mit den Zugangsdaten des Exchange-Kontos."""
     user, password = C.ews_account(cred)
     try:
         return await E.call(ctx.session, C.ews_endpoint(cred), user, password, body, domain=C.ews_domain(cred))
+    except E.EwsBusy as e:
+        raise MailEwsBusy(str(e)) from e
     except E.EwsError as e:
         raise MailEwsError(str(e)) from e
 
@@ -40,12 +46,12 @@ def _server_key(cred: dict) -> str:
     return f"{C.ews_endpoint(cred)}|{user}"
 
 
-async def _mail_fields(ctx, cred: dict) -> dict[str, str]:
+async def _mail_fields(ctx, cred: dict, force: bool = False) -> dict[str, str]:
     """Die Feld-Schreibweise dieses Servers – gemerkt oder jetzt ausgehandelt.
 
     Exchange-Server unterscheiden sich darin, ob sie Nachrichtenfelder unter ``item:`` oder ``message:``
     erwarten (der GWDG-Exchange nimmt eine Mischung). Statt eine Schreibweise zu raten, wird sie einmal
-    ausgehandelt und je Server festgehalten.
+    ausgehandelt und je Server festgehalten. ``force`` handelt neu aus – nur nach einer Ablehnung.
     """
     store = getattr(ctx.manager, "ews", None)
     key = _server_key(cred)
@@ -53,7 +59,7 @@ async def _mail_fields(ctx, cred: dict) -> dict[str, str]:
     user, password = C.ews_account(cred)
     try:
         chosen = await E.negotiate_mail_fields(ctx.session, C.ews_endpoint(cred), user, password,
-                                               domain=C.ews_domain(cred), known=known)
+                                               domain=C.ews_domain(cred), known=known, force=force)
     except E.EwsError:
         return known
     if store and chosen != known:
@@ -103,6 +109,26 @@ async def _find(ctx, cred: dict, folder_id: str, a: dict, anzahl: int, fields: d
     return out, rows
 
 
+async def _find_fresh(ctx, cred: dict, folder_id: str, a: dict, anzahl: int) -> tuple[dict, list]:
+    """FindItem mit der gemerkten Feldbelegung; lehnt der Server ein Feld ab, einmal neu aushandeln.
+
+    Die Aushandlung kostet nur noch dann Anfragen, wenn nichts gemerkt ist oder der Server die gemerkte Belegung
+    gerade abgelehnt hat (etwa nach einem Update des Servers, oder weil sie unter Drosselung falsch gelernt wurde).
+    """
+    fields = await _mail_fields(ctx, cred)
+    try:
+        return await _find(ctx, cred, folder_id, a, anzahl, fields)
+    except MailEwsBusy:
+        raise
+    except MailEwsError as e:
+        if not E.field_error(str(e)):
+            raise
+        again = await _mail_fields(ctx, cred, force=True)
+        if again == fields:
+            raise
+        return await _find(ctx, cred, folder_id, a, anzahl, again)
+
+
 def _result(ordner: str, out: dict, rows: list[dict], who: str) -> dict:
     """Antwort für das Modell: Trefferzahl ehrlich, und ein Hinweis, wenn Treffer ohne Nachricht bleiben.
 
@@ -127,8 +153,7 @@ async def list_messages(ctx, cred: dict, a: dict) -> dict:
     if a.get("alle_ordner"):
         return await _list_all(ctx, cred, a, anzahl)
     folder_id = await _folder_id(ctx, cred, ordner, a.get("ordner_id"))
-    fields = await _mail_fields(ctx, cred)
-    out, rows = await _find(ctx, cred, folder_id, a, anzahl, fields)
+    out, rows = await _find_fresh(ctx, cred, folder_id, a, anzahl)
     # Absender filtert der Client: EWS kann „From“ nicht zuverlässig serverseitig durchsuchen
     return _result(ordner, out, rows, str(a.get("absender") or "").strip().casefold())
 
@@ -174,21 +199,28 @@ async def send_message(ctx, cred: dict, a: dict, files: list[tuple[str, bytes]],
             "kopie": "in „Gesendete Elemente“ abgelegt"}
 
 
-async def _update_fields(ctx, cred: dict, uid: str, change_key: str) -> dict[str, str]:
-    """Wie dieser Server IsRead und Flag beim Ändern erwartet – gemerkt oder jetzt ausgehandelt."""
+async def _update_fields(ctx, cred: dict, uid: str, change_key: str) -> tuple[dict[str, str], bool]:
+    """Wie dieser Server IsRead und Flag beim Ändern erwartet – gemerkt oder jetzt ausgehandelt.
+
+    Gibt zusätzlich zurück, ob dafür die Nachricht angefasst wurde (dann ist ihr ChangeKey veraltet).
+    """
     store = getattr(ctx.manager, "ews", None)
     key = f"{_server_key(cred)}|update"
     known = store.fields(key) if store else {}
+    if E.complete(known, E.UPDATE_FIELD_VARIANTS):
+        return known, False
     user, password = C.ews_account(cred)
     try:
         chosen = await E.negotiate_update_fields(ctx.session, C.ews_endpoint(cred), user, password, uid,
                                                  change_key, domain=C.ews_domain(cred), known=known)
+    except E.EwsBusy as e:
+        raise MailEwsBusy(str(e)) from e
     except E.EwsError:
-        return known
+        return known, True
     if store and chosen != known:
         store.remember(key, chosen)
         await store.async_save()
-    return chosen
+    return chosen, True
 
 
 async def _folder_id(ctx, cred: dict, ziel: str, ordner_id: str | None = None) -> str:
@@ -228,6 +260,8 @@ async def _list_all(ctx, cred: dict, a: dict, anzahl: int) -> dict:
     for folder in folders[:80]:
         try:
             out, found = await _find(ctx, cred, str(folder.get("id") or ""), a, anzahl, fields)
+        except MailEwsBusy:
+            raise  # Exchange bremst: nicht noch 79 weitere Ordner anfragen
         except (MailEwsError, E.EwsError):
             continue
         if not out.get("ok"):
@@ -257,11 +291,12 @@ async def change_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
             # Exchange verlangt beim Aendern einen ChangeKey (ErrorChangeKeyRequiredForWriteOperations).
             # Er wird mit einem GetItem geholt, damit die Person ihn nicht selbst mitliefern muss.
             key = await _change_key(ctx, cred, uid)
-            fields = await _update_fields(ctx, cred, uid, key)
+            fields, touched = await _update_fields(ctx, cred, uid, key)
             # Die Aushandlung ändert die Nachricht selbst (sie probiert IsRead und Flag aus) und macht damit den
             # ChangeKey ungültig. Deshalb ihn danach neu holen – sonst antwortet Exchange mit
-            # ErrorIrresolvableConflict („change key does not match“).
-            key = await _change_key(ctx, cred, uid) or key
+            # ErrorIrresolvableConflict („change key does not match“). Ist die Belegung gemerkt, entfällt das.
+            if touched:
+                key = await _change_key(ctx, cred, uid) or key
             _check(await call(ctx, cred, E.update_message(uid, key, fields=fields, **flags[aktion])),
                    f"„{aktion}“")
         return {"ok": True, "aktion": aktion, "uids": uids}

@@ -2894,6 +2894,267 @@ def test_negotiate_update_fields_skips_when_known():
         E.call = original
 
 
+def test_negotiate_mail_fields_and_phones_skip_when_known():
+    """Gemerkte Belegung = keine Probe-Anfrage (früher 11 bzw. 3 vor jeder Suche); force prüft neu."""
+    import asyncio
+
+    E = _pkg("ews")
+    calls = []
+
+    async def fake_call(session, endpoint, user, pw, body, timeout=30, domain=""):
+        calls.append(body)
+        return {"ok": True, "raw": "<x/>"}
+
+    mail_known = {g: v[0] for g, v in E.MAIL_FIELD_GROUPS.items()}
+    phone_known = {k: v[0] for k, v in E.CONTACT_PHONE_VARIANTS.items()}
+    original = E.call
+    try:
+        E.call = fake_call
+        assert asyncio.run(E.negotiate_mail_fields(None, "https://x/EWS.asmx", "u", "p", known=mail_known)) == mail_known
+        assert asyncio.run(E.negotiate_contact_phones(None, "https://x/EWS.asmx", "u", "p", known=phone_known)) \
+            == phone_known
+        assert calls == []
+        # unvollständig gemerkt (eine Gruppe fehlt) → Aushandlung läuft
+        partial = dict(mail_known)
+        partial.pop("cc")
+        asyncio.run(E.negotiate_mail_fields(None, "https://x/EWS.asmx", "u", "p", known=partial))
+        assert len(calls) == len(E.MAIL_FIELD_GROUPS)
+        # force: trotz vollständiger Belegung neu prüfen
+        calls.clear()
+        asyncio.run(E.negotiate_mail_fields(None, "https://x/EWS.asmx", "u", "p", known=mail_known, force=True))
+        assert len(calls) == len(E.MAIL_FIELD_GROUPS)
+    finally:
+        E.call = original
+
+
+def test_negotiate_stops_when_exchange_is_busy():
+    """Drosselung ist kein Hinweis auf eine falsche Schreibweise: abbrechen, nichts Falsches merken."""
+    import asyncio
+
+    E = _pkg("ews")
+    calls = []
+
+    async def busy(session, endpoint, user, pw, body, timeout=30, domain=""):
+        calls.append(body)
+        raise E.EwsBusy("ErrorServerBusy", wait=200)
+
+    original = E.call
+    try:
+        E.call = busy
+        for run in (lambda: E.negotiate_mail_fields(None, "https://x/EWS.asmx", "u", "p"),
+                    lambda: E.negotiate_contact_phones(None, "https://x/EWS.asmx", "u", "p"),
+                    lambda: E.negotiate_update_fields(None, "https://x/EWS.asmx", "u", "p", "AAA=", "CQ==")):
+            calls.clear()
+            with pytest.raises(E.EwsBusy):
+                asyncio.run(run())
+            assert len(calls) == 1, "nach der ersten Drosselung keine weitere Probe"
+    finally:
+        E.call = original
+
+
+def test_field_error_and_backoff_parsing():
+    E = _pkg("ews")
+    assert E.field_error("HTTP 500: Exchange meldet einen Serverfehler – The request is invalid.")
+    assert E.field_error("Nachrichten lesen fehlgeschlagen: ErrorInvalidPropertyRequest")
+    assert not E.field_error("ErrorServerBusy: Exchange bremst gerade")
+    assert not E.field_error("HTTP 401: Exchange hat Benutzername oder Passwort abgelehnt")
+    fault = ('<s:Fault><detail><e:ResponseCode>ErrorServerBusy</e:ResponseCode><t:MessageXml>'
+             '<t:Value Name="BackOffMilliseconds">213631</t:Value></t:MessageXml></detail></s:Fault>')
+    assert E.backoff_seconds(fault) == pytest.approx(213.631)
+    assert E.backoff_seconds(fault.replace("213631", "0")) is None
+    assert E.backoff_seconds("<x/>") is None
+
+
+def _ews_fake_server(E, replies):
+    """Ersatz für ews._post ohne Anmeldung: gibt der Reihe nach (status, body) zurück und zählt mit."""
+    seen = []
+
+    async def fake_post(session, endpoint, payload, headers, auth, timeout):
+        seen.append(payload)
+        status, body = replies[min(len(seen), len(replies)) - 1]
+        return status, body.encode(), {}
+
+    return fake_post, seen
+
+
+BUSY_FAULT = ('<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><s:Fault>'
+              '<faultcode>a:ErrorServerBusy</faultcode><faultstring>The server cannot service this request right '
+              'now. Try again later.</faultstring><detail><e:ResponseCode xmlns:e="x">ErrorServerBusy</e:ResponseCode>'
+              '<t:MessageXml xmlns:t="y"><t:Value Name="BackOffMilliseconds">{ms}</t:Value></t:MessageXml>'
+              '</detail></s:Fault></s:Body></s:Envelope>')
+OK_REPLY = "<ok><ResponseCode>NoError</ResponseCode></ok>"
+
+
+def test_ews_call_waits_on_short_backoff_and_retries(monkeypatch):
+    """Kurze Wartezeit: abwarten, einmal neu – das Werkzeug merkt nichts davon."""
+    import asyncio
+
+    E = _pkg("ews")
+    E._BLOCKED.clear()
+    waits = []
+
+    async def fake_sleep(seconds):
+        waits.append(seconds)
+
+    fake_post, seen = _ews_fake_server(E, [(500, BUSY_FAULT.format(ms=2000)), (200, OK_REPLY)])
+    monkeypatch.setattr(E, "_post", fake_post)
+    monkeypatch.setattr(E, "_sleep", fake_sleep)
+    out = asyncio.run(E.call(None, "https://kurz/EWS/Exchange.asmx", "", "", "<x/>"))
+    assert out["ok"] is True and len(seen) == 2 and waits == [2.0]
+    assert E.blocked_for("https://kurz/EWS/Exchange.asmx", "") == 0
+
+
+def test_ews_call_blocks_the_account_on_long_backoff(monkeypatch):
+    """Lange Wartezeit: sofort melden und das Konto sperren – weitere Aufrufe gehen nicht an den Server."""
+    import asyncio
+
+    E = _pkg("ews")
+    E._BLOCKED.clear()
+    waits = []
+
+    async def fake_sleep(seconds):
+        waits.append(seconds)
+
+    fake_post, seen = _ews_fake_server(E, [(500, BUSY_FAULT.format(ms=240000))])
+    monkeypatch.setattr(E, "_post", fake_post)
+    monkeypatch.setattr(E, "_sleep", fake_sleep)
+    with pytest.raises(E.EwsBusy) as err:
+        asyncio.run(E.call(None, "https://lang/EWS/Exchange.asmx", "", "", "<x/>"))
+    assert "Nicht erneut versuchen" in str(err.value) and waits == [] and len(seen) == 1
+    assert E.blocked_for("https://lang/EWS/Exchange.asmx", "") > 200
+    with pytest.raises(E.EwsBusy):
+        asyncio.run(E.call(None, "https://lang/EWS/Exchange.asmx", "", "", "<x/>"))
+    assert len(seen) == 1, "während der Sperre keine Anfrage an den Server"
+    # andere Konten bleiben frei
+    fake_post2, seen2 = _ews_fake_server(E, [(200, OK_REPLY)])
+    monkeypatch.setattr(E, "_post", fake_post2)
+    assert asyncio.run(E.call(None, "https://lang/EWS/Exchange.asmx", "andere", "", "<x/>"))["ok"] is not None
+    E._BLOCKED.clear()
+
+
+def test_ews_call_busy_without_time_and_as_response_message(monkeypatch):
+    """HTTP 503 ohne Zeitangabe und ErrorServerBusy in einer ResponseMessage (HTTP 200) gelten als Drosselung."""
+    import asyncio
+
+    E = _pkg("ews")
+    E._BLOCKED.clear()
+    waits = []
+
+    async def fake_sleep(seconds):
+        waits.append(seconds)
+
+    monkeypatch.setattr(E, "_sleep", fake_sleep)
+    fake_post, seen = _ews_fake_server(E, [(503, ""), (503, "")])
+    monkeypatch.setattr(E, "_post", fake_post)
+    with pytest.raises(E.EwsBusy):
+        asyncio.run(E.call(None, "https://503/EWS/Exchange.asmx", "", "", "<x/>"))
+    assert waits == [E.UNKNOWN_WAIT] and len(seen) == 2
+    assert E.blocked_for("https://503/EWS/Exchange.asmx", "") > E.DEFAULT_BLOCK - 5
+
+    msg = ('<m:FindItemResponseMessage xmlns:m="m" ResponseClass="Error"><m:MessageText>busy</m:MessageText>'
+           '<m:ResponseCode>ErrorServerBusy</m:ResponseCode></m:FindItemResponseMessage>')
+    fake_post, seen = _ews_fake_server(E, [(200, msg), (200, OK_REPLY)])
+    monkeypatch.setattr(E, "_post", fake_post)
+    assert asyncio.run(E.call(None, "https://200/EWS/Exchange.asmx", "", "", "<x/>"))["ok"] is True
+    assert len(seen) == 2
+    E._BLOCKED.clear()
+
+
+def test_ews_call_remembers_that_the_server_wants_ntlm(monkeypatch):
+    """Nach dem ersten Mal geht es gleich mit NTLM los: 2 statt 3 HTTP-Anfragen je Aufruf."""
+    import asyncio
+    import base64
+    import struct
+
+    E = _pkg("ews")
+    endpoint = "https://ntlm-merken/EWS/Exchange.asmx"
+    E._NTLM_ONLY.discard(endpoint)
+    ti = bytes.fromhex("02000c0044006f006d00610069006e0000000000")
+    t2 = (b"NTLMSSP\x00" + struct.pack("<I", 2) + struct.pack("<HHI", 0, 0, 48)
+          + struct.pack("<I", 0xA2898205) + bytes.fromhex("1122334455667788") + b"\x00" * 8
+          + struct.pack("<HHI", len(ti), len(ti), 48) + ti)
+
+    class Headers(dict):
+        def __init__(self, pairs):
+            super().__init__()
+            self._pairs = pairs
+
+        def getall(self, key, default=None):
+            return [v for k, v in self._pairs if k.lower() == key.lower()] or (default or [])
+
+    seen = []
+
+    async def fake_post(session, endpoint, payload, headers, auth, timeout):
+        kind = "basic" if auth else headers.get("Authorization", "")[:4]
+        seen.append(kind)
+        if auth:
+            return 401, b"", Headers([("WWW-Authenticate", "Negotiate"), ("WWW-Authenticate", "NTLM")])
+        msg = base64.b64decode(headers["Authorization"][5:])
+        if struct.unpack("<I", msg[8:12])[0] == 1:
+            return 401, b"", Headers([("WWW-Authenticate", "NTLM " + base64.b64encode(t2).decode())])
+        return 200, OK_REPLY.encode(), Headers([])
+
+    monkeypatch.setattr(E, "_post", fake_post)
+    asyncio.run(E.call(None, endpoint, "a@x.de", "pw", "<x/>"))
+    assert seen == ["basic", "NTLM", "NTLM"]
+    seen.clear()
+    asyncio.run(E.call(None, endpoint, "a@x.de", "pw", "<x/>"))
+    assert seen == ["NTLM", "NTLM"]
+    E._NTLM_ONLY.discard(endpoint)
+
+
+def test_mail_list_renegotiates_only_after_a_field_error():
+    """mail_list: gemerkte Felder ohne Probe; lehnt der Server ein Feld ab, einmal neu aushandeln und wiederholen."""
+    import asyncio
+    import types
+
+    E = _pkg("ews")
+    EW = _pkg("tools.mail_ews")
+    good = {g: v[0] for g, v in E.MAIL_FIELD_GROUPS.items()}
+    stale = dict(good, read="item:IsRead")  # falsch gemerkt, z. B. unter Drosselung
+
+    class Store:
+        def __init__(self, fields):
+            self.data = {"k": dict(fields)}
+
+        def fields(self, key):
+            return dict(self.data.get("k") or {})
+
+        def remember(self, key, fields):
+            self.data["k"] = dict(fields)
+
+        async def async_save(self):
+            pass
+
+    probes, finds = [], []
+
+    async def fake_e_call(session, endpoint, user, pw, body, timeout=30, domain=""):
+        probes.append(body)
+        return {"ok": "item:IsRead" not in body, "code": "ErrorInvalidPropertyRequest", "raw": "<x/>"}
+
+    async def fake_call(ctx, cred, body):
+        finds.append(body)
+        if "item:IsRead" in body:
+            raise EW.MailEwsError("HTTP 500: Exchange meldet einen Serverfehler – The request is invalid.")
+        return {"ok": True, "total": 0, "raw": "<x/>"}
+
+    cred = {"type": "ews", "fields": {"url": "https://x/EWS/Exchange.asmx", "username": "u", "password": "p"}}
+    orig_e, orig_ew = E.call, EW.call
+    try:
+        E.call, EW.call = fake_e_call, fake_call
+        ctx = types.SimpleNamespace(session=None, manager=types.SimpleNamespace(ews=Store(good)))
+        asyncio.run(EW.list_messages(ctx, cred, {"ordner": "inbox"}))
+        assert probes == [] and len(finds) == 1, "gemerkte Felder: eine Anfrage, keine Probe"
+
+        finds.clear()
+        ctx.manager.ews = Store(stale)
+        asyncio.run(EW.list_messages(ctx, cred, {"ordner": "inbox"}))
+        assert len(finds) == 2 and probes, "abgelehnt → neu ausgehandelt → wiederholt"
+        assert ctx.manager.ews.data["k"]["read"] == "message:IsRead"
+    finally:
+        E.call, EW.call = orig_e, orig_ew
+
+
 # ------------------------------------------------------------------ Sprachgespräch (voice.py)
 voice = load("voice")
 

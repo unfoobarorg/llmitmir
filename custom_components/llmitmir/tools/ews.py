@@ -161,8 +161,8 @@ async def ews_events(ctx, a: dict):
             "anzahl": len(termine), "termine": sorted(termine, key=lambda e: e.get("start") or "")}
 
 
-async def _contact_phones(ctx, cred: dict) -> dict[str, str]:
-    """Wie dieser Server Telefonnummern liefert – gemerkt oder jetzt ausgehandelt."""
+async def _contact_phones(ctx, cred: dict, force: bool = False) -> dict[str, str]:
+    """Wie dieser Server Telefonnummern liefert – gemerkt oder jetzt ausgehandelt (``force``: nach Ablehnung)."""
     store = getattr(ctx.manager, "ews", None)
     user, _ = C.ews_account(cred)
     key = f"{C.ews_endpoint(cred)}|{user}|contacts"
@@ -170,7 +170,7 @@ async def _contact_phones(ctx, cred: dict) -> dict[str, str]:
     _, password = C.ews_account(cred)
     try:
         chosen = await E.negotiate_contact_phones(ctx.session, C.ews_endpoint(cred), user, password,
-                                                  domain=C.ews_domain(cred), known=known)
+                                                  domain=C.ews_domain(cred), known=known, force=force)
     except E.EwsError:
         return known
     if store and chosen != known:
@@ -179,10 +179,28 @@ async def _contact_phones(ctx, cred: dict) -> dict[str, str]:
     return chosen
 
 
+async def _find_contacts(ctx, cred: dict, anzahl: int) -> dict:
+    """FindItem auf Kontakte mit der gemerkten Telefon-Belegung; lehnt der Server sie ab, einmal neu aushandeln."""
+    phones = await _contact_phones(ctx, cred)
+    try:
+        out = await _call(ctx, cred, E.find_contacts(anzahl, phones=phones))
+    except E.EwsBusy:
+        raise
+    except E.EwsError as e:
+        if not E.field_error(str(e)):
+            raise
+        out = {"ok": False, "code": "", "message": str(e)}
+    if out["ok"] or not E.field_error(E.describe_error(out)):
+        return out
+    again = await _contact_phones(ctx, cred, force=True)
+    if again == phones:
+        return out
+    return await _call(ctx, cred, E.find_contacts(anzahl, phones=again))
+
+
 async def ews_contacts(ctx, a: dict):
     cred = _account(ctx, a.get("zugang", ""), "contacts")
-    phones = await _contact_phones(ctx, cred)
-    out = await _call(ctx, cred, E.find_contacts(int(a.get("anzahl") or 200), phones=phones))
+    out = await _find_contacts(ctx, cred, int(a.get("anzahl") or 200))
     if not out["ok"]:
         return f"Fehler: {E.describe_error(out)}"
     needle = str(a.get("suche") or "").strip().casefold()
