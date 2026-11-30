@@ -117,6 +117,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("Aufräumen des Zugriffsprotokolls fehlgeschlagen")
             manager.chat_index.expire()   # Suchindex: wer 30 Minuten nicht gesucht hat, fällt heraus
+            manager.ctx_prune()           # Kontextauslastung: Tageszähler nach ctxstats.KEEP_DAYS
 
         # Skill-Richtlinien (skillcheck.py): nachts alles prüfen, was fällig ist (geänderte Richtlinien, ausstehend)
         async def _skills(_now=None) -> None:

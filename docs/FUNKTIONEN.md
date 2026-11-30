@@ -26,7 +26,8 @@
   *Datenschutz & Freigaben* (Lebensdauer, Freigaben, erlaubte Server), *Verbrauch*, *API-Schlüssel* (nur wenn der Admin
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
-  *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche) und *Monitoring*.
+  *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche), *Monitoring* und
+  *Kontextauslastung* (auch lange Chats zusammenfassen).
   Jede Änderung speichert automatisch (siehe *Auto-Save*).
 - **Auto-Save mit „Rückgängig“** (`frontend/src/autosave.ts`, `configrev.py`): Im Admin-Portal, in den persönlichen
   Einstellungen und bei vorhandenen Projekten, Aufgaben, Skills, Zugängen, Dashboards und Kacheln gibt es keinen
@@ -760,6 +761,17 @@
   nutzen. Fehlt der Schlüssel, startet kein Lauf, und das Ergebnis nennt den Grund. Unter *Geplant* steht, wie viele Anfragen
   und Tokens alle Aufgaben auf diesem Schlüssel je Tag verbrauchen; Läufe auf einem eigenen Aufgaben-Schlüssel zählen nicht zum
   persönlichen Tageskontingent.
+- **Lange Chats zusammenfassen** (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 70 %,
+  50–75 %), fasst das Modell des Chats den älteren Verlauf zusammen; danach gehen Zusammenfassung und neuere Runden
+  mit, die Originale bleiben im Chat. Gleiche Technik wie beim Modellwechsel (Nachricht `summary`, `why: "auto"`).
+  Scheitert es oder ist es ausgeschaltet, kürzt LLMitMir wie bisher.
+- **Kontextauslastung** (*Admin → Kontextauslastung*, nur für Admins, `ctxstats.py`): Bei jedem
+  Modellaufruf in Chats, Code, geplanten Aufgaben und Teilaufgaben zählt LLMitMir, wie voll der Kontext war (Tokens der
+  Anfrage und Antwort im Verhältnis zur Kontextgröße des Modells), ob gekürzt wurde, ob der Server „zu lang“ meldete und
+  ob eine Zusammenfassung mitging; am Ende jedes Laufs dessen höchsten Stand. Die Übersicht zeigt je Modell die
+  Verteilung in 10-%-Stufen und die Anteile ab der Schwelle „wird dümmer“ (50/60/70 %, Standard 60) und ab 80 %, lokale
+  Modelle des Hauptanbieters getrennt von externen. Gespeichert werden nur Zähler je Tag, Modell und Art – keine
+  Personen, keine Chats, keine Inhalte; 400 Tage, abschaltbar, löschbar.
 - **Agenten-Identitäten und Zugriffsprotokoll** (*Admin → Monitoring*, nur für Admins): Jeder Lauf gehört zu einem
   Agenten mit fester ID – ein Chat, eine Code-Session, ein Sprachgespräch oder eine Teilaufgabe ist `agt-<Chat-ID>`, eine geplante
   Aufgabe oder Kachel ist über alle ihre Läufe derselbe Agent `agt-<Aufgaben-ID>`; Teilaufgaben nennen ihren Eltern-Agenten.

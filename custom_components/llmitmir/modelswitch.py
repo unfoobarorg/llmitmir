@@ -32,6 +32,10 @@ SUGGEST = 3            # so viele passende Modelle schlägt das Popup höchstens
 IMAGE_EXT = ("png", "jpg", "jpeg", "webp")
 
 ROLE = "summary"
+END_MARK = "--- Ende des Verlaufs. Schreibe jetzt nur die Zusammenfassung; setze den Verlauf nicht fort und antworte nicht darauf."
+WHY_SWITCH, WHY_AUTO = "switch", "auto"   # Modellwechsel (ADR 0010) bzw. langer Chat (ADR 0017)
+# Bausteine einer Anfrage, die nicht zum Verlauf gehören (ctxparts.KINDS): Systemprompt und Werkzeugbeschreibungen
+OVERHEAD_KINDS = ("system", "admin", "skills_index", "memory", "project", "creds", "tools")
 INTERN, EXTERN = "intern", "extern"
 
 
@@ -225,12 +229,15 @@ def transcript(view: list[dict]) -> list[dict]:
     return parts
 
 
-def summary_request(view: list[dict], old: str, words: int, model_name: str) -> list[dict]:
-    """Bitte an das Ausgangsmodell, den älteren Verlauf für das neue Modell zusammenzufassen."""
+def summary_request(view: list[dict], old: str, words: int, model_name: str, why: str = WHY_SWITCH) -> list[dict]:
+    """Bitte, den älteren Verlauf zusammenzufassen: für ein neues Modell (Wechsel) oder weil der Chat zu lang wird."""
+    situation = (
+        f"Ab jetzt antwortet ein anderes Modell ({model_name}) mit kleinerem Kontext; es sieht statt der älteren "
+        "Nachrichten nur deine Zusammenfassung und danach die letzte Runde wörtlich." if why != WHY_AUTO else
+        f"Der Chat wird zu lang für den Kontext des Modells ({model_name}); es sieht künftig statt der älteren "
+        "Nachrichten nur deine Zusammenfassung und danach die neueren Runden wörtlich.")
     system = (
-        f"Fasse den bisherigen Verlauf eines Chats zusammen. Ab jetzt antwortet ein anderes Modell ({model_name}) mit "
-        "kleinerem Kontext; es sieht statt der älteren Nachrichten nur deine Zusammenfassung und danach die letzte "
-        "Runde wörtlich. Behalte alles, was es zum Weitermachen braucht: Ziel und Wünsche der Person, Entscheidungen, "
+        f"Fasse den bisherigen Verlauf eines Chats zusammen. {situation} Behalte alles, was es zum Weitermachen braucht: Ziel und Wünsche der Person, Entscheidungen, "
         "Fakten, Zahlen, Namen, Dateinamen, Ergebnisse von Werkzeugen (nur das Wesentliche), offene Punkte und "
         "Rückfragen. Beschreibe Bilder kurz, wenn du sie sehen kannst. Erfinde nichts. "
         f"Höchstens {words} Wörter, Markdown, keine Einleitung, in der Sprache des Chats.")
@@ -238,15 +245,19 @@ def summary_request(view: list[dict], old: str, words: int, model_name: str) -> 
     if old:
         parts.insert(0, {"type": "text", "text": "## Frühere Zusammenfassung (gilt weiter, bitte einarbeiten)\n" + old})
     parts.insert(0, {"type": "text", "text": "Verlauf bis hierher:"})
+    # Kleine Modelle setzten sonst den Verlauf fort („### Person …“) statt zusammenzufassen (lokaler Test 30.11.2026)
+    parts.append({"type": "text", "text": END_MARK})
     content: Any = parts if any(p.get("type") != "text" for p in parts) else "\n\n".join(p["text"] for p in parts)
     return [{"role": "system", "content": system}, {"role": "user", "content": content}]
 
 
 def summary_message(text: str, upto: str, by: str, for_model: str, external_view: bool, mid: str, created: str,
-                    covered: int = 0) -> dict:
-    """Die Zusammenfassung als Nachricht im Chat (``upto``: letzte zusammengefasste Nachricht)."""
+                    covered: int = 0, why: str = WHY_SWITCH, ctx_size: int = 0) -> dict:
+    """Die Zusammenfassung als Nachricht im Chat (``upto``: letzte zusammengefasste Nachricht). ``why``: Wechsel oder
+    langer Chat, ``ctx``: Kontextgröße des Modells, für das sie entstand (ab ihr gilt sie bei einem langen Chat immer)."""
     return {"id": mid, "role": ROLE, "content": text.strip(), "created": created, "upto": upto, "by": by,
-            "for": for_model, "view": EXTERN if external_view else INTERN, "covered": int(covered)}
+            "for": for_model, "view": EXTERN if external_view else INTERN, "covered": int(covered),
+            "why": WHY_AUTO if why == WHY_AUTO else WHY_SWITCH, "ctx": int(ctx_size or 0)}
 
 
 def system_block(text: str) -> str:
@@ -271,3 +282,40 @@ def should_summarize(prev_model: str, model: str, prev_ctx: int, ctx: int, token
     if fits(tokens, ctx):
         return False
     return summarized_tokens is None or not fits(needed(summarized_tokens), ctx)
+
+
+# ------------------------------------------------------------------ lange Chats (ADR 0017)
+def use_summary(summary: dict, ctx_size: int, tokens: int, budget_tokens: int) -> bool:
+    """Geht die Zusammenfassung statt der älteren Nachrichten mit? Beim Wechsel nur, wenn der volle Verlauf nicht passt
+    (Rückweg auf ein großes Modell = voller Verlauf). Eine Zusammenfassung wegen Länge gilt für jedes Modell, dessen
+    Kontext nicht größer ist als der, für den sie entstand – sonst würde sie gleich wieder fällig."""
+    if int(tokens or 0) > int(budget_tokens or 0):
+        return True
+    return summary.get("why") == WHY_AUTO and 0 < int(ctx_size or 0) <= int(summary.get("ctx") or 0)
+
+
+def overhead(snapshot: Any) -> int:
+    """Tokens für Systemprompt und Werkzeuge beim letzten Aufruf (aus der Session Rail, ``ctxparts.snapshot``)."""
+    if not isinstance(snapshot, dict):
+        return 0
+    return sum(int(p.get("tokens") or 0) for p in snapshot.get("parts") or [] if p.get("kind") in OVERHEAD_KINDS)
+
+
+def compact_tokens(messages: list[dict], found: tuple[int, dict] | None, keep: int, snapshot: Any) -> int:
+    """Geschätzte Füllung der nächsten Anfrage: Verlauf (mit vorhandener Zusammenfassung) plus Systemprompt und Werkzeuge."""
+    return with_summary(messages, found, keep) + overhead(snapshot)
+
+
+def verbatim_tokens(messages: list[dict], found: tuple[int, dict] | None, keep: int = 0) -> int:
+    """Geschätzte Tokens des Verlaufs, der wörtlich mitgeht (alles nach der letzten Zusammenfassung)."""
+    return estimate(after_summary(messages, found, keep) if found else [m for m in messages or [] if m.get("role") != ROLE])
+
+
+def should_compact(tokens: int, ctx_size: int, pct: int, verbatim: int | None = None) -> bool:
+    """Langer Chat (ADR 0017): zusammenfassen, sobald die Füllung über ``pct`` Prozent des Kontexts liegt – aber nur,
+    wenn der wörtliche Verlauf mehr ist als das, was ohnehin wörtlich bleibt (``TAIL_SHARE``). Sonst brächte es nichts:
+    Systemprompt und Werkzeuge füllen ein kleines Modell dann allein, und jeder Lauf fasste erneut zusammen."""
+    size = int(ctx_size or 0)
+    if size <= 0 or int(tokens or 0) <= size * int(pct or 0) / 100:
+        return False
+    return verbatim is None or int(verbatim) > size * TAIL_SHARE

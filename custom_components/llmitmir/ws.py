@@ -33,6 +33,7 @@ from . import search as SE
 from . import credcheck as CK
 from . import credentials as C
 from . import ctxlimit as CL
+from . import ctxstats as CS
 from . import inbox as IB
 from . import manage as M
 from . import models as MS
@@ -2178,6 +2179,7 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "search": WSR.view(cfg.get("search")),
         "search_index": _search_index(m).stats(),
         "backgrounds": {"limit": _bg_limit(m)},
+        "ctx_monitor": m.ctx_monitor(),
         "speech": {"enabled": SP.enabled(cfg), "installed": SP.available()},
         "messages": MSG.clean_config(cfg.get("messages")),
         "werkbank": {"url": (cfg.get("werkbank") or {}).get("url", ""), "token": MASK if (cfg.get("werkbank") or {}).get("token") else ""},
@@ -2434,6 +2436,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     if "backgrounds" in c:
         # Höchstzahl eigener Hintergrundbilder je Person (0 = ausgeschaltet); vorhandene Bilder bleiben
         cfg["backgrounds"] = {"limit": BG.clean_limit((c["backgrounds"] or {}).get("limit"))}
+    if "ctx_monitor" in c:
+        # Monitoring der Kontextauslastung (ctxstats.py): an/aus, ab wann „wird dümmer“
+        cfg["ctx_monitor"] = CS.clean_config(c["ctx_monitor"])
     if "models" in c:
         mm = dict(cfg.get("models") or {})
         for k in ("enabled", "defaults", "context", "auto_enable_new"):
@@ -2588,6 +2593,34 @@ async def ws_search_test(hass, conn, msg, m, user, st):
     from .tools.web import search_probe
 
     return await search_probe(m.session, msg.get("search") or m.config.data.get("search"))
+
+
+# ---------------------------------------------------------------- Kontextauslastung (nur Admins, ctxstats.py)
+@command(_t("admin/ctx_stats") | {vol.Optional("days"): int}, admin=True)
+async def ws_admin_ctx_stats(hass, conn, msg, m, user, st):
+    """Wie voll der Kontext der Modelle war: je Modell (lokal und extern getrennt), Art des Laufs und Tag – nur Zahlen."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    days = CS.clean_days(msg.get("days"))
+    since = (dt_util.now().date() - timedelta(days=days - 1)).isoformat()
+    cfg = m.ctx_monitor()
+    res = CS.report(m.ctxstats.data, since, cfg["warn"])
+    res.update(days=days, enabled=cfg["enabled"], ranges=list(CS.RANGES), keep_days=CS.KEEP_DAYS,
+               context={r["model"]: m.context_size(r["model"]) for r in res["models"]},
+               names={r["model"]: m.model_info(r["model"]).get("name") or r["model"] for r in res["models"]})
+    return res
+
+
+@command(_t("admin/ctx_stats_reset"), admin=True)
+async def ws_admin_ctx_stats_reset(hass, conn, msg, m, user, st):
+    """Alle Zähler der Kontextauslastung löschen (nach einer Änderung an Modellen oder Regler neu anfangen)."""
+    m.ctxstats.data = {"days": {}}
+    await m.ctxstats.async_save()
+    m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="ctx_stats_reset", target={"object": "Kontextauslastung"},
+                   outcome="ok", decision="rule")
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- Zugriffsprotokoll (nur Admins)
