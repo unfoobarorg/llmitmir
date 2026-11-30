@@ -48,6 +48,17 @@ def fake_panel_dependencies(hass):
         yield
 
 
+@pytest.fixture(autouse=True)
+def autosave_without_timers():
+    """Auto-Save fasst Protokolleinträge 60 s lang zusammen und prüft Skills und Zugänge erst nach einer Ruhepause –
+    beides mit Timern, die das Harness als liegengeblieben meldet. In Tests: sofort, ohne Timer
+    (test_autosave.py prüft das Zusammenfassen gezielt)."""
+    from custom_components.llmitmir import ws as WS
+
+    with patch.object(WS, "ADMIN_AUDIT_WINDOW", 0), patch.object(WS, "RECHECK_DELAY", 0),             patch.object(WS, "SKILL_CHECK_DELAY", 0), patch.object(WS, "CRED_CHECK_DELAY", 0):
+        yield
+
+
 @pytest.fixture
 async def llmitmir(hass, hass_admin_user, tmp_path):
     """LLMitMir eingerichtet wie nach dem Einrichtungsdialog (SAIA, ein gemeinsamer Schlüssel, noch keiner gesetzt).

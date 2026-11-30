@@ -106,7 +106,7 @@ async def test_an_internal_credential_locks_the_chat_for_external_models(hass, l
     # Admin schaltet die Sperre ab: nur noch Herausfiltern wie bisher – auch nach dem Umbenennen des Zugangs
     view = await _ok(admin, "admin/get")
     assert view["credentials_policy"]["lock_chats"] is True
-    await _ok(admin, "admin/save", config={"credentials_policy": {"lock_chats": False}})
+    await _ok(admin, "admin/save", config={"credentials_policy": {"lock_chats": False}}, confirmed=True)
     assert not m.chat_lock(st, chat) and not m.external_view(uid)["lock_chats"]
     m._check_chat_external(uid, st, chat, EXT)
     st.meta["credentials"][intern["id"]]["name"] = "Cloud intern"

@@ -19,7 +19,8 @@ export const safeElement = (name: string) => (cls: CustomElementConstructor) => 
 
 // ------------------------------------------------------------------ icons
 const MAP: Record<string, string> = {
-  plus: mdi.mdiPlus, chat: mdi.mdiChatOutline, cowork: mdi.mdiHammerWrench, robot: mdi.mdiRobotOutline, project: mdi.mdiFolderOutline,
+  plus: mdi.mdiPlus, chat: mdi.mdiChatOutline, cowork: mdi.mdiCodeBraces, code: mdi.mdiCodeBraces, gitlab: mdi.mdiGitlab,
+  branch: mdi.mdiSourceBranch, commit: mdi.mdiSourceCommit, folder: mdi.mdiFolderOutline, fileAlert: mdi.mdiFileAlertOutline, robot: mdi.mdiRobotOutline, project: mdi.mdiFolderOutline,
   task: mdi.mdiCalendarClockOutline, skill: mdi.mdiSchoolOutline, key: mdi.mdiKeyOutline, settings: mdi.mdiCogOutline,
   admin: mdi.mdiShieldAccountOutline, menu: mdi.mdiMenu, sidebar: mdi.mdiDockLeft, send: mdi.mdiArrowUp, stop: mdi.mdiStop,
   attach: mdi.mdiPaperclip, mic: mdi.mdiMicrophoneOutline, close: mdi.mdiClose, check: mdi.mdiCheck, copy: mdi.mdiContentCopy,
@@ -33,9 +34,11 @@ const MAP: Record<string, string> = {
   import: mdi.mdiDatabaseImportOutline, panel: mdi.mdiDockRight, sparkle: mdi.mdiCreationOutline, hourglass: mdi.mdiTimerSandComplete,
   cloud: mdi.mdiCloudOutline, wait: mdi.mdiProgressClock, external: mdi.mdiOpenInNew,
   subtask: mdi.mdiSubdirectoryArrowRight, back: mdi.mdiArrowLeft,
+  merge: mdi.mdiCallMerge, later: mdi.mdiPlaylistPlus, swap: mdi.mdiSwapHorizontal, stopAll: mdi.mdiStopCircleOutline,
   calendarEdit: mdi.mdiCalendarEdit, calendarPlus: mdi.mdiCalendarPlus, contact: mdi.mdiAccountBoxOutline,
   up: mdi.mdiArrowUp, arrowDown: mdi.mdiArrowDown, euro: mdi.mdiCurrencyEur, shield: mdi.mdiShieldAlertOutline,
   share: mdi.mdiShareVariantOutline, plugins: mdi.mdiPuzzleOutline, dashboard: mdi.mdiViewDashboardOutline, voice: mdi.mdiAccountVoice, micOff: mdi.mdiMicrophoneOff, hangup: mdi.mdiPhoneHangup,
+  compose: mdi.mdiFileDocumentEditOutline,   // „Nachricht schreiben“ (message.ts), überall dasselbe Icon
 };
 
 export function mdiPath(name: string): string {
@@ -253,6 +256,8 @@ export const base = css`
   input, textarea, select { font: inherit; color: var(--lm-text); background: var(--lm-panel); border: 1px solid var(--lm-line);
     border-radius: 10px; padding: 9px 11px; width: 100%; outline: none; transition: border-color .15s, box-shadow .15s; }
   input:focus, textarea:focus, select:focus { border-color: var(--lm-accent); box-shadow: 0 0 0 3px var(--lm-accent-soft); }
+  /* Auto-Save (autosave.ts): Wert ist (noch) nicht gespeichert */
+  input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--lm-err); box-shadow: 0 0 0 3px rgba(192, 67, 58, .15); }
   textarea { resize: vertical; line-height: 1.5; }
   textarea.code { font-family: var(--lm-mono); font-size: 13px; }
   label.f { display: grid; gap: 6px; font-size: 13px; color: var(--lm-muted); }
@@ -425,6 +430,7 @@ export class Menu extends LitElement {
   /** Escape schließt das Menü (und gibt den Fokus zurück); Pfeil hoch/runter geht durch die Einträge. */
   private _esc = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || !this.open) return;
+    e.preventDefault();   // in einem Popup (natives <dialog>) schließt Escape sonst gleich das ganze Popup mit
     this.open = false;
     (this.querySelector(":scope > [slot=trigger]") as HTMLElement | null)?.focus();
   };
@@ -664,31 +670,54 @@ export class VoiceRecorder {
 }
 
 // ------------------------------------------------------------------ confirm dialog
-export function confirmDialog(text: string, okLabel = t("Löschen")): Promise<boolean> {
+// Kleine Rückfragen sind native <dialog>-Modals im Top-Layer: Sie liegen damit auch über einem offenen Popup
+// (Einstellungen, Admin, Suche), sind dort klickbar und Escape schließt nur sie.
+
+/** Hülle für kleine Rückfragen: das <dialog> ist so groß wie der Kasten darin, ein Klick daneben trifft den Hintergrund. */
+export const modalBoxCss = css`
+  dialog.mbox { padding: 0; border: 0; background: transparent; color: var(--lm-text); overflow: visible;
+    max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); }
+  dialog.mbox[open] { animation: fadeIn .15s; }
+  dialog.mbox::backdrop { background: rgba(0,0,0,.35); }`;
+
+/** Ein <dialog> als Modal öffnen (Top-Layer); ohne Unterstützung wenigstens sichtbar. */
+export function showModal(d: HTMLDialogElement | null) {
+  if (!d || d.open) return;
+  try { d.showModal(); } catch { d.setAttribute("open", ""); }
+}
+
+export function confirmDialog(text: string, okLabel = t("Löschen"), cancelLabel = t("Abbrechen")): Promise<boolean> {
   return new Promise(resolve => {
-    const host = document.querySelector("home-assistant")?.shadowRoot ? document.body : document.body;
     const el = document.createElement("lm-confirm") as Confirm;
-    el.text = text; el.ok = okLabel; el.dark = !!store.data?.__dark;
+    el.text = text; el.ok = okLabel; el.cancel = cancelLabel; el.dark = !!store.data?.__dark;
     el.addEventListener("done", (e: any) => { resolve(e.detail); el.remove(); });
-    host.appendChild(el);
+    document.body.appendChild(el);
   });
 }
 
 @safeElement("lm-confirm")
 export class Confirm extends LitElement {
-  @property() text = ""; @property() ok = "OK"; @property({ type: Boolean, reflect: true }) dark = false;
-  static styles = [tokens, base, css`
-    .back { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: grid; place-items: center; z-index: 9999; animation: fadeIn .15s; padding: 16px;
-      padding-top: calc(16px + var(--safe-area-inset-top, 0px)); padding-bottom: calc(16px + var(--safe-area-inset-bottom, 0px)); }
-    .box { background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(420px, 100%); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  @property() text = ""; @property() ok = "OK"; @property() cancel = ""; @property({ type: Boolean, reflect: true }) dark = false;
+  private finished = false;
+  static styles = [tokens, base, modalBoxCss, css`
+    .box { background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(420px, calc(100vw - 32px));
+      box-sizing: border-box; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
     .box p { margin: 0 0 18px; line-height: 1.5; }
   `];
-  private done(v: boolean) { this.dispatchEvent(new CustomEvent("done", { detail: v })); }
+  private done(v: boolean) {
+    if (this.finished) return;
+    this.finished = true;
+    this.renderRoot.querySelector("dialog")?.close();
+    this.dispatchEvent(new CustomEvent("done", { detail: v }));
+  }
+  firstUpdated() { showModal(this.renderRoot.querySelector("dialog")); }
   render() {
-    return html`<div class="back" @click=${(e: Event) => e.target === e.currentTarget && this.done(false)}>
-      <div class="box"><p>${this.text}</p><div class="row" style="justify-content:flex-end">
-        <button class="btn" @click=${() => this.done(false)}>${t("Abbrechen")}</button>
-        <button class="btn primary" @click=${() => this.done(true)}>${t(this.ok)}</button></div></div></div>`;
+    // Escape (cancel) und ein Schließen durch den Browser zählen als „Abbrechen“; der Fokus startet auf „Abbrechen“.
+    return html`<dialog class="mbox" aria-label=${this.text} @cancel=${(e: Event) => { e.preventDefault(); this.done(false); }}
+      @close=${() => this.done(false)} @click=${(e: Event) => e.target === e.currentTarget && this.done(false)}>
+      <div class="box"><p>${this.text}</p><div class="row" style="justify-content:flex-end;flex-wrap:wrap">
+        <button class="btn" @click=${() => this.done(false)}>${this.cancel || t("Abbrechen")}</button>
+        <button class="btn primary" @click=${() => this.done(true)}>${t(this.ok)}</button></div></div></dialog>`;
   }
 }
 

@@ -218,7 +218,14 @@ async def mail_send(ctx, a: dict):
     files = []
     for name in a.get("anhaenge") or []:
         files.append((str(name).rsplit("/", 1)[-1], await ctx.store.async_read_file("chat", ctx.files_id, str(name))))
+    return await deliver(ctx, acc, a, files)
+
+
+async def deliver(ctx, acc: dict, a: dict, files: list[tuple[str, bytes]]):
+    """Senden über EWS oder SMTP – gemeinsam für das Werkzeug ``mail_send`` und das Popup „Nachricht schreiben“
+    (ws.py, ``message/send``). Das Schreibrecht hat ``_account(…, write=True)`` vorher geprüft."""
     reply = a.get("antwort_auf") if isinstance(a.get("antwort_auf"), dict) else None
+    an = str(a.get("an") or "").strip()
     if acc["ews"]:  # Exchange: senden über EWS, die Kopie legt der Server in „Gesendete Elemente“ ab
         return await _ews(lambda: EW.send_message(ctx, acc["cred"], a, files, reply))
 

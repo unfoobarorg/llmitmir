@@ -133,7 +133,7 @@ async def test_chats_and_credentials_are_private(hass, llmitmir, hass_ws_client,
 
 async def test_secrets_never_reach_the_panel(hass, llmitmir, hass_ws_client):
     admin = await hass_ws_client(hass)
-    view = await _ok(admin, "admin/save", config={"shared_key": KEY, "werkbank": {"url": "http://wb.example:8787",
+    view = await _ok(admin, "admin/save", confirmed=True, config={"shared_key": KEY, "werkbank": {"url": "http://wb.example:8787",
                                                                                    "token": KEY + "wb"}})
     assert view["shared_key"] == MASK and view["werkbank"]["token"] == MASK
     assert KEY not in json.dumps(view)
@@ -150,7 +150,7 @@ async def test_secrets_never_reach_the_panel(hass, llmitmir, hass_ws_client):
 
 async def test_own_key_is_never_sent_back(hass, llmitmir, hass_ws_client):
     admin = await hass_ws_client(hass)
-    await _ok(admin, "settings/save", settings={"own_key": KEY})
+    await _ok(admin, "settings/save", settings={"own_key": KEY}, confirmed=True)
     boot = await _ok(admin, "bootstrap")
     assert boot["settings"]["has_own_key"] is True and KEY not in json.dumps(boot)
 

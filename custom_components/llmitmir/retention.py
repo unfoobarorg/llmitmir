@@ -30,7 +30,7 @@ DEFAULT_DAYS = 0      # Standard: automatisches Löschen ist aus
 SUGGEST_DAYS = 30     # Vorschlag, sobald die Person das Löschen einschaltet
 MAX_DAYS = 3650       # zehn Jahre – „beliebig“ heißt nicht „unendlich viele Ziffern“
 KEEP = 0              # 0 Tage = aus, also unbegrenzt aufbewahren
-KINDS = ("chat", "cowork")   # task_run gehört zur Aufgabe und bleibt
+KINDS = ("chat", "code", "cowork")   # task_run gehört zur Aufgabe und bleibt
 
 # Automatisches Projekt für Sprachgespräche (siehe oben)
 VOICE_PROJECT_NAME = "Gespräche"
@@ -87,8 +87,11 @@ def expired(chats: dict | None, projects: dict | None, settings: dict | None, no
         if days <= KEEP:
             continue
         # Arbeit in einer Teilaufgabe zählt auch als Benutzung des Hauptchats
+        # (auch in den Teilaufgaben der Teilaufgaben – zweite Ebene)
+        kids = {sid for sid, s in idx.items() if s.get("parent_id") == cid}
+        kids |= {sid for sid, s in idx.items() if s.get("parent_id") in kids}
         last = max([float(c.get("updated") or c.get("created") or 0)]
-                   + [float(s.get("updated") or s.get("created") or 0) for s in idx.values() if s.get("parent_id") == cid])
+                   + [float(idx[s].get("updated") or idx[s].get("created") or 0) for s in kids])
         if last and now_ts - last >= days * 86400:
             out.append((last, cid))
     return [cid for _last, cid in sorted(out)]

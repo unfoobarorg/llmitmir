@@ -27,7 +27,44 @@
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
   *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche) und *Monitoring*.
-  Ungespeicherte Änderungen bleiben beim Wechsel der Bereiche erhalten; eine Leiste unten bietet Speichern und Verwerfen.
+  Jede Änderung speichert automatisch (siehe *Auto-Save*).
+- **Auto-Save mit „Rückgängig“** (`frontend/src/autosave.ts`, `configrev.py`): Im Admin-Portal, in den persönlichen
+  Einstellungen und bei vorhandenen Projekten, Aufgaben, Skills, Zugängen, Dashboards und Kacheln gibt es keinen
+  Speichern-Knopf mehr (`frontend/src/objsave.ts`); **neu angelegt** wird weiter ausdrücklich („Projekt anlegen“,
+  „Aufgabe anlegen“ …), danach speichert alles von selbst. Schalter und Auswahllisten speichern sofort, Text- und Zahlenfelder nach einer Sekunde Tipp-Pause oder beim Verlassen
+  des Feldes. Unten erscheint acht Sekunden lang „Gespeichert · Bereich [Rückgängig]“; mehrere Änderungen zählt die Leiste mit
+  („Rückgängig (3)“), jeder Klick nimmt eine weitere zurück. Tippen im selben Feld zählt als eine Änderung. Die Leiste liegt im
+  Top-Layer des Browsers und ist auch über einem geöffneten Dialog bedienbar. **Schlüssel, Passwörter und Tokens** werden erst
+  mit „Übernehmen“ am Feld gespeichert. **Heikle Änderungen** fragen nach und haben kein Rückgängig: Schlüssel ändern oder
+  entfernen, die Art der Schlüssel wechseln, die Basis-URL des Hauptanbieters ändern, einen Konnektor, eine Modellgruppe oder die Werkbank
+  entfernen, „Chats mit internen Daten sperren“ ausschalten, zentrale Systemzugänge erlauben und sich selbst den Zugriff
+  entziehen. Die Liste steht nur im Server (`configrev.admin_sensitive`), er nimmt solche Änderungen nur mit Bestätigung an.
+  Jeder Bereich hat eine **Versionsnummer**: Hat ein anderer Admin ihn inzwischen geändert, wird nicht überschrieben, sondern
+  neu geladen („Anna hat das gerade geändert – neu geladen“). Gespeichert wird immer nur der geänderte Bereich. Ungültige
+  Eingaben (z. B. ein halber Umrechnungskurs) werden rot markiert und nicht gespeichert. Im **Zugriffsprotokoll** steht wie
+  bisher, wer wann welchen Bereich geändert hat (nie Werte); viele Speichervorgänge desselben Admins im selben Bereich
+  innerhalb einer Minute ergeben einen Eintrag mit Zähler, „Rückgängig“ steht als eigener Eintrag (`admin_undo`). Ändern sich
+  zentrale Skills oder Richtlinien, prüft LLMitMir die Skills erst 30 Sekunden nach der letzten Änderung neu.
+  **Auf den Seiten der Personen** fragen nach: Löschen (auch einzelner Dateien), ein neues Passwort oder Token eines Zugangs,
+  ein neuer eigener API- oder Aufgaben-Schlüssel (beide nur mit „Übernehmen“), eine kürzere Aufbewahrung, „Nie an externe
+  Modelle senden“ ausschalten, eine schreibende Aktion im Projekt ohne Nachfrage erlauben, einer Aufgabe Schreibrechte
+  geben, eine Aufgabe im Notfall extern laufen lassen und einen Zugang für externe Modelle freigeben
+  (`configrev.settings_sensitive`, `project_sensitive`, `task_sensitive`, `credential_sensitive`). Jedes Objekt hat eine
+  Versionsnummer (`rev`, bei Dashboards und Kacheln `version`), die persönlichen Einstellungen eine je Person – so
+  überschreiben sich auch zwei Geräte derselben Person oder zwei Personen bei geteilten Aufgaben nicht. Ein eigener Skill
+  wird erst 30 Sekunden nach der letzten Änderung geprüft, ein Zugang fünf Sekunden danach und nur, wenn sich Adresse,
+  Anmeldung oder Geheimnis geändert haben. Persönliche Änderungen stehen nicht im Zugriffsprotokoll. In der einfachen
+  Ansicht zeigt die Leiste nur „Gespeichert · Rückgängig“ ohne Zähler.
+- **Einstellungen und Admin als Popup**: Beide öffnen sich wie in der Claude-Desktop-App als Fenster über dem Chat (in jeder
+  Ansicht). Die Seite dahinter bleibt stehen. Schließen über das X oben rechts, mit Escape, mit einem Klick daneben oder mit der
+  Zurück-Taste im Browser bzw. in der Home-Assistant-App; ein Wechsel der Bereiche ist kein eigener Schritt im Verlauf. Auto-Save
+  speichert beim Schließen mit; nur ein getippter, nicht übernommener Schlüssel bzw. ein Passwort führt zur Rückfrage
+  „Ungespeicherte Änderungen verwerfen?“ (Escape im Feld verwirft erst die Eingabe). „Gespeichert · Rückgängig“ erscheint im Popup. Am Desktop ist das Fenster
+  mittig und gleich hoch, auf dem Handy füllt es den Bildschirm. Die Adressen bleiben: Ein Link auf
+  `/llmitmir/settings/<bereich>` oder `/llmitmir/admin/<bereich>` öffnet das Popup über einem neuen Chat. Rückfragen
+  (z. B. „Löschen?“), die Zustimmung zu externen Modellen und Meldungen erscheinen über dem Popup; Escape
+  schließt immer nur das oberste Fenster (auch die Suche mit Strg+K darüber). Technik: gemeinsame Hülle `lm-popup`
+  (`frontend/src/popup.ts`), Adresslogik in `frontend/src/popuproute.ts`.
 - **Schalter statt Häkchen**: Ein/Aus-Einstellungen (Admin-Portal, Einstellungen, Projekte, Aufgaben, Skills, Spracheinstellungen,
   Protokoll-Seite) sind Schalter. Sie sind eine einzige Komponente (`frontend/src/switch.ts`): ein Knopf mit `role="switch"` und
   `aria-checked`, per Tab erreichbar, mit Leertaste oder Enter bedienbar, in Hell und Dunkel lesbar. Lehnt die Seite eine Änderung ab
@@ -36,10 +73,34 @@
   (*sehen/bearbeiten/Benachrichtigung*), Schreibrechte je Werkzeug eines Skills, „Verwenden für“ bei Zugängen, Zugänge je Kachel,
   Zustimmung zu externen Modellen. Noch nicht umgestellt (nächste Runde): „Ergebnisse an den Hauptchat melden“ im Chat und die Option
   „externe Modelle“ im Konnektor-Assistenten.
+- **Websuche mit Recherchestufen** (ADR-0009): Mit einer eigenen SearXNG-Instanz sucht `web_search` in drei Stufen: *schnell*
+  (1–2 Suchmaschinen), *normal* (2–3, Standard) und *gründlich* (4 und mehr). Das Modell wählt je Suche, bei dünnen Treffern oder
+  auf Wunsch der Person höher; höchstens drei gründliche Suchen je Antwort, danach „normal“. Der Admin legt unter *Weitere Dienste*
+  Standard und Höchststufe fest und kann die Engine-Liste je Stufe ändern; eine Engine außerhalb der Listen wird nie gefragt.
+  Meldet SearXNG eine Engine als gesperrt (CAPTCHA, „too many requests“, „access denied“), lässt LLMitMir sie eine Weile aus (3 bis
+  30 Minuten, nur im Speicher) und nimmt einen Ersatz aus der nächsthöheren Stufe. Gleiche Suchen kommen zehn Minuten aus dem
+  Speicher. Das Ergebnis nennt je Treffer die Engines, dazu Antworten und Infoboxen (z. B. Wikipedia), den Parameter `zeitraum` und
+  ausgefallene Engines. Fällt SearXNG ganz aus, versucht LLMitMir DuckDuckGo (Schalter, Standard an: dann geht der Suchtext von der
+  Server-IP dorthin). *Websuche testen* zeigt je Engine „ok“, „CAPTCHA“ oder „too many requests“. Die Expertenansicht zeigt Stufe und
+  Engines an der Werkzeugkarte, die einfache Ansicht nichts außer einem Alltagssatz bei eingeschränkter Suche. Die Engine-Listen
+  sind Startwerte aus einem Heimtest; welche Engines von der Server-IP aus laufen, zeigt erst ein Lauf auf dem Zielserver.
 - **Versionsnummer**: In jeder Ansicht, einfach und Experte, steht die Version von LLMitMir dezent grau unten links im Hauptfenster (rechts neben der Seitenleiste).
-- **Herkunft der Modelle**: Unter *Admin → Modelle → Verfügbare Modelle* nennt eine Spalte *Herkunft* den Anbieter jedes Modells
-  (Name des Hauptanbieters; bei Modellen, die er an kommerzielle Anbieter weiterleitet, mit Hinweis). Unter *Admin → Externe Modelle & Kosten*
+- **Herkunft der Modelle**: Unter *Admin → Modelle* steht der Anbieter als Marke an jedem Modell und im Modell-Popup (Name des Hauptanbieters;
+  bei Modellen, die er an kommerzielle Anbieter weiterleitet, mit Hinweis). Unter *Admin → Externe Modelle & Kosten*
   steht der Anbieter (Foundry, Anthropic) bei jedem Modell als Marke.
+- **Modellgruppen** (`modelgroups.py`, `frontend/src/modelgroups.ts`): Der Admin ordnet unter *Admin → Modelle* alle Modelle
+  aller Anbieter in benannte Gruppen – jedes Modell in genau einer. Beim Update entstehen zwei Startgruppen: „{Hauptanbieter} lokal“
+  (bei SAIA „GWDG lokal“) und „Extern“ (weitergeleitete und kostenpflichtige Modelle). Neue Modelle stehen zuerst oben unter
+  **„Nicht zugeordnet“**, der Menüpunkt *Modelle* zeigt dann ein „!“. Gruppen lassen sich anlegen („+ Gruppe“), umbenennen (direkt
+  im Titel), per Ziehen oder Pfeil umsortieren, mit Hinweistext versehen, im Chat eingeklappt starten lassen und löschen (mit
+  Rückfrage; die Modelle wandern nach „Nicht zugeordnet“). Modelle zieht man zwischen den Gruppen hin und her; innerhalb einer
+  Gruppe sortiert LLMitMir selbst (günstigste zuerst, dann die geeignetsten). Ein Klick auf ein Modell öffnet ein **Popup** mit
+  allem dazu: freigegeben an/aus, Gruppe (ersetzt auf dem Handy das Ziehen), Kontextgröße oder Preise, wer es nutzen darf, dazu
+  Anbieter, Kennung, Eignung, Fähigkeiten und Auslastung. „Wer darf?“ an einer Gruppe schaltet alle ihre Modelle für eine Person
+  auf einmal – gespeichert wird weiter je Person und Modell. **Gruppen ändern keine Rechte:** Freigaben, Automatik,
+  Notfall-Reihenfolge und Limits hängen nicht davon ab; das Monatslimit gilt weiter je Person über alle kostenpflichtigen
+  Modelle. Zuordnungen von Modellen, die seit 90 Tagen nicht mehr angeboten werden, entfallen. Die einfache Ansicht zeigt keine
+  Gruppen (sie wählt Modelle nie von Hand).
 - **Dateien ansehen statt nur herunterladen**: Erzeugte Dateien und Anhänge öffnen sich in einem eigenen Betrachter im
   Panel – Bilder, PDFs (seitenweise, als Bild gerendert), Texte, Ton, Video sowie **Word- und Excel-Dateien** (Absätze
   und Tabellen als lesbarer Ausschnitt, ohne Makros und ohne Formeln). Das funktioniert im Browser und in den mobilen
@@ -56,7 +117,7 @@
   Popup, auf dem Handy bildschirmfüllend. Es sucht standardmäßig in **allem** – Chats samt **Inhalt** (auch Werkzeug-Eingaben
   und Fehlermeldungen), Projekte und geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst, je Chat bis zu drei
   Ausschnitte mit markierten Fundstellen. Werkzeugergebnisse (etwa einer Websuche) erscheinen dabei als lesbarer Text mit
-  dem Hinweis *Werkzeug* – nur die Werte, ohne JSON-Klammern und Feldnamen. Reiter *Alles*, *Chats*, *Code* (heute die Coworks, nur Expertenansicht), *Geplant*
+  dem Hinweis *Werkzeug* – nur die Werte, ohne JSON-Klammern und Feldnamen. Reiter *Alles*, *Chats*, *Code* (Code-Sessions, früher Coworks, nur Expertenansicht), *Geplant*
   (Aufgaben, ihre Läufe und Kachel-Läufe) und *Projekte*; *Artifacts* kommt dazu, sobald es sie gibt. Ohne Suchtext zeigt
   jeder Reiter die zuletzt geänderten Einträge. Bedienung: Pfeil links/rechts (am Rand des Suchtexts) wechselt den Reiter,
   Pfeil hoch/runter wählt, Enter öffnet, Escape schließt; unten steht eine Legende der Tasten. **„/“ setzt Filter** mit
@@ -76,6 +137,24 @@
 - **Farbmarken**: Chats (Menü → *Farbe*) und Projekte (Projektseite → *Farbe*) bekommen eine von zwölf Grundfarben. Sie
   erscheint als Punkt in der Seitenleiste und in der Suche, die danach filtert (`/farbe`) und sortiert. Gespeichert wird nur
   der Name der Farbe; spätere Hintergründe hängen sich an diese Grundfarbe.
+- **Nachricht schreiben** (Expertenansicht): An jeder Antwort im Chat, an gelesenen Mails (*Antworten*) und in der
+  Seitenleiste öffnet das Icon „Blatt mit Stift“ ein Popup. Kanal (zunächst E-Mail), Zugang, An/Cc und Betreff stehen oben,
+  bei einer Antwort vorbelegt; das Promptfeld bleibt offen. *Generieren* schreibt einen Entwurf (ohne Werkzeuge, mit dem
+  internen Standardmodell, auf Wunsch im eigenen Stil), der sich frei bearbeiten lässt – oder man schreibt selbst.
+  *Annehmen + Versenden* sendet nach 10 Sekunden, in denen *Rückgängig* das Senden abbricht. Es gelten dieselben Rechte wie
+  beim Werkzeug `mail_send`; das Zugriffsprotokoll nennt Zugang und Ergebnis, nie den Inhalt. Bezug zum Chat steht als
+  Text in der Mail (abschaltbar), nie als Link. Zuletzt benutzte Empfänger werden vorgeschlagen.
+- **Schreibstil lernen**: Im Chat „Lerne meinen Schreibstil“ sagen. Das Modell sammelt mit `style_collect` eigene Texte –
+  gesendete Mails (bis 300 je Zugang aus 12 Monaten, nur der eigene Text), Dateien, Nextcloud-Ordner, eingefügte Texte –,
+  nennt Menge und geschätzten Aufwand und wertet nach Zustimmung mit `style_analyze` in Stufen je Textart aus (förmlich,
+  kollegial, Chat, Dokumentation). Drei Probetexte zeigen das Ergebnis; danach speichert `style_profile_save` nach
+  Bestätigung den Skill „Mein Schreibstil“ (nur interne Modelle, unter *Skills* einsehbar, änderbar, löschbar). Die
+  Rohtexte sieht das Chat-Modell nie, und sie werden nicht gespeichert. Nur mit internen Modellen, nicht in geplanten
+  Aufgaben. **Lernen aus Korrekturen** ist an: Wer einen Entwurf stark ändert, hinterlässt eine Beobachtung (z. B. „kürzt
+  Grußformeln“) am Profil, die die nächsten Entwürfe beachten. Unter *Einstellungen → Funktionen → Schreibstil* stehen
+  Profil, Schalter und Beobachtungen (einzeln löschbar); ab zehn Beobachtungen schlägt LLMitMir *Nachschärfen* vor – ein
+  Chat, in dem `style_analyze` das Profil ohne neue Texte anpasst, bestätigt über die Änderungskarte. Der Admin schaltet
+  unter *Admin → Weitere Dienste → Nachrichten* beides getrennt ab („Nachrichten generieren“, „Schreibstil lernen“).
 - **Chats ordnen in der Seitenleiste**: Das Menü eines Chats (drei Punkte) bietet *Anheften*, *Umbenennen* (der Titel wird
   direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Im Gespräch sprechen*, *Farbe*, *In Projekt verschieben* und *Löschen*.
   *In Projekt verschieben* ist ein Untermenü mit den Projekten: Mit der Maus klappt es beim Überfahren rechts auf (links,
@@ -93,7 +172,7 @@
   Mustern in den zwölf Farben, Emoji und eigenen Bildern. Der Hintergrund liegt hinter der Zeile in der Seitenleiste und auf
   der Projektkarte; der Text bleibt in Hell und Dunkel lesbar. Ein Muster setzt die Farbmarke des Eintrags mit. Eigene Bilder
   (JPEG, PNG, WebP bis 2 MB) werden auf dem Server geprüft, verkleinert und ohne Ortsangaben gespeichert; nur du siehst sie,
-  bis zu 20, der Admin kann die Zahl ändern (0 = aus).
+  bis zu 20; verwalten (hochladen, löschen) kannst du sie im Hintergrund-Dialog und unter *Einstellungen → Allgemein → Hintergrundbilder*. Der Admin stellt die Höchstzahl unter *Weitere Dienste → Hintergrundbilder* ein (0 = aus).
 - **Chat-Titel aus dem Inhalt**: Beim Absenden steht zunächst der Anfang der Nachricht in der Seitenleiste. Ist die erste
   Antwort fertig, schreibt ein sparsames Modell (Rolle „Teilaufgabe“, ohne Denkphase, im Hintergrund) einen kurzen Titel
   aus dem Verlauf – 2 bis 5 Wörter, das konkrete Thema wie eine Überschrift („Kündigung Fitnessstudio“ statt „Kannst du
@@ -101,7 +180,7 @@
   nachgeschärft, weil sich das Thema oft erst dann zeigt. Selbst umbenannte Chats, geplante Aufgaben, Einrichtungs-Chats
   und Teilaufgaben behalten ihren Titel. Ältere Chats, deren Titel noch der Anfang der ersten Nachricht ist, bekommen
   beim nächsten Lauf einen neuen. Schlägt der Aufruf fehl, bleibt der bisherige Titel stehen.
-- **Teilaufgaben (Unterchats)**: Ein Chat oder Cowork kann Teilaufgaben haben – eigene Chats mit eigenem Verlauf, die in
+- **Teilaufgaben (Unterchats)**: Ein Chat oder eine Code-Session kann Teilaufgaben haben – eigene Chats mit eigenem Verlauf, die in
   der Seitenleiste leicht eingerückt unter ihrem Hauptchat stehen, mit Symbol und Status-Punkt (läuft, wartet, fertig,
   Fehler); ein Pfeil am Hauptchat klappt sie ein und aus. Unter jeder Antwort legt *Als Teilaufgabe weiterarbeiten* eine
   an, mit der Antwort als Ausgangspunkt. Teilaufgaben teilen Dateien und Sandbox mit ihrem Hauptchat, ziehen mit ihm in
@@ -119,9 +198,15 @@
   feste Regeln im Systemprompt, ab halb vollem Kontext ein Hinweis), *nur auf Wunsch* (Standard in der einfachen
   Ansicht) oder *aus*. Wer selbst in einer Teilaufgabe weiterarbeitet, bekommt das neue Ergebnis als Nachtrag im
   Hauptchat (abschaltbar, *Jetzt melden* schickt es sofort). In der einfachen Ansicht laufen Teilaufgaben unsichtbar
-  im Hintergrund („Arbeitet an 3 Teilaufgaben …“). Die Kopfzeile des Hauptchats zeigt den Verbrauch samt Teilaufgaben. Details: [docs/TEILAUFGABEN.md](TEILAUFGABEN.md).
+  im Hintergrund („Arbeitet an 3 Teilaufgaben …“). Die Kopfzeile des Hauptchats zeigt den Verbrauch samt Teilaufgaben.
+  **Expertenansicht:** Teilaufgaben laufen im Hintergrund – der Chat ist sofort wieder frei, ihr Ergebnis kommt als
+  Meldung und startet ihn von selbst (`unterchat_warten`, wenn das Modell es für den nächsten Schritt braucht). Eine
+  Teilaufgabe darf selbst noch einmal aufteilen (höchstens zwei Ebenen, A → B → C); gesprochen wird nur zwischen direkt
+  verbundenen Ebenen, Rückfragen gehen mit `rueckfrage_stellen` nach oben. Freigaben aus C erscheinen in C, B und A.
+  *Stopp* hält nur den eigenen Lauf an, *Alle anhalten* im Kopf des Hauptchats den ganzen Baum. Grenzen (Standard und je
+  Person) und der Regler *Wie gern aufteilen?* stehen unter *Admin → Modelle → Teilaufgaben*. Details: [docs/TEILAUFGABEN.md](TEILAUFGABEN.md).
 - **Gespräch (Sprachgespräch)**: Eine eigene Ansicht – erreichbar von der Startseite, aus der Seitenleiste und aus
-  jedem Chat und Cowork über den Knopf *Gespräch* –, in der man mit LLMitMir redet wie am Telefon, beliebig lange und
+  jedem Chat und jeder Code-Session über den Knopf *Gespräch* –, in der man mit LLMitMir redet wie am Telefon, beliebig lange und
   über viele Runden. Aus einem Chat heraus setzt das Gespräch dessen Verlauf fort (die letzte Antwort wird einmal
   vorgelesen, damit klar ist, wo es weitergeht); getippt und gesprochen wechseln sich also im selben Chat ab. Das Mikrofon bleibt offen; eine
   Sprechpause beendet die Äußerung (keine Taste halten), sie wird abgeschrieben (`/audio/transcriptions` des Anbieters,
@@ -210,7 +295,7 @@
   oben *Neu laden* an.
 - **Entwurf je Chat und je Projekt**: Was halb getippt ist und welche Dateien schon angehängt sind, bleibt beim Wechsel
   in einen anderen Chat erhalten und steht beim Zurückkommen wieder da – auch auf der Startseite und auf einer
-  Projektseite, wo ein neuer Chat oder Cowork beginnt. Wer dort etwas tippt, kurz in einen Chat schaut und zurückkommt,
+  Projektseite, wo ein neuer Chat oder eine Code-Session beginnt. Wer dort etwas tippt, kurz in einen Chat schaut und zurückkommt,
   findet den Text wieder vor (im Browser, nicht über ein Neuladen der Seite hinweg).
 - **Ungelesen-Punkt**: Hat ein Chat ein neues Ergebnis bekommen, seit er zuletzt offen war, steht in der Seitenleiste ein
   Punkt neben dem Titel – auch bei Läufen geplanter Aufgaben. Öffnen nimmt ihn weg.
@@ -219,7 +304,37 @@
   Nächstes dran“) und wird beantwortet, sobald der laufende Schritt fertig ist; das Modell sieht sie nicht mitten im Lauf.
   Mehrere Nachrichten stellen sich der Reihe nach an, ein ✕ nimmt eine wieder zurück. Der Knopf ist nur noch dann
   *Stopp*, wenn das Eingabefeld leer ist.
-- **Coworks**: Das Modell arbeitet eine Aufgabe selbstständig mit Werkzeugen ab, zeigt Plan, Schritte und Ergebnisdateien.
+- **Zwischenprompts** (Expertenansicht): Eine Nachricht, die während einer Antwort kommt, sieht das Modell schon an der
+  nächsten Schrittgrenze (nach einem Werkzeugergebnis, nie mitten im Text) und ordnet sie selbst ein: *eingebaut* (passt
+  in die laufende Aufgabe), *Aufgabe geändert* (es richtet sich neu aus) oder *kommt danach dran* (eigene Sache, nach
+  der laufenden Aufgabe). Bei Unsicherheit und wenn es nicht einordnet, gilt „danach“. Eine graue Zeile mit Icon und einem
+  Satz unter der Nachricht zeigt die Entscheidung. Meldungen von Teilaufgaben laufen durch dieselbe Warteschlange
+  (Rückfragen zuerst, sonst nach Eingang).
+- **Code** (ersetzt Cowork, ADR-0016, nur Expertenansicht): Das Modell arbeitet eine Aufgabe selbstständig mit Werkzeugen ab,
+  zeigt Plan, Schritte und Ergebnisdateien. Oben in der Seitenleiste schaltet **Chat | Code** um: unter *Chat* stehen
+  Chats, Gespräch und Dashboards, unter *Code* die Code-Sessions; Projekte, Geplant und Plugins gibt es in beiden. Vorhandene
+  Coworks wurden zu Code-Sessions (Verlauf, Dateien und Freigaben bleiben).
+  - **Umgebung**: Ein Chip unten im Eingabefeld wählt, wo gearbeitet wird – beim Start und während der Arbeit. Das Popup
+    zeigt immer alle Arten, nicht eingerichtete ausgegraut: *Arbeitsbereich* (wie früher: Anhänge und Ergebnisdateien im
+    Chat), *GitLab* (Zugang mit GitLab-Token, Projekt, Ordner, Branch) oder *Nextcloud* (Zugang, Ordner).
+  - **GitLab-Ordner**: LLMitMir liest und schreibt über die GitLab-API direkt aus Home Assistant – kein Klon, keine
+    Werkbank. Alle Änderungen einer Antwort werden am Ende **ein Commit** auf dem Branch (Autor ist der Besitzer des Tokens,
+    Text vom Modell, Zeile `Co-Authored-By: LLMitMir (<Modell>)`); unter der Antwort steht der Commit mit Link. Ein Token
+    auf „nur lesen“ committet nicht. Das Token geht nur an die Adresse des Zugangs, ohne Weiterleitungen.
+  - **Nextcloud-Ordner**: direkt per WebDAV; geschrieben wird nur mit dem zuletzt gelesenen ETag (`If-Match`), neue Dateien
+    mit `If-None-Match: *`.
+  - **Wie Claude Code**: Die `CLAUDE.md` des gewählten Ordners und aller Ordner darüber gelten von selbst, die eines
+    Unterordners kommt dazu, sobald dort gearbeitet wird. Geschrieben wird nur im gewählten Ordner.
+  - **Konflikte**: Eine vorhandene Datei überschreibt das Modell nur, wenn es sie gelesen hat. Hat sie sich seitdem
+    geändert, fragt eine Karte: *Neu lesen und Änderung neu anwenden*, *Als Kopie speichern* oder *Überschreiben*.
+    Geplante Aufgaben speichern immer eine Kopie (`Name (Konflikt LLMitMir JJJJ-MM-TT HH-MM).ext`).
+  - **Grenzen**: höchstens 50 MB je Datei (große Dateien wie Videos gehören in die Nextcloud). Unter *Admin → Code*
+    stellt der Admin die Grenze ein (0–300 MB; ganz aufheben fragt nach) und schaltet je Person Code, GitLab und
+    Nextcloud ein oder aus – wer Code nicht nutzen darf, sieht den Schalter Chat | Code nicht.
+  - **Projekte und Aufgaben**: Ein Projekt kann einen Standard-Ordner haben (`code_env`), eine geplante Aufgabe einen
+    Ordner (`env`, nur die Eigentümerin bzw. der Eigentümer; Schreiben braucht die Freigabe `code_write`, bei GitLab ein
+    Commit je Lauf). Auf der Aufgabenseite heißt das Feld *Ordner (Code)*, auf der Projektseite *Standard-Ordner für
+    Code*; beide speichern automatisch. Im Chat legt `task_save` den Ordner mit `ordner` fest.
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
   statt die Aufgabe abzulehnen.
@@ -242,10 +357,12 @@
   Schlüssel, Kontingent und Freigaben. Deshalb ändern Bearbeitende nie Freigaben, Werkzeuge, Werkbank, Modell oder
   Projekt, und ein geänderter Auftrag läuft erst, wenn die Besitzerperson ihn bestätigt (Karte auf der Startseite, Push).
 - **Passendes Modell, auch unter Last**: LLMitMir lädt die Modellliste alle drei Minuten neu – bei SAIA mit Auslastung
-  (`demand`) und Veröffentlichungsdatum, der Abruf zählt nicht zum Limit. „Standard“ wählt für Chat, Cowork/Aufgaben und
+  (`demand`) und Veröffentlichungsdatum, der Abruf zählt nicht zum Limit. „Standard“ wählt für Chat, Code/Aufgaben und
   Bildlesen das am besten geeignete Modell, das gerade nicht überlastet ist; neu erscheinende Modelle werden automatisch
-  freigegeben und anhand ihrer Vorgänger eingeschätzt (`models.py`), zurückgezogene ersetzt. Das Modellmenü zeigt die
-  Auslastung als Punkt. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
+  freigegeben und anhand ihrer Vorgänger eingeschätzt (`models.py`), zurückgezogene ersetzt. Das Modellmenü zeigt oben das
+  aktive Modell mit allen Angaben und darunter die Modellgruppen des Admins in seiner Reihenfolge (leere fallen weg, Modelle
+  ohne Gruppe stehen unter „Weitere“); die Auslastung steht als Punkt an jedem Modell. Sicherheitshinweise (externe Modelle,
+  Monatsbudget, Sperre durch interne Daten) kommen automatisch dazu, der Hinweistext des Admins steht darüber. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
   schlägt der Chat ein freies, ähnlich gutes vor – der Wechsel geht mitten im Lauf und macht beim aktuellen Schritt
   weiter. Geplante Aufgaben mit Standardmodell wechseln nach drei Minuten ohne Antwort selbst. „Stopp“ greift auch,
   während ein Modell hängt.
@@ -291,13 +408,31 @@
     alles mit, was er weitergegeben hat. Auf einem geteilten Dashboard sieht jede Person nur die Kacheln, die für sie
     freigegeben sind. Modell-Kacheln laufen mit den Zugängen der Eigentümer*in – „für alle“ geht bei ihnen nur als
     *ansehen*, und ändert jemand anderes die Beschreibung, läuft die Kachel erst wieder, wenn die Eigentümer*in bestätigt.
-- **Projekte**: Anweisungen, Dateien, Zugänge (dem Projekt zugeordnete Zugänge sind darin vorab erlaubt), Skills, Modelle und Freigaben als Kontext für Chats, Coworks und Aufgaben.
-  In Chats und Coworks eines Projekts sind die **Werkzeuge seiner Zugänge gleich eingeschaltet** (z. B. „Nextcloud / WebDAV / CalDAV“ für
+- **Projekte**: Anweisungen, Dateien, Zugänge (dem Projekt zugeordnete Zugänge sind darin vorab erlaubt), Skills, Modelle und Freigaben als Kontext für Chats, Code-Sessions und Aufgaben.
+  In Chats und Code-Sessions eines Projekts sind die **Werkzeuge seiner Zugänge gleich eingeschaltet** (z. B. „Nextcloud / WebDAV / CalDAV“ für
   einen Nextcloud-Zugang, „HTTP-Anfragen“ für einen Token, „E-Mail“ und „Exchange (EWS)“ je nach Dienst, „Konnektoren (MCP)“ für einen
   MCP-Konnektor) – kein neuer Chat fragt dafür erneut. **„Immer erlauben“** für eine Werkzeuggruppe gilt in einem Projekt-Chat für das
   ganze Projekt (Teilaufgaben: nur für sich); die Projektseite zeigt diese Gruppen unter *Werkzeuge & Freigaben* und nimmt sie mit einem
   Klick zurück. Was das Projekt dort ausgeschaltet hat, bleibt aus; schreibende Aktionen fragen weiter wie eingestellt.
-- **Lebensdauer**: Chats und Coworks können sich nach einer Frist selbst löschen – je Projekt eine eigene Frist, für
+- **Auto-Modus** (Expertenansicht, ADR 0012): Unten neben dem Modell wählt man je Chat oder Code-Session *Fragen* oder *Auto*,
+  wenn der Admin es der Person erlaubt hat (*Admin → Personen → Auto-Modus*, Standard: niemand; Erlauben fragt nach).
+  Beim ersten Einschalten erklärt LLMitMir, was das heißt; *Einstellungen → Funktionen* startet neue Code-Sessions auf Wunsch
+  gleich im Auto-Modus. Ein MCP-Werkzeug fragt im Auto-Modus nur dann nicht, wenn der Admin am Konnektor *Auto* anhakt.
+  Im Auto-Modus fragt eine schreibende Aktion, die sonst eine Karte bekäme, nicht mehr – ein **Wächter** (Modell des
+  Hauptanbieters, wie bei den Datenregeln) prüft, ob sie zum Auftrag passt. Er sieht nur die Nachrichten der Person und
+  den geplanten Aufruf, nie Inhalte von Webseiten, Mails oder Dateien. **Immer gefragt** wird weiter: Mails senden,
+  Termine mit Einladungen oder Absagen, Änderungen an Skills, Aufgaben, Zugängen, Dashboards und Kacheln, `git push`
+  und Historie umschreiben in der Werkbank, MCP-Werkzeuge ohne Freigabe des Admins für Auto, neue Zugänge und fremde
+  Server – und **alles, was etwas löscht oder überschreibt, das sich nicht zurückholen lässt**. Zurückholbar heißt:
+  Papierkorb (Mail, Exchange, Nextcloud mit Papierkorb) oder Version (Nextcloud mit Versionen); was LLMitMir im selben
+  Chat selbst in der Nextcloud angelegt hat, darf es ohne Frage wieder löschen. Die Werkbank-Sandbox gilt als
+  unversioniert: Befehle, die löschen oder überschreiben könnten (`rm`, `mv`, `> datei`, `sed -i` …), fragen.
+  Die Werkzeuge von LLMitMir Code (`code_write`, `code_edit`, `code_move`, `code_delete`) fragen vorerst immer.
+  Am Schritt steht ein kleines *Auto* mit der Begründung des Wächters; fragt Auto doch, sagt die Karte warum.
+  **Notbremse:** Nach 3 Rückfragen in Folge oder 20 in einem Chat pausiert Auto, bis man es wieder wählt. Teilaufgaben
+  folgen ihrem Hauptchat (auch im Hintergrund und auf zwei Ebenen); geplante Aufgaben und die einfache Ansicht kennen den Modus nicht. Im Zugriffsprotokoll steht
+  „vom Auto-Modus erlaubt“ bzw. „Auto-Modus fragte nach“ und, ob das Ergebnis zurückholbar ist.
+- **Lebensdauer**: Chats und Code-Sessions können sich nach einer Frist selbst löschen – je Projekt eine eigene Frist, für
   alles außerhalb eines Projekts eine Frist in den Einstellungen der Person. Standardmäßig ist das aus; wer es
   einschaltet, bekommt 30 Tage vorgeschlagen, jede andere Zahl (bis 3650) geht auch. Gezählt ab der letzten Benutzung,
   geprüft stündlich und beim Start; gelöscht werden Chat, Anhänge, Arbeitsbereich und Sandbox. Angeheftete Chats und
@@ -321,6 +456,24 @@
   den Skill dann unter *Skills → Zentrale Skills* – nur lesend, mit ihren Aufgaben dazu. Die Verknüpfung entsteht nur im
   Einrichtungs-Chat und nur zu einem Skill mit aktivem Vorschlag; zieht der Admin den Vorschlag zurück, laufen bestehende
   Aufgaben weiter; schaltet er den Skill aus oder löscht ihn, meldet der Lauf das im Bericht.
+- **Rollen & Teams** (*Admin → Rollen & Teams*, Vorgabe: aus): Der Admin legt die Organisation als Baum an –
+  Teams unter Gruppen (eine Ebene *Geschäftsführung* ist vorbereitet). Jede Einheit hat Mitglieder und eine oder mehrere
+  **Leitungen**, je als *Leitung* oder *Stellvertretung* (gleichberechtigt; auch Doppelspitzen und fusionierte Gruppen).
+  Jede Person hat höchstens eine Stammeinheit; weitere Zugehörigkeiten gehen über **freie Rollen**. Die festen Rollen
+  *Teammitglied*, *Teamleitung*, *Gruppenleitung* ergeben sich aus dem Baum, freie Rollen füllt der Admin von Hand; Rollen
+  lassen sich umbenennen und beschreiben, erben aber nichts voneinander. Berichtet wird an eine **Einheit**, nicht an eine
+  Person: Alle ihre Leitungen lesen mit; hat sie keine Leitung, geht es eine Ebene höher. **Eine Leitungsrolle gibt keinen
+  Zugriff** auf Chats, Projekte, Dateien, Aufgaben oder Kosten anderer. Jede Person sieht ihre Einheit, deren Leitungen
+  und Mitglieder, wohin sie berichtet, ihre Rollen und alle Vorgaben für sie. Datenblatt: [ROLLEN.md](ROLLEN.md).
+- **Rollenbasierte Skills:** Ein zentraler Skill gilt für alle oder nur für bestimmte Rollen. Die Person sieht ihn unter
+  *Skills* mit dem Hinweis, für welche Rolle er gilt, und kann ihn weder ändern noch ausschalten oder überschreiben.
+- **Pflichtaufgaben:** geplante Aufgaben, die der Admin Rollen vorgibt (Auftrag, Zeitplan, Modell, Werkzeuge,
+  Schreibfreigaben, gebrauchte Zugangsarten). Sie stehen bei jeder Person der Rolle unter *Geplant*, laufen **als sie**
+  (ihr Schlüssel, ihre Zugänge, ihre Rechte) und melden das Ergebnis nur ihr. Ändern, pausieren oder löschen kann sie nur
+  der Admin; die Person ordnet nur ihre eigenen Zugänge zu – bis dahin wartet die Aufgabe auf Einrichtung. Eine Änderung
+  des Admins gilt beim nächsten Lauf bei allen. Pflichtaufgaben laufen nur mit Modellen des Hauptanbieters, nie extern.
+  Sie zählen auf das Tageskontingent der Person (eigens ausgewiesen); ist es aufgebraucht, laufen sie bis zu ihrem eigenen
+  Tagesbudget weiter (Vorgabe 0 = kein Budget darüber hinaus).
 - **Skill-Richtlinien** (*Admin → Skill-Richtlinien*): Prüfungen für alle eigenen Skills – Muster (regulärer Ausdruck),
   Höchstlänge, verbotene Server, Geheimnisse im Klartext oder ein Prüfauftrag in Worten an ein Modell des Hauptanbieters
   (nie extern; der Skill gilt dabei als zu prüfender Text). Je Richtlinie eine Aktion: **sperren** (kein Modell sieht den
@@ -341,6 +494,14 @@
   nur über den Reiter *Konnektoren* (Backend: `via_connector`, im Chat lehnen `credential_*` und `skill_*` sie ab). So
   bleiben Verbindung, Zugang und Skill zusammen. Die alten Adressen `/skills`, `/credentials` und `/connectors` führen auf
   die passenden Reiter.
+- **Menü ⋯ je Zugang** (Reiter *Zugänge*, beide Ansichten): ganz rechts in jeder Kachel drei Punkte (`lm-menu`) mit
+  *Umbenennen* (direkt in der Kachel, Enter speichert, Escape bricht ab), *Duplizieren* und *Löschen*. Ein Klick auf die Kachel
+  selbst öffnet wie bisher den ganzen Zugang. *Duplizieren* kopiert Typ, Adresse, Benutzer, Art, Dienste, erlaubte Server,
+  Notiz, Ablaufdatum und die Freigabe für externe Modelle, aber **keine Passwörter und Tokens** und keine Verknüpfungen
+  (Skills, Projekte, Aufgaben); der Name wird „X (Kopie)“, die Kopie öffnet sich zum Eintragen der Geheimnisse. Bei
+  *Löschen* fragt LLMitMir nach und nennt, wenn der Zugang noch benutzt wird, die Skills, Projekte und Aufgaben, die den
+  Verweis verlieren (nicht rückgängig zu machen). Die Kopie eines GitLab-Zugangs bleibt GitLab (ohne das „Gültig bis“ des alten Tokens, das die Prüfung des neuen liest). Zugänge von Konnektoren haben kein Menü. Server: `credential/rename`,
+  `credential/duplicate` (`credentials.py`: `clean_name`, `copy_name`, `duplicate`), Liste der Nutzer: `credmenu.ts`.
 - **Konnektoren** (Reiter *Konnektoren*, eingerichtet unter *Admin → Zugänge & Konnektoren*, dort als Kacheln – ein
   Klick öffnet den Konnektor zum Bearbeiten, *Reihenfolge ändern* sortiert sie per Ziehen oder Pfeilen; in dieser
   Reihenfolge sehen alle Personen sie): vom Admin vorbereitete Anbindungen nach dem Vorbild von Claude und Copilot.
@@ -389,7 +550,7 @@
   `readOnlyHint`). Die Liste ist **eingefroren**: Beschreibungen und Parameter stammen aus der Freigabe, nicht vom Server –
   neue oder veränderte Werkzeuge gelten erst nach erneutem Abrufen und Freigeben (Schutz vor eingeschleusten Texten).
   Jede Person verbindet den Konnektor mit ihrem eigenen Token. Die Werkzeuge heißen `mcp_<Konnektor>_<Werkzeug>`, stehen
-  in der Werkzeuggruppe „Konnektoren (MCP)“ (im Chat und Cowork nach Rückfrage einschalten, in einem Projekt mit dem
+  in der Werkzeuggruppe „Konnektoren (MCP)“ (im Chat und in Code nach Rückfrage einschalten, in einem Projekt mit dem
   Zugang des Konnektors gleich eingeschaltet, in Aufgaben über deren Werkzeuge) und laufen durch Freigabe je Agent (der Zugang des Konnektors), Schreib-Freigaben, Datenregeln und
   Zugriffsprotokoll; an den Server gehen nur Argumente aus dem eingefrorenen Schema. Anmeldung per OAuth folgt später.
 - **Datenregeln je Konnektor** (*Admin → Konnektoren → Datenregeln*): Regel = Geltungsbereich (Pfad oder Ordner mit `*`
@@ -405,12 +566,12 @@
   für ein externes Modell. Werkbank-Befehle und freie HTTP-Anfragen mit Zugängen eines Konnektors mit Datenregeln sind
   gesperrt. Ordnerlisten (`dav_list`, `mail_folders`) gelten als Metadaten und werden nicht geprüft. Das Modell kennt die
   Regeln aus der Anleitung des Konnektors (Labels setzt es nie selbst), verlassen wird sich darauf nicht.
-- **Freigabe je Agent**: Ein Zugang ist in einem Chat oder Cowork erst nutzbar, wenn die Person ihn freigibt. Beim
+- **Freigabe je Agent**: Ein Zugang ist in einem Chat oder einer Code-Session erst nutzbar, wenn die Person ihn freigibt. Beim
   ersten Gebrauch erscheint eine Karte „Zugang „X“ verwenden?“ (auch als Push und im Sprachgespräch): **Einmal
-  erlauben** (nur dieser Aufruf), **Für diesen Chat/dieses Cowork erlauben** (gilt für alle weiteren Läufe darin) oder
+  erlauben** (nur dieser Aufruf), **Für diesen Chat/diese Code-Session erlauben** (gilt für alle weiteren Läufe darin) oder
   **Nicht erlauben** (der Lauf macht ohne den Zugang weiter und fragt in diesem Lauf nicht wieder). Teilaufgaben nutzen
   die Freigaben ihres Hauptchats, eine Freigabe aus einer Teilaufgabe gilt für den Hauptchat. **Vorab erlaubt** sind die
-  Zugänge, die einem Projekt zugeordnet sind – für alle Chats, Coworks und Aufgaben darin. **Geplante Aufgaben und
+  Zugänge, die einem Projekt zugeordnet sind – für alle Chats, Code-Sessions und Aufgaben darin. **Geplante Aufgaben und
   Kacheln** fragen nie: Sie nutzen nur die Zugänge, die in der Aufgabe bzw. Kachel (Abschnitt „Zugänge“) oder in ihrem
   Projekt erlaubt sind, und nennen jeden abgelehnten im Bericht. Beim Update auf diese Version bekamen vorhandene
   Aufgaben alle damals vorhandenen Zugänge (markiert zur Durchsicht). Jede Entscheidung steht im Zugriffsprotokoll.
@@ -480,6 +641,27 @@
   weiter zu versuchen (`credcheck.py`). Beim Postfach nennt die Meldung die Stufe, an der es hängt (DNS, Port, TLS oder
   Anmeldung), statt nur „TimeoutError“; ist Port 993 gesperrt, versucht LLMitMir 143 mit STARTTLS – beim Prüfen wie
   beim Abrufen der Mails.
+  - **Popup mit dem Ergebnis:** Nach dem Anlegen eines Zugangs, nach „Übernehmen“ eines neuen Passworts oder Tokens und bei „Jetzt prüfen“ öffnet sich ein Fenster (Auto-Save von Name, Notiz oder Adresse zeigt keins – die Liste zeigt den neuen Stand): grün und kurz
+    bei Erfolg, gelb bei bald ablaufendem Zugang, rot mit Grund und nächstem Schritt bei einem Fehler. Es schließt mit
+    „Schließen“, Escape oder Klick daneben. „Alle prüfen“ zeigt kein Fenster, nur die Liste (`frontend/src/checkdialog.ts`).
+  - **GitLab-Tokens** (am einfachsten der Typ **GitLab** in der Typ-Auswahl, in beiden Ansichten: nur Adresse und Token. Beim Typ Bearer-Token
+    erkennt LLMitMir sie am Vorsatz `glpat-`, an einem Servernamen mit „gitlab“ oder am Haken *GitLab-Token*, den nur bereits vorhandene Bearer-Zugänge in der Expertenansicht zeigen; neue wählen den Typ GitLab):
+    Die Prüfung fragt `GET /api/v4/personal_access_tokens/self` (Personal-, Project- und Group-Access-Tokens, GitLab ab
+    15.5; bei älteren Instanzen genügt `/api/v4/user` für die Gültigkeit) und liest **Ablaufdatum und Rechte** aus. Das
+    Ablaufdatum wird als *Gültig bis* übernommen – die Liste warnt dann zwei Wochen vorher; die Meldung nennt auch die Rechte
+    und sagt verständlich, wenn *read_api* (oder *api*) fehlt, ein Token zurückgezogen oder abgelaufen ist. Die Adresse der
+    GitLab-Instanz ist frei (Feld *URL*, auch mit Unterpfad); der Token geht nur an diese Adresse, Weiterleitungen folgt die
+    Prüfung nicht, jede Anfrage hat eine Zeitgrenze von 20 Sekunden.
+- **Split-Screen mit Session Rail** (Expertenansicht): Das Icon oben rechts im Chat (oder **Strg+.**, am Mac ⌘.) öffnet
+  rechts einen Seitenbereich; die Breite lässt sich mit der Maus oder den Pfeiltasten am Griff ändern, ein Doppelklick
+  setzt sie zurück. Auf dem Handy und in schmalen Fenstern liegt er als Vollbild über dem Chat. Der erste Reiter, die
+  *Session Rail*, zeigt aufklappbar: den **Kontext nach Art** (Systemprompt, Vorgaben des Admins, Skill-Verzeichnis,
+  persönliche Hinweise, Projekt, Zugänge, Werkzeuge je Gruppe, Verlauf, Werkzeugergebnisse, geladene Skills, Anhänge),
+  absteigend, mit freiem Platz, der Grenze, ab der gekürzt wird, und was bei der letzten Anfrage gekürzt wurde; die
+  **geladenen Skills** (vom Admin immer aktiv / in diesem Chat geladen, gekürzt oder herausgefallen); bei Coworks
+  *Fortschritt* und *Dateien* (früher die feste rechte Spalte); *Info*. Gemessen wird bei jeder Modellanfrage, hochgerechnet
+  auf die Tokens, die der Anbieter meldet – nur Mengen, keine Inhalte (`ctxparts.py`). Nach einem Modellwechsel rechnet
+  die Anzeige mit der Größe des neuen Modells. Weitere Reiter (Code, Artifacts) hängen sich an denselben Rahmen.
 - **Nutzungslimits in Prozent** (wie in der Claude-Desktop-App): Das Menü am Ring neben dem Eingabefeld und
   *Einstellungen → Verbrauch* zeigen je Limit einen Balken mit „23 % verbraucht“ und wann es zurücksetzt – *Diese Stunde*
   und *Heute* (das, was zuerst ausgeht: persönliches Tageskontingent oder die Rate-Limits des Schlüssels aus den
@@ -487,7 +669,7 @@
   Antwort*; dazu die Kontextfüllung des Chats. Ab 80 % erscheint über dem Eingabefeld ein Hinweis (auch in der einfachen
   Ansicht). Genaue Zahlen (Anfragen, Tokens, Euro, diese Woche und diesen Monat) gibt es auf Wunsch mit dem Schalter
   *Einstellungen → Verbrauch → Genaue Zahlen anzeigen*.
-- **Limit der Modellaufrufe je Antwort**: Ein Chat hat 30 (einfache Ansicht 40), ein Cowork 60, eine Teilaufgabe 40.
+- **Limit der Modellaufrufe je Antwort**: Ein Chat hat 30 (einfache Ansicht 40), eine Code-Session 60, eine Teilaufgabe 40.
   Kurz vor dem Limit erscheint über dem Eingabefeld eine gelbe Meldung mit *Weitermachen* (100 weitere), *Zum Ende kommen*
   (noch 15, das Modell fasst dann zusammen) und *Stopp* (noch 2: der Bericht) – die Zahlen sieht die Person nicht. Ohne
   Antwort bringt LLMitMir die Arbeit in den letzten Aufrufen zu Ende. Endet eine Antwort am Limit, bietet eine rote
@@ -497,8 +679,9 @@
 - **Freigaben ohne Warten**: Bleibt eine Freigabe unbeantwortet, lässt sich einstellen, dass LLMitMir nach 5, 15 oder 60
   Minuten *ohne diese Aktion weitermacht* – sie auslässt, den Rest erledigt und im Ergebnis nennt, was fehlt.
 - **Weiterschreiben statt antworten**: Schreibt die Person eine neue Nachricht, während Freigaben oder Rückfragen offen
-  sind, gelten diese als *Ohne sie weitermachen*. Das gilt für alle offenen Karten dieses Chats (im Hauptchat auch für
-  die seiner Teilaufgaben), in beiden Ansichten und in jedem offenen Tab. Die neue Nachricht kommt danach wie gewohnt dran.
+  sind, gelten diese als *Ohne sie weitermachen*. Das gilt für alle offenen Karten dieses Chats, in jedem offenen Tab –
+  in der einfachen Ansicht im Hauptchat auch für die seiner Teilaufgaben. In der Expertenansicht ist der Hauptchat frei,
+  während seine Teilaufgaben arbeiten; deren Karten bleiben dort offen. Die neue Nachricht kommt danach wie gewohnt dran.
 - **Freigaben aufs Handy**: Wartet eine Freigabe, kommt eine Push-Nachricht mit Chat, Werkzeug und – bei einem Befehl –
   dessen ersten Zeilen. Sie kommt auch dann, wenn das Panel gerade offen ist: Ein offenes Panel heißt nicht, dass die
   Person hinsieht (Tablet zu Hause, Handy unterwegs), und eine veraltete Verbindung darf die Meldung nicht dauerhaft
@@ -520,12 +703,12 @@
   Der Admin wählt: derselbe Schlüssel wie für alles andere, ein **zentraler Aufgaben-Schlüssel für alle**, **jede Person
   entscheidet selbst** (ein Schlüssel für alles, eigener Aufgaben-Schlüssel oder zentraler Aufgaben-Schlüssel) oder
   **eigene Schlüssel verpflichtend** – dann gibt es keinen zentralen Aufgaben-Schlüssel, und wer Aufgaben anlegt, trägt in den
-  Einstellungen einen eigenen ein; wer bereits einen eigenen Schlüssel für Chats und Coworks hat, darf denselben für alles
+  Einstellungen einen eigenen ein; wer bereits einen eigenen Schlüssel für Chats und Code-Sessions hat, darf denselben für alles
   nutzen. Fehlt der Schlüssel, startet kein Lauf, und das Ergebnis nennt den Grund. Unter *Geplant* steht, wie viele Anfragen
   und Tokens alle Aufgaben auf diesem Schlüssel je Tag verbrauchen; Läufe auf einem eigenen Aufgaben-Schlüssel zählen nicht zum
   persönlichen Tageskontingent.
 - **Agenten-Identitäten und Zugriffsprotokoll** (*Admin → Monitoring*, nur für Admins): Jeder Lauf gehört zu einem
-  Agenten mit fester ID – ein Chat, ein Cowork, ein Sprachgespräch oder eine Teilaufgabe ist `agt-<Chat-ID>`, eine geplante
+  Agenten mit fester ID – ein Chat, eine Code-Session, ein Sprachgespräch oder eine Teilaufgabe ist `agt-<Chat-ID>`, eine geplante
   Aufgabe oder Kachel ist über alle ihre Läufe derselbe Agent `agt-<Aufgaben-ID>`; Teilaufgaben nennen ihren Eltern-Agenten.
   Protokolliert wird jeder Werkzeugaufruf, der andere Systeme erreicht (Home Assistant, Web, Nextcloud/WebDAV, Exchange,
   E-Mail, HTTP, Werkbank, Benachrichtigungen, Änderungen an Skills, Aufgaben, Zugängen und Dashboards), jede Rückfrage wegen
@@ -574,7 +757,7 @@
   Automationen ohne Person dürfen sie aufrufen.
 - **Trusted-AI-Zentrale** (*Admin → Monitoring → Zentrale*): **laufende Agenten** mit „Anhalten“ (alle Läufe samt
   Teilaufgaben); **Auffälligkeiten** der letzten 24 Stunden gegenüber den 14 Tagen davor (ungewöhnlich viele Aufrufe,
-  viele Sperren, neue Server, Zugriffe aus Chats/Coworks zwischen 0 und 5 Uhr) – jeden Morgen um 6:07 als Karte für alle
+  viele Sperren, neue Server, Zugriffe aus Chats/Code-Sessions zwischen 0 und 5 Uhr) – jeden Morgen um 6:07 als Karte für alle
   Admins; **Freigaben entziehen** für einen Zugang oder alle Zugänge einer Person („für diesen Chat erlaubt“ in allen
   Chats, Zugangslisten der Aufgaben und Kacheln, auf Wunsch die Vorab-Freigabe in Projekten); **Export** jedes Ereignisses
   an einen Webhook (JSON per POST, https, optional Token im Header) und/oder Syslog (RFC 5424 über UDP, TCP oder TLS,
@@ -601,7 +784,8 @@
   Last), nur für Personen, die der Admin unter *Admin → Modelle → Externe Modelle des Hauptanbieters* anhakt, erst nach der
   Zustimmung, Zugänge nur mit Freigabe für externe Modelle (Ergebnisse gesperrter Zugänge werden aus dem Verlauf entfernt, jede
   Anfrage geschwärzt), Zugänge lassen sich mit ihnen nicht bearbeiten, Projektsperre, Teilaufgaben nur, wenn das Modell für den
-  Hauptchat ausdrücklich gewählt ist. Im Modellmenü stehen sie als eigene Gruppe „Extern (über den Hauptanbieter)“. **Nur die Kosten
+  Hauptchat ausdrücklich gewählt ist. Im Modellmenü stehen sie in der Gruppe, die der Admin ihnen gibt (Start: „Extern“), mit
+  automatischem Hinweis „keine sensiblen Daten“. **Nur die Kosten
   entfallen:** Wie und zu welchem Preis der Anbieter diese Modelle einkauft, ist nicht bekannt – sie werden nicht in Euro gebucht, haben
   kein Monatslimit und zählen wie alle Modelle des Hauptanbieters zum normalen Kontingent.
 - **Chats mit internen Daten für externe Modelle sperren** (`datalock.py`): Beim Wechsel auf ein externes Modell geht der

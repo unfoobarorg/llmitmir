@@ -1,9 +1,10 @@
 // LLMitMir panel root: layout, sidebar, routing, event subscription.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { Api, store, navigate, isSimple, codeVisible, hassBus } from "./api";
+import { Api, store, navigate, isSimple, codeVisible, hassBus, permHere } from "./api";
 import { tokens, base, icon, fmtTime, menuItemStyles, confirmDialog, safeElement } from "./ui";
 import { setLang, t, tb } from "./i18n";
+import { inMode, isCodeKind, setSideMode, sideMode, type SideMode } from "./codemode";
 import "./composer";
 import "./chat";
 import "./pages";
@@ -16,6 +17,10 @@ import "./connectors";
 import "./plugins";
 import "./voice";
 import "./popup";
+import { MESSAGE_EVENT, openMessage } from "./message";
+import type { MsgContext } from "./messagelogic";
+import { secretDraftIn } from "./secretfield";
+import { INITIAL, closeAction, isPopupPath, nextPopupState, splitPath, type PopupState } from "./popuproute";
 import { searchKeyLabel } from "./search";
 import { isSearchShortcut } from "./searchquery";
 import { COLORS, colorCss, colorDot, colorLabel, colorTokens } from "./colors";
@@ -41,6 +46,15 @@ export class LLMitMirPanel extends LitElement {
   @state() private collapsed = false;
   @state() private small = false;
   @state() private searchOpen = false;   // globale Suche (search.ts)
+  @state() private msgOpen = false;      // „Nachricht schreiben“ (message.ts)
+  @state() private msgCtx: MsgContext | null = null;
+  private _onMsg = (e: Event) => { this.msgCtx = (e as CustomEvent).detail || null; this.msgOpen = true; this.drawer = false; };
+  /** Einstellungen und Admin als Popup (popuproute.ts): Seite dahinter und offenes Popup. */
+  @state() private pop: PopupState = INITIAL;
+  private routeSeen = false;
+  private popAsking = false;     // Rückfrage „verwerfen?“ ist offen
+  private popLeaving = false;    // Schließen ist entschieden: der nächste Adresswechsel fragt nicht noch einmal
+  private popTarget = "";        // Ziel, das wegen ungespeicherter Änderungen erst nach der Rückfrage angesteuert wird
   private unsub?: () => Promise<void>;
   private subbing?: Promise<void>;
   private subGen = 0;
@@ -94,6 +108,7 @@ export class LLMitMirPanel extends LitElement {
     /* Teilaufgaben: eingerückt unter ihrem Hauptchat, mit eigenem Symbol und Status-Punkt */
     .subs { display: grid; }
     .rc.sub { padding-left: 26px; font-size: 13px; }
+    .subs.l2 .rc.sub { padding-left: 44px; }
     .rc .subt { width: 24px; height: 24px; flex: none; color: var(--lm-muted); }
     .rc .sdot { width: 7px; height: 7px; border-radius: 50%; flex: none; margin-right: 2px; background: var(--lm-faint); }
     .rc .sdot.laeuft { background: var(--lm-accent); animation: pulse 1.4s ease-in-out infinite; }
@@ -141,6 +156,8 @@ export class LLMitMirPanel extends LitElement {
       display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); animation: fadeIn .2s; }
     .update span { flex: 1 1 100%; }
     .update .btn.primary { margin-left: auto; }
+    /* Einstellungen und Admin im Popup: der Inhalt füllt das Fenster und scrollt selbst */
+    lm-popup > .inpop { flex: 1; min-height: 0; height: auto; }
     .deny { display: grid; place-items: center; height: 100%; text-align: center; padding: 24px; }
     .deny .card { max-width: 440px; }
     /* Chats per Ziehen in ein Projekt verschieben */
@@ -166,7 +183,31 @@ export class LLMitMirPanel extends LitElement {
     @media (hover: none) { .ni .kbd { display: none; } }
     .col .ni { justify-content: center; padding: 8px; }
     .col .foot { flex-direction: column; }
+    /* Schalter Chat | Code (codemode.ts) */
+    .modesw { display: inline-flex; border: 1px solid var(--lm-line); border-radius: 999px; padding: 2px; gap: 2px; }
+    .modesw button { border: 0; background: transparent; color: var(--lm-muted); font: inherit; font-size: 12.5px; padding: 3px 9px;
+      border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+    .modesw button.on { background: var(--lm-hover); color: var(--lm-text); font-weight: 600; }
+    .col .modesw { display: none; }
   `];
+
+  /** Chat oder Code: welche Chats und Bereiche die Seitenleiste zeigt. Ohne Code (einfache Ansicht) immer „Chat“. */
+  private get mode(): SideMode {
+    return codeVisible() ? sideMode(store.data?.user?.id || "") : "chat";
+  }
+  private setMode(m: SideMode) {
+    if (m === this.mode) return;
+    setSideMode(m, store.data?.user?.id || "");
+    // Startseite des anderen Modus öffnen – ein offener Chat gehört ja zum alten
+    if (!["projects", "project", "tasks", "task", "plugins", "settings", "admin"].includes(this.path[0] || "")) navigate(m === "code" ? "/code" : "/");
+    this.requestUpdate();
+  }
+  /** Ein Chat aus dem anderen Modus wird geöffnet (Suche, Link, Benachrichtigung): der Schalter zieht mit. */
+  private followChat() {
+    if (this.path[0] !== "chat" || !codeVisible()) return;
+    const c = (store.data?.chats || []).find((x: any) => x.id === this.path[1]);
+    if (c && c.kind !== "task_run" && !inMode(c, this.mode)) setSideMode(isCodeKind(c.kind) ? "code" : "chat", store.data?.user?.id || "");
+  }
 
   connectedCallback() {
     super.connectedCallback();
@@ -174,6 +215,7 @@ export class LLMitMirPanel extends LitElement {
     window.addEventListener("location-changed", this._onLoc);
     window.addEventListener("llmitmir-admin-saved", this._onAdmin);
     window.addEventListener("keydown", this._onKey, true);
+    window.addEventListener(MESSAGE_EVENT, this._onMsg);
     this._mq.addEventListener("change", this._onMq); this.small = this._mq.matches;
     try { this.collapsed = localStorage.getItem(LS) === "1"; } catch { /* storage blocked */ }
   }
@@ -183,6 +225,7 @@ export class LLMitMirPanel extends LitElement {
     window.removeEventListener("location-changed", this._onLoc);
     window.removeEventListener("llmitmir-admin-saved", this._onAdmin);
     window.removeEventListener("keydown", this._onKey, true);
+    window.removeEventListener(MESSAGE_EVENT, this._onMsg);
     this._mq.removeEventListener("change", this._onMq);
     this.subGen++;  // ein noch laufendes Abo darf sich nicht mehr festsetzen
     const unsub = this.unsub; this.unsub = undefined; unsub?.();
@@ -259,7 +302,62 @@ export class LLMitMirPanel extends LitElement {
     return this.subbing;
   }
 
-  private get path(): string[] { return (this.route?.path || "/").split("/").filter(Boolean); }
+  /** Die Seite im Hauptbereich. Liegt ein Popup (Einstellungen, Admin) darüber, ist es die Seite dahinter. */
+  private get path(): string[] { return splitPath(this.pop.bg); }
+
+  willUpdate(ch: Map<string, any>) {
+    this.routeChanged(ch);
+    this.followChat();  // nach dem Popup-Zustand: path ist die Seite dahinter
+  }
+
+  /** Adresse geändert: Popup (Einstellungen, Admin) auf- oder zumachen, Seite dahinter merken. */
+  private routeChanged(ch: Map<string, any>) {
+    if (!ch.has("route")) return;
+    const path = this.route?.path || "/";
+    const s = this.pop;
+    if (s.popup && !isPopupPath(path) && !this.popLeaving && this.popupUnsaved()) {
+      // Zurück-Taste oder Link aus dem Popup bei ungespeicherten Änderungen: Popup bleibt, erst nachfragen
+      this.popTarget = path;
+      this.pop = { ...s, back: true };
+      navigate(s.popup);
+      this.closePopup();
+      return;
+    }
+    this.popLeaving = false;
+    this.pop = nextPopupState(s, path, !this.routeSeen);
+    this.routeSeen = true;
+  }
+
+  /** Auto-Save speichert alles selbst (auch beim Schließen). Übrig bleibt nur ein getippter Schlüssel ohne „Übernehmen“. */
+  private popupUnsaved(): boolean { return secretDraftIn(this.renderRoot?.querySelector(".inpop")); }
+
+  /** X, Escape, Klick daneben oder Zurück-Taste: steht noch ein nicht übernommener Schlüssel im Feld, erst fragen. */
+  private async closePopup() {
+    if (this.popAsking || !this.pop.popup) return;
+    if (this.popupUnsaved()) {
+      this.popAsking = true;
+      const ok = await confirmDialog(t("Ungespeicherte Änderungen verwerfen?"), t("Verwerfen"), t("Weiter bearbeiten"));
+      this.popAsking = false;
+      if (!ok) { this.popTarget = ""; return; }
+    }
+    const a = closeAction(this.pop, this.popTarget);
+    this.popTarget = ""; this.popLeaving = true;
+    if (a.kind === "back") history.back(); else navigate(a.path, a.replace);
+  }
+
+  private popupView() {
+    const pp = this.pop.popup;
+    if (!pp) return nothing;
+    const [p, tab, sub] = splitPath(pp);
+    const admin = p === "admin";
+    return html`<lm-popup .open=${true} closable place="center" label=${admin ? t("Admin") : t("Einstellungen")} width="1040px"
+        height="min(780px, calc(100dvh - 48px))" maxHeight="780px" style="--popup-bg:var(--lm-bg)" @close=${() => this.closePopup()}>
+      ${admin ? html`<lm-admin class="inpop" .tab=${tab || ""}></lm-admin>` : html`<lm-settings class="inpop" .tab=${tab || ""} .sub=${sub || ""}></lm-settings>`}
+      ${this.searchOpen || this.msgOpen ? nothing : this.toastView()}</lm-popup>`;
+  }
+
+  /** Meldungen erscheinen im obersten offenen Popup – alles darunter ist bei einem Modal verdeckt und inert. */
+  private toastView() { return store.toast ? html`<div class="toast" role="status">${store.toast}</div>` : nothing; }
 
   private toggleCollapse() {
     if (this.small) { this.drawer = !this.drawer; return; }
@@ -576,7 +674,7 @@ export class LLMitMirPanel extends LitElement {
 
   private get selectableChats(): any[] {
     // Teilaufgaben gehen mit ihrem Hauptchat (Löschen nimmt sie mit)
-    return (store.data?.chats || []).filter((c: any) => c.kind !== "task_run" && !c.parent_id);
+    return (store.data?.chats || []).filter((c: any) => inMode(c, this.mode) && !c.parent_id);
   }
   private get canSelect(): boolean { return this.selectableChats.length > LLMitMirPanel.SELECT_FROM; }
 
@@ -630,7 +728,7 @@ export class LLMitMirPanel extends LitElement {
 
   /** Eine Projektzeile mit ihren Chats (aufgeklappt). Projekte lassen sich in Sektionen ziehen und über das Menü einsortieren. */
   private projectBlock(p: any, cur: string, curProj: string) {
-    const chatsOf = (store.data?.chats || []).filter((c: any) => c.project_id === p.id && c.kind !== "task_run" && !c.parent_id);
+    const chatsOf = this.modeChats().filter((c: any) => c.project_id === p.id && !c.parent_id);
     const open = projectOpen(p.id, { opened: this.openProjects, closed: this.closedProjects }, curProj);
     const sortable = this.sectionsOn && this.sections.length > 0;
     const list = chatsOf;
@@ -662,11 +760,17 @@ export class LLMitMirPanel extends LitElement {
     return { cur, curProj: this.currentProject() };
   }
 
+  /** Chats des gewählten Modus (Chat | Code, codemode.ts); Projekte, Sektionen und „Zuletzt“ zeigen nur diese. */
+  private modeChats(): any[] {
+    const mode = this.mode;
+    return (store.data?.chats || []).filter((c: any) => inMode(c, mode));
+  }
+
   /** Projekte ohne Sektion. */
   private projectTree() {
     const d = store.data; if (!d?.projects?.length) return nothing;
     const { cur, curProj } = this.currentIds();
-    const g = group(d.chats, d.projects, this.sections, this.sectionsOn);
+    const g = group(this.modeChats(), d.projects, this.sections, this.sectionsOn);
     if (!g.projects.length) return nothing;
     return html`<div class="rh">${t("Projekte")}</div>${g.projects.map((p: any) => this.projectBlock(p, cur, curProj))}`;
   }
@@ -675,7 +779,7 @@ export class LLMitMirPanel extends LitElement {
   private sectionTree() {
     const d = store.data; if (!d || !this.sectionsOn) return nothing;
     const { cur, curProj } = this.currentIds();
-    const g = group(d.chats, d.projects || [], this.sections, true);
+    const g = group(this.modeChats(), d.projects || [], this.sections, true);
     const showNone = this.drag && (this.drag.kind === "project" || !(d.chats.find((c: any) => c.id === this.drag!.chatId)?.project_id));
     const zone = showNone ? html`<div class="rc dropzone ${this.drag!.over === secTarget("none") ? "drop" : ""}" data-drop=${secTarget("none")}>
       ${icon("project", 15)}<span class="grow ellipsis">${t("Ohne Sektion")}</span></div>` : nothing;
@@ -705,7 +809,7 @@ export class LLMitMirPanel extends LitElement {
   /** Angeheftete Chats (immer ganz oben, auch wenn sie in einer Sektion liegen). */
   private pinnedBlock() {
     const d = store.data; if (!d) return nothing;
-    const g = group(d.chats, d.projects || [], this.sections, this.sectionsOn);
+    const g = group(this.modeChats(), d.projects || [], this.sections, this.sectionsOn);
     const cur = this.path[0] === "chat" ? this.path[1] : "";
     return g.pinned.length ? html`<div class="rh">${t("Angeheftet")}</div>${g.pinned.map((c: any) => this.treeRows(c, cur))}` : nothing;
   }
@@ -724,7 +828,7 @@ export class LLMitMirPanel extends LitElement {
 
   /** Wartet in diesem Chat (oder einer seiner Teilaufgaben) eine Freigabe auf Antwort? */
   private waitsForMe(id: string): boolean {
-    return store.permissions.some((p: any) => p.chat_id === id || p.root_chat_id === id);
+    return store.permissions.some((p: any) => permHere(p, id));
   }
 
   @state() private openSubs: Set<string> = (() => { try { return new Set(JSON.parse(localStorage.getItem("llmitmir.openSubs") || "[]")); } catch { return new Set(); } })();
@@ -738,10 +842,15 @@ export class LLMitMirPanel extends LitElement {
   private treeRows(c: any, cur: string) {
     const subs = this.subsOf(c.id);
     if (!subs.length) return this.chatRow(c, cur);
-    const active = subs.some((s: any) => s.sub_status === "laeuft" || s.sub_status === "wartet" || store.runs[s.id]);
-    const open = this.openSubs.has(c.id) || active || subs.some((s: any) => s.id === cur);
+    // zweite Ebene: die Teilaufgaben der Teilaufgaben, noch einmal eingerückt
+    const all = [...subs, ...subs.flatMap((s: any) => this.subsOf(s.id))];
+    const active = all.some((s: any) => s.sub_status === "laeuft" || s.sub_status === "wartet" || store.runs[s.id]);
+    const open = this.openSubs.has(c.id) || active || all.some((s: any) => s.id === cur);
     return html`${this.chatRow(c, cur, { open, toggle: () => this.toggleSubs(c.id, !open) })}
-      ${open ? html`<div class="subs">${subs.map((s: any) => this.chatRow(s, cur))}</div>` : nothing}`;
+      ${open ? html`<div class="subs">${subs.map((s: any) => {
+        const kids = this.subsOf(s.id);
+        return html`${this.chatRow(s, cur)}${kids.length ? html`<div class="subs l2">${kids.map((k: any) => this.chatRow(k, cur))}</div>` : nothing}`;
+      })}</div>` : nothing}`;
   }
 
   /** Status-Punkt einer Teilaufgabe: läuft, wartet, fertig oder Fehler. */
@@ -774,7 +883,7 @@ export class LLMitMirPanel extends LitElement {
     return html`<div class="rc ${c.id === cur ? "on" : ""} ${sub ? "sub" : ""} ${this.drag?.chatId === c.id ? "drag" : ""} ${bg.cls}" style=${bg.style}
         @click=${() => !renaming && this.openChat(c.id)} @pointerdown=${(e: PointerEvent) => !sub && !renaming && this.dragStart(e, c)}>
       ${sub ? html`<span class="muted" title=${t("Teilaufgabe")}>${icon("subtask", 15)}</span>`
-        : store.runs[c.id] ? html`<lm-spark size="14"></lm-spark>` : c.kind === "cowork" ? html`<span class="muted">${icon("cowork", 15)}</span>` : nothing}
+        : store.runs[c.id] ? html`<lm-spark size="14"></lm-spark>` : nothing}
       ${renaming ? html`<input class="rn" .value=${c.title || ""} maxlength="200" aria-label=${t("Umbenennen")}
           @click=${(e: Event) => e.stopPropagation()}
           @keydown=${(e: KeyboardEvent) => { e.stopPropagation();
@@ -811,16 +920,16 @@ export class LLMitMirPanel extends LitElement {
     }
     const cur = this.path[0] === "chat" ? this.path[1] : "";
     // „Angeheftet“ steht darüber (pinnedBlock), Chats von Projekten unter ihrem Projekt, Chats von Sektionen in ihrer
-    // Sektion; „Zuletzt“ zeigt den Rest
-    const rest = group(d.chats, d.projects || [], this.sections, this.sectionsOn).recent;
-    const row = (c: any) => this.treeRows(c, cur);
+    // Sektion; „Zuletzt“ zeigt den Rest – alles nur aus dem gewählten Modus (Chat | Code)
+    const rest = group(this.modeChats(), d.projects || [], this.sections, this.sectionsOn).recent;    const row = (c: any) => this.treeRows(c, cur);
     const zone = this.drag && this.drag.kind === "chat" ? html`<div class="rc dropzone ${this.drag.over === "none" ? "drop" : ""}" data-drop="none">
       ${icon("chat", 15)}<span class="grow ellipsis">${t("Ohne Projekt")}</span></div>` : nothing;
-    return html`<div class="rh">${t("Zuletzt")}</div>${zone}${rest.length ? rest.map(row) : html`<div class="hint" style="padding:4px 10px">${t("Keine Chats")}</div>`}`;
+    return html`<div class="rh">${t("Zuletzt")}</div>${zone}${rest.length ? rest.map(row) : html`<div class="hint" style="padding:4px 10px">${this.mode === "code" ? t("Keine Code-Sessions") : t("Keine Chats")}</div>`}`;
   }
 
   private sidebar() {
-    const d = store.data; const p = this.path[0] || "";
+    const d = store.data; const p = this.path[0] || ""; const mode = this.mode;
+    const pop = this.pop.popup ? splitPath(this.pop.popup)[0] : "";
     const running = Object.keys(store.runs).length;
     const q = d?.queue || {};
     const taskBusy = (q.running ? 1 : 0) + Object.keys(q.position || {}).length;
@@ -831,14 +940,20 @@ export class LLMitMirPanel extends LitElement {
     return html`<nav class="${this.collapsed && !this.small ? "col" : ""} ${this.drawer ? "open" : ""} ${this.drag ? "dragging" : ""}">
       <div class="brand">${this.small ? html`<button class="iconbtn" title="Home Assistant" @click=${this.haMenu}>${icon("mdi:home-assistant")}</button>` : nothing}
         <lm-spark size="22" .active=${running > 0}></lm-spark><b class="grow">LLMitMir</b>
+        ${codeVisible() ? html`<span class="modesw" role="group" aria-label=${t("Chat oder Code")}>
+          <button class=${mode === "chat" ? "on" : ""} aria-pressed=${mode === "chat"} @click=${() => this.setMode("chat")}>${t("Chat")}</button>
+          <button class=${mode === "code" ? "on" : ""} aria-pressed=${mode === "code"} @click=${() => this.setMode("code")}>${t("Code")}</button></span>` : nothing}
         <button class="iconbtn" title=${t("Seitenleiste")} @click=${this.toggleCollapse}>${icon(this.small ? "close" : "sidebar")}</button></div>
       <div class="nv">
-        <button class="ni new" title=${t("Neuer Chat")} @click=${() => navigate("/")}><span class="plus">${icon("plus", 18)}</span><span class="lbl">${t("Neuer Chat")}</span></button>
-        ${codeVisible() ? ni("/cowork", "cowork", t("Neues Cowork"), p === "cowork") : nothing}
-        ${ni("/voice", "voice", t("Gespräch"), p === "voice")}
+        ${mode === "code"
+          ? html`<button class="ni new" title=${t("Neue Code-Session")} @click=${() => navigate("/code")}><span class="plus">${icon("plus", 18)}</span><span class="lbl">${t("Neue Code-Session")}</span></button>`
+          : html`<button class="ni new" title=${t("Neuer Chat")} @click=${() => navigate("/")}><span class="plus">${icon("plus", 18)}</span><span class="lbl">${t("Neuer Chat")}</span></button>
+        ${ni("/voice", "voice", t("Gespräch"), p === "voice")}`}
         <button class="ni ${this.searchOpen ? "on" : ""}" title=${t("Suchen ({key})", { key: searchKeyLabel() })} @click=${() => this.openSearch()}>
           ${icon("search")}<span class="lbl">${t("Suchen")}</span><span class="kbd">${searchKeyLabel()}</span></button>
-        ${ni("/dashboards", "dashboard", t("Dashboards"), p === "dashboards", boardErrors || null)}
+        ${isSimple() || mode !== "chat" || d?.messages?.enabled === false ? nothing : html`<button class="ni ${this.msgOpen ? "on" : ""}" title=${t("Nachricht schreiben")} @click=${() => openMessage(null)}>
+          ${icon("compose")}<span class="lbl">${t("Nachricht schreiben")}</span></button>`}
+        ${mode === "chat" ? ni("/dashboards", "dashboard", t("Dashboards"), p === "dashboards", boardErrors || null) : nothing}
         ${ni("/projects", "project", t("Projekte"), p === "projects" || p === "project")}
         ${ni("/tasks", "task", isSimple() ? t("Geplante Aufgaben") : t("Geplant"), p === "tasks" || p === "task", taskBusy || null)}
         ${ni("/plugins", "plugins", t("Plugins"), ["plugins", "skills", "skill", "credentials", "credential", "connectors"].includes(p))}
@@ -847,8 +962,8 @@ export class LLMitMirPanel extends LitElement {
       <div class="recents">${this.selecting ? nothing : html`${this.pinnedBlock()}${this.sectionTree()}${this.projectTree()}`}${this.recents()}</div>
       <div class="foot"><span class="avatar">${(d?.user?.name || "?").slice(0, 1).toUpperCase()}</span>
         <span class="name grow ellipsis" style="font-size:13.5px">${d?.user?.name}</span>
-        ${d?.user?.is_admin ? html`<button class="iconbtn ${p === "admin" ? "on" : ""}" title=${t("Admin")} @click=${() => navigate("/admin")}>${icon("admin")}</button>` : nothing}
-        <button class="iconbtn ${p === "settings" ? "on" : ""}" title=${t("Einstellungen")} @click=${() => navigate("/settings")}>${icon("settings")}</button></div>
+        ${d?.user?.is_admin ? html`<button class="iconbtn ${pop === "admin" ? "on" : ""}" title=${t("Admin")} @click=${() => navigate("/admin")}>${icon("admin")}</button>` : nothing}
+        <button class="iconbtn ${pop === "settings" ? "on" : ""}" title=${t("Einstellungen")} @click=${() => navigate("/settings")}>${icon("settings")}</button></div>
     </nav>`;
   }
 
@@ -864,7 +979,8 @@ export class LLMitMirPanel extends LitElement {
     switch (p) {
       case "chat": return html`${this.maintBanner()}<lm-chat .chatId=${id} .narrow=${this.small}>${this.menuBtn()}</lm-chat>`;
       case "voice": return html`<lm-voice .chatId=${id === "last" ? this.lastVoice() : id}>${this.menuBtn()}</lm-voice>`;
-      case "cowork": return this.wrap(html`<lm-home initialMode=${isSimple() ? "chat" : "cowork"}></lm-home>`);
+      // Code-Session beginnen; der frühere Weg /cowork führt hierher
+      case "code": case "cowork": return this.wrap(html`<lm-home initialMode=${codeVisible() ? "code" : "chat"}></lm-home>`);
       case "projects": return this.wrap(html`<lm-projects></lm-projects>`);
       case "project": return this.wrap(html`<lm-project .projectId=${id}></lm-project>`);
       case "dashboards": return this.wrap(html`<lm-dashboards .boardKey=${id || ""}></lm-dashboards>`);
@@ -877,9 +993,7 @@ export class LLMitMirPanel extends LitElement {
         return this.wrap(html`<lm-skill .skillId=${id} ?viaConnector=${this.path[2] === "connector"}
         .connectionId=${this.path[2] === "connector" ? this.path[3] || "" : ""}></lm-skill>`);
       case "credential": return this.wrap(html`<lm-credential .credId=${id} ?viaConnector=${this.path[2] === "connector"}></lm-credential>`);
-      case "settings": return this.wrap(html`<lm-settings .tab=${id || ""} .sub=${this.path[2] || ""}></lm-settings>`);
-      case "admin": return this.wrap(html`<lm-admin .tab=${id || ""}></lm-admin>`);
-      default: return this.wrap(html`<lm-home initialMode="chat"></lm-home>`);
+      default: return this.wrap(html`<lm-home initialMode=${this.mode}></lm-home>`);
     }
   }
   private wrap(content: any) {
@@ -907,16 +1021,19 @@ export class LLMitMirPanel extends LitElement {
       <main>${this.view()}${store.data.version ? html`<div class="ver">v${store.data.version}</div>` : nothing}</main></div>
       ${this.moveSheet ? this.moveSheetView() : nothing}${this.secSheet ? this.secSheetView() : nothing}
       ${this.bgPick && this.bgItem() ? html`<lm-popup open label=${t("Hintergrund")} width="520px" @close=${() => { this.bgPick = null; }}>
-        <lm-bg-picker .kind=${this.bgPick.kind} .item=${this.bgItem()} @close=${() => { this.bgPick = null; }}></lm-bg-picker></lm-popup>` : nothing}
+        <lm-bg-picker .kind=${this.bgPick.kind} .item=${this.bgItem()}></lm-bg-picker></lm-popup>` : nothing}
+      ${this.popupView()}
       <lm-popup .open=${this.searchOpen} label=${t("Suchen")} width="720px" height="560px" @close=${() => { this.searchOpen = false; }}>
-        <lm-search .open=${this.searchOpen}></lm-search></lm-popup>
+        <lm-search .open=${this.searchOpen}></lm-search>${this.searchOpen ? this.toastView() : nothing}</lm-popup>
+      <lm-popup .open=${this.msgOpen} label=${t("Nachricht schreiben")} width="720px" @close=${() => { this.msgOpen = false; }}>
+        <lm-message .open=${this.msgOpen} .context=${this.msgCtx} @done=${() => { this.msgOpen = false; }}></lm-message>${this.msgOpen && !this.searchOpen ? this.toastView() : nothing}</lm-popup>
       ${this.drag ? html`<div class="dragghost" style="left:${this.drag.x}px;top:${this.drag.y}px">${icon(this.drag.kind === "project" ? "project" : "chat", 15)}
         <span class="ellipsis">${this.drag.title}</span></div>` : nothing}
       ${store.newVersion && store.newVersion !== this.later ? html`<div class="update" role="status">
         <span>${t("LLMitMir wurde aktualisiert (Version {v}). Lade neu, damit du die neue Oberfläche bekommst.", { v: store.newVersion })}</span>
         <button class="btn primary" @click=${() => location.reload()}>${icon("retry", 16)} ${t("Neu laden")}</button>
         <button class="btn ghost" @click=${() => (this.later = store.newVersion)}>${t("Später")}</button></div>` : nothing}
-      ${store.toast ? html`<div class="toast">${store.toast}</div>` : nothing}`;
+      ${this.searchOpen || this.msgOpen || this.pop.popup ? nothing : this.toastView()}`;
   }
 }
 

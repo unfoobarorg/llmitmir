@@ -2,13 +2,14 @@
 // Gespeichert wird über WS `background/set` (Server: backgrounds.py). Nur Expertenansicht (zuerst), siehe main.ts.
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { StoreElement, base, icon, confirmDialog, safeElement } from "./ui";
+import { StoreElement, base, icon, safeElement } from "./ui";
 import { store } from "./api";
 import { t } from "./i18n";
 import { COLORS, colorCss, colorDot, colorLabel, colorTokens, isColor } from "./colors";
 import { EMOJIS, PATTERNS, bgAttrs, type Pattern } from "./backgrounds";
 import { bgCss, bgTokens } from "./bgstyle";
-import { forgetImage, imageUrl, prepareUpload } from "./bgimages";
+import { imageUrl } from "./bgimages";
+import "./bgimageslist";
 
 type Tab = "pattern" | "emoji" | "image";
 
@@ -78,28 +79,6 @@ export class BgPicker extends StoreElement {
     this.busy = false;
   }
 
-  private async upload(file: File | undefined) {
-    if (!file) return;
-    this.error = ""; this.busy = true;
-    try {
-      const { name, data } = await prepareUpload(file);
-      const img = await store.api.ws("background/add", { name, data });
-      await store.load();
-      await this.set({ kind: "image", image: img.id });
-    } catch (e: any) { this.error = String(e?.message || e); }
-    this.busy = false;
-  }
-
-  private async del(img: any) {
-    if (!(await confirmDialog(t("Bild „{name}“ löschen? Wo es Hintergrund ist, fällt der Hintergrund weg.", { name: img.name })))) return;
-    try {
-      await store.api.ws("background/delete", { image_id: img.id });
-      forgetImage(img.id);
-      await store.load();
-      this.item = { ...this.item, bg: this.cur?.image === img.id ? null : this.cur };
-    } catch (e: any) { this.error = String(e?.message || e); }
-  }
-
   private close() { this.dispatchEvent(new CustomEvent("close", { bubbles: true, composed: true })); }
 
   private swatch(p: Pattern) {
@@ -132,16 +111,9 @@ export class BgPicker extends StoreElement {
             @keydown=${(e: KeyboardEvent) => { e.stopPropagation(); if (e.key === "Enter" && this.emoji.trim()) this.set({ kind: "emoji", emoji: this.emoji.trim() }); }} />
             <button class="btn" ?disabled=${this.busy || !this.emoji.trim()} @click=${() => this.set({ kind: "emoji", emoji: this.emoji.trim() })}>${t("Übernehmen")}</button></div>`
         : html`
-          <div class="grid">${this.images.map((img: any) => html`<button class="thumb ${this.cur?.kind === "image" && this.cur.image === img.id ? "on" : ""}"
-            style=${imageUrl(img.id) ? `background-image:url("${imageUrl(img.id)}")` : ""} title=${img.name} ?disabled=${this.busy}
-            @click=${() => this.set({ kind: "image", image: img.id })}>
-            <span class="x" role="button" title=${t("Bild löschen")} @click=${(e: Event) => { e.stopPropagation(); this.del(img); }}>${icon("trash", 14)}</span></button>`)}</div>
-          ${!this.images.length ? html`<div class="hint">${t("Noch keine eigenen Bilder.")}</div>` : nothing}
-          <div class="hint" style="margin-top:10px">${t("Nur du siehst deine Bilder. JPEG, PNG oder WebP bis 2 MB; sie werden auf 1024 Pixel verkleinert, Ortsangaben fallen weg.")}</div>
-          <div class="own"><label class="btn ${this.limit > this.images.length ? "" : "disabled"}" style="cursor:pointer">${icon("plus", 16)} ${t("Bild hochladen")}
-            <input type="file" hidden accept="image/jpeg,image/png,image/webp" ?disabled=${this.busy || this.limit <= this.images.length}
-              @change=${(e: Event) => { const i = e.target as HTMLInputElement; this.upload(i.files?.[0]); i.value = ""; }} /></label>
-            <span class="hint" style="align-self:center">${this.images.length} / ${this.limit}</span></div>`}</div>
+          <lm-bg-images pickable .current=${this.cur?.kind === "image" ? this.cur.image : ""}
+            @pick=${(e: CustomEvent) => this.set({ kind: "image", image: e.detail })}
+            @deleted=${(e: CustomEvent) => { if (this.cur?.image === e.detail) this.item = { ...this.item, bg: null }; }}></lm-bg-images>`}</div>
       ${this.error ? html`<div class="err">${this.error}</div>` : nothing}
       <footer><button class="btn" ?disabled=${this.busy || !this.cur} @click=${() => this.set(null)}>${t("Kein Hintergrund")}</button>
         <span class="grow"></span><button class="btn primary" @click=${() => this.close()}>${t("Fertig")}</button></footer>`;

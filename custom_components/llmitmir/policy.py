@@ -42,6 +42,8 @@ TYPE_TIPS = {
     "basic": "Ein eigenes Konto oder ein eigenes App-Passwort für LLMitMir anlegen, mit nur den nötigen Rechten.",
     "bearer": "Einen eigenen Token für LLMitMir erzeugen (z. B. GitLab: Personal oder Project Access Token) – mit "
               "minimalen Rechten und Ablaufdatum.",
+    "gitlab": "Im GitLab unter Profil → Access Tokens einen eigenen Token für LLMitMir erzeugen (Personal oder Project Access Token) – "
+              "mit dem Recht read_api, Ablaufdatum und sonst nichts.",
     "header": "Einen eigenen API-Schlüssel nur für LLMitMir erzeugen, mit minimalen Rechten.",
     "telegram": "Einen eigenen Bot über @BotFather anlegen, der nur für LLMitMir da ist.",
     "imap": "Wenn möglich ein App-Passwort für LLMitMir statt des Postfach-Passworts verwenden.",
@@ -107,7 +109,8 @@ def cred_verdict(cred_id: str, *, chat: dict | None = None, root: dict | None = 
     if project and cred_id in _ids(project.get("credentials")):
         return ALLOW, "project"
     if task is not None:
-        if cred_id in _ids(task.get("cred_allow")):
+        if cred_id in _ids(task.get("cred_allow")) or cred_id == ((task.get("env") or {}).get("zugang") or None):
+            # der Zugang des Ordners, den die Eigentümerin bzw. der Eigentümer der Aufgabe gewählt hat (Code)
             return ALLOW, "task"
         return DENY, "task"
     for c in (chat, root):

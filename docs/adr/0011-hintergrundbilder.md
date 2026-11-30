@@ -77,8 +77,8 @@ Gewählt: **Option 3: prüfen und neu kodieren**, weil sie die Treiber erfüllt 
 ## Offene Fragen
 
 - Passen 2 MB, 1024 px und 20 Bilder? (Richtwerte; ändern lässt sich das über Konstanten in `backgrounds.py` und die Admin-Höchstzahl.)
-- Soll die Verwaltung der Bilder zusätzlich unter *Einstellungen* erscheinen (erst nach dem Auto-Save-Umbau)? Heute geht Hochladen und
-  Löschen im Hintergrund-Dialog.
+- Erledigt: Die Verwaltung der Bilder steht auch unter *Einstellungen → Allgemein → Hintergrundbilder* (Expertenansicht), die
+  Höchstzahl im Admin unter *Weitere Dienste → Hintergrundbilder* (Auto-Save).
 
 ## Weitere Informationen
 
