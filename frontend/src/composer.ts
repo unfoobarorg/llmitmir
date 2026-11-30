@@ -104,6 +104,8 @@ export class Composer extends LitElement {
     .send:hover { background: var(--lm-accent-2); } .send:active { transform: scale(.94); }
     .send[disabled] { opacity: .35; cursor: default; }
     .send.stop { background: var(--lm-text); color: var(--lm-bg); }
+    .send.mic { background: var(--lm-hover); color: var(--lm-text); }
+    .send + .send { margin-left: 4px; }
     .seg { display: inline-flex; background: var(--lm-hover); border-radius: 10px; padding: 3px; gap: 2px; }
     .seg button { border: 0; background: none; padding: 5px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--lm-muted);
       display: inline-flex; gap: 5px; align-items: center; }
@@ -455,9 +457,11 @@ export class Composer extends LitElement {
       <button class="iconbtn" title=${t("Schließen")} @click=${() => { this.dismissed = new Set([...this.dismissed, m.id]); }}>${icon("close", 16)}</button></div>`;
   }
 
+  private chatTools() { return new Set<string>(this.tools ?? store.data?.settings?.chat_tools ?? ["web", "files", "skills"]); }
+
   private toolsMenu() {
     const groups = store.data?.tool_groups || {};
-    const sel = new Set<string>(this.tools ?? store.data?.settings?.chat_tools ?? ["web", "files", "skills"]);
+    const sel = this.chatTools();
     const avail = ["web", "files", "skills", "dav", "ews", "http", ...(store.data?.werkbank?.configured ? ["werkbank"] : [])];
     return html`<div class="mh">${t("Werkzeuge im Chat")}</div>
       ${avail.map(g => html`<button class="mi" @click=${() => {
@@ -497,9 +501,8 @@ export class Composer extends LitElement {
           @input=${(e: any) => { this.text = e.target.value; this.autosize(); }} @keydown=${this.key}
           @paste=${(e: ClipboardEvent) => { const f = e.clipboardData?.files; if (f?.length) { e.preventDefault(); this.addFiles(f); } }}></textarea>`}
       <div class="bar">
-        <label class="iconbtn" title=${t("Anhängen")}>${icon("attach")}<input type="file" multiple hidden
-          @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}></label>
-        ${this.mode === "chat" && !this.simple ? html`<lm-menu direction="up"><button slot="trigger" class="iconbtn ${this.tools?.length ? "" : ""}" title=${t("Werkzeuge")}>${icon("tools")}</button>${this.toolsMenu()}</lm-menu>` : nothing}
+        <input class="pick" type="file" multiple hidden @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}>
+        ${this.plusMenu()}
         ${this.mode === "code" && !this.simple ? html`<lm-env-pick .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed || (busy && !!this.envChat)}
           @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>` : nothing}
         ${this.showProject ? html`<lm-menu direction="up"><button slot="trigger" class="model" title=${t("Projekte")}>${icon("project", 16)}<span class="ellipsis hide-s">${proj?.name || t("Projekt")}</span></button>${this.projectMenu()}</lm-menu>` : nothing}
@@ -509,13 +512,49 @@ export class Composer extends LitElement {
           ${this.usageMenu()}</lm-menu>
         ${this.automode ? this.autoMenu() : nothing}
         <lm-menu direction="up" align="right"><button slot="trigger" class="model" title=${t("Modell")}>${(this.modelInfo as any).billed ? icon("euro", 14) : (this.modelInfo as any).external ? icon("external", 14) : loadDot(this.modelInfo, 7)}<span class="ellipsis">${this.modelInfo.name || t("Modell wählen")}</span>${icon("down", 16)}</button>${this.modelMenu()}</lm-menu>`}
-        ${!busy && !this.rec && (this.transcribing || (!this.text.trim() && !this.files.length)) ? html`<button class="send" title=${t("Spracheingabe")} style="background:var(--lm-hover);color:var(--lm-text)"
-            @click=${this.toggleRec} ?disabled=${this.transcribing}>${icon("mic")}</button>`
-          : !this.rec ? (busy && !this.canQueue
-            ? html`<button class="send stop" title=${t("Stopp")} @click=${this.stopRun}>${icon("stop")}</button>`
-            : html`<button class="send" title=${busy ? t("Senden – kommt nach der laufenden Antwort dran") : t("Senden")} @click=${this.send}>${icon("send")}</button>`) : nothing}
+        ${this.actionButtons()}
       </div></div>`;
   }
+
+  /** Rechts unten: Senden, Stopp und Spracheingabe. Läuft eine Antwort, steht das Mikrofon rechts neben dem Stopp-
+   *  bzw. Senden-Knopf – so lässt sich die nächste Nachricht schon diktieren. */
+  private actionButtons() {
+    const mic = html`<button class="send mic" title=${t("Spracheingabe")} @click=${this.toggleRec}
+      ?disabled=${this.transcribing}>${icon("mic")}</button>`;
+    const sendBtn = html`<button class="send" title=${this.busy ? t("Senden – kommt nach der laufenden Antwort dran") : t("Senden")}
+      @click=${this.send}>${icon("send")}</button>`;
+    if (this.busy) {
+      const first = this.canQueue && !this.rec ? sendBtn
+        : html`<button class="send stop" title=${t("Stopp")} @click=${this.stopRun}>${icon("stop")}</button>`;
+      return html`${first}${this.rec ? nothing : mic}`;
+    }
+    if (this.rec) return nothing;
+    return this.transcribing || (!this.text.trim() && !this.files.length) ? mic : sendBtn;
+  }
+
+  private pickFiles() { (this.renderRoot.querySelector("input.pick") as HTMLInputElement | null)?.click(); }
+
+  /** „+“ links unten (wie in Claude): Dateien oder Fotos, in Code der Ordner der Session, im Chat die Werkzeuge.
+   *  Einfache Ansicht: nur Dateien – das „+“ öffnet gleich die Dateiauswahl. */
+  private plusMenu() {
+    if (this.simple) {
+      return html`<button class="iconbtn" title=${t("Dateien oder Fotos hinzufügen")} @click=${() => this.pickFiles()}>${icon("plus")}</button>`;
+    }
+    const envOk = this.mode === "code" && !this.envFixed && !(this.busy && !!this.envChat);
+    const on = this.mode === "chat" ? this.chatTools().size : 0;
+    return html`<lm-menu direction="up"><button slot="trigger" class="iconbtn" title=${t("Hinzufügen")}>${icon("plus")}</button>
+      <button class="mi" data-close @click=${() => this.pickFiles()}>${icon("attach", 18)}<span class="grow">${t("Dateien oder Fotos hinzufügen")}</span></button>
+      ${this.mode === "code" ? html`<button class="mi" data-close ?disabled=${!envOk} @click=${() => this.openEnv()}>${icon("folder", 18)}
+        <span class="grow">${t("Ordner wählen oder anlegen")}<div class="hint">${t("Arbeitsbereich, GitLab oder Nextcloud")}</div></span></button>` : nothing}
+      <div class="msep"></div>
+      ${this.mode === "chat" ? html`<lm-submenu><button slot="trigger" class="mi">${icon("tools", 18)}<span class="grow">${t("Werkzeuge im Chat")}</span>
+          <span class="hint">${on}</span>${icon("right", 16)}</button>${this.toolsMenu()}</lm-submenu>`
+        : html`<div class="hint" style="padding:4px 10px 6px">${t("In Code stehen alle Werkzeuge zur Verfügung; schreibende Aktionen fragen nach.")}</div>`}
+      <button class="mi" data-close @click=${() => navigate("/plugins/connectors")}>${icon("mdi:connection", 18)}<span class="grow">${t("Konnektoren und Zugänge")}</span>${icon("right", 16)}</button>
+    </lm-menu>`;
+  }
+
+  private openEnv() { (this.renderRoot.querySelector("lm-env-pick") as any)?.show?.(); }
 
   /** Moduswahl „Fragen / Auto“ neben dem Modell (nur Expertenansicht, nur wenn der Admin es erlaubt). */
   private autoMenu() {

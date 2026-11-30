@@ -4,6 +4,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Eingabefeld: „+“-Menü und Mikrofon während einer Antwort
+- **„+“ statt Büroklammer** links unten: *Dateien oder Fotos hinzufügen*. In Code steht dort zusätzlich *Ordner wählen
+  oder anlegen* (dieselbe Ordnerwahl wie der Chip), im Chat das Untermenü *Werkzeuge im Chat* (die Werkzeuggruppen
+  dieses Chats ein- und ausschalten, wie bisher über das eigene Werkzeug-Symbol). Dazu der Weg zu *Konnektoren und
+  Zugänge*. Die einfache Ansicht hat kein Menü: Das „+“ öffnet gleich die Dateiauswahl.
+- **Mikrofon bleibt sichtbar**, während eine Antwort läuft – rechts neben dem Stopp- bzw. Senden-Knopf. So lässt sich
+  die nächste Nachricht schon diktieren.
+
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
   Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.

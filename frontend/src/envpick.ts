@@ -58,7 +58,8 @@ export class EnvPick extends LitElement {
     return envLabel(e, this.credName(e.zugang));
   }
 
-  private async show() {
+  /** Öffnet die Ordnerwahl (Chip oder „+“-Menü im Eingabefeld). */
+  async show() {
     if (this.disabled) return;
     this.open = true; this.step = "art"; this.error = ""; this.draft = {}; this.filter = "";
     try { this.opts = await store.api.ws("code/options"); } catch (e: any) { this.error = String(e.message || e); }
