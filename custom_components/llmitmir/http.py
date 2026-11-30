@@ -255,7 +255,7 @@ class TranscribeView(_Base):
             return self._limit("Das Limit der Spracherkennung beim Anbieter ist erreicht.", e.reset_in)
         except Exception as e:  # noqa: BLE001
             return self.json_message(f"Spracherkennung fehlgeschlagen: {e}", HTTPStatus.BAD_GATEWAY)
-        st.add_usage(0, 0)
+        st.add_usage(0, 0, model=model)
         m.emit(user.id, {"type": "usage", "usage": m.usage_snapshot(user.id)})
         return self.json({"text": text})
 

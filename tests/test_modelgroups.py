@@ -118,3 +118,22 @@ def test_removed_and_sensitive():
     # umbenennen, umsortieren, Modelle verschieben: nicht heikel
     moved = {"groups": [{"id": "b", "name": "B"}, {"id": "a", "name": "X"}], "assign": {"m": "b"}}
     assert CR.admin_sensitive({MG.KEY: old}, {MG.KEY: moved}, "u") == []
+
+
+def test_order_is_cleaned_and_ranks_models():
+    out = MG.clean({"groups": [{"id": "a", "name": "A"}], "assign": {"m1": "a", "m2": "a"},
+                    "order": ["m2", "m1", "m2", "", None, "x" * 300]})
+    assert out["order"][:2] == ["m2", "m1"] and len(out["order"]) == 3 and len(out["order"][2]) == 200
+    assert MG.rank(out, "m2") == 0 and MG.rank(out, "m1") == 1 and MG.rank(out, "neu") is None
+    assert MG.clean({"order": [f"m{i}" for i in range(MG.ORDER_MAX + 50)]})["order"][-1] == f"m{MG.ORDER_MAX - 1}"
+    assert MG.clean({})["order"] == []
+
+
+def test_touch_forgets_the_order_of_vanished_models():
+    cfg = {}
+    MG.migrate(cfg, cat(), "SAIA", 0.0)
+    mg = cfg[MG.KEY]
+    mg["order"] = ["qwen", "llama"]
+    later = MG.catalog([k for k in KNOWN if k["id"] != "qwen"], EXT)
+    MG.touch(mg, later, 91 * DAY)
+    assert mg["order"] == ["llama"]

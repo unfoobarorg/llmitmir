@@ -183,7 +183,7 @@ async def negotiate_update_fields(session, endpoint: str, username: str, passwor
     chosen = dict(known or {})
     # Ist fuer jede Gruppe schon eine gueltige Variante gemerkt, ist nichts zu tun – dann wird die Nachricht
     # nicht angefasst und der ChangeKey bleibt gueltig.
-    if all(chosen.get(k) in v for k, v in UPDATE_FIELD_VARIANTS.items()):
+    if complete(chosen, UPDATE_FIELD_VARIANTS):
         return chosen
     for key, variants in UPDATE_FIELD_VARIANTS.items():
         current = chosen.get(key) or variants[0]
@@ -197,6 +197,8 @@ async def negotiate_update_fields(session, endpoint: str, username: str, passwor
                                   markiert=False if key == "flag" else None, fields=candidate)
             try:
                 out = await call(session, endpoint, username, password, body, timeout=timeout, domain=domain)
+            except EwsBusy:
+                raise  # Drosselung sagt nichts über die Schreibweise – nicht die nächste Variante probieren
             except EwsError:
                 continue
             if out.get("ok"):
@@ -206,13 +208,19 @@ async def negotiate_update_fields(session, endpoint: str, username: str, passwor
 
 
 async def negotiate_contact_phones(session, endpoint: str, username: str, password: str, domain: str = "",
-                                   known: dict[str, str] | None = None, timeout: int = TIMEOUT) -> dict[str, str]:
+                                   known: dict[str, str] | None = None, timeout: int = TIMEOUT,
+                                   force: bool = False) -> dict[str, str]:
     """Herausfinden, wie dieser Server Telefonnummern in Kontakten liefert.
 
     Vorgabe ist das indizierte Feld (``contacts:PhoneNumber`` mit FieldIndex). Nimmt der Server das nicht, werden
     je Nummer die Alternativen probiert. Ergebnis: Nummer-Art -> Feldangabe.
+
+    Ist für jede Nummer-Art schon eine gültige Schreibweise gemerkt, kostet das keine Anfrage. ``force`` prüft
+    trotzdem neu – das tut der Aufrufer nur, wenn der Server die gemerkte Belegung gerade abgelehnt hat.
     """
     chosen = dict(known or {})
+    if not force and complete(chosen, CONTACT_PHONE_VARIANTS):
+        return chosen
     # Jede Nummer-Art einzeln prüfen – ein Fehler bei „mobil“ darf nicht verdecken, dass „telefon“ passt.
     for key, variants in CONTACT_PHONE_VARIANTS.items():
         current = chosen.get(key) or variants[0]
@@ -221,6 +229,8 @@ async def negotiate_contact_phones(session, endpoint: str, username: str, passwo
             try:
                 out = await call(session, endpoint, username, password, probe_contact_phone(variant),
                                  timeout=timeout, domain=domain)
+            except EwsBusy:
+                raise
             except EwsError:
                 continue
             if out.get("ok"):
@@ -478,16 +488,34 @@ def find_messages(folder: str | None = "inbox", suche: str | None = None, von: s
         f"<m:ItemShape><t:BaseShape>Default</t:BaseShape>{props_xml}</m:ItemShape>"
         f'<m:IndexedPageItemView MaxEntriesReturned="{max(1, min(int(max_entries or 20), MAX_ENTRIES))}" '
         'Offset="0" BasePoint="Beginning"/>'
-        '<m:SortOrder><t:FieldOrder Order="Descending"><t:FieldURI FieldURI="item:DateTimeReceived"/>'
-        "</t:FieldOrder></m:SortOrder>"
+        # Reihenfolge laut Schema (FindItem): Restriction vor SortOrder vor ParentFolderIds
         + _restriction(suche, von, bis, ungelesen)
-        + f"<m:ParentFolderIds>{folder_ref(folder)}</m:ParentFolderIds>"
+        + '<m:SortOrder><t:FieldOrder Order="Descending"><t:FieldURI FieldURI="item:DateTimeReceived"/>'
+        "</t:FieldOrder></m:SortOrder>"
+        f"<m:ParentFolderIds>{folder_ref(folder)}</m:ParentFolderIds>"
         "</m:FindItem>")
+
+
+def complete(known: dict[str, str] | None, groups: dict[str, tuple[str, ...]]) -> bool:
+    """Ist für jede Gruppe schon eine gültige Schreibweise gemerkt? Dann ist keine Aushandlung nötig."""
+    return all((known or {}).get(k) in v for k, v in groups.items())
+
+
+# Antworten, an denen man erkennt, dass der Server ein Feld nicht kennt (dann lohnt eine neue Aushandlung) –
+# im Unterschied zu Drosselung, Anmeldung oder Verbindung.
+FIELD_ERROR_MARKERS = ("ErrorInvalidPropertyRequest", "ErrorInvalidRequest", "ErrorSchemaValidation",
+                       "request is invalid", "ErrorInvalidPropertyForOperation")
+
+
+def field_error(text: str) -> bool:
+    """Klingt die Fehlermeldung nach einem Feld, das der Server nicht annimmt?"""
+    low = str(text or "").casefold()
+    return any(m.casefold() in low for m in FIELD_ERROR_MARKERS)
 
 
 async def negotiate_mail_fields(session, endpoint: str, username: str, password: str, domain: str = "",
                                 known: dict[str, str] | None = None, folder: str = "inbox",
-                                timeout: int = TIMEOUT) -> dict[str, str]:
+                                timeout: int = TIMEOUT, force: bool = False) -> dict[str, str]:
     """Herausfinden, welche Feld-Schreibweise dieser Exchange-Server für Nachrichten nimmt.
 
     Ausgangspunkt ist ``known`` (die beim letzten Mal gefundene Belegung) oder die Vorgabe. Schlägt die Anfrage
@@ -496,8 +524,14 @@ async def negotiate_mail_fields(session, endpoint: str, username: str, password:
 
     Gibt bei einem Server, der gar nicht antwortet, die zuletzt gefundene (oder die Vorgabe-)Belegung zurück –
     dann scheitert der eigentliche Aufruf mit der echten Fehlermeldung, statt hier zu verschwinden.
+
+    Ist die Belegung schon vollständig gemerkt, kostet das **keine** Anfrage (früher: 11 Proben vor jeder Suche).
+    ``force`` prüft trotzdem neu – nur, wenn der Server die gemerkte Belegung gerade abgelehnt hat. Bremst der
+    Server (EwsBusy), bricht die Aushandlung ab, statt eine falsche Variante zu merken.
     """
     chosen = dict(known or {})
+    if not force and complete(chosen, MAIL_FIELD_GROUPS):
+        return chosen
     # Jede Gruppe einzeln prüfen: FindItem mit genau diesem einen Feld. Die bekannte (oder Vorgabe-)Variante
     # zuerst; nimmt der Server sie nicht, die Alternativen der Reihe nach. Ein Fehler in einer Gruppe kann so
     # nicht die anderen verdecken.
@@ -508,6 +542,8 @@ async def negotiate_mail_fields(session, endpoint: str, username: str, password:
             try:
                 out = await call(session, endpoint, username, password, probe_mail_field(variant, folder),
                                  timeout=timeout, domain=domain)
+            except EwsBusy:
+                raise
             except EwsError:
                 continue
             if out.get("ok"):
@@ -884,6 +920,52 @@ class EwsError(Exception):
     """Fehler, der so wie er ist an das Modell geht (Anmeldung, Adresse, Serverfehler)."""
 
 
+class EwsBusy(EwsError):
+    """Exchange bremst (Drosselung, ``ErrorServerBusy``/HTTP 503). ``wait`` = empfohlene Wartezeit in Sekunden."""
+
+    def __init__(self, text: str, wait: float | None = None) -> None:
+        super().__init__(text)
+        self.wait = wait
+
+
+# Drosselung (Throttling): Exchange rechnet je Konto ein Budget aus verbrauchter Serverzeit ab. Ist es aufgebraucht,
+# antwortet der Server mit ErrorServerBusy (HTTP 500, im Fehler oft ``BackOffMilliseconds``) oder HTTP 503.
+# Microsoft rät: sofort aufhören und die Wartezeit abwarten – jede weitere Anfrage verlängert die Sperre.
+# Kurze Wartezeiten wartet LLMitMir selbst ab und versucht es einmal neu; längere sperren das Konto bis dahin,
+# und jede Anfrage in dieser Zeit scheitert sofort, ohne den Server zu belasten.
+BUSY_CODES = ("ErrorServerBusy",)
+MAX_INLINE_WAIT = 30.0   # so lange wartet ein Werkzeugaufruf selbst (Sekunden)
+UNKNOWN_WAIT = 5.0       # Wartezeit vor dem zweiten Versuch, wenn der Server keine nennt
+DEFAULT_BLOCK = 60.0     # Sperre, wenn der Server auch beim zweiten Mal bremst und keine Zeit nennt
+_BLOCKED: dict[str, float] = {}   # "endpoint|benutzer" -> Zeitpunkt (time.time()), bis zu dem nicht gefragt wird
+_NTLM_ONLY: set[str] = set()      # Endpunkte, die Basic ablehnen und NTLM anbieten (GWDG) – Basic nicht mehr probieren
+_sleep = None                     # Tests setzen hier Ersatz für asyncio.sleep ein
+
+
+def backoff_seconds(text: str) -> float | None:
+    """``BackOffMilliseconds`` aus einer Fehlerantwort in Sekunden (None, wenn nicht genannt oder 0)."""
+    m = re.search(r'Name="BackOffMilliseconds"[^>]*>\s*(\d+)\s*<', str(text or ""))
+    if not m:
+        return None
+    ms = int(m.group(1))
+    return ms / 1000.0 if ms > 0 else None
+
+
+def _busy_text(seconds: float) -> str:
+    """Meldung für das Modell: wie lange gesperrt, und dass es nicht sofort wiederholen soll."""
+    until = (datetime.now(_zone()) + timedelta(seconds=seconds)).strftime("%H:%M")
+    return (f"ErrorServerBusy: Exchange bremst gerade (zu viele Anfragen in kurzer Zeit). Gesperrt für etwa "
+            f"{max(1, round(seconds))} s, bis {until} Uhr. Nicht erneut versuchen – mit dem arbeiten, was schon da "
+            "ist, oder der Person sagen, dass es danach wieder geht.")
+
+
+def blocked_for(endpoint: str, username: str) -> float:
+    """Wie viele Sekunden dieses Konto noch gesperrt ist (0 = frei)."""
+    import time
+
+    return max(0.0, _BLOCKED.get(f"{endpoint}|{username}", 0.0) - time.time())
+
+
 async def _post(session: aiohttp.ClientSession, endpoint: str, body: bytes, headers: dict,
                 auth: aiohttp.BasicAuth | None, timeout: int):
     """Eine POST-Anfrage; gibt Status, Inhalt und Kopfzeilen zurück (für den NTLM-Handschlag nötig).
@@ -932,8 +1014,39 @@ async def call(session: aiohttp.ClientSession, endpoint: str, username: str, pas
                timeout: int = TIMEOUT, domain: str = "") -> dict:
     """SOAP-Anfrage an den EWS-Endpunkt. Gibt ``parse()`` zurück, ergänzt um ``status``.
 
+    Bremst Exchange (EwsBusy), wird eine kurze Wartezeit (bis MAX_INLINE_WAIT) abgewartet und einmal neu
+    versucht. Sonst ist das Konto bis zum Ende der Wartezeit gesperrt: Jede Anfrage scheitert dann sofort mit
+    derselben Meldung, ohne den Server zu belasten.
+    """
+    import asyncio
+    import time
+
+    key = f"{endpoint}|{username}"
+    left = _BLOCKED.get(key, 0.0) - time.time()
+    if left > 0:
+        raise EwsBusy(_busy_text(left), wait=left)
+    sleep = _sleep or asyncio.sleep
+    for attempt in (1, 2):
+        try:
+            return await _call_once(session, endpoint, username, password, body, timeout, domain)
+        except EwsBusy as e:
+            wait = e.wait
+            if attempt == 1 and (wait is None or wait <= MAX_INLINE_WAIT):
+                await sleep(wait if wait is not None else UNKNOWN_WAIT)
+                continue
+            block = wait if wait is not None else DEFAULT_BLOCK
+            _BLOCKED[key] = time.time() + block
+            raise EwsBusy(_busy_text(block), wait=block) from e
+    raise EwsError("Exchange antwortet nicht")  # nicht erreichbar – die Schleife endet mit return oder raise
+
+
+async def _call_once(session: aiohttp.ClientSession, endpoint: str, username: str, password: str, body: str,
+                     timeout: int = TIMEOUT, domain: str = "") -> dict:
+    """Eine SOAP-Anfrage ohne Wiederholung.
+
     Erst Basic Auth. Antwortet der Server mit 401 und bietet nur ``Negotiate``/``NTLM`` an (so macht es der
     GWDG-Exchange), wird derselbe Aufruf mit NTLMv2 wiederholt – Basic Auth ist dort schlicht abgeschaltet.
+    Das wird je Endpunkt gemerkt: Danach geht es gleich mit NTLM los (2 statt 3 HTTP-Anfragen je Aufruf).
     HTTP 401/403 werden als abgelehnte Anmeldung gemeldet (nicht als Verbindungsfehler), 404 als falscher
     Endpunkt; nur echte Transportfehler (DNS, TLS, Zeitüberschreitung) heißen „keine Verbindung“.
     """
@@ -941,20 +1054,30 @@ async def call(session: aiohttp.ClientSession, endpoint: str, username: str, pas
         raise EwsError("Im Zugang fehlt die EWS-Adresse (z. B. https://email.gwdg.de/EWS/Exchange.asmx).")
     headers = {"Content-Type": "text/xml; charset=utf-8", "Accept": "text/xml, application/xml"}
     payload = body.encode("utf-8")
-    auth = aiohttp.BasicAuth(username, password) if username else None
-    status, raw, reply = await _post(session, endpoint, payload, headers, auth, timeout)
-    if status == 401 and username:
-        offered = " ".join(_auth_headers(reply)).lower()
-        if "ntlm" in offered or "negotiate" in offered:
-            status, raw, reply = await _ntlm_post(session, endpoint, payload, headers, username, password,
-                                                  domain, timeout)
+    if username and endpoint in _NTLM_ONLY:
+        status, raw, reply = await _ntlm_post(session, endpoint, payload, headers, username, password,
+                                              domain, timeout)
+    else:
+        auth = aiohttp.BasicAuth(username, password) if username else None
+        status, raw, reply = await _post(session, endpoint, payload, headers, auth, timeout)
+        if status == 401 and username:
+            offered = " ".join(_auth_headers(reply)).lower()
+            if "ntlm" in offered or "negotiate" in offered:
+                status, raw, reply = await _ntlm_post(session, endpoint, payload, headers, username, password,
+                                                      domain, timeout)
+                if status not in (401, 407):
+                    _NTLM_ONLY.add(endpoint)
     text = raw.decode("utf-8", "ignore")
+    if status == 503:  # IIS stellt Anfragen nicht mehr durch – ebenfalls Drosselung
+        raise EwsBusy("HTTP 503: Exchange ist überlastet", wait=_retry_after(reply))
     if status in (401, 407):
         raise EwsError(f"HTTP {status}: Exchange hat Benutzername oder Passwort abgelehnt")
     if status == 403:
         raise EwsError("HTTP 403: Zugriff verweigert – das Konto darf EWS nicht nutzen")
     if status == 404:
         raise EwsError(f"HTTP 404: {endpoint} ist kein EWS-Endpunkt – stimmt die Adresse?")
+    if status >= 500 and any(code in text for code in BUSY_CODES):
+        raise EwsBusy("ErrorServerBusy", wait=backoff_seconds(text))
     if status >= 500:
         # Die Antwort enthält oft den Grund (z. B. ErrorInvalidServerVersion) – ohne ihn ist die Meldung nutzlos
         detail = parse(text)
@@ -970,7 +1093,19 @@ async def call(session: aiohttp.ClientSession, endpoint: str, username: str, pas
     out["raw"] = text  # vollständig: bei vielen Ordnern/Nachrichten reichen 4000 Zeichen nicht
     if not out["ok"] and out["code"] in ("ErrorAccessDenied", "ErrorInvalidCredentials", "ErrorMissingEmailAddress"):
         raise EwsError(f"{out['code']}: {out['message'] or 'Zugriff verweigert'}")
+    if not out["ok"] and out["code"] in BUSY_CODES:  # Drosselung als ResponseMessage (HTTP 200)
+        raise EwsBusy(out["code"], wait=backoff_seconds(text))
     return out
+
+
+def _retry_after(headers) -> float | None:
+    """``Retry-After`` (Sekunden) aus den Kopfzeilen, falls der Server eine Wartezeit nennt."""
+    try:
+        value = headers.get("Retry-After") if headers is not None else None
+        seconds = float(value) if value is not None else 0.0
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return seconds if seconds > 0 else None
 
 
 async def _ntlm_post(session: aiohttp.ClientSession, endpoint: str, payload: bytes, headers: dict,

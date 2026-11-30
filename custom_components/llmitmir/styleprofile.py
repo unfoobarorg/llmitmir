@@ -36,12 +36,14 @@ FORMAL, COLLEAGUE, CHAT, DOC = "foermlich", "kollegial", "chat", "doku"
 KINDS = (FORMAL, COLLEAGUE, CHAT, DOC)
 KIND_LABELS = {FORMAL: "Förmlich", COLLEAGUE: "Kollegial", CHAT: "Kurz (Chat)", DOC: "Dokumentation und längere Texte"}
 
-SOURCES = ("mail", "datei", "nextcloud", "text")
+SOURCES = ("mail", "matrix", "datei", "nextcloud", "text")
+MAX_MATRIX = 500          # eigene Matrix-Nachrichten je Zugang
 
 MAX_MAILS = 300           # höchstens so viele gesendete Mails je Zugang
 DEFAULT_MONTHS = 12
 MAX_MONTHS = 24
 MIN_CHARS = 40            # kürzere Texte sagen über den Stil nichts
+MIN_CHAT_CHARS = 12       # im Chat sind kurze Nachrichten gerade der Stil
 MAX_ITEM_CHARS = 4000     # je Text, Rest abgeschnitten (lange Dokumente: der Anfang reicht für den Stil)
 MAX_TOTAL_CHARS = 1_500_000
 BATCH_CHARS = 24_000      # je Analyse-Stapel (passt auch in kleine Kontextfenster)
@@ -122,7 +124,7 @@ _DU_RE = re.compile(r"\b(du|dir|dich|dein[emnrs]?|ihr|euch|euer|hallo|hi|hey|moi
 
 def classify(text: str, source: str) -> str:
     """Textart: Chat und Dokumente nach Quelle, Mails und eingefügte Texte nach Anrede und Ton."""
-    if source == "chat":
+    if source in ("chat", "matrix"):
         return CHAT
     if source in ("datei", "nextcloud"):
         return DOC
@@ -143,7 +145,7 @@ def prepare(items: list[dict]) -> list[dict]:
         raw = str(it.get("text") or "")
         text = strip_mail(raw) if source == "mail" else _squeeze(raw.replace("\r\n", "\n"))
         text = scrub(text)
-        if len(text) < MIN_CHARS:
+        if len(text) < (MIN_CHAT_CHARS if source == "matrix" else MIN_CHARS):
             continue
         text = text[:MAX_ITEM_CHARS]
         key = hashlib.sha1(re.sub(r"\W+", "", text.casefold()).encode()).hexdigest()
@@ -155,6 +157,26 @@ def prepare(items: list[dict]) -> list[dict]:
         total += len(text)
         out.append({"art": it.get("art") if it.get("art") in KINDS else classify(text, source), "text": text,
                     "quelle": source})
+    return out
+
+
+def own_matrix_texts(events: list[dict], own_id: str) -> list[str]:
+    """Eigene Textnachrichten aus Matrix-Ereignissen (Quelle der Ereignisse): ohne Bearbeitungen, Dateien und das
+    Zitat einer Antwort. Fremde Nachrichten fallen weg – gelernt wird nur, wie die Person selbst schreibt."""
+    out = []
+    for ev in events or []:
+        if not isinstance(ev, dict) or ev.get("type") != "m.room.message" or ev.get("sender") != own_id:
+            continue
+        c = ev.get("content") or {}
+        if c.get("msgtype") not in ("m.text", "m.notice", "m.emote"):
+            continue
+        if (c.get("m.relates_to") or {}).get("rel_type") == "m.replace":
+            continue
+        body = str(c.get("body") or "")
+        if body.startswith("> "):  # Antwort: das Zitat steht vorn, durch eine Leerzeile getrennt
+            body = body.split("\n\n", 1)[1] if "\n\n" in body else ""
+        if body.strip():
+            out.append(body.strip())
     return out
 
 

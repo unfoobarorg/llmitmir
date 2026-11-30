@@ -20,7 +20,7 @@ MAX_DROPS = 4     # so viele Parameter lässt eine einzelne Anfrage höchstens n
 
 # Parameter, die LLMitMir ohne Bedeutungsverlust weglassen darf
 DROPPABLE = ("temperature", "top_p", "presence_penalty", "frequency_penalty", "seed", "parallel_tool_calls",
-             "tool_choice", "stream_options", "max_tokens", "max_completion_tokens")
+             "tool_choice", "stream_options", "max_tokens", "max_completion_tokens", "reasoning_effort")
 # … und solche, die unter neuem Namen weiterleben (OpenAI: „Use 'max_completion_tokens' instead“)
 RENAME = {"max_tokens": "max_completion_tokens"}
 

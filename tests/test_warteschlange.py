@@ -170,16 +170,33 @@ def test_neigung_prompt_and_threshold():
     assert [SC.clean_neigung(x) for x in ("kaum", "sehr oft", 9, -1, None, "x")] == [0, 4, 4, 0, 2, 2]
     usage = {"context": 40000}
     # normal = bisheriges Verhalten (50 %)
-    assert SC.prompt(SC.MODE_AUTO, usage, 100000) == SC.PROMPT_AUTO
-    assert SC.prompt(SC.MODE_AUTO, {"context": 60000}, 100000) == SC.PROMPT_AUTO + "\n\n" + SC.CONTEXT_HINT
+    auto = SC.PROMPT_AUTO + " " + SC.BEGRIFFE
+    assert SC.prompt(SC.MODE_AUTO, usage, 100000) == auto
+    assert SC.prompt(SC.MODE_AUTO, {"context": 60000}, 100000) == auto + "\n\n" + SC.CONTEXT_HINT
     # sehr oft: Hinweis schon ab 25 %, deutlicher Text
     p = SC.prompt(SC.MODE_AUTO, usage, 100000, neigung=4)
     assert SC.NEIGUNG_TEXT[4] in p and "über 25 %" in p
     # kaum: erst ab 80 %
     assert "Kontext füllt sich" not in SC.prompt(SC.MODE_AUTO, {"context": 70000}, 100000, neigung=0)
     assert "über 80 %" in SC.prompt(SC.MODE_AUTO, {"context": 85000}, 100000, neigung=0)
-    assert SC.prompt(SC.MODE_ASK, usage, 100000, neigung=4) == SC.PROMPT_ASK
+    assert SC.prompt(SC.MODE_ASK, usage, 100000, neigung=4) == SC.PROMPT_ASK + " " + SC.BEGRIFFE
     assert SC.prompt(SC.MODE_OFF, usage, 100000, neigung=4) == ""
+
+
+def test_other_names_for_subtasks_are_understood():
+    """„Unterchat“, „Subagent“ und englische Begriffe meinen eine Teilaufgabe (Rückmeldung 30.11.2026)."""
+    from _lm import load_all_tools
+
+    REGISTRY = load_all_tools().REGISTRY
+    for mode in (SC.MODE_AUTO, SC.MODE_ASK):
+        p = SC.prompt(mode)
+        for word in ("Unterchat", "Subagent", "subtask", "sub-agent", "`unterchat_starten`"):
+            assert word in p, (mode, word)
+    assert SC.prompt(SC.MODE_OFF) == ""  # ausgeschaltet: kein Werkzeug, also auch kein Hinweis
+    desc = REGISTRY["unterchat_starten"].description
+    assert all(w in desc for w in ("Unterchat", "Subagent", "subtask"))
+    assert "scheduled task" in REGISTRY["task_save"].description
+    assert "credential" in REGISTRY["credential_save"].description
 
 
 def test_small_context_raises_one_step():

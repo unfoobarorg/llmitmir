@@ -306,11 +306,16 @@ register(Tool("mail_folders", "mail",
               _safe(mail_folders), label="Mail-Ordner", icon="mdi:folder-outline"))
 register(Tool("mail_list", "mail",
               "Sucht Nachrichten in einem Ordner (neueste zuerst; ändert nichts, markiert nichts als gelesen). "
-              "Mit alle_ordner über den ganzen Ordnerbaum.",
+              "Mit alle_ordner über den ganzen Ordnerbaum. Lieber wenige gezielte Suchen (Zeitraum, Ordner) als "
+              "viele; meldet Exchange „bremst“, nicht erneut versuchen.",
               obj({"zugang": Z, "ordner": O, "ordner_id": OID,
-                   "alle_ordner": {"type": "boolean", "description": "alle Ordner durchsuchen, Treffer mit Ordnerpfad"},
-                   "suche": {"type": "string", "description": "Text in Betreff/Inhalt"},
-                   "absender": {"type": "string"}, "von": {"type": "string", "description": "ab JJJJ-MM-TT"},
+                   "alle_ordner": {"type": "boolean", "description": "alle Ordner durchsuchen, Treffer mit Ordnerpfad "
+                                   "(bei Exchange je Ordner eine Anfrage – nur, wenn die Mail sonst nicht auftaucht)"},
+                   "suche": {"type": "string", "description": "Exchange: Text im Betreff (nicht im Inhalt); "
+                                                              "IMAP: Betreff und Inhalt"},
+                   "absender": {"type": "string", "description": "Exchange: gefiltert wird nur unter den neuesten "
+                                "„anzahl“ Nachrichten – für ältere mit von/bis eingrenzen"},
+                   "von": {"type": "string", "description": "ab JJJJ-MM-TT"},
                    "bis": {"type": "string", "description": "vor JJJJ-MM-TT"}, "ungelesen": {"type": "boolean"},
                    "anzahl": {"type": "integer", "description": "1–100, Standard 20"}}, ["zugang"]),
               _safe(mail_list), label="Mails suchen", icon="mdi:email-search-outline"))

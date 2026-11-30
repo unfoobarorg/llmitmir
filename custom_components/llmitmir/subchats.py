@@ -493,6 +493,15 @@ def mode(value: Any, simple: bool) -> str:
     return MODE_ASK if simple else MODE_AUTO
 
 
+# Dieselbe Sache hat viele Namen – die Person sagt „Unterchat“, „Subagent“ oder englisch „subtask“ und meint immer
+# eine Teilaufgabe (`unterchat_starten`). Steht im Systemprompt und in der Werkzeugbeschreibung.
+BEGRIFFE_KURZ = ("auch „Unterchat“, „Subagent“ oder „Sub-Agent“ genannt, englisch „subtask“, „subchat“ oder "
+                 "„sub-agent“")
+BEGRIFFE = (
+    "Teilaufgabe, Unterchat, Subagent und Sub-Agent (englisch subtask, subchat, subagent, sub-agent) meinen dasselbe. "
+    "Bittet die Person ausdrücklich darum („erstelle einen Unterchat“, „mach das mit einem Subagenten“, „start a "
+    "subagent“), starte sie mit `unterchat_starten`.")
+
 PROMPT_AUTO = (
     "## Teilaufgaben\nGrößere Arbeit teilst du selbst in Teilaufgaben auf (`unterchat_starten`): Jede läuft als eigener "
     "Chat mit eigenem Kontext und gibt dir nur eine Zusammenfassung zurück – so bleibt dieser Chat kurz, sparsam und "
@@ -571,9 +580,9 @@ def prompt(mode_value: str, usage: dict | None = None, size: int = 0, neigung: i
     if mode_value == MODE_OFF:
         return ""
     if mode_value == MODE_ASK:
-        return PROMPT_ASK
+        return PROMPT_ASK + " " + BEGRIFFE
     lv = clean_neigung(neigung)
-    out = PROMPT_AUTO + (" " + NEIGUNG_TEXT[lv] if NEIGUNG_TEXT[lv] else "")
+    out = PROMPT_AUTO + (" " + NEIGUNG_TEXT[lv] if NEIGUNG_TEXT[lv] else "") + " " + BEGRIFFE
     share = NEIGUNG_SHARE[lv]
     if context_full(usage, size, share):
         out += "\n\n" + (CONTEXT_HINT if lv == NEIGUNG_NORMAL else CONTEXT_HINT_AT.format(p=round(share * 100)))
