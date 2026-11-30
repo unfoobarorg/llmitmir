@@ -1027,7 +1027,6 @@ export class LLMitMirPanel extends LitElement {
             else if (e.key === "Escape") this.finishRename(c, "", false); }}
           @blur=${(e: Event) => this.finishRename(c, (e.target as HTMLInputElement).value, true)} />`
         : html`${colorDot(c.color, 8)}<span class="grow ellipsis ${unread ? "unread" : ""}">${c.title || t("Neuer Chat")}</span>`}
-@@@END
 
       ${tree ? html`<button class="iconbtn subt" title=${tree.open ? t("Teilaufgaben zuklappen") : t("Teilaufgaben aufklappen")}
         @click=${(e: Event) => { e.stopPropagation(); tree.toggle(); }}>${icon(tree.open ? "down" : "right", 15)}</button>` : nothing}

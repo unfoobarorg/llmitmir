@@ -4865,7 +4865,6 @@ void main() {
   nav.dragging .sec { outline: 1px dashed var(--lm-line); outline-offset: -1px; }
   .pj { touch-action: pan-y; -webkit-touch-callout: none; }
   .pj.drag { opacity: .45; }
-@@@END
 
 `;var sc=s=>({solid:i("Einfarbig"),dots:i("Punkte"),stripes:i("Streifen"),checks:i("Karo"),grid:i("Raster"),waves:i("Wellen"),zigzag:i("Zickzack"),gradient:i("Farbverlauf")})[s],$2=class extends q{constructor(){super(...arguments);this.kind="chat";this.item=null;this.tab="pattern";this.color="";this.emoji="";this.busy=!1;this.error=""}get images(){return c.data?.backgrounds?.images||[]}get limit(){return c.data?.backgrounds?.limit??0}get cur(){return this.item?.bg||null}willUpdate(e){if(e.has("item")&&this.item){let t=this.cur?.kind==="pattern"?this.cur.color:"";this.color=xe(t)?t:xe(this.item.color)?this.item.color:this.color||"blue",this.tab=this.cur?.kind==="emoji"?"emoji":this.cur?.kind==="image"?"image":"pattern",this.emoji="",this.error=""}}async set(e){this.error="",this.busy=!0;try{let t=await c.api.ws("background/set",{kind:this.kind,item_id:this.item.id,bg:e});this.item={...this.item,...t}}catch(t){this.error=String(t?.message||t)}this.busy=!1}close(){this.dispatchEvent(new CustomEvent("close",{bubbles:!0,composed:!0}))}pickColor(e){this.color=e,this.cur?.kind==="pattern"&&this.set({kind:"pattern",pattern:this.cur.pattern,color:e})}swatch(e){let t=ke({bg:{kind:"pattern",pattern:e,color:this.color}}),n=this.cur?.kind==="pattern"&&this.cur.pattern===e&&(this.cur.color||this.item?.color)===this.color;return o`<button class="sw ${t.cls} ${n?"on":""}" style=${t.style} ?disabled=${this.busy} @click=${()=>this.set({kind:"pattern",pattern:e,color:this.color})}>
       <span>${sc(e)}</span></button>`}render(){if(!this.item)return d;let e=ke(this.item,g5),t=this.limit>0||this.images.length>0,n=[["pattern",i("Muster")],["emoji",i("Emoji")],...t?[["image",i("Eigene Bilder")]]:[]];return o`
@@ -5006,7 +5005,6 @@ void main() {
           @click=${L=>L.stopPropagation()}
           @keydown=${L=>{L.stopPropagation(),L.key==="Enter"?this.finishRename(e,L.target.value,!0):L.key==="Escape"&&this.finishRename(e,"",!1)}}
           @blur=${L=>this.finishRename(e,L.target.value,!0)} />`:o`${Y1(e.color,8)}<span class="grow ellipsis ${a?"unread":""}">${e.title||i("Neuer Chat")}</span>`}
-@@@END
 
       ${n?o`<button class="iconbtn subt" title=${n.open?i("Teilaufgaben zuklappen"):i("Teilaufgaben aufklappen")}
         @click=${L=>{L.stopPropagation(),n.toggle()}}>${p(n.open?"down":"right",15)}</button>`:d}

@@ -101,6 +101,5 @@ export const sectionCss = css`
   nav.dragging .sec { outline: 1px dashed var(--lm-line); outline-offset: -1px; }
   .pj { touch-action: pan-y; -webkit-touch-callout: none; }
   .pj.drag { opacity: .45; }
-@@@END
 
 `;
