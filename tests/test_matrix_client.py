@@ -531,3 +531,13 @@ def test_upload_limit_comes_from_the_server(monkeypatch):
     monkeypatch.setattr(MX.Api, "get", nothing)
     T._LIMITS.clear()
     assert asyncio.run(T.upload_limit(ctx, _C())) == T.UPLOAD_FALLBACK
+
+
+def test_left_rooms_from_the_synced_client():
+    """Karte: freigegebene Räume, die das Konto verlassen hat, kommen ohne Netz aus dem letzten Abgleich."""
+    hub = MX.Hub()
+    cred = {**_cred(), "rooms": [{"id": "!a:example.org", "name": "Team"}, {"id": "!weg:example.org", "name": "Alt"}]}
+    assert hub.left_rooms("u1", cred) == []  # noch kein Client: nichts behaupten
+    client = type("C", (), {"next_batch": "s1", "rooms": _rooms()})()
+    hub._clients[("u1", "kmx")] = client
+    assert hub.left_rooms("u1", cred) == ["!weg:example.org"]

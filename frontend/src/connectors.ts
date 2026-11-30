@@ -194,6 +194,10 @@ export class ConnectorForm extends StoreElement {
 
   private optionsStep() {
     const c = this.cred; const o = this.opts;
+    // Matrix: Rechte im Stil der übrigen Einrichtung (matrix.ts), gleiche Logik (finish, cancel)
+    if (isMatrix(c)) return html`<lm-matrix-rights .credential=${c} .opts=${o} ?ext=${this.extShown()} ?busy=${this.busy} ?steps=${!this.optionsOnly}
+      @change=${(e: CustomEvent) => (this.opts = { ...this.opts, ...e.detail })} @finish=${() => this.finish()}
+      @abort=${(e: Event) => { e.stopPropagation(); void this.cancel(); }}></lm-matrix-rights>`;
     const svcDefs: Record<string, string> = store.data?.credential_types?.[c.type]?.services || {};
     const svc: string[] = c.services || [];
     const set = (patch: any) => (this.opts = { ...this.opts, ...patch });
@@ -223,7 +227,7 @@ export class ConnectorForm extends StoreElement {
   render() {
     if (!this.connector) return nothing;
     // Matrix hat eine eigene Schrittanzeige (Anmelden, Sicherheitsschlüssel, Räume)
-    const own = isMatrix(this.connector) && this.step === "creds";
+    const own = isMatrix(this.connector);
     return html`<div class="cf">${this.optionsOnly || own ? nothing : this.stepper()}${this.step === "creds" ? this.credsStep() : this.optionsStep()}</div>`;
   }
 }
@@ -262,7 +266,7 @@ export class ConnectorsPage extends StoreElement {
       const form = html`<lm-connector-form .connector=${k} .credential=${c} ?optionsOnly=${this.open === `${c.id}:opts`}
         @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form>`;
       // Matrix bringt beim Neu-Anmelden einen eigenen Rahmen mit (Schrittliste)
-      return isMatrix(c) && this.open === c.id ? form : html`<div class="conn">${form}</div>`;
+      return isMatrix(c) ? form : html`<div class="conn">${form}</div>`;
     }
     if (isMatrix(c)) {
       // Variante B (Nutzer, 30.11.2026): Verbindung als Schlüsselanhänger, eigene Karte in matrix.ts

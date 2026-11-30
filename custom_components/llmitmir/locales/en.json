@@ -3340,5 +3340,10 @@
   "Ändern": "Change",
   "Keiner": "None",
   "Hinterlegen": "Add",
-  "Fertigstellen": "Finish"
+  "Fertigstellen": "Finish",
+  "Was darf LLMitMir mit {name}?": "What may LLMitMir do with {name}?",
+  "Räume lesen und durchsuchen. Senden ist gesperrt.": "Read and search rooms. Sending is blocked.",
+  "Lesen und senden": "Read and send",
+  "Auch Nachrichten und Dateien in die freigegebenen Räume schicken – jedes Senden fragt vorher nach.": "Also send messages and files to the shared rooms – every send asks first.",
+  "Aus (empfohlen): Nachrichten aus Matrix gehen nur an Modelle deines Hauptanbieters, nicht an externe.": "Off (recommended): messages from Matrix only go to models of your main provider, not to external ones."
 }

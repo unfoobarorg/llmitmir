@@ -1363,7 +1363,9 @@ async def ws_matrix_lock(hass, conn, msg, m, user, st):
 
 @command(_t("matrix/status"))
 async def ws_matrix_status(hass, conn, msg, m, user, st):
-    return {cid: {"unlocked": m.matrix.unlocked(user.id, cid), "rooms": len(c.get("rooms") or [])}
+    # left: freigegebene Räume, die das Konto verlassen hat (aus dem letzten Abgleich oder vermerkt bei matrix/rooms)
+    return {cid: {"unlocked": m.matrix.unlocked(user.id, cid), "rooms": len(c.get("rooms") or []),
+                  "left": sorted(set(m.matrix.left_rooms(user.id, c)) | {r["id"] for r in c.get("rooms") or [] if isinstance(r, dict) and r.get("left")})}
             for cid, c in st.meta["credentials"].items() if c.get("type") == "matrix"}
 
 
@@ -1381,6 +1383,15 @@ async def ws_matrix_rooms(hass, conn, msg, m, user, st):
     # freigegeben, aber nicht mehr Mitglied (verlassen oder gelöscht): zeigen, damit die Person sie abwählen kann
     rows += [{"id": rid, "name": r.get("name") or rid, "alias": r.get("alias") or "", "encrypted": False, "members": 0,
               "direct": False, "allowed": True, "left": True} for rid, r in allowed.items() if rid not in joined]
+    # am Zugang vermerken, damit die Karte verlassene Räume auch ohne Abgleich gelb zeigt
+    changed = False
+    for rid, r in allowed.items():
+        if bool(r.get("left")) != (rid not in joined):
+            r["left"] = rid not in joined
+            changed = True
+    if changed:
+        await st.async_save_meta()
+        m.emit(user.id, {"type": "meta", "section": "credentials"})
     return {"rooms": sorted(rows, key=lambda r: (not r["allowed"], str(r["name"]).casefold()))}
 
 

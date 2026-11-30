@@ -207,6 +207,13 @@ class Hub:
     def unlocked(self, user_id: str, cred_id: str) -> bool:
         return self.vaults.unlocked(user_id, cred_id)
 
+    def left_rooms(self, user_id: str, cred: dict) -> list[str]:
+        """Freigegebene Räume, in denen das Konto nicht mehr Mitglied ist – nur aus dem schon abgeglichenen Client, ohne Netz."""
+        client = self._clients.get((user_id, cred["id"]))
+        if client is None or not client.next_batch:
+            return []
+        return [r["id"] for r in cred.get("rooms") or [] if isinstance(r, dict) and r.get("id") not in (client.rooms or {})]
+
     async def auth_meta(self, session, base: str) -> dict:
         if base not in self._meta:
             self._meta[base] = await MA.discover(session, base)

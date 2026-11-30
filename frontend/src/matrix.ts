@@ -385,6 +385,7 @@ export class MatrixCard extends StoreElement {
   @property() rights = "";
   @property({ attribute: false }) skill: any = null;
   @state() private unlocked: boolean | null = null;
+  @state() private left: string[] = [];
   @state() private pass = "";
   @state() private busy = false;
   @state() private renaming = false;
@@ -411,7 +412,7 @@ export class MatrixCard extends StoreElement {
 
   connectedCallback() { super.connectedCallback(); void this.refresh(); }
   private async refresh() {
-    try { const s = await store.api.ws("matrix/status"); this.unlocked = !!s?.[this.credential?.id]?.unlocked; }
+    try { const s = await store.api.ws("matrix/status"); const me = s?.[this.credential?.id]; this.unlocked = !!me?.unlocked; this.left = me?.left || []; }
     catch { this.unlocked = false; }
   }
   /** Echtes Formular: Passwortmanager (Bitwarden) erkennen es und füllen es aus, ohne auf andere Knöpfe durchzuklicken. */
@@ -486,7 +487,8 @@ export class MatrixCard extends StoreElement {
     return html`<div class="card">${tag}
       ${bad ? html`<div class="err-line">${tb(c.check.message)}</div>` : nothing}
       <div class="r"><span class="l">${t("Räume")}</span>
-        <div class="v">${rooms.length ? html`<div class="toks">${rooms.map((r: any) => html`<span class="tok" title=${r.alias || r.id}><span>${r.name || r.id}</span></span>`)}</div>`
+        <div class="v">${rooms.length ? html`<div class="toks">${rooms.map((r: any) => { const gone = r.left || this.left.includes(r.id);
+            return html`<span class="tok ${gone ? "gone" : ""}" title=${gone ? t("Verlassen oder gelöscht – LLMitMir kann ihn nicht mehr lesen") : r.alias || r.id}><span>${r.name || r.id}</span></span>`; })}</div>`
           : html`<span class="sec">${t("Noch keiner – LLMitMir sieht nichts")}</span>`}</div>
         <button class="txt" @click=${() => openRoomsDialog(c)}>${t("Wählen")}</button></div>
       <div class="r"><span class="l">${t("Rechte")}</span><div class="v">${this.rights}</div>
@@ -498,5 +500,65 @@ export class MatrixCard extends StoreElement {
           : html`<button class="btn" ?disabled=${this.busy} @click=${() => check(c)}>${t("Jetzt prüfen")}</button>`}
         <span class="grow"></span>
         <button class="txt" ?disabled=${this.busy} @click=${() => this.lock()}>${t("Sperren")}</button></div></div>`;
+  }
+}
+
+/** Rechte einer Matrix-Verbindung im Stil der Einrichtung (vierter Schritt, oder allein über „Ändern“ an der Karte).
+ *  Nur die Darstellung: Die Werte gibt es als ``change`` (detail: {readonly} / {external}) zurück, gespeichert wird im
+ *  Konnektorformular (``finish``), damit Name, Freigabe-Formular im Chat und Prüfung wie bei allen Konnektoren laufen. */
+@safeElement("lm-matrix-rights")
+export class MatrixRights extends StoreElement {
+  @property({ attribute: false }) credential: any = null;
+  @property({ attribute: false }) opts: any = {};
+  @property({ type: Boolean }) ext = false;
+  @property({ type: Boolean }) busy = false;
+  /** Mit Schrittliste (nach der Einrichtung) oder allein (Ändern an der Karte). */
+  @property({ type: Boolean }) steps = false;
+  static styles = [base, look, css`
+    .frame { border: 1px solid var(--lm-line); border-radius: 12px; background: var(--lm-panel); display: grid; grid-template-columns: 152px minmax(0, 1fr); }
+    .frame.solo { grid-template-columns: minmax(0, 1fr); }
+    ol { list-style: none; margin: 0; padding: 20px 16px; border-right: 1px solid var(--lm-line); display: grid; gap: 12px; align-content: start; }
+    li { display: flex; gap: 10px; color: var(--lm-muted); font-size: 13px; white-space: nowrap; }
+    li .n { font-family: var(--lm-mono); font-size: 12px; width: 14px; color: var(--lm-accent); }
+    li.on { color: var(--lm-text); }
+    .body { padding: 20px 24px 24px; display: grid; gap: 16px; align-content: start; min-width: 0; }
+    h3 { margin: 0; font-size: 15px; font-weight: 500; }
+    .choice { display: grid; border: 1px solid var(--lm-line); border-radius: 10px; overflow: hidden; }
+    .choice label { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 12px 14px; cursor: pointer; }
+    .choice label + label { border-top: 1px solid var(--lm-line); }
+    .choice label.on { background: var(--lm-accent-soft); }
+    .choice input { width: auto; margin: 3px 0 0; accent-color: var(--lm-accent); }
+    .choice b { font-weight: 500; font-size: 13.5px; }
+    .choice .note { margin-top: 2px; }
+    @container (max-width: 560px) {
+      .frame { grid-template-columns: minmax(0, 1fr); }
+      ol { grid-auto-flow: column; border-right: 0; border-bottom: 1px solid var(--lm-line); padding: 12px 16px; overflow-x: auto; justify-content: start; gap: 16px; }
+      .body { padding: 16px; }
+    }`];
+
+  private set(patch: any) { this.dispatchEvent(new CustomEvent("change", { detail: patch })); }
+
+  render() {
+    const o = this.opts || {};
+    const ro = !!o.readonly;
+    const opt = (v: boolean, title: string, text: string) => html`<label class=${ro === v ? "on" : ""}>
+      <input type="radio" name="ro" .checked=${ro === v} @change=${() => this.set({ readonly: v })}>
+      <span><b>${title}</b><p class="note">${text}</p></span></label>`;
+    return html`<div class="frame ${this.steps ? "" : "solo"}">
+      ${this.steps ? html`<ol>${[t("Anmelden"), t("Schlüssel"), t("Räume"), t("Rechte")].map((s, i) => html`<li class=${i === 3 ? "on" : ""}>
+        <span class="n">${i < 3 ? "✓" : "4"}</span>${s}</li>`)}</ol>` : nothing}
+      <div class="body">
+        <h3>${t("Was darf LLMitMir mit {name}?", { name: this.credential?.name || "Matrix" })}</h3>
+        <div class="choice">
+          ${opt(true, t("Nur lesen (empfohlen)"), t("Räume lesen und durchsuchen. Senden ist gesperrt."))}
+          ${opt(false, t("Lesen und senden"), t("Auch Nachrichten und Dateien in die freigegebenen Räume schicken – jedes Senden fragt vorher nach."))}
+        </div>
+        ${this.ext ? html`<div class="choice"><label class=${o.external ? "on" : ""}>
+            <input type="checkbox" .checked=${!!o.external} @change=${(e: any) => this.set({ external: e.target.checked })}>
+            <span><b>${t("Auch für externe Modelle freigeben")}</b><p class="note">${t("Aus (empfohlen): Nachrichten aus Matrix gehen nur an Modelle deines Hauptanbieters, nicht an externe.")}</p></span></label></div>` : nothing}
+        <div class="actions"><button class="btn primary" ?disabled=${this.busy} @click=${() => this.dispatchEvent(new CustomEvent("finish"))}>
+          ${this.busy ? html`<lm-spark size="16"></lm-spark>` : nothing}${t("Fertig")}</button>
+          <button class="txt" @click=${() => this.dispatchEvent(new CustomEvent("abort", { bubbles: true, composed: true }))}>${t("Abbrechen")}</button></div>
+      </div></div>`;
   }
 }
