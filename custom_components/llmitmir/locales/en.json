@@ -3524,5 +3524,8 @@
   "Zusammenfassen hat nicht geklappt.": "Summarising did not work.",
   "Gerade läuft eine Antwort – fasse danach zusammen.": "An answer is running – summarise afterwards.",
   "Zusammenfassen": "Summarise",
-  "Zusammengefasst: {s}× beim Modellwechsel, {a}× bei langen Chats, {m}× von Hand.": "Summarised: {s}× on a model switch, {a}× in long chats, {m}× by hand."
+  "Zusammengefasst: {s}× beim Modellwechsel, {a}× bei langen Chats, {m}× von Hand.": "Summarised: {s}× on a model switch, {a}× in long chats, {m}× by hand.",
+  "LLMitMir selbst (Dashboards, Aufgaben, Skills, Einstellungen)": "LLMitMir itself (dashboards, tasks, skills, settings)",
+  "Ergebnis melden (Teilaufgabe)": "Report result (subtask)",
+  "Zwischenprompts einordnen": "Sort in follow-up prompts"
 }

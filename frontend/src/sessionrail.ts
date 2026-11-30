@@ -28,9 +28,18 @@ const KIND_COLOR: Record<string, string> = {
 };
 const color = (kind: string) => `var(--lm-c-${KIND_COLOR[kind] || "gray"}, var(--lm-muted))`;
 
+/** Werkzeuggruppen ohne Eintrag in tool_groups (immer dabei, je nach Lauf). Die dev-Variante heißt „llmitmir_dev“. */
+function internalGroup(g: string): string {
+  const names: Record<string, string> = {
+    llmitmir: t("LLMitMir selbst (Dashboards, Aufgaben, Skills, Einstellungen)"), unterchat: t("Teilaufgaben"),
+    teilergebnis: t("Ergebnis melden (Teilaufgabe)"), konnektor: t("Konnektor einrichten"), zwischen: t("Zwischenprompts einordnen"),
+  };
+  return names[/^llmitmir(_[a-z]+)?$/.test(g) ? "llmitmir" : g] || g;
+}
+
 /** Name einer Einzelheit (Werkzeuggruppe, MCP-Werkzeug, Anweisung, Skill, Zugänge). */
 function itemLabel(kind: string, it: any): string {
-  if (kind === "tools") return tb(store.data?.tool_groups?.[it.group]?.label) || it.group || "";
+  if (kind === "tools") return tb(store.data?.tool_groups?.[it.group]?.label) || internalGroup(it.group || "");
   if (kind === "mcp") return it.connector ? `${it.connector} · ${it.name}` : it.name || "";
   if (it.part === "admin") return it.name ? t("Vorgabe: {n}", { n: it.name }) : t("Vorgaben des Admins");
   if (it.part === "memory") return t("Persönliche Hinweise");
