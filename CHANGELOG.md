@@ -4,6 +4,17 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Kontextauslastung im Admin (nur Expertenansicht)
+- **Admin → Kontextauslastung** zeigt, wie voll der Kontext der Modelle im Alltag ist: je Modell die Verteilung in
+  10-%-Stufen, der Anteil der Aufrufe ab der Schwelle „wird dümmer“ (Standard 60 %, einstellbar 50/60/70 %) und ab
+  80 %, wie oft gekürzt wurde, wie viele Läufe ab 80 % kamen und wie oft zusammengefasst wurde. Lokale Modelle des
+  Hauptanbieters oben, externe getrennt darunter. Zeitraum 24 Stunden bis 1 Jahr; ein Modell antippen öffnet die
+  Einzelheiten (Stufen, Arten – Chats, Code, geplante Aufgaben, Teilaufgaben – und Verlauf je Tag).
+- Gezählt werden **nur Zahlen** je Tag, Modell und Art des Laufs – keine Personen, keine Chats, keine Inhalte. Schalter
+  zum Abschalten, Zähler löschen, Aufbewahrung 400 Tage.
+- Technik: neues Modul `ctxstats.py`, Speicher `llmitmir.ctxstats`, WebSocket-Befehle `admin/ctx_stats` und
+  `admin/ctx_stats_reset`, Einstellung `ctx_monitor`.
+
 ### Modell mitten im Chat wechseln: Hinweis, Vorschläge, Zusammenfassung
 - **Hinweis vor dem Wechsel** (Expertenansicht): Wählt man im Chat ein anderes Modell, prüft LLMitMir den Verlauf. Bei
   viel Verlauf (ab 20.000 Tokens) oder einem kostenpflichtigen Modell erscheint ein Popup mit der Token-Zahl und den

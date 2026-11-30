@@ -34,6 +34,7 @@ from . import dashboards as DB
 from . import credentials as C
 from . import ctxlimit as CL
 from . import ctxparts as CP
+from . import ctxstats as CS
 from . import models as MS
 from . import modelswitch as MW
 from . import modelgroups as MG
@@ -65,7 +66,7 @@ from .const import (AUTO, DEFAULT_CONTEXT, EFFORT_AGENT, EFFORT_CHAT, EXT_MODELS
                     PRESETS, RETRY_INTERACTIVE_MAX_WAIT, RETRY_TASK_MAX_WAIT, TASK_KEY_SAME, TASK_USAGE_DAYS,
                     PROGRESS_NUDGE_STEPS, TOOL_RESULT_MAX_CHARS, WRAPUP_STEPS)
 from .provider import ModelSwitch, Provider, ProviderError, QuotaExhausted, StreamAccumulator, empty_answer, guard_stream
-from .storage import BillingStore, ConfigStore, EwsStore, UserStore, new_id, now
+from .storage import BillingStore, ConfigStore, CtxStatsStore, EwsStore, UserStore, new_id, now
 from .tools import GROUPS, REGISTRY, Tool, as_text, finish_progress, load_all
 
 _LOGGER = logging.getLogger(__name__)
@@ -112,6 +113,9 @@ class Run:
     agent_id: str = ""            # Agent, zu dem der Lauf gehört (audit.py)
     ctx_factor: float = 1.0       # Anteil des Kontext-Budgets, nachdem der Server „zu lang“ gemeldet hat (ctxlimit.py)
     ctx_retries: int = 0          # so oft hat dieser Lauf schon deshalb gekürzt und neu gefragt
+    ctx_peak: float = 0.0         # höchste Kontextfüllung des Laufs in Prozent (ctxstats.py, Monitoring)
+    ctx_model: str = ""           # Modell beim höchsten Stand
+    ctx_cut: bool = False         # irgendwo in diesem Lauf gekürzt
     steps: dict = field(default_factory=dict)  # {"used", "limit"}: Modellaufrufe dieses Laufs (Anzeige am Eingabefeld)
     summary_tried: set = field(default_factory=set)  # Modelle, für die dieser Lauf schon zusammenzufassen versuchte
     queue_due: list = field(default_factory=list)  # eingeschleuste Einträge, die das Modell in diesem Schritt einordnet
@@ -161,6 +165,7 @@ class Manager:
         self.first_token: dict[str, tuple[float, int]] = {}  # model -> (seconds until first output, samples), EMA
         self.billing = BillingStore(hass)
         self.ews = EwsStore(hass)  # was über die EWS-Server gelernt wurde (Feld-Schreibweise)
+        self.ctxstats = CtxStatsStore(hass)  # Monitoring der Kontextauslastung (ctxstats.py): nur Zähler je Modell
         self._ext: dict[str, ClaudeClient] = {}
         self._ext_refreshed: dict[str, float] = {}
         # Teilaufgaben: Plätze je Person und wer auf welches Ergebnis wartet (Unterchat-ID -> Future)
@@ -189,6 +194,7 @@ class Manager:
         await self.audit.async_load()
         await self.billing.async_load()
         await self.ews.async_load()
+        await self.ctxstats.async_load()
         self.sync_groups()
 
     async def ensure_models(self, user_id: str) -> None:
@@ -754,6 +760,7 @@ class Manager:
         await st.async_save_chat(chat)
         self.emit(run.user_id, {"type": "message", "chat_id": chat["id"], "message": msg})
         _LOGGER.info("Run %s: summarized %d messages with %s for %s", run.id, tail, by, target)
+        self.note_ctx_summary(chat, ctx.task, target, "switch")  # Monitoring: wie oft zusammengefasst wurde
         return True
 
     def _check_chat_external(self, user_id: str, st: UserStore, chat: dict, model: str) -> None:
@@ -1189,6 +1196,70 @@ class Manager:
         _LOGGER.info("Run %s: %s rejected the request as too long (limit %s), context now %d tokens at %.0f %%, retry %d",
                      run.id, model, limit or "?", self.context_size(model), run.ctx_factor * 100, run.ctx_retries)
         return True
+
+    # ------------------------------------------------------------ Monitoring der Kontextauslastung (ctxstats.py)
+    def ctx_monitor(self) -> dict:
+        return CS.clean_config(self.config.data.get("ctx_monitor"))
+
+    def _ctx_where(self, chat: dict, task: dict | None) -> tuple[str, str, str]:
+        """(Tag, Klasse, Art) für die Zähler – ohne Person und ohne Chat."""
+        model = chat.get("model") or ""
+        cls = CS.EXTERNAL if self.is_external(model) else CS.LOCAL
+        return dt_util.now().date().isoformat(), cls, CS.kind_of(chat.get("kind") or "", SC.is_sub(chat), task is not None)
+
+    def note_ctx_call(self, run: Run, chat: dict, task: dict | None, ctx: "ToolContext", usage: dict) -> None:
+        """Nach jedem Modellaufruf eines Laufs: wie voll war der Kontext, wurde gekürzt? Fehler halten nichts auf."""
+        try:
+            if not self.ctx_monitor()["enabled"]:
+                return
+            model = chat.get("model") or ""
+            tokens = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
+            if tokens <= 0 and isinstance(chat.get("ctx"), dict):
+                tokens = int(chat["ctx"].get("prompt") or 0)  # ohne Angabe des Anbieters: die Schätzung (ctxparts)
+            if tokens <= 0:
+                return
+            pct = CS.fill(tokens, self.context_size(model))
+            trim = (ctx.ctx_measure or {}).get("trimmed") or {}
+            shortened, dropped = int(trim.get("shortened") or 0), int(trim.get("dropped") or 0)
+            day, cls, kind = self._ctx_where(chat, task)
+            CS.record_call(self.ctxstats.data, day, model, cls, kind, pct, shortened=shortened, dropped=dropped,
+                           retried=run.ctx_retries > 0, summary_used=ctx.ctx_summary)
+            if pct >= run.ctx_peak:
+                run.ctx_peak, run.ctx_model = pct, model
+            run.ctx_cut = run.ctx_cut or bool(shortened or dropped) or run.ctx_retries > 0
+            self.ctxstats.schedule_save()
+        except Exception:  # noqa: BLE001 - das Monitoring ist Beiwerk
+            _LOGGER.debug("Kontextauslastung nicht gezählt", exc_info=True)
+
+    def note_ctx_run(self, run: Run, chat: dict, task: dict | None) -> None:
+        """Am Ende eines Laufs: sein höchster Stand (nur, wenn es mindestens einen Modellaufruf gab)."""
+        try:
+            if not run.ctx_model or not self.ctx_monitor()["enabled"]:
+                return
+            day, _cls, kind = self._ctx_where(chat, task)
+            cls = CS.EXTERNAL if self.is_external(run.ctx_model) else CS.LOCAL
+            CS.record_run(self.ctxstats.data, day, run.ctx_model, cls, kind, run.ctx_peak, run.ctx_cut)
+            self.ctxstats.schedule_save()
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Kontextauslastung des Laufs nicht gezählt", exc_info=True)
+
+    def note_ctx_summary(self, chat: dict, task: dict | None, model: str, why: str) -> None:
+        """Eine Zusammenfassung ist entstanden (Modellwechsel oder langer Chat) – für das Modell, das weiterarbeitet."""
+        try:
+            if not self.ctx_monitor()["enabled"]:
+                return
+            day, _cls, kind = self._ctx_where(chat, task)
+            cls = CS.EXTERNAL if self.is_external(model) else CS.LOCAL
+            CS.record_summary(self.ctxstats.data, day, model, cls, kind, why)
+            self.ctxstats.schedule_save()
+        except Exception:  # noqa: BLE001
+            _LOGGER.debug("Zusammenfassung nicht gezählt", exc_info=True)
+
+    def ctx_prune(self) -> None:
+        """Stündlich: Tageszähler älter als ctxstats.KEEP_DAYS löschen."""
+        oldest = (dt_util.now().date() - timedelta(days=CS.KEEP_DAYS)).isoformat()
+        if CS.prune(self.ctxstats.data, oldest):
+            self.ctxstats.schedule_save(1)
 
     def quota(self, user_id: str) -> dict:
         q = dict(self.config.data.get("quota_default") or {})
@@ -2036,6 +2107,7 @@ class Manager:
                 if ctx.ctx_measure is not None:
                     chat["ctx"] = CP.snapshot(ctx.ctx_measure, int(usage.get("prompt_tokens") or 0),
                                                int(usage.get("completion_tokens") or 0), chat["model"], now(), ctx.skill_ref)
+                self.note_ctx_call(run, chat, task, ctx, usage)  # Monitoring: nur Zahlen je Modell (ctxstats.py)
                 content = re.sub(r"<think>(.*?)</think>", "", acc.content, flags=re.S).strip()
                 think = acc.reasoning or "".join(re.findall(r"<think>(.*?)</think>", acc.content, flags=re.S))
                 amsg.update({"content": content, "reasoning": think.strip(), "streaming": False,
@@ -2128,6 +2200,7 @@ class Manager:
             _LOGGER.exception("run failed")
             final_status, error = "error", f"{type(e).__name__}: {e}"
         finally:
+            self.note_ctx_run(run, chat, task)  # Monitoring: höchster Stand des Laufs
             try:
                 await self._code_commit(user.id, chat, ctx)
             except Exception:  # noqa: BLE001 - der Lauf muss trotzdem enden
@@ -2925,6 +2998,7 @@ class ToolContext:
         # Kontext der letzten Anfrage in Zeichen, nach Art (ctxparts.py, Session Rail)
         self._prompt_sizes: dict[str, int] = {}
         self.ctx_measure: dict | None = None
+        self.ctx_summary = False  # die letzte Anfrage nahm eine Zusammenfassung statt älterer Nachrichten (Monitoring)
         # (Zugangs-ID, Server), die die Person in diesem Lauf einmal freigegeben hat (tools/http.py, gate)
         self.approved_hosts: set[tuple[str, str]] = set()
         # Identität dieses Agenten fürs Zugriffsprotokoll (audit.py) und wer den laufenden Aufruf erlaubt hat
@@ -3422,6 +3496,7 @@ class ToolContext:
             elif m["role"] == "sub_result":
                 prepared.append({"role": "user", "content": SC.api_text(m)})
         system = self.system_prompt()
+        self.ctx_summary = bool(summary_text)
         self._measure([{"role": "system", "content": system}, *MW.measure_parts(summary_text), *prepared], {})
         req = {"system": system + summary, "messages": CC.to_messages(prepared), "tools": CC.to_tools(tools),
                "tool_choice": {"type": "none"} if final and tools else None}
@@ -3508,6 +3583,7 @@ class ToolContext:
                    *self.history_view(rest, ext, vision)]
         if ext:
             out = C.scrub_obj(out, self._secrets)  # no stored secret goes out, wherever it might appear (also system)
+        self.ctx_summary = bool(summary_text)
         trim: dict = {}
         out = _fit_context(out, size, self.run.ctx_factor, trim)
         # Session Rail (ctxparts.py): die Zusammenfassung zählt als eigene Art, nicht als Teil des Systemprompts
