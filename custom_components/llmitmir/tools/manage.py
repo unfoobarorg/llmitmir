@@ -6,10 +6,12 @@ waits for the person. There is no "always allow", and scheduled runs can never u
 from __future__ import annotations
 
 from .. import changes as CH
+from .. import codeenv as CE
 from .. import connectors as CN
 from .. import credentials as C
 from .. import manage as M
 from .. import policy as P
+from .. import roletasks as RTK
 from .. import sharing as SH
 from .. import skillcheck as SK
 from . import REGISTRY, Tool, obj, register
@@ -24,12 +26,15 @@ def _find(items: dict, name, allowed: set | None = None) -> dict | None:
 
 
 def _own_tasks(ctx) -> dict:
-    """Scheduled tasks the model may change here – not the tasks of dashboard tiles (they belong to their tile)."""
-    return {k: t for k, t in ctx.store.meta["tasks"].items() if t.get("origin") != "dashboard"}
+    """Scheduled tasks the model may change here – not the tasks of dashboard tiles (they belong to their tile) and not
+    Pflichtaufgaben (roletasks.py: die gibt der Admin vor)."""
+    return {k: t for k, t in ctx.store.meta["tasks"].items() if t.get("origin") not in ("dashboard", RTK.ORIGIN_ROLE)}
 
 
 def _tile_task_hint(ctx, name) -> None:
     t = _find(ctx.store.meta["tasks"], name)
+    if RTK.is_role_task(t):
+        raise ValueError(RTK.locked_error(t))
     if t is not None and t.get("origin") == "dashboard":
         tile = ctx.store.meta.get("tiles", {}).get(t.get("tile_id") or "") or {}
         raise ValueError(f"„{t.get('name')}“ gehört zur Kachel „{tile.get('name') or '?'}“ – ändere die Kachel mit "
@@ -170,6 +175,9 @@ def _task_plan(ctx, a: dict) -> tuple[dict | None, dict]:
         requires = ["werkbank"] if a["braucht_werkbank"] else []
     heavy = bool(a["besonders_aufwaendig"]) if a.get("besonders_aufwaendig") is not None else bool(cur.get("heavy"))
     cred_allow = a["zugaenge"] if a.get("zugaenge") is not None else list(cur.get("cred_allow") or [])
+    env = cur.get("env")
+    if a.get("ordner") is not None:  # LLMitMir Code: Ordner, in dem die Läufe arbeiten
+        env = _task_env(ctx, a["ordner"])
     new_name = str(a.get("neuer_name") or "").strip() or (cur.get("name") or name)
     other = _find(ctx.store.meta["tasks"], new_name)
     if other is not None and other is not old:
@@ -186,7 +194,7 @@ def _task_plan(ctx, a: dict) -> tuple[dict | None, dict]:
            "enabled": bool(a["aktiv"]) if a.get("aktiv") is not None else cur.get("enabled", True),
            "allow_write": perms, "tool_groups": cur.get("tool_groups"), "notify": notify, "requires": requires,
            "requires_note": cur.get("requires_note") or "", "heavy": heavy, "cred_allow": cred_allow,
-           "central_skill_id": central_id}
+           "central_skill_id": central_id, "env": env}
     if a.get("_share_users") is not None:
         raw["share"] = {"users": a["_share_users"]}
     try:
@@ -196,6 +204,16 @@ def _task_plan(ctx, a: dict) -> tuple[dict | None, dict]:
     return old, new
 
 
+def _task_env(ctx, v) -> dict | None:
+    """``ordner`` des Werkzeugs → Umgebung der Aufgabe (Zugang per Name). Leer oder „arbeitsbereich“ = kein Ordner."""
+    if not v or not isinstance(v, dict) or (v.get("art") or CE.ART_WORKSPACE) == CE.ART_WORKSPACE:
+        return None
+    c = C.find(ctx.store.meta["credentials"], str(v.get("zugang") or ""))
+    if not c:
+        raise ValueError(f"Zugang „{v.get('zugang')}“ für den Ordner gibt es nicht.")
+    return CE.clean_env(dict(v, zugang=c["id"]), ctx.store.meta["credentials"])
+
+
 def _central_link(ctx, want: str, current: str | None) -> str | None:
     """Zentraler Skill, auf dem die Aufgabe beruht: nur einer, zu dem der Admin gerade eine Aufgabe vorschlägt (oder die
     bestehende Verknüpfung). Leer = Verknüpfung lösen."""
@@ -203,12 +221,12 @@ def _central_link(ctx, want: str, current: str | None) -> str | None:
         return None
     cfg = ctx.manager.config.data
     found = SK.find_suggestion(cfg, want)
-    if found:
+    if found and SK.for_roles(found[0], getattr(ctx, "roles", None)):
         return found[0]["id"]
     s = SK.find_central(cfg, want)
     if s and s["id"] == current:
         return current
-    offered = ", ".join(f"„{x['skill_name']}“" for x in SK.suggestions_view(cfg, {}))
+    offered = ", ".join(f"„{x['skill_name']}“" for x in SK.suggestions_view(cfg, {}, roles=getattr(ctx, "roles", None)))
     raise ValueError(f"Zum zentralen Skill „{want}“ schlägt der Admin keine Aufgabe vor. Möglich: {offered or 'keiner'}")
 
 
@@ -366,6 +384,12 @@ register(Tool("task_save", "llmitmir",
                    "braucht_werkbank": {"type": "boolean"},
                    "besonders_aufwaendig": {"type": "boolean",
                                             "description": "Besonders aufwaendige Aufgabe: bis zu 150 statt 60 Schritte je Lauf"},
+                   "ordner": {"type": "object", "description": "LLMitMir Code: Ordner, in dem die Läufe arbeiten "
+                              "(art gitlab oder nextcloud, zugang = Name, projekt = gruppe/repo bei GitLab, branch, "
+                              "ordner = Pfad). Schreiben dort braucht die Freigabe code_write; bei GitLab ein Commit je Lauf.",
+                              "properties": {"art": {"type": "string", "enum": list(CE.ARTS)}, "zugang": {"type": "string"},
+                                             "projekt": {"type": "string"}, "branch": {"type": "string"},
+                                             "ordner": {"type": "string"}}},
                    "zugaenge": {"type": "array", "items": {"type": "string"},
                                 "description": "Zugänge (Namen), die die Aufgabe nutzen darf – ein geplanter Lauf kann nicht "
                                                "nachfragen; Zugänge des Projekts sind ohnehin erlaubt"},

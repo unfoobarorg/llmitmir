@@ -18,6 +18,7 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.util import dt as dt_util
 
 from . import audit as AU
+from . import automode as AM
 from . import chattitle as CT
 from . import policy as P
 from . import skillcheck as SK
@@ -32,6 +33,7 @@ from . import credcheck as CK
 from . import dashboards as DB
 from . import credentials as C
 from . import ctxlimit as CL
+from . import ctxparts as CP
 from . import models as MS
 from . import modelgroups as MG
 from . import permissionnotify as PN
@@ -44,13 +46,17 @@ from . import subchats as SC
 from . import warteschlange as WQ
 from . import sharing as SH
 from . import taskkeys as TK
+from . import org as ORG
+from . import roletasks as RTK
 from . import views as V
 from . import i18n as I18N
 from . import voice as VO
+from . import codeenv as CE
+from .tools import code as CODE
 from .claude_client import ClaudeClient
 from .claude_client import available as claude_available
 from .const import (AUTO, DEFAULT_CONTEXT, EFFORT_AGENT, EFFORT_CHAT, EXT_MODELS_REFRESH, FALLBACK_AFTER, MODEL_POLL_SECONDS, NEW_MODEL_DAYS, SLOW_AFTER_INTERACTIVE, SLOW_AFTER_TASK, SLOW_AFTER_VOICE,
-                    SLOW_MEMORY, STALL_AFTER, FAST_FIRST_TOKEN, KEY_PER_USER_ADMIN, KEY_PER_USER_OWN, KEY_SHARED, KIND_CHAT, KIND_COWORK,
+                    SLOW_MEMORY, STALL_AFTER, FAST_FIRST_TOKEN, KEY_PER_USER_ADMIN, KEY_PER_USER_OWN, KEY_SHARED, KIND_CHAT, KIND_CODE, KIND_COWORK,
                     KIND_TASK_RUN, KNOWN_CONTEXT, MAX_STEPS_CHAT, MAX_STEPS_CHAT_SIMPLE, MAX_STEPS_COWORK,
                     MAX_STEPS_TASK_HEAVY, MAX_STEPS_SUB, SUB_PARALLEL, SUB_PER_RUN, SUB_PER_RUN_SUB, MAX_STEPS_TILE, MAX_STEPS_TILE_HEAVY,
                     ORIGIN_DASHBOARD,
@@ -73,6 +79,7 @@ CHAT_GROUPS = {"web", "files", "skills", "ha"}
 # be answerable (also right after installation, with no settings touched). Writes still need approval.
 # "llmitmir" (self-knowledge, read-only) is not in GROUPS, so it never shows up as a choice in the UI.
 ALWAYS_GROUPS = {"ha", "llmitmir"}
+# Code-Sessions (früher Cowork) und Läufe geplanter Aufgaben; "code" kommt dazu, wenn die Session in einem Ordner arbeitet
 COWORK_GROUPS = {"web", "ha", "dav", "ews", "mail", "http", "files", "notify", "skills", "progress", "werkbank"}
 
 
@@ -143,6 +150,7 @@ class Manager:
         self.task_queue: asyncio.Queue = asyncio.Queue()
         self.scheduler = None  # set in __init__.py
         self.boards = None     # Dashboards und Kacheln (boards.py), set in __init__.py
+        self._org_cache: tuple[Any, dict] | None = None   # (gespeicherte Organisation, geprüfte Fassung), org.py
         self._models_at = 0.0  # last attempt to load /models
         self._models_failed = False
         self._models_lock = asyncio.Lock()
@@ -770,6 +778,59 @@ class Manager:
             return {"owner": True, "edit": True, "notify": True}
         return SH.rights(task.get("share"), user_id)
 
+    # ------------------------------------------------------------- Rollen & Teams (org.py, roletasks.py)
+    def org(self) -> dict:
+        """Die Organisation (Teams, Gruppen, Rollen) – geprüft; ohne Einstellung leer und ausgeschaltet."""
+        raw = self.config.data.get("org")
+        if self._org_cache is None or self._org_cache[0] is not raw:
+            self._org_cache = (raw, ORG.stored(raw))
+        return self._org_cache[1]
+
+    def roles_of(self, user_id: str) -> set[str]:
+        """Rollen der Person (immer mit „all“). Grundsatz: Rollen geben keinerlei Zugriff auf Daten anderer."""
+        return ORG.roles_of(self.org(), user_id)
+
+    def role_names(self) -> dict[str, str]:
+        org = self.org()
+        return {r: ORG.role_name(org, r) for r in ORG.role_ids(org)}
+
+    def role_defs(self) -> list[dict]:
+        return list(self.config.data.get("role_tasks") or [])
+
+    def sync_role_tasks(self, user_id: str, st: UserStore, allowed: bool = True, plan: bool = True) -> bool:
+        """Pflichtaufgaben der Person an Definitionen und Rollen angleichen (roletasks.sync) und neu planen.
+        ``allowed`` falsch (kein Zugriff auf LLMitMir): alle Pflichtaufgaben der Person entfallen."""
+        defs = self.role_defs() if allowed else []
+        changed, removed = RTK.sync(st.meta["tasks"], defs, self.roles_of(user_id), st.meta["credentials"], now())
+        if self.scheduler and plan:
+            for t in removed:
+                t["enabled"] = False
+                self.scheduler.plan(user_id, t)
+            for t in changed:
+                self.scheduler.plan(user_id, t)
+        return bool(changed or removed)
+
+    async def sync_all_role_tasks(self) -> int:
+        """Nach einer Änderung an Organisation oder Pflichtaufgaben: bei allen Betroffenen angleichen. Gibt die Zahl
+        der Personen zurück, bei denen sich etwas geändert hat."""
+        stores = await self.all_stores()
+        ids = set(stores) | ORG.people(self.org())
+        if any(ORG.ROLE_ALL in (d.get("roles") or []) for d in self.role_defs()):
+            ids |= set(self.config.data.get("allowed_users") or [])
+        n = 0
+        for uid in sorted(ids):
+            if not re.match(r"^[A-Za-z0-9_-]{1,64}$", uid):
+                continue
+            ok = self.allowed(await self.hass.auth.async_get_user(uid))
+            if not ok and uid not in stores:
+                continue
+            st = await self.user_store(uid)
+            if self.sync_role_tasks(uid, st, allowed=ok):
+                await st.async_save_meta()
+                self.emit(uid, {"type": "meta", "section": "tasks"})
+                n += 1
+        return n
+
     async def shared_tasks(self, user_id: str) -> list[tuple[str, dict]]:
         """Tasks other people shared with this person: [(owner id, task), …]."""
         out = []
@@ -881,6 +942,10 @@ class Manager:
     def simple(self, user_id: str) -> bool:
         """In the simple view nobody picks models: everything runs on the automatic choice."""
         return self.view(user_id)["view"] == V.SIMPLE
+
+    def automode_allowed(self, user_id: str) -> bool:
+        """Der Admin erlaubt dieser Person den Auto-Modus (automode.py) – nur in der Expertenansicht nutzbar."""
+        return AM.allowed(self.config.data.get("automode"), user_id)
 
     def key_for(self, user_id: str, store: UserStore | None = None) -> str:
         mode = self.config.data.get("key_mode") or KEY_SHARED
@@ -1087,8 +1152,10 @@ class Manager:
 
     async def create_chat(self, user_id: str, kind: str, project_id: str | None = None, model: str | None = None,
                           title: str = "", task_id: str | None = None, tools: list[str] | None = None,
-                          voice: bool = False) -> dict:
+                          voice: bool = False, env: dict | None = None) -> dict:
         st = await self.user_store(user_id)
+        if kind == KIND_COWORK:
+            kind = KIND_CODE  # Code ersetzt Cowork (ADR-0016)
         if voice and kind == KIND_CHAT and not project_id:
             # Ein neues Gespräch ohne eigenes Projekt gehört ins Projekt „Gespräche“ (14 Tage Lebensdauer).
             # Ein Gespräch, das einen vorhandenen Chat fortsetzt, kommt hier gar nicht vorbei.
@@ -1121,8 +1188,16 @@ class Manager:
                 "last_seen": 0 if kind == KIND_TASK_RUN else now(),
                 "messages": [], "usage": {"prompt": 0, "completion": 0, "requests": 0, "context": 0},
                 "progress": [], "tools": tools, DL.KEY: DL.fresh()}
+        if kind == KIND_CODE or (kind == KIND_TASK_RUN and env):
+            # Läufe nehmen die Umgebung der Aufgabe, wie sie gespeichert ist (ein fehlender Zugang meldet sich im Lauf)
+            chat["env"] = CE.clean_env(env, None if kind == KIND_TASK_RUN else st.meta["credentials"]) if env else {"art": CE.ART_WORKSPACE}
+            if CE.active(chat["env"]):
+                P.grant(chat, chat["env"]["zugang"])  # die Person hat den Ordner selbst gewählt
         if voice and kind == KIND_CHAT:
             chat["voice"] = True  # als Sprachgespräch begonnen (Ansicht „Gespräch“); sonst ein normaler Chat
+        if (CE.is_code_kind(kind) and st.meta["settings"].get("automode_new") and self.automode_allowed(user_id)
+                and not self.simple(user_id)):
+            AM.set_mode(chat, True)  # „Neue Code-Sessions im Auto-Modus starten“ (Einstellungen, ADR 0012)
         await st.async_save_chat(chat)
         self.emit(user_id, {"type": "chat", "chat": st.chat_summary(chat)})
         return chat
@@ -1142,7 +1217,7 @@ class Manager:
             raise ValueError("Chat nicht gefunden")
         if SC.is_sub(parent) and not (background and SC.can_delegate(parent, simple=False)):
             raise ValueError("Diese Teilaufgabe kann selbst keine Teilaufgaben haben")
-        if parent.get("kind") not in (KIND_CHAT, KIND_COWORK):
+        if parent.get("kind") not in (KIND_CHAT, KIND_CODE, KIND_COWORK):
             raise ValueError("Läufe geplanter Aufgaben haben keine Teilaufgaben")
         chat = {"id": new_id("c"), "kind": parent["kind"], "title": SC.clean_title(title or SC.title_from(auftrag)),
                 "project_id": parent.get("project_id"), "task_id": None, "parent_id": parent_id,
@@ -1157,6 +1232,8 @@ class Manager:
                 DL.KEY: DL.fresh()}  # gesperrt ist sie trotzdem, solange ihr Hauptchat es ist (DL.effective)
         if SC.is_sub(parent):
             chat["root_id"] = SC.root_id(parent)  # zweite Ebene: Hauptchat für Dateien, Sperre, Freigaben
+        if parent.get("env"):
+            chat["env"] = dict(parent["env"])  # Teilaufgaben arbeiten im Ordner ihres Hauptchats
         if sub_tools is not None:
             chat["sub_tools"] = list(sub_tools)
         if parent.get("no_thinking"):
@@ -1536,6 +1613,8 @@ class Manager:
                     ok, why = False, f"Das Projekt „{proj.get('name')}“ ist für externe Modelle gesperrt."
                 if rs := self.chat_lock(st, chat):
                     ok, why = False, DL.why(rs)
+                if RTK.is_role_task(task):  # Daten über Mitarbeitende: nie zu einem externen Anbieter (ADR-0013)
+                    ok, why = False, "Pflichtaufgaben laufen nur mit Modellen des Hauptanbieters."
                 if not ok and (simple or task is not None or chat.get("model_fallback")):
                     # an emergency model that cannot be used any more: back to the main provider
                     chat["model"], chat["model_auto"] = self._default(user.id, role)
@@ -1587,6 +1666,10 @@ class Manager:
                               model_class=self.model_class(chat.get("model") or ""))
             tools = ctx.tool_specs()
             await ctx.preload_images()
+            try:
+                ctx.code_index = await CODE.prepare(ctx)  # CLAUDE.md des Ordners und der Ordner darüber
+            except Exception:  # noqa: BLE001 - ohne Index weiterarbeiten
+                _LOGGER.debug("Code: CLAUDE.md nicht geladen", exc_info=True)
             if is_tile and self.boards:
                 ctx.tile, ctx.tile_record = await self.boards.tile_context(user.id, task)
             last_progress = 0  # step of the last progress_update (or reminder)
@@ -1615,7 +1698,7 @@ class Manager:
                         ending = True
                         if choice in STEPS_LEFT:
                             steps, wrap_note = step + STEPS_LEFT[choice], True
-                self._check_run_quota(user.id, chat, separate)
+                self._check_run_quota(user.id, chat, separate, task)
                 left = steps - step
                 run.steps = {"used": step, "limit": steps}
                 final = bool(tools) and left == 1
@@ -1805,6 +1888,8 @@ class Manager:
                 usage = acc.usage or {}
                 self.record_usage(st, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0),
                                   task=task is not None, key="" if ext else key, separate=separate, external=ext)
+                if RTK.is_role_task(task):  # Pflichtaufgabe: eigens ausgewiesen (und für ihr Tagesbudget)
+                    RTK.count(task, 1, int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0))
                 cu = chat["usage"]
                 cu["prompt"] += int(usage.get("prompt_tokens") or 0)
                 cu["completion"] += int(usage.get("completion_tokens") or 0)
@@ -1812,6 +1897,9 @@ class Manager:
                 cu["context"] = int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)
                 cu["context_max"] = self.context_size(chat["model"])
                 cu["context_model"] = chat["model"]  # für welches Modell context_max gilt (Anzeige nach einem Wechsel)
+                if ctx.ctx_measure is not None:
+                    chat["ctx"] = CP.snapshot(ctx.ctx_measure, int(usage.get("prompt_tokens") or 0),
+                                               int(usage.get("completion_tokens") or 0), chat["model"], now(), ctx.skill_ref)
                 content = re.sub(r"<think>(.*?)</think>", "", acc.content, flags=re.S).strip()
                 think = acc.reasoning or "".join(re.findall(r"<think>(.*?)</think>", acc.content, flags=re.S))
                 amsg.update({"content": content, "reasoning": think.strip(), "streaming": False,
@@ -1846,7 +1934,7 @@ class Manager:
                 await st.async_save_chat(chat)
                 self.emit(user.id, {"type": "message", "chat_id": chat["id"], "message": amsg})
                 self.emit(user.id, {"type": "usage", "usage": self.usage_snapshot(user.id), "chat_id": chat["id"],
-                                    "chat_usage": cu})
+                                    "chat_usage": cu, "chat_ctx": chat.get("ctx")})
                 if run.cancel.is_set():
                     final_status = "stopped"
                     break
@@ -1905,6 +1993,10 @@ class Manager:
             final_status, error = "error", f"{type(e).__name__}: {e}"
         finally:
             try:
+                await self._code_commit(user.id, chat, ctx)
+            except Exception:  # noqa: BLE001 - der Lauf muss trotzdem enden
+                _LOGGER.exception("Run %s: Commit der Code-Änderungen fehlgeschlagen", run.id)
+            try:
                 if error:
                     emsg = {"id": new_id("m"), "role": "assistant", "created": now(), "content": "",
                             "error": error, **({"offer": offer} if offer else {})}
@@ -1953,6 +2045,18 @@ class Manager:
                 # jemand hat während des Laufs weitergeschrieben: jetzt ist die nächste Nachricht dran
                 # (nach Stopp oder Fehler bleibt sie liegen und lässt sich im Chat selbst starten)
                 await self._start_queued(user, st, chat)
+
+    async def _code_commit(self, user_id: str, chat: dict, ctx: "ToolContext") -> None:
+        """GitLab: die Änderungen dieser Antwort als ein Commit; das Ergebnis steht an der letzten Antwort."""
+        res = await CODE.flush(ctx)
+        if not res:
+            return
+        target = next((m for m in reversed(chat["messages"]) if m.get("role") == "assistant"), None)
+        if target is None:
+            target = {"id": new_id("m"), "role": "assistant", "created": now(), "content": ""}
+            chat["messages"].append(target)
+        target["code_commit"] = res
+        self.emit(user_id, {"type": "message", "chat_id": chat["id"], "message": target})
 
     # ------------------------------------------------------------- Teilaufgaben (Delegation)
     def _sub_model(self, ctx: "ToolContext", choice: Any) -> tuple[str, bool, str]:
@@ -2354,10 +2458,16 @@ class Manager:
         await self._append_sub_result(user_id, st, chat, res)
         return res
 
-    def _check_run_quota(self, user_id: str, chat: dict, separate: bool) -> None:
-        """Main provider: the personal daily quota. External models: the monthly limit in euros."""
+    def _check_run_quota(self, user_id: str, chat: dict, separate: bool, task: dict | None = None) -> None:
+        """Main provider: the personal daily quota. External models: the monthly limit in euros.
+        Pflichtaufgaben (roletasks.py) laufen über ein aufgebrauchtes Kontingent hinaus, solange ihr eigenes
+        Tagesbudget reicht (ADR-0013)."""
         if not PV.is_external(chat.get("model") or ""):
-            self.check_quota(user_id, separate)
+            try:
+                self.check_quota(user_id, separate)
+            except QuotaError:
+                if not (RTK.is_role_task(task) and RTK.budget_left(task, RTK.by_id(self.role_defs(), task.get("role_task_id")))):
+                    raise
             return
         lim = self.ext_limit(user_id)
         spent = self.ext_month(user_id)
@@ -2636,6 +2746,9 @@ class Manager:
         item = self.permissions.get(pid)
         if not item or item[0] != user_id or item[1].done():
             return False
+        if item[2].get("tool") == CE.CONFLICT_TOOL:
+            item[1].set_result(decision if decision in (*CE.CONFLICT_ANSWERS, "deny", "skip") else "deny")
+            return True
         if decision in ("lots", "wrap", "stop") and item[2].get("tool") != "more_steps":
             # "Weitermachen", "Zum Ende kommen" und "Stopp" gibt es nur für das Limit der Modellaufrufe
             decision = "once" if decision == "lots" else "deny"
@@ -2673,6 +2786,9 @@ class ToolContext:
         self.tile_record: dict | None = None
         self._secrets = C.secret_values(store.meta["credentials"])
         self._img: dict[str, str] = {}
+        # Kontext der letzten Anfrage in Zeichen, nach Art (ctxparts.py, Session Rail)
+        self._prompt_sizes: dict[str, int] = {}
+        self.ctx_measure: dict | None = None
         # (Zugangs-ID, Server), die die Person in diesem Lauf einmal freigegeben hat (tools/http.py, gate)
         self.approved_hosts: set[tuple[str, str]] = set()
         # Identität dieses Agenten fürs Zugriffsprotokoll (audit.py) und wer den laufenden Aufruf erlaubt hat
@@ -2684,6 +2800,39 @@ class ToolContext:
         # Datenregeln (datarules.py): Entscheidungen des Wächters in diesem Lauf und die Markierung des laufenden Aufrufs
         self._guard_cache: dict[str, tuple[bool, str]] = {}
         self._ext_block = ""
+        # Auto-Modus (automode.py): Urteile des Wächters in diesem Lauf, Angaben fürs Protokoll, Grund für die Karte
+        self._auto_cache: dict[str, tuple[bool, str]] = {}
+        self._auto_info: dict = {}
+        self._auto_ask: dict = {}
+        # LLMitMir Code: CLAUDE.md des Ordners (tools/code.prepare, vor dem ersten Schritt geladen)
+        self.code_index = ""
+
+    @property
+    def code_env(self) -> dict:
+        """Umgebung dieser Session (codeenv.py): Arbeitsbereich, GitLab- oder Nextcloud-Ordner; Läufe geplanter
+        Aufgaben nehmen die Umgebung der Aufgabe."""
+        if self.task is not None and self.task.get("env") and not self.chat.get("env"):
+            return self.task["env"]
+        return CE.env_of(self.chat, self.root_chat)
+
+    def code_prompt(self) -> str:
+        env = self.code_env
+        name = CODE.cred_name(self)
+        git = env.get("art") == CE.ART_GITLAB
+        out = (f"## Ordner dieser Session\nDu arbeitest in **{CE.describe(env, name)}**. Pfade sind relativ zu diesem "
+               "Ordner; außerhalb liest und schreibst du nichts. Werkzeuge: `code_list`, `code_read`, `code_write`, "
+               "`code_edit` (eine Textstelle ersetzen), `code_move`, `code_delete`, `code_status`. Eine vorhandene Datei "
+               "vor dem Überschreiben lesen. Gib bei jeder Änderung `zweck` kurz an. ")
+        out += ("Alle Änderungen einer Antwort werden am Ende **ein Commit** auf dem Branch – du committest nicht selbst; "
+                "Gelöschtes bleibt in der Git-Historie. " if git else
+                "Änderungen landen sofort in der Nextcloud (alte Fassungen bleiben in deren Versionen). ")
+        out += ("Hat sich eine Datei geändert, seit du sie gelesen hast, entscheidet die Person (neu lesen und anwenden, "
+                "Kopie, überschreiben). Lege Struktur und Notizen so an, wie es die CLAUDE.md des Ordners beschreibt; "
+                "gibt es keine und baust du eine Struktur auf, lege eine `CLAUDE.md` mit einem kurzen Index an. "
+                "CLAUDE.md in Unterordnern bekommst du mitgeliefert, sobald du dort arbeitest.")
+        if self.code_index:
+            out += "\n\n## Anweisungen aus dem Ordner (CLAUDE.md)\n" + self.code_index
+        return out
 
     @property
     def external(self) -> bool:
@@ -2705,6 +2854,16 @@ class ToolContext:
         central = bool((cfg.get("credentials_policy") or {}).get("allow_central"))
         return {k: c for k, c in allc.items()
                 if not P.locked(c, central) and not CN.locked(c, cfg) and (not self.external or c.get("external"))}
+
+    @property
+    def roles(self) -> set[str]:
+        """Rollen der Person (org.py): bestimmen, welche zentralen Skills für diesen Lauf gelten."""
+        return self.manager.roles_of(self.user_id)
+
+    @property
+    def role_skill_id(self) -> str | None:
+        """Zentraler Skill einer Pflichtaufgabe: gilt in deren Läufen auch ohne passende Rolle."""
+        return (self.task or {}).get("central_skill_id") if RTK.is_role_task(self.task) else None
 
     @property
     def allowed_skills(self) -> set[str] | None:
@@ -2756,12 +2915,14 @@ class ToolContext:
             g.add("mcp")  # freigegebene Werkzeuge von MCP-Servern verbundener Konnektoren
         if self.chat["kind"] == KIND_CHAT:
             g.discard("progress")
+        elif CE.active(self.code_env):
+            g.add("code")           # Code-Session mit Ordner (GitLab, Nextcloud)
         if self.chat.get("connector_setup") and self.task is None:
             g.add("konnektor")      # geführte Einrichtung eines Konnektors (tools/connector.py)
         qmode = self.manager.queue_mode(self.user_id, self.task)
         if SC.is_sub(self.chat):
             g.add("teilergebnis")   # eine Teilaufgabe meldet ihr Ergebnis (und stellt im Hintergrund Rückfragen)
-        if (self.task is None and self.chat["kind"] in (KIND_CHAT, KIND_COWORK)
+        if (self.task is None and self.chat["kind"] in (KIND_CHAT, KIND_CODE, KIND_COWORK)
                 and SC.can_delegate(self.chat, not qmode)
                 and self.manager.sub_mode(self.user_id) != SC.MODE_OFF):
             g.add("unterchat")      # Läufe geplanter Aufgaben starten keine Teilaufgaben; die zweite Ebene auch nicht
@@ -2790,7 +2951,7 @@ class ToolContext:
         if self.chat.get("sub_tools") is not None:
             # der Hauptchat hat die Werkzeuge der Teilaufgabe eingegrenzt
             g &= set(self.chat["sub_tools"]) | {"files", "skills", "progress"}
-        return (g | ALWAYS_GROUPS | {"unterchat", "teilergebnis", "konnektor", "zwischen"}) & self.available_groups()
+        return (g | ALWAYS_GROUPS | {"unterchat", "teilergebnis", "konnektor", "zwischen", "code"}) & self.available_groups()
 
     def project_groups(self) -> set[str]:
         """Werkzeuggruppen, die das Projekt in seinen Chats und Coworks einschaltet (policy.project_groups)."""
@@ -2852,6 +3013,12 @@ class ToolContext:
         when = (f"Heute ist {WEEKDAYS[n.weekday()]}, der {n:%d.%m.%Y} ({self.hass.config.time_zone}); die Uhrzeit "
                 "steht in eckigen Klammern vor jeder Nachricht der Person. ") if ext else (
                 f"Heute ist {WEEKDAYS[n.weekday()]}, der {n:%d.%m.%Y}, {n:%H:%M} Uhr ({self.hass.config.time_zone}). ")
+        sizes: dict[str, int] = {}  # Zeichen je Baustein (ctxparts.prompt_sizes)
+
+        def add(kind: str, text: str) -> None:
+            parts.append(text)
+            sizes[kind] = sizes.get(kind, 0) + len(text)
+
         parts = [
             f"Du bist LLMitMir, ein hilfreicher, genauer Assistent in Home Assistant. Du sprichst mit {name}. "
             + when +
@@ -2900,15 +3067,17 @@ class ToolContext:
                 "## Arbeitsweise (Kachel)\nArbeite zielstrebig und sparsam: nur die Werkzeugaufrufe, die du für die Daten "
                 "der Kachel brauchst – keine Schrittliste (`progress_update`), keine Dateien, kein langer Bericht. Am Ende "
                 "`dashboard_update` und ein, zwei Sätze, was du gefunden hast.")
-        elif self.chat["kind"] in (KIND_COWORK, KIND_TASK_RUN):
+        elif self.chat["kind"] in (KIND_CODE, KIND_COWORK, KIND_TASK_RUN):
             parts.append(
-                "## Arbeitsweise (Cowork)\nDu arbeitest selbstständig an einer Aufgabe. Plane zuerst mit `progress_update` "
+                "## Arbeitsweise (Code)\nDu arbeitest selbstständig an einer Aufgabe. Plane zuerst mit `progress_update` "
                 "(3–8 Schritte). Die Person sieht die Liste live: Sobald du mit einem neuen Schritt beginnst, "
                 "`progress_update` mit `aktuell` = seiner Nummer aufrufen, im selben Zug wie das nächste Werkzeug. "
                 "Nutze die Werkzeuge, prüfe Ergebnisse, rate nichts. "
                 "Lege Ergebnisse mit `file_write` als Datei ab, wenn sie länger sind. Fasse am Ende knapp zusammen: "
                 "was erledigt ist, was offen ist, Rückfragen. Bist du fertig, rufe `progress_update` mit `aktuell` = "
                 "Anzahl der Schritte + 1 auf, damit die Liste abgeschlossen ist, bevor du den Bericht schreibst.")
+            if CE.active(self.code_env):
+                parts.append(self.code_prompt())
         setup = self.chat.get("connector_setup")
         if setup and self.task is None:
             k = CN.by_id(self.manager.config.data, setup.get("connector_id"))
@@ -3001,26 +3170,28 @@ class ToolContext:
                 "In /workspace liegen die Anhänge, in skills/<Name>/ die Skill-Dateien, in projekt/ die Projektdateien. "
                 "Ergebnisse holst du mit `werkbank_fetch` in den Arbeitsbereich, damit die Person sie herunterladen kann. "
                 "Lange Läufe (Whisper, große Dateien) mit passendem timeout_s starten.")
-        rules = SK.always_text(self.manager.config.data)
+        rules = SK.always_text(self.manager.config.data, self.roles, self.role_skill_id)
         if rules:
-            parts.append(rules)  # zentrale Vorgaben des Admins: vor allem, was die Person oder das Projekt festlegt
+            add("admin", rules)  # zentrale Vorgaben des Admins: vor allem, was die Person oder das Projekt festlegt
         mem = (self.store.meta.get("memory") or "").strip()
         if mem:
-            parts.append(f"## Über die Person (persönliche Hinweise)\n{mem[:8000]}")
+            add("memory", f"## Über die Person (persönliche Hinweise)\n{mem[:8000]}")
         if self.project:
-            parts.append(f"## Projekt „{self.project.get('name')}“\n{(self.project.get('instructions') or '').strip()[:20000]}")
+            add("project", f"## Projekt „{self.project.get('name')}“\n{(self.project.get('instructions') or '').strip()[:20000]}")
         skills = [s for s in self.store.meta["skills"].values()
                   if SK.usable(s) and (self.allowed_skills is None or s["id"] in self.allowed_skills)]
-        shared = SK.on_demand(self.manager.config.data)  # zentrale Skills „bei Bedarf“ gelten für alle
+        # zentrale Skills „bei Bedarf“: für alle oder für eine Rolle der Person (dazu der Skill einer Pflichtaufgabe)
+        shared = [s for s in SK.on_demand(self.manager.config.data)
+                  if SK.for_roles(s, self.roles) or s.get("id") == self.role_skill_id]
         if (skills or shared) and "skills" in self.groups():
-            parts.append("## Skills\nLade einen Skill mit `skill_load`, bevor du an seinem Thema arbeitest:\n"
+            add("skills_index", "## Skills\nLade einen Skill mit `skill_load`, bevor du an seinem Thema arbeitest:\n"
                          + "\n".join([f"- **{s['name']}** (zentral): {s.get('description', '')[:400]}" for s in shared]
                                       + [f"- **{s['name']}**: {s.get('description', '')[:400]}" for s in skills]))
         creds = C.describe_for_model(self.creds, self.allowed_creds)
         if creds and self.groups() & {"dav", "http"}:
             broken = [f"- {c.get('name')}: {CK.summary(c)}" for c in self.creds.values()
                       if (self.allowed_creds is None or c["id"] in self.allowed_creds) and CK.failed(c)]
-            parts.append("## Zugänge\nGeheimnisse kennst du nicht und gibst sie nie aus. Nutze Werkzeuge mit dem Namen des "
+            add("creds", "## Zugänge\nGeheimnisse kennst du nicht und gibst sie nie aus. Nutze Werkzeuge mit dem Namen des "
                          "Zugangs (`zugang`) oder Platzhalter `{{cred:Name:feld}}`. "
                          + ("Ein geplanter Lauf darf nur die Zugänge nutzen, die die Aufgabe oder ihr Projekt erlaubt. "
                             if self.task is not None else
@@ -3034,7 +3205,7 @@ class ToolContext:
             visible = {k: c for k, c in self.creds.items() if self.allowed_creds is None or k in self.allowed_creds}
             conn = CN.prompt_section(visible, self.manager.config.data)
             if conn:
-                parts.append(conn)
+                add("creds", conn)
         if self.external and not ext:
             parts.append(
                 "## Externes Modell\nDu läufst gerade als externes Modell bei "
@@ -3050,7 +3221,9 @@ class ToolContext:
                 "für externe Modelle freigegeben sind, stehen dir nicht zur Verfügung; Ergebnisse aus solchen Zugängen sind "
                 "im Verlauf entfernt. Fehlt dir deshalb etwas, sag das klar, statt es zu umgehen. Arbeite sparsam: "
                 "keine unnötigen Werkzeugaufrufe.")
-        return "\n\n".join(parts)
+        text = "\n\n".join(parts)
+        self._prompt_sizes = CP.prompt_sizes(len(text), sizes)
+        return text
 
     def sub_prompt(self) -> str:
         """Abschnitt im Systemprompt einer Teilaufgabe: woher sie kommt und wie sie arbeitet."""
@@ -3106,9 +3279,43 @@ class ToolContext:
                                  "error": m.get("status") == "error", "notes": m.get("notes")})
             elif m["role"] == "sub_result":
                 prepared.append({"role": "user", "content": SC.api_text(m)})
-        req = {"system": self.system_prompt(), "messages": CC.to_messages(prepared), "tools": CC.to_tools(tools),
+        system = self.system_prompt()
+        self._measure([{"role": "system", "content": system}, *prepared], {})
+        req = {"system": system, "messages": CC.to_messages(prepared), "tools": CC.to_tools(tools),
                "tool_choice": {"type": "none"} if final and tools else None}
         return C.scrub_obj(req, self._secrets)
+
+    def tool_sizes(self) -> dict[str, int]:
+        """Werkzeugbeschreibungen der Anfrage in Zeichen je Gruppe (wie tool_specs)."""
+        g = self.groups() | self.askable_groups()
+        by: dict[str, list[dict]] = {}
+        for t in REGISTRY.values():
+            if t.group in g:
+                by.setdefault(t.group, []).append(t.spec())
+        if "mcp" in g:
+            by.setdefault("mcp", []).extend(x[0].spec() for x in self.mcp_tools().values())
+        return CP.tool_chars(by)
+
+    def _measure(self, sent: list[dict], trim: dict) -> None:
+        """Kontext dieser Anfrage nach Art merken (ctxparts.py); ein Fehler darf die Anfrage nie aufhalten."""
+        try:
+            rules = SK.always_items(self.manager.config.data, self.roles, self.role_skill_id)  # wie im Systemprompt
+            always = [{"name": s["name"], "id": s.get("id"), "chars": len(chunk)}
+                      for s, chunk in rules] if self._prompt_sizes.get("admin") else []
+            self.ctx_measure = CP.measure(sent, self._prompt_sizes, self.tool_sizes(), self.chat.get("messages") or [],
+                                          always, trim)
+        except Exception:  # noqa: BLE001 - die Anzeige ist Beiwerk
+            _LOGGER.debug("Kontext nicht aufgeschlüsselt", exc_info=True)
+            self.ctx_measure = None
+
+    def skill_ref(self, name: str) -> tuple[str | None, bool]:
+        """(ID, zentral) eines Skills nach Namen, für den Link in der Session Rail."""
+        low = str(name or "").casefold()
+        z = next((s for s in SK.central(self.manager.config.data) if str(s.get("name", "")).casefold() == low), None)
+        if z:
+            return z.get("id"), True
+        own = next((s for s in self.store.meta["skills"].values() if str(s.get("name", "")).casefold() == low), None)
+        return (own["id"], False) if own else (None, False)
 
     def _locked_names(self) -> set[str]:
         """Names and ids of the Zugänge closed to the current (external) model, case-folded – plus the ids of deleted
@@ -3179,7 +3386,10 @@ class ToolContext:
                 out.append({"role": "user", "content": SC.api_text(m)})
         if ext:
             out = C.scrub_obj(out, self._secrets)  # no stored secret goes out, wherever it might appear
-        return _fit_context(out, self.manager.context_size(model), self.run.ctx_factor)
+        trim: dict = {}
+        out = _fit_context(out, self.manager.context_size(model), self.run.ctx_factor, trim)
+        self._measure(out, trim)
+        return out
 
     def _image_cache(self, name: str) -> str | None:
         return self._img.get(name)
@@ -3224,12 +3434,16 @@ class ToolContext:
         allowed = set(self.task.get("allow_write") or []) if self.task is not None else set()
         if self.task is not None and "werkbank" in (self.task.get("requires") or []):
             allowed.add("shell")
+        if "code_write" in allowed:
+            allowed.update(CE.WRITE_TOOLS)  # Schreibfreigabe „Im Ordner schreiben“ (Git/Nextcloud)
         allowed.discard("dashboard_update")
         if self.is_tile_run:
             allowed.add("dashboard_update")
         return allowed
 
     def permission_for(self, tool_name: str) -> str:
+        # Code: eine Freigabe „Im Ordner schreiben“ gilt für Schreiben, Ändern und Verschieben (Löschen bleibt eigen)
+        tool_name = "code_write" if tool_name in CE.WRITE_TOOLS else tool_name
         if self.task is not None:
             return PERM_ALLOW if tool_name in self.task_write_allowed() else PERM_DENY
         if SC.sub_allows(self.chat, tool_name):
@@ -3244,6 +3458,7 @@ class ToolContext:
         """Einen Werkzeugaufruf ausführen und im Zugriffsprotokoll festhalten (nur Ziel und Ergebnis, nie Inhalte)."""
         self._decision = "auto"
         self._ext_block = ""
+        self._auto_info = {}
         msg = await self._execute(call)
         if self._ext_block and msg.get("status") == "ok":
             msg["ext_block"] = self._ext_block  # beim Wechsel auf ein externes Modell aus dem Verlauf entfernen
@@ -3283,7 +3498,7 @@ class ToolContext:
         self.manager.audit.record(AU.EV_TOOL, self.agent, self.run.id, tool=name, group=group,
                                   write=bool(tool.is_write(args)), creds=desc["creds"], target=desc["target"],
                                   model=model, model_class=self.manager.model_class(model), outcome=outcome,
-                                  decision=decision, ms=msg.get("ms"))
+                                  decision=decision, ms=msg.get("ms"), **self._auto_info)
 
     def _decided(self, decision: str) -> None:
         """Wer den laufenden Aufruf erlaubt oder abgelehnt hat (Antwort auf eine Freigabe oder dauerhafte Freigabe)."""
@@ -3304,6 +3519,8 @@ class ToolContext:
             return msg
         if dyn:
             args = dict(args, zugang=dyn[1]["name"])  # der Zugang des Konnektors: Freigabe, Datenregeln, Protokoll
+        elif tool and tool.group == "code" and (cn := CODE.cred_name(self)):
+            args = dict(args, zugang=cn)  # der Zugang der Umgebung: Freigabe, „nur lesen“, Protokoll
         msg["args"] = json.loads(C.scrub(json.dumps(args, ensure_ascii=False), self._secrets))
         if tool and tool.redact:
             msg["args"] = tool.redact(self, msg["args"])
@@ -3380,16 +3597,19 @@ class ToolContext:
                 return msg
             if perm != PERM_ASK or VO.allowed(self.chat, name):
                 self._decided("standing")  # dauerhaft erlaubt (Einstellungen, Projekt, Aufgabe, Gespräch)
-            if perm == PERM_ASK and not VO.allowed(self.chat, name):
+            if perm == PERM_ASK and not VO.allowed(self.chat, name) and await self._auto_allows(msg, tool, args):
+                self._decided("automode")  # der Auto-Modus hat erlaubt (ADR 0012): keine Karte
+            elif perm == PERM_ASK and not VO.allowed(self.chat, name):
                 decision = await self.manager.ask_permission(self.run, {"tool": name, "label": msg["label"],
-                                                                         "icon": tool.icon, "args": msg["args"]})
+                                                                         "icon": tool.icon, "args": msg["args"],
+                                                                         **self._auto_ask})
                 self._decided(decision)
                 if decision in ("deny", "skip"):
                     msg.update(content=SKIP_TEXT if decision == "skip" else "Abgelehnt: Die Person hat diese Aktion nicht erlaubt.",
                                status="denied")
                     return msg
                 if decision == "always":
-                    self._remember_allow(name)
+                    self._remember_allow("code_write" if name in CE.WRITE_TOOLS else name)
                 # im Sprachgespraech gilt die Erlaubnis fuer den Rest des Gespraechs (auch bei „einmal“)
                 VO.remember(self.chat, name)
         if tool.gate is not None and (need := tool.gate(self, args)):
@@ -3423,9 +3643,100 @@ class ToolContext:
         msg.update(content=text, status=status, ms=round((time.monotonic() - t0) * 1000))
         if status == "ok":  # only a call that really got through counts as a use of the Zugang
             self._count_credential_use(args)
+            if tool.name in AM.NEEDS_CAPS and (am_chat := self._auto_chat()) is not None:
+                AM.note_created(am_chat, tool.name, args)  # selbst Angelegtes darf Auto später ohne Frage löschen
         elif CK.looks_like_auth_error(text):
             self._mark_credential_failed(args, text)
         return msg
+
+    # ------------------------------------------------------------------ Auto-Modus (automode.py, ADR 0012)
+    def _auto_root(self) -> dict | None:
+        """Der Chat, dessen Auto-Modus gilt: bei Teilaufgaben (B und C) der Hauptchat A, sonst dieser Chat. Immer der
+        Stand im Speicher, nicht der vom Start des Laufs – schaltet die Person Auto aus, während Teilaufgaben im
+        Hintergrund laufen, gilt das beim nächsten Aufruf. None: der Hauptchat ist gerade nicht im Speicher."""
+        if not SC.is_sub(self.chat):
+            return self.store.cached_chat(self.chat_id) or self.chat
+        return self.store.cached_chat(SC.root_id(self.chat))
+
+    def _auto_chat(self, root: dict | None = None) -> dict | None:
+        """Der Chat, dessen Auto-Modus hier gilt, oder None, wenn er nicht gilt."""
+        chat = root if root is not None else self._auto_root()
+        if chat is None:
+            return None
+        ok = AM.active(chat, allowed_for_user=self.manager.automode_allowed(self.user_id),
+                       simple=self.manager.simple(self.user_id), task=self.task is not None)
+        return chat if ok else None
+
+    async def _auto_allows(self, msg: dict, tool, args: dict) -> bool:
+        """True: Der Auto-Modus erlaubt diesen Schreibaufruf ohne Karte. Sonst steht der Grund für die Karte in
+        ``self._auto_ask`` (leer, wenn der Auto-Modus hier nicht gilt)."""
+        self._auto_ask = {}
+        root = self._auto_root()
+        if root is None:
+            root = await self.store.async_get_chat(SC.root_id(self.chat))  # Hauptchat nicht im Speicher: laden
+        chat = self._auto_chat(root)
+        if chat is None:
+            return False
+        name = tool.name
+        mcp_auto = bool((self.mcp_tools().get(name) or (None, None, None, {}))[3].get("auto")) if name.startswith("mcp_") else False
+        caps = await self._nc_caps(args) if name in AM.NEEDS_CAPS else None
+        verdict, why, rv = AM.precheck(name, args, caps=caps, made=AM.created(chat), mcp_auto=mcp_auto)
+        if verdict == AM.ALLOW:
+            key = AM.cache_key(name, msg["args"])
+            if key not in self._auto_cache:
+                self._auto_cache[key] = await self._auto_guard(chat, msg, tool, rv)
+            ok, why = self._auto_cache[key]
+            if ok:
+                AM.note_allow(chat)
+                self._auto_info = {"auto": AM.ALLOW, "rv": rv}
+                msg["automode"] = {"grund": why, "rv": rv}  # im Chat am Schritt: „automatisch erlaubt“ mit Begründung
+                return True
+        self._auto_info = {"auto": AM.ASK, "rv": rv}
+        self._auto_ask = {"automode": why or AM.WHY_UNKNOWN, "automode_rv": rv}
+        if AM.note_ask(chat):
+            self._auto_ask["automode_paused"] = True  # Notbremse: ab jetzt fragt LLMitMir in diesem Chat wieder
+        if chat is not self.chat:
+            await self.store.async_save_chat(chat, keep_updated=True)
+        self.manager.emit(self.user_id, {"type": "automode", "chat_id": chat["id"], **AM.summary(chat)})
+        return False
+
+    async def _auto_guard(self, chat: dict, msg: dict, tool, rv: str) -> tuple[bool, str]:
+        """Urteil des Wächters: nur Nachrichten der Person und der geplante Aufruf, nie Werkzeug-Ergebnisse."""
+        person = AM.person_texts(chat.get("messages"))
+        if chat is not self.chat:
+            # was die Person selbst in den Teilaufgaben geschrieben hat (B, dann C) – ohne Aufträge der Modelle
+            mid = self.store.cached_chat(self.chat.get("parent_id")) if SC.level(self.chat) == 2 else None
+            for c in (mid, self.chat):
+                person += AM.person_texts((c or {}).get("messages"))
+        sub = self.chat.get("sub") or {}
+        sub_task = ""
+        if chat is not self.chat and sub.get("auftrag"):
+            if sub.get("von") == SC.VON_PERSON:
+                person.append(str(sub["auftrag"]))  # die Person hat die Teilaufgabe selbst gestartet
+            else:
+                sub_task = str(sub["auftrag"])
+        call = {"name": tool.name, "label": msg.get("label") or "", "args": msg["args"], "rv": rv}
+        try:
+            await self.manager._status(self.run, "tool", {"label": "Auto-Modus prüft", "icon": "mdi:shield-check-outline"})
+            answer = await self.manager.complete(
+                self.user_id, self.manager.default_model(self.user_id, "agent"), AM.guard_messages(person, call, sub_task),
+                interactive=True, cancel=self.run.cancel, task=False)
+        except Exception:  # noqa: BLE001 - kein Urteil heißt: fragen
+            _LOGGER.debug("Auto-Modus: Wächter ohne Antwort", exc_info=True)
+            return False, AM.WHY_GUARD_DOWN
+        return AM.parse_guard(answer)
+
+    async def _nc_caps(self, args: dict) -> dict | None:
+        """Papierkorb und Versionen der Nextcloud des Zugangs (None, wenn unbekannt)."""
+        from .tools import dav as DAVT
+        c = C.find(self.creds, str(args.get("zugang") or ""))
+        if not c:
+            return None
+        try:
+            return await DAVT.nc_capabilities(self, c)
+        except Exception:  # noqa: BLE001 - unbekannt heißt: fragen
+            _LOGGER.debug("Auto-Modus: Fähigkeiten der Nextcloud nicht abrufbar", exc_info=True)
+            return None
 
     def _connector_label(self, args: dict) -> str:
         """Name der Konnektoren, über die ein Aufruf läuft (bei mehreren Verbindungen mit dem Namen der Verbindung)."""
@@ -3691,8 +4002,11 @@ def _estimate(msgs: list[dict]) -> int:
     return int(n / 3.2)
 
 
-def _fit_context(msgs: list[dict], ctx_size: int, factor: float = 1.0) -> list[dict]:
-    """Keep the conversation within ~75 % of the context window (less after the server called a request too long)."""
+def _fit_context(msgs: list[dict], ctx_size: int, factor: float = 1.0, stats: dict | None = None) -> list[dict]:
+    """Keep the conversation within ~75 % of the context window (less after the server called a request too long).
+    ``stats`` zählt mit, wie viele alte Werkzeugergebnisse gekürzt und Nachrichten weggelassen wurden."""
+    stats = stats if stats is not None else {}
+    stats.update(shortened=0, dropped=0)
     budget = int(ctx_size * 0.75 * factor)
     if _estimate(msgs) <= budget:
         return msgs
@@ -3701,9 +4015,12 @@ def _fit_context(msgs: list[dict], ctx_size: int, factor: float = 1.0) -> list[d
     for m in msgs[1:-8]:
         if m["role"] == "tool" and len(m.get("content") or "") > 1500:
             m["content"] = m["content"][:1500] + "\n… (älteres Ergebnis gekürzt)"
+            stats["shortened"] += 1
     # 2) drop oldest turns, but keep tool-call/result pairs together
     while _estimate(msgs) > budget and len(msgs) > 4:
         del msgs[1]
+        stats["dropped"] += 1
         while len(msgs) > 2 and msgs[1]["role"] == "tool":
             del msgs[1]
+            stats["dropped"] += 1
     return msgs

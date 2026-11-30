@@ -6,7 +6,7 @@ Zusammenfassung zurückmelden. So bleibt der Hauptchat kurz, token-sparsam und a
 
 ## Was eine Teilaufgabe ist
 
-- Ein normaler Chat (bzw. Cowork) mit dem Feld `parent_id` – Verlauf, Modellwechsel, Warteschlange und Dateiansicht
+- Ein normaler Chat (bzw. eine Code-Session) mit dem Feld `parent_id` – Verlauf, Modellwechsel, Warteschlange und Dateiansicht
   funktionieren wie überall. In der einfachen Ansicht gibt es eine Ebene; in der Expertenansicht darf eine Teilaufgabe
   selbst noch einmal aufteilen (zwei Ebenen, siehe unten).
 - Sie übernimmt Art, Projekt, Werkzeugauswahl und die im Hauptchat eingeschalteten Werkzeuge.
@@ -148,6 +148,10 @@ Begriffe: **A** = Hauptchat, **B** = Teilaufgabe von A, **C** = Teilaufgabe von 
 - **Freigaben:** Die Karte von C steht in C, B und A, überall mit Knöpfen; eine Antwort gilt für alle. Die Herkunft
   heißt „aus ›B‹ › ›C‹“. Freigeben kann nur die Person. Eine neue Nachricht in A überspringt nur die eigenen Karten
   von A, nicht die seiner Teilaufgaben.
+- **Auto-Modus** (ADR 0012): B und C folgen A, auch im Hintergrund; sie schalten ihn nicht selbst ein. Schaltet die
+  Person Auto in A aus, gilt das beim nächsten Aufruf der laufenden Teilaufgaben. Die Notbremse zählt Rückfragen des
+  ganzen Baums an A. Der Wächter sieht die Nachrichten der Person in A, B und C, den Auftrag der Teilaufgabe nur als
+  „vom Modell geschrieben“. Fragt Auto nach, steht der Grund auf der Karte in A, B und C.
 - **Stopp:** hält nur den eigenen Lauf an; Teilaufgaben arbeiten weiter. *Alle anhalten* im Kopf von A hält den ganzen
   Baum an, auch Teilaufgaben, die noch auf einen Platz warten. Angehaltene melden einen Nachtrag, ohne A neu zu starten.
 - **Plätze:** Wartet B mit `unterchat_warten` auf C, gibt B seinen Platz frei, sonst blockierten sich beide.
@@ -164,7 +168,7 @@ Freigaben erscheinen wie gewohnt im Chat.
 ## Verbrauch
 
 Jede Teilaufgabe zählt ihren Verbrauch selbst (Karte im Hauptchat). Die Kopfzeile des Hauptchats zeigt, wie viele
-Teilaufgaben er hat (und wie viele gerade arbeiten) und die Summe der Tokens samt Teilaufgaben; bei einem Cowork steht
+Teilaufgaben er hat (und wie viele gerade arbeiten) und die Summe der Tokens samt Teilaufgaben; bei einer Code-Session steht
 sie auch unter *Info*.
 
 ## Lebensdauer, Projekte, Löschen

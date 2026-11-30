@@ -99,6 +99,10 @@ def test_always_text_and_on_demand():
     assert "Vorrang" in text and "### Stil\nImmer Sie." in text and "Leer" not in text and "Aus" not in text
     assert [s["name"] for s in SK.on_demand(cfg)] == ["Recherche"]
     assert SK.always_text(_cfg()) == ""
+    # dieselben Abschnitte einzeln (Session Rail: Größe je Skill „immer aktiv“)
+    items = SK.always_items(cfg)
+    assert [(s["name"], chunk) for s, chunk in items] == [("Stil", "### Stil\nImmer Sie.")]
+    assert all(chunk in text for _s, chunk in items)
     assert SK.name_conflict("stil", cfg)["name"] == "Stil" and SK.name_conflict("anders", cfg) is None
     assert SK.find_central(cfg, "recherche", SK.MODE_ON_DEMAND) and not SK.find_central(cfg, "Stil", SK.MODE_ON_DEMAND)
     assert SK.find_central(cfg, "Aus") is None

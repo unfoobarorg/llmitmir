@@ -1,0 +1,659 @@
+"""Code-Werkzeuge: in einem GitLab- oder Nextcloud-Ordner arbeiten (LLMitMir Code, ADR-0016).
+
+Die Regeln (Ordnergrenze, CLAUDE.md, Konflikte, Commit-Text) stehen HA-frei in ``codeenv.py``. Hier wohnen nur die
+Anbindungen:
+
+- **GitLab** über die REST-API (Tree, Files, Commits) direkt aus Home Assistant. Schreiben sammelt die Änderungen
+  im Lauf (``_state(ctx)["pending"]``); ``flush`` macht daraus am Ende der Antwort **einen** Commit. Das Token geht
+  nur an die Adresse des Zugangs, ohne Weiterleitungen.
+- **Nextcloud** per WebDAV wie ``tools/dav.py``: Schreiben sofort, mit ``If-Match`` auf das zuletzt gelesene ETag.
+
+Gelesene Stände (GitLab ``last_commit_id``, Nextcloud ETag) merkt sich der Chat in ``chat["code_seen"]``.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import mimetypes
+import posixpath
+import urllib.parse
+from datetime import datetime
+from typing import Any
+
+import aiohttp
+
+from .. import codeenv as CE
+from . import Tool, obj, read_body, register
+from .dav import PROPFIND, NS, _auth, files_base
+
+TIMEOUT = aiohttp.ClientTimeout(total=90)
+MAX_READ_BYTES = 30_000_000
+MAX_LIST = 2000
+
+
+class CodeError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ Zustand je Lauf
+def _state(ctx) -> dict:
+    st = getattr(ctx, "_code", None)
+    if st is None:
+        st = {"pending": {}, "zwecke": [], "md_loaded": set(), "branch": None}
+        ctx._code = st
+    return st
+
+
+def env(ctx) -> dict:
+    return ctx.code_env if hasattr(ctx, "code_env") else CE.env_of(ctx.chat, getattr(ctx, "root_chat", None))
+
+
+def _seen(ctx) -> dict:
+    return ctx.chat.setdefault("code_seen", {})
+
+
+def _cred(ctx, e: dict) -> dict:
+    c = ctx.creds.get(e.get("zugang") or "")
+    if not c:
+        raise PermissionError("Der Zugang dieser Umgebung ist nicht verfügbar (gelöscht, gesperrt oder für externe "
+                              "Modelle nicht freigegeben).")
+    if ctx.allowed_creds is not None and c["id"] not in ctx.allowed_creds:
+        raise PermissionError(f"Der Zugang „{c.get('name')}“ ist in diesem Projekt nicht freigegeben.")
+    return c
+
+
+def cred_name(ctx) -> str:
+    """Name des Zugangs der Umgebung (für Freigabe, Protokoll und den Platzhalter ``zugang`` in den Argumenten)."""
+    e = env(ctx)
+    c = ctx.store.meta["credentials"].get(e.get("zugang") or "") if CE.active(e) else None
+    return (c or {}).get("name") or ""
+
+
+def backend(ctx):
+    e = env(ctx)
+    if not CE.active(e):
+        raise PermissionError("Diese Session arbeitet im Arbeitsbereich – dort gelten file_list/file_read/file_write.")
+    c = _cred(ctx, e)
+    return GitLab(ctx, e, c) if e["art"] == CE.ART_GITLAB else Nextcloud(ctx, e, c)
+
+
+# ------------------------------------------------------------------ GitLab
+class GitLab:
+    art = CE.ART_GITLAB
+
+    def __init__(self, ctx, e: dict, cred: dict) -> None:
+        self.ctx, self.env, self.cred = ctx, e, cred
+        self.api = CE.gitlab_api(cred)
+        self.proj = CE.project_ref(e["projekt"])
+        token = str((cred.get("fields") or {}).get("token") or "")
+        if not token:
+            raise PermissionError(f"Im Zugang „{cred.get('name')}“ fehlt das Token.")
+        self.h = {"Authorization": f"Bearer {token}"}
+
+    async def _req(self, method: str, path: str, *, params: dict | None = None, js: Any = None,
+                   limit: int = MAX_READ_BYTES) -> tuple[int, dict, bytes]:
+        url = f"{self.api}/projects/{self.proj}{path}"
+        try:
+            async with self.ctx.session.request(method, url, headers=self.h, params=params, json=js, timeout=TIMEOUT,
+                                                allow_redirects=False) as r:
+                body, _cut = await read_body(r, limit) if method != "HEAD" else (b"", False)
+                if 300 <= r.status < 400:
+                    raise CodeError(f"GitLab leitet weiter (HTTP {r.status}) – Adresse des Zugangs prüfen.")
+                return r.status, dict(r.headers), body
+        except aiohttp.ClientError as e:
+            raise CodeError(f"Keine Verbindung zu GitLab ({type(e).__name__}: {e})") from e
+
+    @staticmethod
+    def _err(status: int, body: bytes) -> str:
+        try:
+            msg = json.loads(body or b"{}").get("message") or ""
+        except ValueError:
+            msg = ""
+        hint = {401: "Token ungültig oder abgelaufen", 403: "keine Berechtigung (Token braucht „api“ zum Schreiben)",
+                404: "Projekt oder Pfad nicht gefunden"}.get(status, "")
+        return f"GitLab HTTP {status}" + (f": {hint}" if hint else "") + (f" ({msg})" if msg else "")
+
+    async def branch(self) -> str:
+        st = _state(self.ctx)
+        if st["branch"]:
+            return st["branch"]
+        b = self.env.get("branch") or ""
+        if not b:
+            s, _h, body = await self._req("GET", "")
+            if s >= 400:
+                raise CodeError(self._err(s, body))
+            b = json.loads(body).get("default_branch") or "main"
+        st["branch"] = b
+        return b
+
+    async def list(self, full: str, recursive: bool) -> list[dict]:
+        ref = await self.branch()
+        out, page = [], 1
+        while len(out) < MAX_LIST:
+            s, h, body = await self._req("GET", "/repository/tree", params={
+                "path": full, "ref": ref, "per_page": 100, "page": page, "recursive": "true" if recursive else "false"})
+            if s == 404 and page == 1:
+                return []
+            if s >= 400:
+                raise CodeError(self._err(s, body))
+            items = json.loads(body or b"[]")
+            out += [{"pfad": i["path"], "ordner": i.get("type") == "tree"} for i in items]
+            nxt = h.get("X-Next-Page") or h.get("x-next-page")
+            if not nxt or not items:
+                break
+            page = int(nxt)
+        # Änderungen dieses Laufs, die noch nicht committet sind
+        pend = _state(self.ctx)["pending"]
+        have = {i["pfad"] for i in out}
+        prefix = f"{full}/" if full else ""
+        for p, ch in pend.items():
+            if ch["action"] in ("create", "update", "move") and p.startswith(prefix) and p not in have:
+                if recursive or "/" not in p[len(prefix):]:
+                    out.append({"pfad": p, "ordner": False, "neu": True})
+            if ch["action"] == "delete" or ch.get("weg"):
+                out = [i for i in out if i["pfad"] != p]
+        return out[:MAX_LIST]
+
+    async def get(self, full: str) -> tuple[bytes, str] | None:
+        pend = _state(self.ctx)["pending"].get(full)
+        if pend is not None:
+            if pend["action"] == "delete" or pend.get("weg"):
+                return None
+            if pend.get("data") is not None:
+                return pend["data"], pend.get("last_commit_id") or ""
+        ref = await self.branch()
+        s, _h, body = await self._req("GET", f"/repository/files/{urllib.parse.quote(full, safe='')}", params={"ref": ref})
+        if s == 404:
+            return None
+        if s >= 400:
+            raise CodeError(self._err(s, body))
+        js = json.loads(body)
+        return base64.b64decode(js.get("content") or ""), js.get("last_commit_id") or ""
+
+    async def version(self, full: str) -> str | None:
+        """Aktuelle ``last_commit_id`` der Datei (None = gibt es nicht)."""
+        ref = await self.branch()
+        s, h, body = await self._req("HEAD", f"/repository/files/{urllib.parse.quote(full, safe='')}", params={"ref": ref})
+        if s == 404:
+            return None
+        if s >= 400:
+            raise CodeError(self._err(s, body))
+        return h.get("X-Gitlab-Last-Commit-Id") or h.get("x-gitlab-last-commit-id") or ""
+
+    async def commit(self, message: str, actions: list[dict]) -> tuple[int, dict | str]:
+        branch = await self.branch()
+        s, _h, body = await self._req("POST", "/repository/commits",
+                                      js={"branch": branch, "commit_message": message, "actions": actions})
+        if s >= 400:
+            try:
+                return s, json.loads(body or b"{}").get("message") or body.decode("utf-8", "ignore")[:300]
+            except ValueError:
+                return s, body.decode("utf-8", "ignore")[:300]
+        return s, json.loads(body)
+
+
+# ------------------------------------------------------------------ Nextcloud
+class Nextcloud:
+    art = CE.ART_NEXTCLOUD
+
+    def __init__(self, ctx, e: dict, cred: dict) -> None:
+        self.ctx, self.env, self.cred = ctx, e, cred
+        self.base = files_base(cred)
+        self.auth = _auth(cred)
+
+    def url(self, full: str) -> str:
+        return f"{self.base}/{'/'.join(urllib.parse.quote(p) for p in full.split('/'))}" if full else f"{self.base}/"
+
+    async def _req(self, method: str, full: str, *, data: bytes | str | None = None, headers: dict | None = None,
+                   limit: int = MAX_READ_BYTES) -> tuple[int, dict, bytes]:
+        try:
+            async with self.ctx.session.request(method, self.url(full), data=data, auth=self.auth, headers=headers or {},
+                                                timeout=TIMEOUT, allow_redirects=False) as r:
+                body, _cut = await read_body(r, limit) if method not in ("HEAD", "PUT", "DELETE", "MOVE", "MKCOL") else (b"", False)
+                return r.status, dict(r.headers), body
+        except aiohttp.ClientError as e:
+            raise CodeError(f"Keine Verbindung zur Nextcloud ({type(e).__name__}: {e})") from e
+
+    async def list(self, full: str, recursive: bool) -> list[dict]:
+        import xml.etree.ElementTree as ET
+
+        out, todo = [], [(full, 1)]
+        depth = 4 if recursive else 1
+        while todo and len(out) < MAX_LIST:
+            rel, lvl = todo.pop(0)
+            s, _h, xml = await self._req("PROPFIND", rel + "/" if rel else "", data=PROPFIND, headers={"Depth": "1"})
+            if s == 404 and rel == full:
+                return []
+            if s >= 400:
+                raise CodeError(f"Nextcloud HTTP {s} bei /{rel}")
+            for resp in ET.fromstring(xml).findall("d:response", NS)[1:]:
+                name = urllib.parse.unquote(resp.findtext("d:href", "", NS)).rstrip("/").rsplit("/", 1)[-1]
+                prop = resp.find("d:propstat/d:prop", NS)
+                is_dir = prop is not None and prop.find("d:resourcetype/d:collection", NS) is not None
+                rp = f"{rel}/{name}" if rel else name
+                item = {"pfad": rp, "ordner": is_dir}
+                if prop is not None and not is_dir:
+                    item["groesse"] = int(prop.findtext("d:getcontentlength", "0", NS) or 0)
+                out.append(item)
+                if is_dir and lvl < depth:
+                    todo.append((rp, lvl + 1))
+        return out[:MAX_LIST]
+
+    async def get(self, full: str) -> tuple[bytes, str] | None:
+        s, h, body = await self._req("GET", full)
+        if s == 404:
+            return None
+        if s >= 400:
+            raise CodeError(f"Nextcloud HTTP {s} beim Lesen von /{full}")
+        return body, (h.get("ETag") or h.get("etag") or "").strip('"')
+
+    async def version(self, full: str) -> str | None:
+        s, h, _b = await self._req("HEAD", full)
+        if s == 404:
+            return None
+        if s >= 400:
+            raise CodeError(f"Nextcloud HTTP {s} bei /{full}")
+        return (h.get("ETag") or h.get("etag") or "").strip('"')
+
+    async def _mkdirs(self, full: str) -> None:
+        parts = full.split("/")[:-1]
+        for i in range(1, len(parts) + 1):
+            s, _h, _b = await self._req("MKCOL", "/".join(parts[:i]))
+            if s not in (201, 405, 301, 302):  # 405 = gibt es schon
+                if s >= 400 and s != 409:
+                    raise CodeError(f"Nextcloud HTTP {s}: Ordner /{'/'.join(parts[:i])} nicht angelegt")
+
+    async def put(self, full: str, data: bytes, etag: str | None) -> tuple[int, str]:
+        """``etag`` = zuletzt gelesenes ETag (If-Match), None = neue Datei (If-None-Match: *), "" = ohne Prüfung."""
+        headers = {"If-Match": f'"{etag}"'} if etag else ({"If-None-Match": "*"} if etag is None else {})
+        s, h, _b = await self._req("PUT", full, data=data, headers=headers)
+        if s == 409:  # Elternordner fehlt
+            await self._mkdirs(full)
+            s, h, _b = await self._req("PUT", full, data=data, headers=headers)
+        return s, (h.get("ETag") or h.get("etag") or "").strip('"')
+
+    async def delete(self, full: str, etag: str | None) -> int:
+        s, _h, _b = await self._req("DELETE", full, headers={"If-Match": f'"{etag}"'} if etag else {})
+        return s
+
+    async def move(self, src: str, dst: str) -> int:
+        await self._mkdirs(dst)
+        s, _h, _b = await self._req("MOVE", src, headers={"Destination": self.url(dst), "Overwrite": "F"})
+        return s
+
+
+# ------------------------------------------------------------------ gemeinsame Hilfen
+def _rel(ctx, full: str) -> str:
+    return CE.outer_to_rel(env(ctx), full)
+
+
+async def _sub_index(ctx, be, full: str, is_dir: bool = False) -> dict:
+    """CLAUDE.md der Unterordner auf dem Weg zu ``full`` – je Lauf einmal, wie Claude Code."""
+    st = _state(ctx)
+    found = {}
+    for p in CE.sub_md(env(ctx), full, is_dir):
+        if p in st["md_loaded"]:
+            continue
+        st["md_loaded"].add(p)
+        try:
+            got = await be.get(p)
+        except CodeError:
+            continue
+        if got:
+            text = got[0].decode("utf-8", "ignore")
+            found["/" + _rel(ctx, p)] = text[:CE.INDEX_MAX_CHARS]
+    return {"claude_md_unterordner": found} if found else {}
+
+
+async def _conflict(ctx, rel: str) -> str:
+    """Die Datei hat sich seit dem Lesen geändert: Person fragen (Karte), unbeaufsichtigt immer eine Kopie."""
+    if ctx.task is not None:
+        return CE.COPY
+    decision = await ctx.manager.ask_permission(ctx.run, {
+        "tool": CE.CONFLICT_TOOL, "label": "Datei wurde zwischendurch geändert", "icon": "mdi:file-alert-outline",
+        "args": {"pfad": rel, "umgebung": CE.LABELS.get(env(ctx).get("art"), "")}, "choices": list(CE.CONFLICT_ANSWERS)})
+    ctx._decided(decision if decision in ("deny", "skip") else "once")
+    return decision if decision in CE.CONFLICT_ANSWERS else "deny"
+
+
+def _max_mb(ctx) -> float:
+    return CE.rules(ctx.manager.config.data, ctx.user_id)["max_file_mb"]
+
+
+async def _data_from(ctx, a: dict) -> bytes:
+    if a.get("aus_arbeitsbereich"):
+        return await ctx.store.async_read_file("chat", ctx.files_id, str(a["aus_arbeitsbereich"]))
+    if "inhalt" not in a:
+        raise ValueError("„inhalt“ oder „aus_arbeitsbereich“ angeben")
+    return str(a.get("inhalt") or "").encode("utf-8")
+
+
+def _note_zweck(ctx, a: dict, default: str) -> None:
+    _state(ctx)["zwecke"].append(str(a.get("zweck") or "").strip() or default)
+
+
+async def _store(ctx, be, full: str, data: bytes, last_id: str | None, a: dict, verb: str) -> dict:
+    """Eine Datei schreiben bzw. für den Commit vormerken. ``last_id`` None = neue Datei."""
+    rel = _rel(ctx, full)
+    if be.art == CE.ART_GITLAB:
+        pend = _state(ctx)["pending"]
+        old = pend.get(full)
+        if old and old["action"] == "create":
+            action = "create"
+        else:
+            action = "create" if last_id is None else "update"
+        pend[full] = {"action": action, "data": data, "last_commit_id": last_id or ""}
+        _note_zweck(ctx, a, f"{verb} {rel}")
+        return {"ok": True, "pfad": rel, "bytes": len(data), "commit": "am Ende der Antwort"}
+    s, etag = await be.put(full, data, last_id)
+    if s == 412:
+        return {"konflikt": True}
+    if s >= 400:
+        raise CodeError(f"Nextcloud HTTP {s} beim Schreiben von /{rel}")
+    _seen(ctx)[full] = etag
+    _note_zweck(ctx, a, f"{verb} {rel}")
+    return {"ok": True, "pfad": rel, "bytes": len(data)}
+
+
+async def _write_checked(ctx, be, full: str, data: bytes, a: dict, verb: str, seen_id: str | None = None) -> Any:
+    """Schreiben mit Konfliktprüfung: vorhandene Dateien nur mit bekanntem, aktuellem Stand."""
+    rel = _rel(ctx, full)
+    if (why := CE.too_big(len(data), _max_mb(ctx))):
+        return f"Fehler: {why}"
+    pend = _state(ctx)["pending"].get(full) if be.art == CE.ART_GITLAB else None
+    if pend is not None and pend["action"] in ("create", "update"):
+        return await _store(ctx, be, full, data, pend.get("last_commit_id") or None, a, verb)
+    current = await be.version(full)
+    if current is None:
+        res = await _store(ctx, be, full, data, None, a, verb)
+    else:
+        seen = seen_id if seen_id is not None else _seen(ctx).get(full)
+        if seen is None:
+            return (f"Fehler: /{rel} gibt es schon. Erst mit code_read lesen, dann schreiben – oder code_edit für eine "
+                    "gezielte Änderung nutzen.")
+        use = current
+        if seen != current:
+            choice = await _conflict(ctx, rel)
+            if choice == CE.REAPPLY:
+                _seen(ctx).pop(full, None)
+                return (f"Fehler: /{rel} wurde geändert, seit du sie gelesen hast. Die Person möchte, dass du die Datei "
+                        "neu liest und deine Änderung auf den neuen Stand anwendest.")
+            if choice == CE.COPY:
+                return await _write_copy(ctx, be, full, data, a, verb)
+            if choice != CE.OVERWRITE:
+                return f"Abgelehnt: /{rel} wurde nicht geschrieben (Konflikt, die Person hat abgelehnt)."
+        res = await _store(ctx, be, full, data, use, a, verb)
+    if res.get("konflikt"):  # Nextcloud: zwischen Prüfen und Schreiben geändert
+        choice = await _conflict(ctx, rel)
+        if choice == CE.COPY:
+            return await _write_copy(ctx, be, full, data, a, verb)
+        if choice == CE.OVERWRITE:
+            res = await _store(ctx, be, full, data, "", a, verb)
+        else:
+            return f"Fehler: /{rel} wurde zwischendurch geändert – neu lesen und die Änderung neu anwenden."
+    return res | await _sub_index(ctx, be, full)
+
+
+async def _write_copy(ctx, be, full: str, data: bytes, a: dict, verb: str) -> dict:
+    copy = CE.conflict_copy(full, datetime.now())
+    res = await _store(ctx, be, copy, data, None, a, f"{verb} (Konfliktkopie)")
+    return res | {"hinweis": f"/{_rel(ctx, full)} wurde zwischendurch geändert. Deine Fassung liegt als Kopie unter "
+                             f"/{_rel(ctx, copy)} – das im Bericht nennen."}
+
+
+# ------------------------------------------------------------------ Werkzeuge
+async def code_list(ctx, a: dict):
+    be = backend(ctx)
+    full = CE.inner_path(env(ctx), a.get("pfad"))
+    items = await be.list(full, bool(a.get("rekursiv")))
+    entries = [dict(i, pfad=_rel(ctx, i["pfad"]) + ("/" if i.get("ordner") else "")) for i in items]
+    return {"ordner": "/" + _rel(ctx, full), "eintraege": entries} | await _sub_index(ctx, be, full, is_dir=True)
+
+
+async def code_read(ctx, a: dict):
+    be = backend(ctx)
+    full = CE.inner_path(env(ctx), a.get("pfad"))
+    rel = _rel(ctx, full)
+    got = await be.get(full)
+    if got is None:
+        return f"Fehler: /{rel} gibt es nicht"
+    data, ver = got
+    if ver and full not in _state(ctx)["pending"]:
+        _seen(ctx)[full] = ver
+    extra = await _sub_index(ctx, be, full)
+    if a.get("speichern_als"):
+        info = await ctx.store.async_write_file("chat", ctx.files_id, str(a["speichern_als"]), data)
+        await ctx.emit_files()
+        return {"ok": True, "gespeichert": info, "hinweis": "Liegt im Arbeitsbereich (file_read, Werkbank)."} | extra
+    if CE.is_text(data):
+        text = data.decode("utf-8", "ignore")
+        if a.get("von_zeile") or a.get("bis_zeile"):
+            body, n = CE.line_slice(text, a.get("von_zeile"), a.get("bis_zeile"))
+            return {"pfad": rel, "zeilen_gesamt": n, "inhalt": body} | extra
+        if len(text) > CE.READ_MAX_CHARS:
+            return {"pfad": rel, "inhalt": text[:CE.READ_MAX_CHARS],
+                    "hinweis": f"Gekürzt ({len(text)} Zeichen) – mit von_zeile/bis_zeile weiterlesen."} | extra
+        return {"pfad": rel, "inhalt": text} | extra
+    from .files import extract_document
+
+    ctype = mimetypes.guess_type(full)[0] or ""
+    out = await extract_document(ctx, posixpath.basename(full), data, ctype, frage=a.get("frage"), bild=a.get("bild"))
+    return ({"pfad": rel, "inhalt": out} if isinstance(out, str) else {"pfad": rel, "ergebnis": out}) | extra
+
+
+async def code_write(ctx, a: dict):
+    be = backend(ctx)
+    full = CE.inner_path(env(ctx), a.get("pfad"))
+    if not CE.clean_path(a.get("pfad")):
+        return "Fehler: Dateipfad fehlt"
+    return await _write_checked(ctx, be, full, await _data_from(ctx, a), a, "Geschrieben:")
+
+
+async def code_edit(ctx, a: dict):
+    be = backend(ctx)
+    full = CE.inner_path(env(ctx), a.get("pfad"))
+    got = await be.get(full)
+    if got is None:
+        return f"Fehler: /{_rel(ctx, full)} gibt es nicht"
+    data, ver = got
+    if not CE.is_text(data):
+        return "Fehler: Keine Textdatei – mit code_write ganz ersetzen"
+    try:
+        new = CE.replace_once(data.decode("utf-8"), str(a.get("alt") or ""), str(a.get("neu") or ""))
+    except ValueError as e:
+        return f"Fehler: {e}"
+    # gerade frisch gelesen: der Stand ist aktuell (außer jemand schreibt in genau diesem Moment)
+    return await _write_checked(ctx, be, full, new.encode("utf-8"), a, "Geändert:", seen_id=ver)
+
+
+async def code_move(ctx, a: dict):
+    be = backend(ctx)
+    e = env(ctx)
+    src, dst = CE.inner_path(e, a.get("von")), CE.inner_path(e, a.get("nach"))
+    if not src or not dst or src == dst:
+        return "Fehler: „von“ und „nach“ angeben (verschiedene Pfade)"
+    if await be.version(dst) is not None:
+        return f"Fehler: /{_rel(ctx, dst)} gibt es schon"
+    if be.art == CE.ART_GITLAB:
+        pend = _state(ctx)["pending"]
+        old = pend.pop(src, None)
+        if old and old["action"] == "create":
+            pend[dst] = old  # im selben Lauf angelegt: einfach unter dem neuen Namen anlegen
+        else:
+            ver = await be.version(src)
+            if ver is None:
+                return f"Fehler: /{_rel(ctx, src)} gibt es nicht"
+            pend[dst] = {"action": "move", "von": src, "last_commit_id": ver,
+                         "data": old.get("data") if old else None}
+            pend[src] = {"action": "delete", "weg": True, "intern": True}
+        _note_zweck(ctx, a, f"Verschoben: {_rel(ctx, src)} → {_rel(ctx, dst)}")
+        return {"ok": True, "von": _rel(ctx, src), "nach": _rel(ctx, dst), "commit": "am Ende der Antwort"}
+    s = await be.move(src, dst)
+    if s >= 400:
+        return f"Fehler: Nextcloud HTTP {s} beim Verschieben"
+    _seen(ctx).pop(src, None)
+    _note_zweck(ctx, a, f"Verschoben: {_rel(ctx, src)} → {_rel(ctx, dst)}")
+    return {"ok": True, "von": _rel(ctx, src), "nach": _rel(ctx, dst)}
+
+
+async def code_delete(ctx, a: dict):
+    be = backend(ctx)
+    full = CE.inner_path(env(ctx), a.get("pfad"))
+    rel = _rel(ctx, full)
+    if not CE.clean_path(a.get("pfad")):
+        return "Fehler: Den gewählten Ordner selbst löscht LLMitMir nicht"
+    if be.art == CE.ART_GITLAB:
+        pend = _state(ctx)["pending"]
+        if (old := pend.get(full)) and old["action"] == "create":
+            pend.pop(full)
+            return {"ok": True, "pfad": rel, "hinweis": "Im selben Lauf angelegt – wieder verworfen."}
+        ver = await be.version(full)
+        if ver is None:
+            return f"Fehler: /{rel} gibt es nicht (Ordner löscht man über ihre Dateien)"
+        pend[full] = {"action": "delete", "last_commit_id": _seen(ctx).get(full) or ver}
+        _note_zweck(ctx, a, f"Gelöscht: {rel}")
+        return {"ok": True, "pfad": rel, "commit": "am Ende der Antwort", "wiederherstellbar": "über die Git-Historie"}
+    s = await be.delete(full, _seen(ctx).get(full))
+    if s == 412:
+        return f"Fehler: /{rel} wurde geändert, seit du sie gelesen hast – nicht gelöscht. Neu lesen und die Person fragen."
+    if s >= 400:
+        return f"Fehler: Nextcloud HTTP {s} beim Löschen"
+    _seen(ctx).pop(full, None)
+    _note_zweck(ctx, a, f"Gelöscht: {rel}")
+    return {"ok": True, "pfad": rel, "wiederherstellbar": "über den Papierkorb der Nextcloud (Annahme: aktiv)"}
+
+
+async def code_status(ctx, a: dict):
+    e = env(ctx)
+    out = {"umgebung": CE.describe(e, cred_name(ctx)), "versioniert": CE.versioned(e)}
+    if e.get("art") == CE.ART_GITLAB:
+        be = backend(ctx)
+        out["branch"] = await be.branch()
+        pend = _state(ctx)["pending"]
+        out["noch_nicht_committet"] = [{"pfad": _rel(ctx, p), "aktion": ch["action"]}
+                                       for p, ch in pend.items() if not ch.get("intern")]
+    return out
+
+
+# ------------------------------------------------------------------ Lauf-Anfang und -Ende (agent.py)
+async def prepare(ctx) -> str:
+    """CLAUDE.md des Ordners und der Ordner darüber laden (Systemprompt). Liefert den Abschnitt oder ""."""
+    e = env(ctx)
+    if not CE.active(e):
+        return ""
+    try:
+        be = backend(ctx)
+    except (PermissionError, ValueError):
+        return ""
+    st = _state(ctx)
+    found = []
+    for p in CE.md_chain(e.get("ordner") or ""):
+        st["md_loaded"].add(p)
+        try:
+            got = await be.get(p)
+        except CodeError:
+            continue
+        if got:
+            found.append((p, got[0].decode("utf-8", "ignore")))
+    return CE.index_block(found)
+
+
+async def flush(ctx) -> dict | None:
+    """Gesammelte GitLab-Änderungen als **einen** Commit schreiben. None = nichts zu tun."""
+    st = getattr(ctx, "_code", None)
+    if not st or not st["pending"]:
+        return None
+    pend = {p: ch for p, ch in st["pending"].items() if not ch.get("intern")}
+    if not pend:
+        return None
+    try:
+        be = backend(ctx)
+        model = ctx.chat.get("model") or ""
+        title = "" if ctx.task is not None else (ctx.chat.get("title") or "")
+        msg = CE.commit_message(title, st["zwecke"], model, (ctx.task or {}).get("name") or "")
+        s, res = await be.commit(msg, CE.commit_actions(pend))
+        copies: list[str] = []
+        if s >= 400 and CE.looks_like_conflict(s, str(res)):
+            # jemand hat zwischendurch geändert: betroffene Dateien als Kopie, der Rest normal
+            fixed: dict[str, dict] = {}
+            for p, ch in pend.items():
+                if ch["action"] in ("update", "delete", "move") and ch.get("last_commit_id"):
+                    cur = await be.version(p if ch["action"] != "move" else ch["von"])
+                    if cur != ch["last_commit_id"]:
+                        if ch["action"] == "update":
+                            cp = CE.conflict_copy(p, datetime.now())
+                            fixed[cp] = {"action": "create", "data": ch["data"]}
+                            copies.append(_rel(ctx, cp))
+                        continue  # Löschen/Verschieben einer geänderten Datei: weglassen
+                fixed[p] = ch
+            s, res = await be.commit(msg, CE.commit_actions(fixed)) if fixed else (200, {})
+        st["pending"].clear()
+        st["zwecke"].clear()
+        if s >= 400:
+            return {"fehler": f"Commit abgelehnt (HTTP {s}): {res}"}
+        for p, ch in pend.items():
+            _seen(ctx).pop(p, None)  # neuer Stand: vor dem nächsten Überschreiben neu lesen
+        return {"ok": True, "id": (res or {}).get("short_id") or "", "url": (res or {}).get("web_url") or "",
+                "branch": await be.branch(), "dateien": len(pend), "kopien": copies, "text": msg.split("\n", 1)[0]}
+    except (CodeError, PermissionError, ValueError) as e:
+        st["pending"].clear()
+        return {"fehler": f"Commit nicht möglich: {e}"}
+
+
+# ------------------------------------------------------------------ Oberfläche (ws.py)
+async def browse(session, cred: dict, art: str, projekt: str = "", ordner: str = "", branch: str = "") -> dict:
+    """Für das Popup: GitLab-Projekte eines Zugangs bzw. Unterordner eines Ordners (nur Ordner)."""
+    class _Ctx:  # minimaler Kontext für die Anbindungen
+        pass
+
+    c = _Ctx()
+    c.session, c.chat, c.task = session, {}, None
+    c._code = {"pending": {}, "zwecke": [], "md_loaded": set(), "branch": None}
+    if art == CE.ART_GITLAB and not projekt:
+        api = CE.gitlab_api(cred)
+        token = str((cred.get("fields") or {}).get("token") or "")
+        try:
+            async with session.get(f"{api}/projects", headers={"Authorization": f"Bearer {token}"}, timeout=TIMEOUT,
+                                   allow_redirects=False, params={"membership": "true", "simple": "true",
+                                                                  "per_page": 100, "order_by": "last_activity_at"}) as r:
+                body = await r.read()
+                if r.status >= 400:
+                    raise CodeError(GitLab._err(r.status, body))
+        except aiohttp.ClientError as e:
+            raise CodeError(f"Keine Verbindung zu GitLab ({type(e).__name__})") from e
+        return {"projekte": [{"pfad": p.get("path_with_namespace"), "name": p.get("name_with_namespace") or p.get("name"),
+                              "branch": p.get("default_branch") or ""} for p in json.loads(body or b"[]")]}
+    e = {"art": art, "zugang": cred["id"], "ordner": CE.clean_path(ordner), "projekt": projekt, "branch": branch}
+    be = GitLab(c, e, cred) if art == CE.ART_GITLAB else Nextcloud(c, e, cred)
+    items = await be.list(e["ordner"], False)
+    return {"ordner": e["ordner"], "unterordner": sorted(i["pfad"].rsplit("/", 1)[-1] for i in items if i.get("ordner"))}
+
+
+# ------------------------------------------------------------------ Registrierung
+_P = {"type": "string", "description": "Pfad relativ zum gewählten Ordner, z. B. „notizen/idee.md“"}
+_Z = {"type": "string", "description": "Kurz, wozu die Änderung dient (geht in den Commit-Text)"}
+
+register(Tool("code_list", "code", "Listet den Ordner der Code-Umgebung (GitLab oder Nextcloud) bzw. einen Unterordner.",
+              obj({"pfad": _P, "rekursiv": {"type": "boolean"}}), code_list, label="Ordner ansehen", icon="mdi:folder-outline"))
+register(Tool("code_read", "code", "Liest eine Datei aus dem Ordner der Code-Umgebung (Text mit Zeilennummern bei "
+              "Zeilenbereich; PDF, Bilder über das Bildmodell). speichern_als legt sie in den Arbeitsbereich.",
+              obj({"pfad": _P, "von_zeile": {"type": "integer"}, "bis_zeile": {"type": "integer"},
+                   "speichern_als": {"type": "string"}, "frage": {"type": "string"}, "bild": {"type": "boolean"}}, ["pfad"]),
+              code_read, label="Datei lesen", icon="mdi:file-eye-outline"))
+register(Tool("code_write", "code", "Legt eine Datei im Ordner an oder ersetzt sie ganz (vorhandene vorher mit code_read "
+              "lesen). Fehlende Unterordner entstehen von selbst. Bei GitLab wird am Ende der Antwort committet.",
+              obj({"pfad": _P, "inhalt": {"type": "string"}, "aus_arbeitsbereich": {"type": "string"}, "zweck": _Z}, ["pfad"]),
+              code_write, write=True, label="Datei schreiben", icon="mdi:file-edit-outline"))
+register(Tool("code_edit", "code", "Ersetzt in einer Textdatei des Ordners genau eine Textstelle („alt“ muss genau "
+              "einmal vorkommen).",
+              obj({"pfad": _P, "alt": {"type": "string"}, "neu": {"type": "string"}, "zweck": _Z}, ["pfad", "alt", "neu"]),
+              code_edit, write=True, label="Datei ändern", icon="mdi:file-replace-outline"))
+register(Tool("code_move", "code", "Verschiebt oder benennt eine Datei im Ordner um.",
+              obj({"von": _P, "nach": _P, "zweck": _Z}, ["von", "nach"]), code_move, write=True,
+              label="Datei verschieben", icon="mdi:file-move-outline"))
+register(Tool("code_delete", "code", "Löscht eine Datei im Ordner (GitLab: über die Historie wiederherstellbar).",
+              obj({"pfad": _P, "zweck": _Z}, ["pfad"]), code_delete, write=True, label="Datei löschen",
+              icon="mdi:file-remove-outline"))
+register(Tool("code_status", "code", "Zeigt die Umgebung (Ordner, Branch) und bei GitLab die noch nicht committeten Änderungen.",
+              obj({}), code_status, label="Umgebung", icon="mdi:source-branch"))
+

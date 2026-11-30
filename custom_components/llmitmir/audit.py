@@ -38,7 +38,8 @@ BUFFER_MAX = 500          # spätestens bei so vielen Ereignissen sofort schreib
 
 # Agenten-Arten
 KIND_CHAT, KIND_COWORK, KIND_VOICE, KIND_SUB, KIND_TASK, KIND_TILE = "chat", "cowork", "voice", "sub", "task", "tile"
-AGENT_KINDS = (KIND_CHAT, KIND_COWORK, KIND_VOICE, KIND_SUB, KIND_TASK, KIND_TILE)
+KIND_CODE = "code"   # LLMitMir Code; ältere Einträge behalten "cowork"
+AGENT_KINDS = (KIND_CHAT, KIND_CODE, KIND_COWORK, KIND_VOICE, KIND_SUB, KIND_TASK, KIND_TILE)
 
 # Ereignisse
 EV_RUN = "run"                  # ein Lauf beginnt (Modell, Modellklasse)
@@ -58,8 +59,10 @@ MODEL_CLASSES = (MC_MAIN, MC_EXTERNAL, MC_BILLED)
 OUTCOMES = ("ok", "error", "denied")
 
 # Wer hat entschieden: automatisch (nichts zu fragen), dauerhafte Freigabe (Chat, Projekt, Aufgabe),
-# die Person (einmal / immer), oder abgelehnt (Person, Regel)
-DECISIONS = ("auto", "standing", "once", "always", "denied", "skipped", "rule")
+# die Person (einmal / immer), der Auto-Modus (automode.py, ADR 0012) oder abgelehnt (Person, Regel)
+DECISIONS = ("auto", "standing", "once", "always", "automode", "denied", "skipped", "rule")
+# Auto-Modus je Schreibaufruf: erlaubt oder nachgefragt (dann entscheidet die Person), dazu die Rückholbarkeit
+AUTOMODE_VERDICTS = ("allow", "ask")
 
 # Werkzeuggruppen ohne Zugriff auf andere Systeme: nicht protokolliert
 SKIP_GROUPS = {"progress", "files", "teilergebnis", "unterchat", "skills", "zwischen"}
@@ -92,8 +95,8 @@ def agent_kind(chat: dict | None, task: dict | None = None) -> str:
         return KIND_TILE if task.get("origin") == "dashboard" else KIND_TASK
     if chat.get("parent_id"):
         return KIND_SUB
-    if chat.get("kind") == "cowork":
-        return KIND_COWORK
+    if chat.get("kind") in ("code", "cowork"):
+        return KIND_CODE
     if chat.get("voice"):
         return KIND_VOICE
     return KIND_CHAT
@@ -231,8 +234,8 @@ def make_event(kind: str, agent: dict, run_id: str, **fields: Any) -> dict:
     if agent.get("project_id"):
         ev["project_id"] = agent["project_id"]
     allowed = {"tool": str, "group": str, "write": bool, "creds": list, "target": dict, "model": str, "model_class": str,
-               "outcome": str, "decision": str, "ms": int, "host": str,
-               "count": int}  # count: zusammengefasste Auto-Saves (ws.py, _audit_admin)
+               "outcome": str, "decision": str, "ms": int, "host": str, "auto": str, "rv": str,
+               "count": int}  # count: zusammengefasste Auto-Saves (ws.py, _audit_admin); auto, rv: Auto-Modus
     for k, v in fields.items():
         typ = allowed.get(k)
         if typ is None or v is None or v == "" or v == [] or v == {}:

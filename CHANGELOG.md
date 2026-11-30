@@ -54,6 +54,111 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   nicht funktioniert (z. B. fehlendes Recht, abgelehnter Token, Adresse falsch). Es liegt über allen Popups, schließt mit „Schließen“,
   Escape oder Klick daneben. „Alle prüfen“ bleibt bei der Liste, damit nicht mehrere Fenster aufgehen.
 
+### Websuche mit Recherchestufen
+- **Drei Stufen:** `web_search` kennt jetzt die Tiefe *schnell* (1–2 Suchmaschinen), *normal* (2–3, Standard) und *gründlich*
+  (4 und mehr). Das Modell wählt je Suche, bei dünnen Treffern oder auf Wunsch der Person höher. Bisher fragte SearXNG
+  immer alle eingeschalteten Suchmaschinen, auch gesperrte. Die Engine-Listen sind Startwerte, bis ein Lauf auf dem
+  Zielserver vorliegt (ADR-0009).
+- **Grenzen vom Admin:** *Admin → Weitere Dienste → Websuche*: Standard- und Höchststufe, Engine-Listen je Stufe (mit
+  „Zurücksetzen“) und der Rückfall auf DuckDuckGo. Höchstens drei gründliche Suchen je Antwort, danach „normal“.
+- **Weniger Sperren:** Meldet SearXNG eine Engine als gesperrt (CAPTCHA, „too many requests“, „access denied“), lässt
+  LLMitMir sie eine Weile aus und nimmt eine Ersatz-Engine aus der nächsthöheren Stufe (nur aus den Listen des Admins).
+  Gleiche Suchen kommen zehn Minuten aus dem Speicher, höchstens drei Suchen laufen gleichzeitig.
+- **Mehr für das Modell:** Treffer nennen, von wie vielen Engines sie kamen; dazu Antworten und Infoboxen (z. B. Wikipedia),
+  bis zu 20 Treffer in der gründlichen Stufe und der Parameter `zeitraum` (nicht jede Engine kann ihn). Das Ergebnis nennt
+  ausgefallene Engines.
+- **Ehrliche Fehler:** Antwortet SearXNG nicht oder mit HTTP-Fehler (z. B. 403 ohne JSON-Format), gibt es eine verständliche
+  Meldung statt eines Absturzes; Zeitlimit 10 statt 30 Sekunden.
+- **Rückfall auf DuckDuckGo** bei Ausfall von SearXNG, standardmäßig an, mit Schalter im Admin-Bereich. Dann geht der
+  Suchtext von der Server-IP an DuckDuckGo.
+- **Test-Knopf** im Admin-Bereich (*Websuche testen*): eine Suche über alle Engines, Antwort je Engine.
+- **Auto-Save mit Rückfrage:** Die Websuche speichert wie die anderen Admin-Bereiche sofort, mit „Rückgängig“. Fragt LLMitMir
+  danach mehr Suchmaschinen (höhere Höchststufe, längere Listen) oder schaltet den DuckDuckGo-Rückfall ein, fragt der
+  Admin-Bereich vorher nach, denn dann sehen mehr Anbieter den Suchtext. Engine-Listen speichern beim Verlassen des Feldes.
+- **Anzeige im Chat (Expertenansicht):** Der Schritt „Websuche“ nennt Stufe und Engines („Gründlich · 4 Engines, 1 ausgefallen“,
+  Tooltip mit Namen und Gründen). Die einfache Ansicht zeigt nichts davon.
+
+### Auto-Modus: handeln ohne zu fragen, Heikles fragt weiter
+- **Moduswahl „Fragen / Auto“** unten neben dem Modell, je Chat oder Cowork (auch beim Start auf der Startseite), nur in der
+  Expertenansicht und nur, wenn der Admin es der Person erlaubt. Einschalten braucht eine Bestätigung; im Kopf des Chats
+  steht dann *Auto*.
+- **Admin → Personen → Auto-Modus:** Hauptschalter, „Für alle erlauben“ und Ausnahme je Person; in der MCP-Tabelle eines
+  Konnektors die neue Spalte *Auto* je schreibendem Werkzeug. Wer den Schutz lockert (jemand bekommt Auto, ein
+  MCP-Werkzeug wird für Auto freigegeben), bestätigt das beim Auto-Save.
+- **Einstellungen → Funktionen → Auto-Modus:** „Neue Code-Sessions im Auto-Modus starten“ (mit Rückfrage beim Einschalten;
+  Platzhalter für den späteren Standard neuer Code-Sessions).
+- **Wächter:** Statt der Karte „LLMitMir möchte …“ prüft ein Modell des Hauptanbieters, ob die Aktion zum Auftrag passt.
+  Er sieht nur die Nachrichten der Person und den geplanten Aufruf – keine Werkzeug-Ergebnisse. Keine Antwort heißt fragen.
+- **Immer gefragt:** Mails, Termine mit Einladungen/Absagen, Änderungen an LLMitMir selbst, `git push` und Historie
+  umschreiben, MCP-Werkzeuge ohne Freigabe für Auto (neues Feld `auto` am Werkzeug des Konnektors), neue Zugänge,
+  fremde Server, Regeln (nur lesen, Datenregeln) – und alles, was nicht Zurückholbares löscht oder überschreibt.
+  Nextcloud: Papierkorb und Versionen werden beim Server abgefragt; selbst Angelegtes darf Auto wieder löschen.
+- **Notbremse:** nach 3 Rückfragen in Folge oder 20 je Chat pausiert Auto.
+- **Teilaufgaben** (auch im Hintergrund, beide Ebenen) folgen dem Hauptchat: Ausschalten wirkt sofort, die Notbremse zählt
+  den ganzen Baum, der Wächter sieht die Nachrichten der Person aus A, B und C.
+- **Protokoll:** Entscheidung `automode`, dazu `auto` (erlaubt/nachgefragt) und `rv` (Rückholbarkeit), auch im CSV.
+- Technik: neues HA-freies Modul `automode.py`, WebSocket-Befehl `chat/automode`, Ereignis `automode`.
+
+### Rollen & Teams, rollenbasierte Skills und Pflichtaufgaben (Grundlage, ADR-0013)
+- **Organisation:** Teams unter Gruppen (Ebene *Geschäftsführung* vorbereitet), je Einheit Mitglieder und eine oder
+  mehrere Leitungen als *Leitung* oder *Stellvertretung* – auch Doppelspitzen und fusionierte Gruppen. Feste Rollen
+  (Teammitglied, Teamleitung, Gruppenleitung) ergeben sich aus dem Baum, freie Rollen füllt der Admin von Hand. Berichtet
+  wird an die Einheit, alle ihre Leitungen lesen mit; ohne Leitung eine Ebene höher. Standardmäßig aus.
+- **Keine Rechte durch Leitung:** Eine Leitungsrolle gibt keinen Zugriff auf Chats, Projekte, Dateien, Aufgaben oder Kosten
+  anderer. Jede Person sieht ihre Einheit, ihre Leitungen, ihre Rollen und alle Vorgaben für sie (`org/mine`, `bootstrap`).
+- **Rollenbasierte Skills:** Zentrale Skills gelten für alle oder für bestimmte Rollen; die Person sieht sie nur lesend.
+- **Pflichtaufgaben:** geplante Aufgaben je Rolle, zentral definiert, bei der Person nicht änderbar; sie laufen als die Person,
+  nur mit Modellen des Hauptanbieters, und warten auf Einrichtung, bis die Person ihren eigenen Zugang zuordnet
+  (`task/role_credentials`). Eigenes Tagesbudget über ein aufgebrauchtes Kontingent hinaus.
+- **Admin → Rollen & Teams** (Expertenansicht): Teams und Gruppen mit Leitungen und Mitgliedern, Rollen umbenennen und
+  beschreiben, freie Rollen, Pflichtaufgaben; an zentralen Skills „Gilt für“. Speichert automatisch mit „Rückgängig“;
+  Einschalten, Einheit löschen, Leitung ändern und Schreibrechte einer Pflichtaufgabe fragen nach.
+- **Für die Person** (beide Ansichten): *Einstellungen → Allgemein → Meine Organisation*, Pflichtaufgaben mit Schloss unter
+  *Geplant* (nur lesen, eigenen Zugang zuordnen), rollenbasierte Skills unter *Skills*.
+- Technik: `org.py`, `roletasks.py` (HA-frei, getestet), Bereiche `org` und `role_tasks` von `admin/save` (Version,
+  Rückfrage), `orgadmin.ts`, `roletask.ts`, Datenblatt `docs/ROLLEN.md`.
+
+### Nachricht schreiben und Schreibstil lernen (Expertenansicht)
+- **Nachricht schreiben:** Ein Popup entwirft aus einem Prompt eine Mail oder lässt sie selbst schreiben. Das Promptfeld
+  bleibt offen, der Entwurf ist bearbeitbar; Knöpfe *Ablehnen*, *Neu generieren*, *Kopieren* und *Annehmen + Versenden*.
+  Gesendet wird erst nach 10 Sekunden mit *Rückgängig*; der Entwurf übersteht ein Neuladen. Zu öffnen an jeder Antwort im
+  Chat, an gelesenen Mails (*Antworten* mit Absender und „Re:“) und in der Seitenleiste.
+- **Sicher senden:** Das Modell schreibt nur den Entwurf (ohne Werkzeuge, internes Modell) und sendet nie. Beim Senden
+  gelten dieselben Regeln wie beim Werkzeug `mail_send` (Zugang mit Schreibrecht, „nur lesen“ sperrt), dazu ein Eintrag
+  im Zugriffsprotokoll ohne Inhalt.
+- **Schreibstil lernen:** Im Chat „Lerne meinen Schreibstil“ – LLMitMir sammelt eigene Texte (gesendete Mails mehrerer
+  Zugänge, Dateien, Nextcloud-Ordner, eingefügte Texte), entfernt Zitate, Signaturen und Kontaktdaten, nennt Menge und
+  Aufwand, wertet in Stufen je Textart aus und zeigt drei Probetexte. Gespeichert wird nach Bestätigung ein persönlicher
+  Skill „Mein Schreibstil“, nur für interne Modelle. Rohtexte werden nie gespeichert.
+- **Lernen aus Korrekturen** (an, abschaltbar): Ändert man einen Entwurf stark, merkt sich LLMitMir die Beobachtung (nicht
+  den Text) am Stilprofil; die nächsten Entwürfe berücksichtigen sie.
+- Technik: `styleprofile.py`, `messages.py`, Werkzeuge `style_collect`, `style_analyze`, `style_profile_save`,
+  WebSocket `message/options`, `message/generate`, `message/send`, `style/get`, `style/observation_delete`,
+  `style/learn`; Bauteil `lm-message`; ADR 0015.
+- **Einstellungen → Funktionen → Schreibstil** (Expertenansicht): Stilprofil ansehen oder lernen lassen, „Aus meinen
+  Korrekturen lernen“ an/aus (Auto-Save mit Rückgängig), Beobachtungen einzeln löschen; ab zehn Beobachtungen *Nachschärfen*
+  (Chat mit Änderungskarte, ohne neue Texte).
+- **Admin → Weitere Dienste → Nachrichten:** Schalter „Nachrichten generieren“ (blendet Popup und Einstiege aus) und
+  „Schreibstil lernen“ (sperrt Analyse und Beobachtungen; vorhandene Profile bleiben nutzbar), beide standardmäßig an.
+
+### LLMitMir Code statt Cowork (ADR-0016)
+- **Code ersetzt Cowork:** Oben in der Seitenleiste schaltet **Chat | Code** um. Unter *Code* stehen die Code-Sessions,
+  neu unter *Neue Code-Session* (`/code`; der alte Weg `/cowork` führt dorthin). Vorhandene Coworks werden beim Laden zu
+  Code-Sessions mit Umgebung *Arbeitsbereich* – Verlauf, Dateien, Freigaben und Projekt bleiben. Nur Expertenansicht.
+- **In einem Ordner arbeiten:** Ein Chip im Eingabefeld wählt die Umgebung – *Arbeitsbereich*, ein **GitLab-Ordner**
+  (über die GitLab-API, ohne Klon und Werkbank; alle Änderungen einer Antwort werden **ein Commit**, unter der Antwort mit
+  Link) oder ein **Nextcloud-Ordner** (WebDAV mit ETag-Prüfung). Neue Werkzeuge `code_list`, `code_read`, `code_write`,
+  `code_edit`, `code_move`, `code_delete`, `code_status`.
+- **Wie Claude Code:** Die `CLAUDE.md` des Ordners und der Ordner darüber gelten von selbst, die eines Unterordners bei
+  Bedarf. Geschrieben wird nur im gewählten Ordner, höchstens 50 MB je Datei.
+- **Konflikte:** Hat sich eine Datei seit dem Lesen geändert, fragt eine Karte (neu anwenden, Kopie, überschreiben);
+  geplante Aufgaben legen immer eine Kopie an.
+- **Aufgaben und Projekte:** Eine geplante Aufgabe kann in einem Ordner arbeiten (`task_save` mit `ordner`, Freigabe
+  `code_write`, ein Commit je Lauf), ein Projekt einen Standard-Ordner haben – Felder *Ordner (Code)* und
+  *Standard-Ordner für Code* auf den Seiten, mit Auto-Save.
+- **Admin → Code:** Grenze je Datei (0–300 MB) und je Person Code, GitLab und Nextcloud ein oder aus, mit Auto-Save.
+  Texte in Einstellungen und Admin sagen jetzt „Code“ bzw. „Code-Session“ statt „Cowork“.
+
 ### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
 - **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim
   Verlassen des Feldes. Unten steht acht Sekunden lang „Gespeichert · … [Rückgängig]“, mit Zähler bei mehreren Änderungen.
@@ -81,6 +186,34 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Richtige Größe sofort:** Wechselt man im Chat das Modell, rechnet die Kontextanzeige im Eingabefeld gleich mit der
   Größe des neuen Modells. Vorher stand bis zur nächsten Antwort noch die Größe des alten Modells da. Der Server merkt
   sich dazu, für welches Modell er die Größe zuletzt gemeldet hat (`usage.context_model`).
+
+### Sektionen in der Seitenleiste (nur Expertenansicht)
+- **Sektionen** ordnen die Seitenleiste: Eine Sektion fasst **Projekte** und **Chats ohne Projekt** zusammen, sonst nichts
+  (keine Anweisungen, Rechte oder Kosten). Sie sind nur für dich sichtbar, nicht verschachtelt, und ob sie **auf- oder
+  zugeklappt** sind, wird gespeichert und gilt auf allen deinen Geräten.
+- **Aufbau:** Angeheftet → Sektionen → Projekte (ohne Sektion) → Zuletzt. Das „+“ neben *Sektionen* legt eine an und öffnet
+  gleich den Namen. Das Menü einer Sektion (drei Punkte) bietet *Umbenennen*, *Farbe*, *Sektion nach oben/unten* und *Löschen*
+  (Projekte und Chats darin bleiben erhalten).
+- **Einsortieren:** Projekte und Chats lassen sich mit der Maus auf eine Sektion ziehen oder über ihr Menü (*In Sektion
+  verschieben*) einsortieren; Projektzeilen haben dafür jetzt ein Menü. Auf dem Handy öffnet langes Halten die Auswahl.
+  Chats **in** einem Projekt stehen in der Sektion ihres Projekts und lassen sich nicht einzeln in eine Sektion ziehen
+  (sonst würden sie das Projekt mit seinen Zugängen und Rechten verlassen).
+- In der einfachen Ansicht erscheinen Sektionen noch nicht; alles steht dort wie bisher lose in der Liste.
+- Technik: neues HA-freies Modul `sections.py`; WebSocket-Befehle `section/save`, `section/move`, `section/delete`,
+  `section/assign`; neues Feld `section_id` an Projekten und Hauptchats; `frontend/src/sections.ts` (Einteilung, getestet).
+
+### Split-Screen mit Session Rail
+- **Seitenbereich am Chat** (Expertenansicht): Icon oben rechts oder **Strg+.** (⌘.) öffnet rechts einen Bereich, in der
+  Breite verschiebbar (Maus, Pfeiltasten am Griff, Doppelklick = Startbreite). Breite und offen/zu merkt sich jedes Gerät;
+  Coworks starten offen, Chats geschlossen. Auf dem Handy und in schmalen Fenstern liegt er als Vollbild über dem Chat.
+  Die feste rechte Spalte der Coworks geht darin auf.
+- **Session Rail:** Abschnitte *Kontext*, *Geladene Skills*, bei Coworks *Fortschritt* und *Dateien*, dann *Info*.
+  Der Kontext erscheint nach Art aufgeschlüsselt und absteigend (Werkzeuge auch je Gruppe), mit freiem Platz, der
+  Kürzungsgrenze von 75 % und dem, was bei der letzten Anfrage gekürzt wurde. Skills getrennt nach *immer aktiv (vom
+  Admin)* und *in diesem Chat geladen*, mit Größe und Hinweis, wenn sie gekürzt wurden oder herausgefallen sind.
+- **Menü am Kontext-Ring:** neuer Eintrag *Kontext im Detail* öffnet die Rail.
+- Technik: neues HA-freies Modul `ctxparts.py` (Messung je Anfrage, gespeichert als `chat.ctx`, mitgeschickt im Ereignis
+  `usage`); `_fit_context` zählt Kürzungen mit; Erweiterungspunkt `registerSideTab`/`openSide` für weitere Reiter.
 
 ### Globale Suche statt Seite „Chats“, Farbmarken
 - **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup

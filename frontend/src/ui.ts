@@ -19,7 +19,8 @@ export const safeElement = (name: string) => (cls: CustomElementConstructor) => 
 
 // ------------------------------------------------------------------ icons
 const MAP: Record<string, string> = {
-  plus: mdi.mdiPlus, chat: mdi.mdiChatOutline, cowork: mdi.mdiHammerWrench, robot: mdi.mdiRobotOutline, project: mdi.mdiFolderOutline,
+  plus: mdi.mdiPlus, chat: mdi.mdiChatOutline, cowork: mdi.mdiCodeBraces, code: mdi.mdiCodeBraces, gitlab: mdi.mdiGitlab,
+  branch: mdi.mdiSourceBranch, commit: mdi.mdiSourceCommit, folder: mdi.mdiFolderOutline, fileAlert: mdi.mdiFileAlertOutline, robot: mdi.mdiRobotOutline, project: mdi.mdiFolderOutline,
   task: mdi.mdiCalendarClockOutline, skill: mdi.mdiSchoolOutline, key: mdi.mdiKeyOutline, settings: mdi.mdiCogOutline,
   admin: mdi.mdiShieldAccountOutline, menu: mdi.mdiMenu, sidebar: mdi.mdiDockLeft, send: mdi.mdiArrowUp, stop: mdi.mdiStop,
   attach: mdi.mdiPaperclip, mic: mdi.mdiMicrophoneOutline, close: mdi.mdiClose, check: mdi.mdiCheck, copy: mdi.mdiContentCopy,
@@ -37,6 +38,7 @@ const MAP: Record<string, string> = {
   calendarEdit: mdi.mdiCalendarEdit, calendarPlus: mdi.mdiCalendarPlus, contact: mdi.mdiAccountBoxOutline,
   up: mdi.mdiArrowUp, arrowDown: mdi.mdiArrowDown, euro: mdi.mdiCurrencyEur, shield: mdi.mdiShieldAlertOutline,
   share: mdi.mdiShareVariantOutline, plugins: mdi.mdiPuzzleOutline, dashboard: mdi.mdiViewDashboardOutline, voice: mdi.mdiAccountVoice, micOff: mdi.mdiMicrophoneOff, hangup: mdi.mdiPhoneHangup,
+  compose: mdi.mdiFileDocumentEditOutline,   // „Nachricht schreiben“ (message.ts), überall dasselbe Icon
 };
 
 export function mdiPath(name: string): string {

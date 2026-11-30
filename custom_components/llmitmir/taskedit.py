@@ -13,7 +13,8 @@ Für Kacheln gilt dasselbe: Ihre Beschreibung ist der Auftrag ihrer Aufgabe.
 """
 from __future__ import annotations
 
-OWNER_ONLY = ("allow_write", "cred_allow", "tool_groups", "requires", "external_fallback", "model", "project_id", "heavy", "share")
+OWNER_ONLY = ("allow_write", "cred_allow", "tool_groups", "requires", "external_fallback", "model", "project_id", "heavy", "share",
+              "env")
 _BOOL = {"external_fallback", "heavy"}
 
 
