@@ -12,6 +12,10 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Schlanker:** schmaler, kompaktere Zeilen, kein Scrollen, solange Platz ist. Monatsbudget und lange Erklärungen sind
   raus (Budget steht im Verbrauchsmenü), Erklärungen zu Auslastung, „Nur im Notfall“ und „Schnell antworten“ als Tooltip.
 - Admin: Der Schalter „eingeklappt“ an einer Gruppe entfällt, im Chat hat jede Gruppe ihr Untermenü.
+- **Effort je Chat:** Unter den meistgenutzten Modellen steht „Effort“ mit Untermenü (Standard des Modells, niedrig,
+  mittel, hoch) – nur bei Modellen, die ihn kennen: Claude ab 4.6 und GPT-OSS beim Hauptanbieter (`reasoning_effort`).
+  Lehnt der Server den Parameter ab, lernt LLMitMir das je Modell und bietet ihn dort nicht mehr an. Den Standard je Modell
+  setzt der Admin im Modell-Popup; bei Claude bleiben ohne Wahl Chat mittel, Cowork und Aufgaben hoch.
 
 ### Admin → Modelle und Auto-Save: Rückmeldungen vom 30.11.2026
 - **Modelle in der Gruppe sortieren:** Ein Modell auf ein anderes gezogen landet davor, auf den freien Platz der Gruppe am
