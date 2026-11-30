@@ -396,3 +396,51 @@ def test_admin_config_and_sensitive_change():
     CR = load("configrev")
     assert "Grenze je Datei für Code aufheben" in CR.admin_sensitive({"code": {"max_file_mb": 50}}, {"code": {"max_file_mb": 0}}, "u")
     assert not CR.admin_sensitive({"code": {"max_file_mb": 50}}, {"code": {"max_file_mb": 80}}, "u")
+
+
+def test_side_panel_list_read_and_write_with_conflict():
+    """Paket 15d: Dateibrowser und Editor – die Person speichert selbst, nie über eine fremde Änderung."""
+    commits = []
+
+    def commit(kw):
+        commits.append(kw["json"])
+        return _Resp(201, json.dumps({"short_id": "e1", "web_url": "https://git.example.org/c/e1"}).encode())
+
+    head = {"v": "v1"}
+    tree = json.dumps([{"path": "llmm/adr", "type": "tree"}, {"path": "llmm/idee.md", "type": "blob"}]).encode()
+    s = _Session([("GET", "/repository/tree", _Resp(200, tree)),
+                  ("POST", "/repository/commits", commit),
+                  ("HEAD", "llmm%2Fidee.md", lambda kw: _Resp(200, headers={"X-Gitlab-Last-Commit-Id": head["v"]})),
+                  ("GET", "llmm%2Fidee.md", _gl_file("Hallo", "v1"))])
+    listing = _run(CODE.ui_list(s, GL, GENV, ""))
+    assert [e["name"] for e in listing["eintraege"]] == ["adr", "idee.md"] and listing["eintraege"][0]["ordner"]
+    assert listing["web"] == "https://git.example.org/ich/notizen/-/tree/main/llmm"
+    f = _run(CODE.ui_read(s, GL, GENV, "idee.md"))
+    assert f["inhalt"] == "Hallo" and f["version"] == "v1" and f["text"] and f["web"].endswith("/-/blob/main/llmm/idee.md")
+    res = _run(CODE.ui_write(s, GL, GENV, "idee.md", "Hallo Welt", "v1", 50))
+    assert res["ok"] and res["commit"] == "e1"
+    body = commits[0]
+    assert body["commit_message"] == "Bearbeitet in LLMitMir: idee.md"
+    assert body["actions"] == [{"action": "update", "file_path": "llmm/idee.md", "content": "Hallo Welt", "encoding": "text",
+                                "last_commit_id": "v1"}]
+    head["v"] = "v9"   # inzwischen anderswo geändert
+    with pytest.raises(CODE.Conflict):
+        _run(CODE.ui_write(s, GL, GENV, "idee.md", "x", "v1", 50))
+    with pytest.raises(CODE.Conflict):   # „neu“, aber die Datei gibt es schon
+        _run(CODE.ui_write(s, GL, GENV, "idee.md", "x", None, 50))
+    with pytest.raises(CODE.CodeError):
+        _run(CODE.ui_write(s, GL, GENV, "idee.md", "x" * 100, "v9", 0.00001))
+    with pytest.raises(ValueError):
+        _run(CODE.ui_read(s, GL, GENV, "../geheim.md"))
+    assert len(commits) == 1
+
+
+def test_side_panel_nextcloud_write_uses_etag():
+    def put(kw):
+        return _Resp(412) if kw["headers"].get("If-Match") == '"alt"' else _Resp(204, headers={"ETag": '"neu"'})
+
+    s = _Session([("HEAD", "Projekte/a.md", _Resp(200, headers={"ETag": '"e1"'})), ("PUT", "Projekte/a.md", put)])
+    assert _run(CODE.ui_write(s, NC, NENV, "a.md", "x", "e1", 50)) == {"ok": True, "version": "neu"}
+    s.rules[0] = ("HEAD", "Projekte/a.md", _Resp(200, headers={"ETag": '"alt"'}))
+    with pytest.raises(CODE.Conflict):  # Server meldet 412
+        _run(CODE.ui_write(s, NC, NENV, "a.md", "x", "alt", 50))

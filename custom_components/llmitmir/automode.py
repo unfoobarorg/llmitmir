@@ -65,8 +65,9 @@ KNOWN_TOOLS = {
     "mail_send", "mail_change", "ews_save", "caldav_entry", "dav_write", "dav_request", "ha_service", "ha_ws",
     "http_request", "notify", "shell", "dashboard_update",
 }
-# LLMitMir Code (ADR-0016): Solange es keine Regel je Umgebung gibt (GitLab versioniert über den Commit am Ende jeder
-# Antwort, Nextcloud je nach Versionen/Papierkorb, Arbeitsbereich unversioniert), fragt Auto bei jedem Code-Werkzeug.
+# LLMitMir Code (ADR-0016): Rückholbarkeit je Umgebung (``code_art``). GitLab: jede Änderung wird ein Commit, auch
+# Gelöschtes bleibt in der Historie. Nextcloud: Überschreiben nur mit Versionen, Löschen nur mit Papierkorb (Fähigkeiten
+# wie bei dav_write); Verschieben überschreibt nie (Overwrite: F). Ohne bekannte Umgebung: fragen.
 CODE_TOOLS = {"code_write", "code_edit", "code_move", "code_delete"}
 KNOWN_TOOLS |= CODE_TOOLS
 # Diese brauchen die Fähigkeiten der Nextcloud (Papierkorb, Versionen), die der Aufrufer vorher holt.
@@ -265,11 +266,12 @@ def shell_destructive(cmd: str) -> bool:
 
 
 def reversibility(name: str, args: dict, *, caps: dict | None = None, made: set[str] | None = None,
-                  mcp_auto: bool = False) -> str:
+                  mcp_auto: bool = False, code_art: str | None = None) -> str:
     """Was verloren gehen kann, wenn dieser Schreibaufruf läuft (``REVERSIBILITY``).
 
     ``caps``: Fähigkeiten der Nextcloud des Zugangs (``{"undelete": bool, "versioning": bool}``) oder None, wenn
-    unbekannt. ``made``: in diesem Chat selbst angelegte Pfade (``created``)."""
+    unbekannt. ``made``: in diesem Chat selbst angelegte Pfade (``created``). ``code_art``: Umgebung der Code-Session
+    (``gitlab``, ``nextcloud``) für die Code-Werkzeuge."""
     args = args if isinstance(args, dict) else {}
     made = made or set()
     caps = caps if isinstance(caps, dict) else None
@@ -305,9 +307,22 @@ def reversibility(name: str, args: dict, *, caps: dict | None = None, made: set[
         # Die Sandbox hat (noch) keine Schnappschüsse: was ein Befehl löscht oder überschreibt, ist weg.
         return RV_UNKNOWN if shell_destructive(args.get("befehl") or "") else RV_SAFE
     if name in CODE_TOOLS:
-        return RV_UNKNOWN  # vorerst immer fragen (siehe CODE_TOOLS)
+        return _code_verdict(name, caps, code_art)
     if name.startswith("mcp_"):
         return RV_SAFE if mcp_auto else RV_UNKNOWN
+    return RV_UNKNOWN
+
+
+def _code_verdict(name: str, caps: dict | None, code_art: str | None) -> str:
+    """Code-Werkzeuge je Umgebung (siehe CODE_TOOLS)."""
+    if code_art == "gitlab":
+        return RV_VERSION
+    if code_art == "nextcloud":
+        if name == "code_move":
+            return RV_SAFE
+        if name == "code_delete":
+            return _caps_verdict(caps, "undelete", RV_TRASH)
+        return _caps_verdict(caps, "versioning", RV_VERSION)
     return RV_UNKNOWN
 
 
@@ -360,11 +375,11 @@ def parse_caps(data: Any) -> dict | None:
 
 # ---------------------------------------------------------------------------------------------------- Entscheidung
 def precheck(name: str, args: dict, *, caps: dict | None = None, made: set[str] | None = None,
-             mcp_auto: bool = False) -> tuple[str, str, str]:
+             mcp_auto: bool = False, code_art: str | None = None) -> tuple[str, str, str]:
     """Die festen Stufen vor dem Wächter: (``ALLOW``/``ASK``, Grund, Rückholbarkeit).
     ``ALLOW`` heißt hier nur: der Wächter darf entscheiden."""
     why = blocked(name, args, mcp_auto=mcp_auto)
-    rv = reversibility(name, args, caps=caps, made=made, mcp_auto=mcp_auto)
+    rv = reversibility(name, args, caps=caps, made=made, mcp_auto=mcp_auto, code_art=code_art)
     if why:
         return ASK, why, rv
     if rv == RV_LOST:

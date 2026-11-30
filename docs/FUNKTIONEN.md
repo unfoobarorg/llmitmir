@@ -441,7 +441,9 @@
   Papierkorb (Mail, Exchange, Nextcloud mit Papierkorb) oder Version (Nextcloud mit Versionen); was LLMitMir im selben
   Chat selbst in der Nextcloud angelegt hat, darf es ohne Frage wieder löschen. Die Werkbank-Sandbox gilt als
   unversioniert: Befehle, die löschen oder überschreiben könnten (`rm`, `mv`, `> datei`, `sed -i` …), fragen.
-  Die Werkzeuge von LLMitMir Code (`code_write`, `code_edit`, `code_move`, `code_delete`) fragen vorerst immer.
+  Die Werkzeuge von LLMitMir Code richten sich nach der Umgebung: im GitLab-Ordner gilt jede Änderung als versioniert
+  (sie wird ein Commit, Gelöschtes bleibt in der Historie), im Nextcloud-Ordner wie bei `dav_write` nach Versionen und
+  Papierkorb (Verschieben überschreibt nie); ohne bekannte Umgebung fragen sie.
   Am Schritt steht ein kleines *Auto* mit der Begründung des Wächters; fragt Auto doch, sagt die Karte warum.
   **Notbremse:** Nach 3 Rückfragen in Folge oder 20 in einem Chat pausiert Auto, bis man es wieder wählt. Teilaufgaben
   folgen ihrem Hauptchat (auch im Hintergrund und auf zwei Ebenen); geplante Aufgaben und die einfache Ansicht kennen den Modus nicht. Im Zugriffsprotokoll steht
@@ -672,10 +674,16 @@
   *Session Rail*, zeigt aufklappbar: den **Kontext nach Art** (Systemprompt, Vorgaben des Admins, Skill-Verzeichnis,
   persönliche Hinweise, Projekt, Zugänge, Werkzeuge je Gruppe, Verlauf, Werkzeugergebnisse, geladene Skills, Anhänge),
   absteigend, mit freiem Platz, der Grenze, ab der gekürzt wird, und was bei der letzten Anfrage gekürzt wurde; die
-  **geladenen Skills** (vom Admin immer aktiv / in diesem Chat geladen, gekürzt oder herausgefallen); bei Coworks
+  **geladenen Skills** (vom Admin immer aktiv / in diesem Chat geladen, gekürzt oder herausgefallen); bei Code-Sessions
   *Fortschritt* und *Dateien* (früher die feste rechte Spalte); *Info*. Gemessen wird bei jeder Modellanfrage, hochgerechnet
   auf die Tokens, die der Anbieter meldet – nur Mengen, keine Inhalte (`ctxparts.py`). Nach einem Modellwechsel rechnet
-  die Anzeige mit der Größe des neuen Modells. Weitere Reiter (Code, Artifacts) hängen sich an denselben Rahmen.
+  die Anzeige mit der Größe des neuen Modells. Artifacts hängen sich später an denselben Rahmen.
+  - **Code-Sessions** haben drei Reiter mehr: *Umgebung* (Art, Zugang, Projekt, Branch, Ordner, Link nach GitLab, letzter
+    Commit; Ordner wechseln), *Dateien* (Dateibrowser des GitLab- oder Nextcloud-Ordners, im Arbeitsbereich die Dateien
+    des Chats) und *Editor* (Textdatei bis 2 MB ändern; *Committen* bzw. *Speichern*, auch mit Strg+S). Gespeichert wird
+    nur auf den Stand, der geöffnet wurde: Hat sich die Datei inzwischen geändert, bietet der Editor *Neu laden* oder
+    *Überschreiben* an. Bei GitLab wird jedes Speichern ein eigener Commit „Bearbeitet in LLMitMir: …“. Am Schritt eines
+    Code-Werkzeugs im Chat öffnet ein Stift die Datei im Editor. Läufe von Aufgaben mit Ordner zeigen die Reiter ebenfalls.
 - **Nutzungslimits in Prozent** (wie in der Claude-Desktop-App): Das Menü am Ring neben dem Eingabefeld und
   *Einstellungen → Verbrauch* zeigen je Limit einen Balken mit „23 % verbraucht“ und wann es zurücksetzt – *Diese Stunde*
   und *Heute* (das, was zuerst ausgeht: persönliches Tageskontingent oder die Rate-Limits des Schlüssels aus den

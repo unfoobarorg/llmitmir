@@ -629,6 +629,97 @@ async def browse(session, cred: dict, art: str, projekt: str = "", ordner: str =
     return {"ordner": e["ordner"], "unterordner": sorted(i["pfad"].rsplit("/", 1)[-1] for i in items if i.get("ordner"))}
 
 
+# ------------------------------------------------------------------ Seitenbereich: Dateien und Editor (Paket 15d)
+UI_TEXT_MAX = 2_000_000   # so viel Text öffnet der Editor
+
+
+class Conflict(CodeError):
+    """Die Datei hat sich geändert, seit der Editor sie geöffnet hat."""
+
+
+def _ui(session, cred: dict, env: dict):
+    class _Ctx:
+        pass
+
+    c = _Ctx()
+    c.session, c.chat, c.task = session, {}, None
+    c._code = {"pending": {}, "zwecke": [], "md_loaded": set(), "branch": None}
+    c.code_env = env
+    return GitLab(c, env, cred) if env["art"] == CE.ART_GITLAB else Nextcloud(c, env, cred)
+
+
+def web_url(cred: dict, env: dict, branch: str, rel: str = "", is_dir: bool = True) -> str:
+    """Adresse des Ordners bzw. der Datei in der Weboberfläche (GitLab), sonst leer."""
+    if env.get("art") != CE.ART_GITLAB:
+        return ""
+    base = CE.gitlab_api(cred)[: -len("/api/v4")]
+    path = CE.inner_path(env, rel)
+    kind = "tree" if is_dir else "blob"
+    return f"{base}/{env.get('projekt')}/-/{kind}/{urllib.parse.quote(branch, safe='')}/{urllib.parse.quote(path)}".rstrip("/")
+
+
+async def ui_list(session, cred: dict, env: dict, rel: str = "") -> dict:
+    """Dateibrowser: Einträge eines Unterordners (relativ zum Ordner der Session), Ordner zuerst."""
+    be = _ui(session, cred, env)
+    full = CE.inner_path(env, rel)
+    items = await be.list(full, False)
+    branch = await be.branch() if be.art == CE.ART_GITLAB else ""
+    entries = sorted(({"pfad": CE.outer_to_rel(env, i["pfad"]), "name": i["pfad"].rsplit("/", 1)[-1],
+                       "ordner": bool(i.get("ordner")), "groesse": i.get("groesse")} for i in items),
+                     key=lambda x: (not x["ordner"], x["name"].lower()))
+    return {"ordner": CE.outer_to_rel(env, full), "branch": branch, "eintraege": entries,
+            "web": web_url(cred, env, branch, rel) if branch else ""}
+
+
+async def ui_read(session, cred: dict, env: dict, rel: str) -> dict:
+    """Editor: eine Datei öffnen. Text bis UI_TEXT_MAX kommt mit Inhalt, sonst nur die Angaben."""
+    be = _ui(session, cred, env)
+    full = CE.inner_path(env, rel)
+    got = await be.get(full)
+    if got is None:
+        raise CodeError(f"/{CE.outer_to_rel(env, full)} gibt es nicht")
+    data, ver = got
+    out = {"pfad": CE.outer_to_rel(env, full), "groesse": len(data), "version": ver, "text": CE.is_text(data)}
+    if out["text"] and len(data) <= UI_TEXT_MAX:
+        out["inhalt"] = data.decode("utf-8", "ignore")
+    if be.art == CE.ART_GITLAB:
+        out["web"] = web_url(cred, env, await be.branch(), rel, is_dir=False)
+    return out
+
+
+async def ui_write(session, cred: dict, env: dict, rel: str, text: str, version: str | None, max_mb: float) -> dict:
+    """Editor: die Person speichert selbst. ``version`` = Stand beim Öffnen (None = neue Datei).
+
+    GitLab: ein Commit je Speichern („Bearbeitet in LLMitMir: …“) mit ``last_commit_id``. Nextcloud: PUT mit If-Match.
+    Hat sich die Datei geändert, wirft das ``Conflict`` – nichts wird überschrieben."""
+    be = _ui(session, cred, env)
+    full = CE.inner_path(env, rel)
+    if not CE.clean_path(rel):
+        raise CodeError("Dateipfad fehlt")
+    data = text.encode("utf-8")
+    if (why := CE.too_big(len(data), max_mb)):
+        raise CodeError(why)
+    current = await be.version(full)
+    if (current is None) != (version is None) or (version is not None and current != version):
+        raise Conflict("Die Datei wurde geändert, seit du sie geöffnet hast.")
+    if be.art == CE.ART_GITLAB:
+        act = {"action": "create" if version is None else "update", "data": data, "last_commit_id": version or ""}
+        msg = f"Bearbeitet in LLMitMir: {CE.outer_to_rel(env, full)}"
+        s, res = await be.commit(msg, CE.commit_actions({full: act}))
+        if s >= 400:
+            if CE.looks_like_conflict(s, str(res)):
+                raise Conflict("Die Datei wurde geändert, seit du sie geöffnet hast.")
+            raise CodeError(f"Commit abgelehnt (HTTP {s}): {res}")
+        return {"ok": True, "version": await be.version(full) or "", "commit": (res or {}).get("short_id") or "",
+                "url": (res or {}).get("web_url") or ""}
+    s, etag = await be.put(full, data, version)
+    if s == 412:
+        raise Conflict("Die Datei wurde geändert, seit du sie geöffnet hast.")
+    if s >= 400:
+        raise CodeError(f"Nextcloud HTTP {s} beim Speichern")
+    return {"ok": True, "version": etag}
+
+
 # ------------------------------------------------------------------ Registrierung
 _P = {"type": "string", "description": "Pfad relativ zum gewählten Ordner, z. B. „notizen/idee.md“"}
 _Z = {"type": "string", "description": "Kurz, wozu die Änderung dient (geht in den Commit-Text)"}

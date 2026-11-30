@@ -531,6 +531,67 @@ async def ws_code_browse(hass, conn, msg, m, user, st):
         raise ValueError(str(e)) from e
 
 
+async def _chat_folder(m, user, st, chat_id: str) -> tuple[dict, dict, dict]:
+    """Chat, Umgebung und Zugang für den Seitenbereich (Dateien, Editor). Teilaufgaben nehmen den Ordner des Hauptchats."""
+    chat = await st.async_get_chat(chat_id)
+    if not chat or not (CE.is_code_kind(chat.get("kind")) or (chat.get("kind") == KIND_TASK_RUN and CE.active(chat.get("env")))):
+        raise ValueError("Nur Code-Sessions haben einen Ordner")
+    root = await st.async_get_chat(SC.root_id(chat)) if chat.get("parent_id") else None
+    env = CE.env_of(chat, root)
+    if not CE.active(env):
+        raise ValueError("Diese Session arbeitet im Arbeitsbereich")
+    rules = CE.rules(m.config.data, user.id)
+    if rules["off"] or env["art"] in rules["arts_off"]:
+        raise PermissionError("Code bzw. diese Art von Ordner ist für dich gesperrt – bitte den Admin fragen.")
+    cred = _code_creds(m, st).get(env.get("zugang") or "")
+    if not cred:
+        raise ValueError("Der Zugang dieses Ordners ist nicht verfügbar")
+    return chat, env, cred
+
+
+@command(_t("code/files") | {vol.Required("chat_id"): str, vol.Optional("pfad", default=""): str})
+async def ws_code_files(hass, conn, msg, m, user, st):
+    """Seitenbereich → Dateien: ein Unterordner des Ordners der Session."""
+    from .tools import code as CODE
+
+    _chat, env, cred = await _chat_folder(m, user, st, msg["chat_id"])
+    try:
+        return await CODE.ui_list(m.session, cred, env, msg["pfad"])
+    except CODE.CodeError as e:
+        raise ValueError(str(e)) from e
+
+
+@command(_t("code/file_get") | {vol.Required("chat_id"): str, vol.Required("pfad"): str})
+async def ws_code_file_get(hass, conn, msg, m, user, st):
+    """Seitenbereich → Editor: eine Datei öffnen."""
+    from .tools import code as CODE
+
+    _chat, env, cred = await _chat_folder(m, user, st, msg["chat_id"])
+    try:
+        return await CODE.ui_read(m.session, cred, env, msg["pfad"])
+    except CODE.CodeError as e:
+        raise ValueError(str(e)) from e
+
+
+@command(_t("code/file_put") | {vol.Required("chat_id"): str, vol.Required("pfad"): str, vol.Required("inhalt"): str,
+                                vol.Optional("version"): vol.Any(str, None)})
+async def ws_code_file_put(hass, conn, msg, m, user, st):
+    """Seitenbereich → Editor: die Person speichert selbst (GitLab: ein Commit, Nextcloud: mit ETag)."""
+    from .tools import code as CODE
+
+    _chat, env, cred = await _chat_folder(m, user, st, msg["chat_id"])
+    if C.read_only(cred):
+        raise PermissionError(f"Der Zugang „{cred.get('name')}“ ist auf „nur lesen“ gestellt.")
+    try:
+        return await CODE.ui_write(m.session, cred, env, msg["pfad"], msg["inhalt"], msg.get("version"),
+                                   CE.rules(m.config.data, user.id)["max_file_mb"])
+    except CODE.Conflict as e:
+        conn.send_error(msg["id"], "conflict", str(e))
+        return _NO_RESULT
+    except CODE.CodeError as e:
+        raise ValueError(str(e)) from e
+
+
 @command(_t("chat/env") | {vol.Required("chat_id"): str, vol.Required("env"): vol.Any(dict, None)})
 async def ws_chat_env(hass, conn, msg, m, user, st):
     """Ordner einer Code-Session wählen oder wechseln (beim Start und während der Arbeit)."""
