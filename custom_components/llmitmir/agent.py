@@ -3043,6 +3043,11 @@ class Manager:
         if decision in ("lots", "wrap", "stop") and item[2].get("tool") != "more_steps":
             # "Weitermachen", "Zum Ende kommen" und "Stopp" gibt es nur für das Limit der Modellaufrufe
             decision = "once" if decision == "lots" else "deny"
+        if decision == "category" and not item[2].get("cred_cat"):
+            decision = "once"  # „für diese Art erlauben“ gibt es nur an der Zugangskarte im Auto-Modus
+        if decision == "category":
+            item[1].set_result(decision)
+            return True
         item[1].set_result(decision if decision in ("once", "always", "lots", "wrap", "stop", "deny", "skip") else "deny")
         return True
 
@@ -3884,6 +3889,9 @@ class ToolContext:
                 # im Sprachgespraech schon einmal erlaubt: nicht wieder fragen, sonst stockt das Gespraech
                 self._grant_group(tool.group)
                 self._decided("standing")
+            elif self._auto_chat() is not None:
+                # Auto-Modus: keine Karte „Werkzeuge nutzen?“ – Lesendes läuft, Schreibendes prüft der Auto-Modus unten
+                self._decided("automode")
             else:
                 decision = await self.manager.ask_permission(self.run, {
                     "tool": name, "label": msg["label"], "icon": tool.icon, "args": msg["args"],
@@ -3900,7 +3908,7 @@ class ToolContext:
                         self.store.schedule_save(0.5)
                         self.manager.emit(self.user_id, {"type": "meta", "section": "projects"})
                 VO.remember_group(self.chat, tool.group)
-            asked = True
+            asked = self._decision != "automode"
         if tool.preview is not None:
             if self.task is not None:
                 msg.update(content="Abgelehnt: Skills, Zugänge und geplante Aufgaben ändert ein unbeaufsichtigter Lauf "
@@ -4018,6 +4026,11 @@ class ToolContext:
         caps = await self._nc_caps(args) if name in AM.NEEDS_CAPS or code_art == CE.ART_NEXTCLOUD else None
         verdict, why, rv = AM.precheck(name, args, caps=caps, made=AM.created(chat), mcp_auto=mcp_auto,
                                        code_art=code_art)
+        if verdict == AM.SURE:  # harmlos (z. B. Werkbank-Befehl, der nur liest oder umwandelt): ohne Wächter
+            AM.note_allow(chat)
+            self._auto_info = {"auto": AM.ALLOW, "rv": rv}
+            msg["automode"] = {"grund": why, "rv": rv}
+            return True
         if verdict == AM.ALLOW:
             key = AM.cache_key(name, msg["args"])
             if key not in self._auto_cache:
@@ -4101,6 +4114,13 @@ class ToolContext:
                 return msg
         return None
 
+    async def _cat_chat(self) -> dict | None:
+        """Der Chat, an dem erlaubte Arten der Nutzung eines Zugangs hängen: bei Teilaufgaben der Hauptchat."""
+        if not SC.is_sub(self.chat):
+            return self.chat
+        rid = SC.root_id(self.chat)
+        return self.store.cached_chat(rid) or await self.store.async_get_chat(rid)
+
     async def _approve_creds(self, msg: dict, tool, args: dict) -> dict | None:
         """Zugänge brauchen eine Freigabe je Agent (policy.py): einmal, für diesen Chat/dieses Cowork oder nicht.
 
@@ -4122,6 +4142,14 @@ class ToolContext:
                 if self._decision == "auto":
                     self._decided("standing")
                 continue
+            # einmal je Art der Nutzung fragen (Kontakte suchen, Mails lesen …), nicht bei jedem Aufruf – gemerkt am
+            # Hauptchat, gilt für seine Teilaufgaben (mit und ohne Auto-Modus, nur für diesen Chat)
+            cat_chat = await self._cat_chat() if verdict == P.ASK else None
+            cat = P.category(tool.name, args, msg.get("label") or "") if cat_chat is not None else None
+            if cat and P.cat_allowed(cat_chat, c["id"], cat[0]):
+                if self._decision == "auto":
+                    self._decided("standing")
+                continue
             if verdict == P.DENY:
                 if self.task is not None:
                     text = (f"Abgelehnt: Der Zugang „{c['name']}“ ist für diese geplante Aufgabe nicht erlaubt. Ein "
@@ -4137,7 +4165,8 @@ class ToolContext:
             decision = await self.manager.ask_permission(self.run, {
                 "tool": tool.name, "label": msg["label"], "icon": "mdi:key-outline", "args": msg["args"],
                 "cred": c["name"], "cred_id": c["id"], "cred_scope": c.get("scope") or "",
-                "connector": msg.get("connector") or ""})
+                "connector": msg.get("connector") or "",
+                **({"cred_cat": cat[0], "cred_cat_label": cat[1]} if cat else {})})
             self._decided(decision)
             model = self.chat.get("model") or ""
             self.manager.audit.record(AU.EV_CRED, self.agent, self.run.id, tool=tool.name, group=tool.group,
@@ -4150,6 +4179,10 @@ class ToolContext:
                            f"Abgelehnt: Die Person möchte den Zugang „{c['name']}“ hier nicht verwenden. Ohne ihn "
                            "weiterarbeiten und im Ergebnis nennen, was dadurch fehlt.", status="denied")
                 return msg
+            if decision == "category" and cat and cat_chat is not None:
+                # diese Art der Nutzung gilt im ganzen Chat samt Teilaufgaben (am Hauptchat gemerkt)
+                if P.grant_cat(cat_chat, c["id"], cat[0]) and cat_chat is not self.chat:
+                    await self.store.async_save_chat(cat_chat, keep_updated=True)
             if decision == "always":
                 # gilt für den ganzen Chat bzw. das Cowork – bei einer Teilaufgabe für ihren Hauptchat
                 target = self.root_chat if self.root_chat is not None else self.chat

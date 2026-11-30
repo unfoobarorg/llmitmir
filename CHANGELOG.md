@@ -46,6 +46,18 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   nur im Chat der Person und geht nie an ein Modell; fremde Adressen lädt das Panel nicht (nur `data:`-Bilder).
 - Technik: neues HA-freies Modul `imagethumbs.py`, Feld `images` am Werkzeugschritt; `thumbs.ts`, `thumblogic.ts`.
 
+### Zugänge einmal je Art, Auto-Modus ohne Gruppenkarte, harmlose Werkbank-Befehle ohne Rückfrage
+- **Zugänge, Konnektoren, Plugins (mit und ohne Auto-Modus):** Die Zugangskarte fragt einmal je Art der Nutzung („Darf
+  ich mit „Exchange“: Kontakte suchen?“). *Für diesen Chat erlauben* gilt für diese Art im ganzen Chat samt
+  Teilaufgaben, nicht dauerhaft; Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben usw. sind getrennt,
+  Konnektor- und MCP-Werkzeuge je Werkzeug. *Zugang ganz erlauben* bleibt. Schreibende Aktionen fragen außerhalb des
+  Auto-Modus weiter einzeln. Neue Antwort `category` an `permission/answer`, Protokoll „für diese Art erlaubt“;
+  *Freigaben entziehen* im Admin nimmt auch diese zurück.
+- **Keine Gruppenkarte mehr im Auto-Modus:** Werkzeuge, die im Chat nicht eingeschaltet sind, laufen ohne „Werkzeuge
+  nutzen?“; Schreibendes prüft weiter der Auto-Modus.
+- **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` …) laufen ohne Wächter. Löschen,
+  Überschreiben, Git-Push, Skripte und Netz bleiben wie bisher.
+
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
   Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.

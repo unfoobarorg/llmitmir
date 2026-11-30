@@ -866,7 +866,7 @@ async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
     return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
 
 
-@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "lots", "wrap", "stop", "deny", "skip", *CE.CONFLICT_ANSWERS])})
+@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "category", "lots", "wrap", "stop", "deny", "skip", *CE.CONFLICT_ANSWERS])})
 async def ws_permission(hass, conn, msg, m, user, st):
     return {"ok": m.answer_permission(user.id, msg["permission_id"], msg["decision"])}
 
@@ -2702,7 +2702,7 @@ async def ws_admin_revoke(hass, conn, msg, m, user, st):
     counts = {"chats": 0, "tasks": 0, "projects": 0}
     for cid in list(other.meta["chats"]):
         chat = await other.async_get_chat(cid)
-        if chat is not None and AX.revoke(chat, ids, "cred_ok"):
+        if chat is not None and (AX.revoke(chat, ids, "cred_ok") | P.revoke_cats(chat, ids)):
             await other.async_save_chat(chat, keep_updated=True)
             counts["chats"] += 1
     for t in other.meta["tasks"].values():

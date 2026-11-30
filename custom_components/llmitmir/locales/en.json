@@ -3550,5 +3550,21 @@
   "Gelesen bei „{s}“ · {z}": "Read at “{s}” · {z}",
   "Bild {n} groß anzeigen": "Show image {n} large",
   "{n} weitere Bilder": "{n} more images",
-  "Vorschau des Bildes, das an dieser Stelle gelesen wurde. Das Original liegt dort, woher das Werkzeug es geholt hat.": "Preview of the image that was read at this point. The original stays where the tool got it from."
+  "Vorschau des Bildes, das an dieser Stelle gelesen wurde. Das Original liegt dort, woher das Werkzeug es geholt hat.": "Preview of the image that was read at this point. The original stays where the tool got it from.",
+  "Darf ich mit {name}: {what}?": "May I use {name} to: {what}?",
+  "Zugang ganz erlauben": "Allow the credential completely",
+  "für diese Art erlaubt": "allowed for this kind",
+  "Mails lesen": "read mails",
+  "Mails senden": "send mails",
+  "Kalender lesen": "read the calendar",
+  "Termine ändern": "change appointments",
+  "Kontakte suchen": "search contacts",
+  "Kontakte ändern": "change contacts",
+  "Dateien lesen": "read files",
+  "Dateien schreiben": "write files",
+  "Daten abrufen": "fetch data",
+  "Daten senden": "send data",
+  "in der Werkbank nutzen": "use it in the workbench",
+  "Harmloser Befehl: liest, rechnet oder wandelt nur um.": "Harmless command: only reads, computes or converts.",
+  "Einmal erlaubt, fragt LLMitMir für diese Art der Nutzung in diesem Chat und seinen Teilaufgaben nicht mehr. Schreibende Aktionen fragen weiter einzeln (im Auto-Modus prüft sie der Wächter).": "Once allowed, LLMitMir does not ask again for this kind of use in this chat and its subtasks. Writing actions still ask one by one (in auto mode the guard checks them)."
 }

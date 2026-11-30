@@ -228,3 +228,74 @@ def grant_group(project: dict, group: str) -> bool:
         return False
     project["grant_groups"] = cur + [group]
     return True
+
+
+# ---------------------------------------------------------------------------------- Zugänge: einmal je Kategorie
+# Ein Zugang fragt nicht je Aufruf, sondern einmal je Art der Nutzung (Rückmeldung 30.11.2026, mit und ohne
+# Auto-Modus): „Darf ich mit ‚Exchange‘: Kontakte suchen?“ – „Für diesen Chat erlauben“ gilt dann im ganzen Chat samt
+# Teilaufgaben (am Hauptchat gemerkt, ``chat["cred_cats"]``), nicht dauerhaft. Schreibendes fragt außerhalb des
+# Auto-Modus weiter einzeln (eigene Karte).
+CAT_LABELS = {
+    "mail_lesen": "Mails lesen", "mail_aendern": "Mails ändern", "mail_senden": "Mails senden",
+    "kalender_lesen": "Kalender lesen", "kalender_aendern": "Termine ändern",
+    "kontakte": "Kontakte suchen", "kontakte_aendern": "Kontakte ändern",
+    "dateien_lesen": "Dateien lesen", "dateien_schreiben": "Dateien schreiben",
+    "abrufen": "Daten abrufen", "senden": "Daten senden", "werkbank": "in der Werkbank nutzen",
+}
+_TOOL_CATS = {
+    "mail_folders": "mail_lesen", "mail_list": "mail_lesen", "mail_read": "mail_lesen",
+    "mail_change": "mail_aendern", "mail_send": "mail_senden",
+    "ews_events": "kalender_lesen", "caldav_events": "kalender_lesen", "caldav_changes": "kalender_lesen",
+    "ews_save": "kalender_aendern", "ews_contacts": "kontakte",
+    "dav_list": "dateien_lesen", "dav_read": "dateien_lesen", "dav_write": "dateien_schreiben",
+    "web_fetch": "abrufen", "shell": "werkbank",
+}
+CATS_MAX = 50  # so viele Kategorien merkt sich ein Chat je Zugang höchstens
+
+
+def category(name: str, args: dict, label: str = "") -> tuple[str, str]:
+    """Art der Nutzung eines Zugangs durch diesen Aufruf: (Schlüssel, Bezeichnung für die Karte)."""
+    args = args if isinstance(args, dict) else {}
+    if name == "caldav_entry":
+        key = "kalender_lesen" if str(args.get("aktion") or "suchen").casefold() == "suchen" else "kalender_aendern"
+    elif name == "dav_request":
+        pfad = str(args.get("pfad") or "").strip("/").casefold()
+        read = str(args.get("methode") or "").upper() in {"GET", "PROPFIND", "REPORT", "OPTIONS", "HEAD"}
+        if pfad.startswith("calendars"):
+            key = "kalender_lesen" if read else "kalender_aendern"
+        elif pfad.startswith("addressbooks"):
+            key = "kontakte" if read else "kontakte_aendern"
+        else:
+            key = "dateien_lesen" if read else "dateien_schreiben"
+    elif name == "http_request":
+        key = "abrufen" if str(args.get("methode") or "GET").upper() in ("GET", "HEAD") else "senden"
+    elif name in _TOOL_CATS:
+        key = _TOOL_CATS[name]
+    else:
+        return f"tool:{name}", label or name  # Konnektoren, MCP: je Werkzeug
+    return key, CAT_LABELS[key]
+
+
+def cat_allowed(chat: dict | None, cred_id: str, cat: str) -> bool:
+    cats = (chat or {}).get("cred_cats")
+    return isinstance(cats, dict) and cat in (cats.get(cred_id) or [])
+
+
+def grant_cat(chat: dict, cred_id: str, cat: str) -> bool:
+    """Art der Nutzung für diesen Zugang im Chat erlauben (am Hauptchat, gilt für seine Teilaufgaben). True, wenn neu."""
+    cats = chat.get("cred_cats") if isinstance(chat.get("cred_cats"), dict) else {}
+    chat["cred_cats"] = cats
+    lst = list(cats.get(cred_id) or [])
+    if cat in lst:
+        return False
+    cats[cred_id] = (lst + [cat])[-CATS_MAX:]
+    return True
+
+
+def revoke_cats(chat: dict, cred_ids: set[str]) -> bool:
+    """Erlaubte Arten dieser Zugänge im Chat zurücknehmen (Admin: Freigaben entziehen). True, wenn sich etwas änderte."""
+    cats = chat.get("cred_cats")
+    if not isinstance(cats, dict) or not any(c in cats for c in cred_ids):
+        return False
+    chat["cred_cats"] = {k: v for k, v in cats.items() if k not in cred_ids}
+    return True
