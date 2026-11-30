@@ -3679,8 +3679,12 @@ def test_older_chats_count_as_automatic_only_with_the_old_title():
 
 def test_title_request_follows_the_interface_language():
     chat = _tchat(("Wie binde ich das Thermostat ein?", "So geht es …"))
-    assert "auf Englisch (der Sprache der Oberfläche" in chattitle.request(chat, "Englisch")[0]["content"]
-    assert "in der Sprache des Gesprächs" in chattitle.request(chat)[0]["content"]
+    en = chattitle.request(chat, "Englisch")
+    assert en[0]["content"].startswith("Schreib den Titel auf Englisch") and "übersetze den Titel" in en[0]["content"]
+    assert "Write the title in English" in en[0]["content"] and en[1]["content"].endswith("Title in English:")
+    assert chattitle.request(chat, "Deutsch")[1]["content"].endswith("Titel auf Deutsch:")
+    plain = chattitle.request(chat)
+    assert "in der Sprache des Gesprächs" in plain[0]["content"] and plain[1]["content"].endswith("\n\nTitel:")
 
 
 def test_title_request_shows_start_and_end_of_long_chats():
