@@ -59,7 +59,8 @@
 - **Einstellungen und Admin als Popup**: Beide öffnen sich wie in der Claude-Desktop-App als Fenster über dem Chat (in jeder
   Ansicht). Die Seite dahinter bleibt stehen. Schließen über das X oben rechts, mit Escape, mit einem Klick daneben oder mit der
   Zurück-Taste im Browser bzw. in der Home-Assistant-App; ein Wechsel der Bereiche ist kein eigener Schritt im Verlauf. Auto-Save
-  speichert beim Schließen mit; nur ein getippter, nicht übernommener Schlüssel bzw. ein Passwort führt zur Rückfrage
+  speichert beim Schließen mit; nur ein getippter, nicht übernommener Schlüssel bzw. ein Passwort (auch auf der Seite eines
+  Zugangs) oder ungespeicherte Änderungen im Modell-Popup führen zur Rückfrage
   „Ungespeicherte Änderungen verwerfen?“ (Escape im Feld verwirft erst die Eingabe). „Gespeichert · Rückgängig“ erscheint im Popup. Am Desktop ist das Fenster
   mittig und gleich hoch, auf dem Handy füllt es den Bildschirm. Die Adressen bleiben: Ein Link auf
   `/llmitmir/settings/<bereich>` oder `/llmitmir/admin/<bereich>` öffnet das Popup über einem neuen Chat. Rückfragen
@@ -93,11 +94,14 @@
   aller Anbieter in benannte Gruppen – jedes Modell in genau einer. Beim Update entstehen zwei Startgruppen: „{Hauptanbieter} lokal“
   (bei SAIA „GWDG lokal“) und „Extern“ (weitergeleitete und kostenpflichtige Modelle). Neue Modelle stehen zuerst oben unter
   **„Nicht zugeordnet“**, der Menüpunkt *Modelle* zeigt dann ein „!“. Gruppen lassen sich anlegen („+ Gruppe“), umbenennen (direkt
-  im Titel), per Ziehen oder Pfeil umsortieren, mit Hinweistext versehen, im Chat eingeklappt starten lassen und löschen (mit
-  Rückfrage; die Modelle wandern nach „Nicht zugeordnet“). Modelle zieht man zwischen den Gruppen hin und her; innerhalb einer
-  Gruppe sortiert LLMitMir selbst (günstigste zuerst, dann die geeignetsten). Ein Klick auf ein Modell öffnet ein **Popup** mit
-  allem dazu: freigegeben an/aus, Gruppe (ersetzt auf dem Handy das Ziehen), Kontextgröße oder Preise, wer es nutzen darf, dazu
-  Anbieter, Kennung, Eignung, Fähigkeiten und Auslastung. „Wer darf?“ an einer Gruppe schaltet alle ihre Modelle für eine Person
+  im Titel), per Ziehen oder Pfeil umsortieren, mit Hinweistext versehen und löschen (mit
+  Rückfrage; die Modelle wandern nach „Nicht zugeordnet“). Modelle zieht man zwischen den Gruppen hin und her und innerhalb einer
+  Gruppe an die gewünschte Stelle (auf ein Modell gezogen landet es davor); diese Reihenfolge gilt auch im Modellmenü des Chats
+  (`order` in `model_groups`). Noch nie gezogene Modelle stehen dahinter, günstigste zuerst, dann die geeignetsten. Ein Klick
+  auf ein Modell öffnet ein **Popup** mit allem dazu: freigegeben an/aus, Gruppe (ersetzt auf dem Handy das Ziehen),
+  Kontextgröße oder Preise, wer es nutzen darf, dazu Anbieter, Kennung, Eignung, Fähigkeiten und Auslastung. Anders als der Rest
+  des Admins speichert das Popup **nicht automatisch**, sondern mit „Speichern“ (alle geänderten Bereiche in einem Aufruf, mit
+  Version je Bereich); „Abbrechen“, X oder Escape fragen bei Änderungen nach. „Wer darf?“ an einer Gruppe schaltet alle ihre Modelle für eine Person
   auf einmal – gespeichert wird weiter je Person und Modell. **Gruppen ändern keine Rechte:** Freigaben, Automatik,
   Notfall-Reihenfolge und Limits hängen nicht davon ab; das Monatslimit gilt weiter je Person über alle kostenpflichtigen
   Modelle. Zuordnungen von Modellen, die seit 90 Tagen nicht mehr angeboten werden, entfallen. Die einfache Ansicht zeigt keine
@@ -363,10 +367,21 @@
 - **Passendes Modell, auch unter Last**: LLMitMir lädt die Modellliste alle drei Minuten neu – bei SAIA mit Auslastung
   (`demand`) und Veröffentlichungsdatum, der Abruf zählt nicht zum Limit. „Standard“ wählt für Chat, Code/Aufgaben und
   Bildlesen das am besten geeignete Modell, das gerade nicht überlastet ist; neu erscheinende Modelle werden automatisch
-  freigegeben und anhand ihrer Vorgänger eingeschätzt (`models.py`), zurückgezogene ersetzt. Das Modellmenü zeigt oben das
-  aktive Modell mit allen Angaben und darunter die Modellgruppen des Admins in seiner Reihenfolge (leere fallen weg, Modelle
-  ohne Gruppe stehen unter „Weitere“); die Auslastung steht als Punkt an jedem Modell. Sicherheitshinweise (externe Modelle,
-  Monatsbudget, Sperre durch interne Daten) kommen automatisch dazu, der Hinweistext des Admins steht darüber. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
+  freigegeben und anhand ihrer Vorgänger eingeschätzt (`models.py`), zurückgezogene ersetzt. Das Modellmenü ist schmal und
+  scrollt nur, wenn der Platz nicht reicht. Oben stehen die **vier meistgenutzten Modelle** der Person (`modeluse.py`: ein
+  Chat- oder Cowork-Lauf zählt einmal je Modell, Halbwertszeit 14 Tage über 42 Tage; geplante Aufgaben und Teilaufgaben zählen
+  nicht; nur Modelle, die sie gerade wählen kann; ohne Nutzung aktives Modell, Standard und Empfehlung). Darunter je
+  Modellgruppe des Admins eine Zeile mit ›: Überfahren (Tippen, Pfeil rechts) öffnet rechts daneben, ohne Platz links, ein
+  Untermenü mit ihren Modellen und Angaben (leere Gruppen fallen weg, Modelle ohne Gruppe stehen unter „Weitere“; der Haken
+  zeigt, wo das aktive Modell steht). Eingerückte Linien trennen die Abschnitte. Die Auslastung steht als Punkt an jedem
+  Modell (Erklärung als Tooltip), in Untermenüs mit externen Modellen steht „Extern: keine sensiblen Daten eingeben“, der
+  Hinweistext des Admins steht darüber; das Monatsbudget zeigt das Verbrauchsmenü. „Schnell antworten“ erklärt sich als Tooltip.
+  **Effort** (`effort.py`): Direkt unter den meistgenutzten Modellen steht „Effort“ mit Untermenü (Standard des Modells,
+  niedrig, mittel, hoch), nur wenn das gewählte Modell ihn kennt – Claude ab 4.6 (`output_config.effort`, nicht Haiku 4.5)
+  sowie GPT-OSS, GPT-5 und o1/o3/o4 beim Hauptanbieter (`reasoning_effort`; SAIA leitet GPT-5 und o3 an OpenAI weiter, die GWDG dokumentiert ihn für SAIA nicht, lehnt der Server ihn ab,
+  lernt `params.py` das je Modell und der Eintrag verschwindet). Qwen3 und andere kennen nur Denken an/aus („Schnell
+  antworten“). Die Wahl gilt je Chat; sonst gilt der Standard des Admins im Modell-Popup, bei Claude sonst wie bisher Chat
+  mittel, Cowork und Aufgaben hoch (`EFFORT_*` in `const.py`); bei den OpenAI-Modellen ohne Wahl schickt LLMitMir nichts. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
   schlägt der Chat ein freies, ähnlich gutes vor – der Wechsel geht mitten im Lauf und macht beim aktuellen Schritt
   weiter. Geplante Aufgaben mit Standardmodell wechseln nach drei Minuten ohne Antwort selbst. „Stopp“ greift auch,
   während ein Modell hängt.

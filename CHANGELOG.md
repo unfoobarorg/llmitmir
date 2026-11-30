@@ -64,6 +64,32 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Teilaufgabe (›Reise‹ › ›Preise‹).
 - Neu auch in der einfachen Ansicht bei Freigaben und in der Zeile „Teilaufgabe … wartet auf dich“.
 
+### Modellmenü im Chat: meistgenutzte Modelle oben, Gruppen als Untermenü
+- **Oben die vier meistgenutzten Modelle** der Person (Chats und Coworks, jüngere Nutzung zählt mehr), nur solche, die sie
+  gerade wählen kann. Neue Personen sehen aktives Modell, Standard und Empfehlung.
+- **Gruppen als Zeilen mit ›:** Überfahren, Tippen oder Pfeil rechts öffnet rechts daneben (ohne Platz links) ein Untermenü
+  mit den Modellen der Gruppe. Abschnitte trennen eingerückte Linien.
+- **Schlanker:** schmaler, kompaktere Zeilen, kein Scrollen, solange Platz ist. Monatsbudget und lange Erklärungen sind
+  raus (Budget steht im Verbrauchsmenü), Erklärungen zu Auslastung, „Nur im Notfall“ und „Schnell antworten“ als Tooltip.
+- Admin: Der Schalter „eingeklappt“ an einer Gruppe entfällt, im Chat hat jede Gruppe ihr Untermenü.
+- **Effort je Chat:** Unter den meistgenutzten Modellen steht „Effort“ mit Untermenü (Standard des Modells, niedrig,
+  mittel, hoch) – nur bei Modellen, die ihn kennen: Claude ab 4.6 sowie GPT-OSS, GPT-5 und o3 beim Hauptanbieter (`reasoning_effort`).
+  Lehnt der Server den Parameter ab, lernt LLMitMir das je Modell und bietet ihn dort nicht mehr an. Den Standard je Modell
+  setzt der Admin im Modell-Popup; bei Claude bleiben ohne Wahl Chat mittel, Cowork und Aufgaben hoch.
+
+### Admin → Modelle und Auto-Save: Rückmeldungen vom 30.11.2026
+- **Modelle in der Gruppe sortieren:** Ein Modell auf ein anderes gezogen landet davor, auf den freien Platz der Gruppe am
+  Ende. Die Reihenfolge gilt auch im Modellmenü des Chats; noch nie gezogene Modelle stehen dahinter nach Preis und Eignung.
+- **Modell-Popup mit „Speichern“:** Freigabe, Gruppe, Kontextgröße, Preise und „Wer darf es nutzen?“ speichern erst mit dem
+  Knopf, nicht mehr automatisch. Schließen mit ungespeicherten Änderungen fragt nach. Der Rest des Admins bleibt bei Auto-Save.
+- **Regler „Wie gern aufteilen?“:** „kaum“ und „sehr oft“ stehen links und rechts neben dem Regler, statt verrutscht
+  daneben zu stehen.
+- **„Gespeichert · …“ blieb stehen:** Wurde ein Popup geschlossen, während gerade gespeichert wurde (z. B. nach „Übernehmen“
+  eines neuen Passworts), verschwand die Leiste nicht mehr. Außerdem blendet das Ende eines Speichervorgangs nicht mehr die
+  Leiste eines anderen Bereichs aus.
+- **Getipptes Passwort ging still verloren:** Ein auf der Seite eines Zugangs getipptes, nicht übernommenes Passwort oder Token
+  löst beim Schließen der Einstellungen jetzt die Rückfrage „Ungespeicherte Änderungen verwerfen?“ aus.
+
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
   Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.

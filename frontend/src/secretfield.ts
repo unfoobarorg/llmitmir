@@ -8,16 +8,18 @@ import { t } from "./i18n";
 export const MASK = "•••";
 
 /** Steckt irgendwo darunter (auch in Shadow-DOMs) ein getipptes, noch nicht übernommenes Geheimnis?
- *  Das Popup für Einstellungen und Admin fragt dann vor dem Schließen nach – alles andere speichert Auto-Save selbst. */
+ *  Das Popup für Einstellungen und Admin fragt dann vor dem Schließen nach – alles andere speichert Auto-Save selbst.
+ *  Erkannt werden lm-secret und Seiten, die `unsavedChanges` melden (eigene Geheimnisfelder im Zugang, Entwurf im Modell-Popup). */
 export function secretDraftIn(root: Element | ShadowRoot | null | undefined): boolean {
   if (!root) return false;
   const walk = (r: Element | ShadowRoot): boolean => {
     for (const el of Array.from(r.querySelectorAll("*"))) {
-      if (el instanceof SecretField && el.pending) return true;
+      if ((el instanceof SecretField && el.pending) || (el as any).unsavedChanges === true) return true;
       if (el.shadowRoot && walk(el.shadowRoot)) return true;
     }
     return false;
   };
+  if (root instanceof Element && (root as any).unsavedChanges === true) return true;  // z. B. lm-admin selbst (Modell-Popup)
   return (root instanceof Element && root.shadowRoot ? walk(root.shadowRoot) : false) || walk(root);
 }
 

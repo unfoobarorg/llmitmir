@@ -441,6 +441,14 @@ export class ChatView extends LitElement {
     try { await store.api.ws("chat/update", { chat_id: chat.id, no_thinking: on }); }
     catch (err: any) { store.notify(String(err.message || err)); }
   }
+  /** Effort gilt ab der nächsten Nachricht und bleibt für diesen Chat gespeichert ("" = Standard des Modells). */
+  private async setEffort(e: CustomEvent<string>) {
+    const chat = this.chat; if (!chat) return;
+    chat.effort = e.detail || "";
+    this.requestUpdate();
+    try { await store.api.ws("chat/update", { chat_id: chat.id, effort: chat.effort }); }
+    catch (err: any) { store.notify(String(err.message || err)); }
+  }
   private retry() { store.api.ws("chat/retry", { chat_id: this.chatId }).then(r => { store.chats.set(this.chatId, r.chat); store.changed(); }).catch(e => store.notify(e.message)); }
 
   /** Teilaufgaben teilen Dateien und Sandbox mit ihrem Hauptchat. */
@@ -1121,10 +1129,10 @@ export class ChatView extends LitElement {
         <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .chatId=${chat.id} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "code"} .model=${chat.model}
           .env=${chat.env || null} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
           .draftKey=${chat.id}
-          .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .lockText=${chatLock(chat)}
+          .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .effort=${chat.effort || ""} .lockText=${chatLock(chat)}
           .automode=${this.autoChoice(chat, simple)} .autoPaused=${!!chat.automode?.paused} @automode=${(e: CustomEvent) => this.setAutomode(chat, e.detail)}
           placeholder=${run ? t("Antwort läuft – du kannst schon weiterschreiben …") : t("Antworten …")}
-          @send=${this.send} @stop=${this.stop} @nothinking=${this.setNoThinking}></lm-composer>
+          @send=${this.send} @stop=${this.stop} @nothinking=${this.setNoThinking} @effort=${this.setEffort}></lm-composer>
         <div class="note">${isExternal(chat.model) ? `${runsAt(chat.model)} – ${t("bitte keine sensiblen Daten eingeben.")}`
           : chat.kind === "task_run" ? t("Antworten in diesem Lauf laufen als normale Code-Session weiter.")
           : ext().any_access && chatLock(chat) ? t("Interne Daten im Chat – externe Modelle sind hier gesperrt.") : t("KI kann Fehler machen. Wichtiges bitte prüfen.")}</div>
