@@ -43,6 +43,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Technik: neues HA-freies Modul `backgrounds.py`; WebSocket `background/set`, `background/add`, `background/delete`;
   Feld `bg` an Chat, Projekt und Sektion; Bilder unter `files/background/img/`; `frontend/src/backgrounds.ts` (Logik,
   Kontrast), `bgstyle.ts`, `bgimages.ts`, `bgimageslist.ts`, `bgpicker.ts`. Die einfache Ansicht zeigt noch keine Hintergründe.
+- **Behoben (Test im lokalen HA):** Der Hintergrund-Wähler ist im Dunkelmodus lesbar, Nebentext auf Zeilen mit
+  Muster hat genug Kontrast, und ein offenes Menü liegt nicht mehr unter der nächsten Zeile mit Hintergrund.
 
 ### LLMitMir Code im Split-Screen (Paket 15d)
 - **Drei Reiter für Code-Sessions** im Seitenbereich: *Umgebung* (wo gearbeitet wird, Link nach GitLab, letzter Commit,
