@@ -97,12 +97,13 @@ async def _mails_imap(acc: dict, since: str, limit: int) -> list[str]:
 
 async def _mails_ews(ctx, cred: dict, since: str, limit: int) -> list[str]:
     folder = await EW._folder_id(ctx, cred, "gesendet")
-    fields = await EW._mail_fields(ctx, cred)
-    _out, rows = await EW._find(ctx, cred, folder, {"von": since}, limit, fields)
+    _out, rows = await EW._find_fresh(ctx, cred, folder, {"von": since}, limit)
     texts = []
     for r in rows[:limit]:
         try:
             texts.append((await EW.read_message(ctx, cred, {"uid": r["uid"], "ordner": "gesendet"}))["text"])
+        except EW.MailEwsBusy:
+            break  # Exchange bremst: mit den schon gelesenen Mails weiterarbeiten
         except Exception:  # noqa: BLE001
             continue
     return texts

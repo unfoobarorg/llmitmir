@@ -4,6 +4,22 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Exchange: weniger Anfragen, Drosselung wird abgewartet
+- **Mailsuche ohne Probe-Anfragen**: Die Feld-Schreibweise des Servers wurde vor jeder Suche neu geprüft (11 zusätzliche
+  Anfragen je `mail_list`, 3 je `ews_contacts`). Jetzt nur noch, wenn nichts gemerkt ist oder der Server die gemerkte
+  Belegung ablehnt – dann einmal neu aushandeln und wiederholen.
+- **NTLM direkt**: Lehnt der Server Basic ab und bietet NTLM an (GWDG), geht es danach gleich mit NTLM los – 2 statt
+  3 HTTP-Anfragen je Exchange-Aufruf.
+- **Drosselung** (`ErrorServerBusy`, HTTP 503): Kurze Wartezeiten (bis 30 s) wartet LLMitMir selbst ab und versucht es
+  einmal neu. Längere sperren das Konto bis zum Ende der Wartezeit; Anfragen in dieser Zeit gehen nicht mehr an den
+  Server, das Modell bekommt eine klare Meldung („nicht erneut versuchen“). Die Aushandlung merkt sich unter
+  Drosselung keine falsche Schreibweise mehr, die Suche über alle Ordner bricht ab statt weiterzufragen.
+- `mail_change`: der ChangeKey wird nur noch neu geholt, wenn die Aushandlung die Nachricht tatsächlich angefasst hat.
+- **Suche mit `suche`, `von`, `bis` oder `ungelesen`**: Filter und Sortierung standen in der falschen Reihenfolge –
+  Exchange verlangt laut Schema erst die Bedingung, dann die Sortierung.
+- Werkzeugbeschreibung von `mail_list` ehrlich: Bei Exchange sucht `suche` nur im Betreff, `absender` filtert nur
+  unter den neuesten Treffern.
+
 ### „Erstelle einen Unterchat“ wird verstanden
 - Teilaufgabe, Unterchat und Subagent (englisch subtask, subchat, sub-agent) gelten als dasselbe. Bittet die Person
   darum, startet das Modell eine Teilaufgabe, statt nachzufragen, was gemeint ist. Ebenso versteht es „Routine“ oder
