@@ -1343,7 +1343,9 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
     .step:hover { background: var(--lm-hover); }
     .step .srow { display: flex; align-items: center; gap: 10px; min-width: 0; }
     .step .srow .reply { width: 28px; height: 28px; margin: -4px -4px -4px 0; }
-    .step .lbl { font-weight: 520; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .step .arg { color: var(--lm-muted); min-width: 0; }
+    .step .lbl { font-weight: 520; min-width: 0; flex: 0 0 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Der Eingabetext gibt zuerst nach: sonst quetscht der Chip „Gründlich · 5 Engines“ (oder der Konnektor) den Namen auf einen Buchstaben. */
+    .step .arg { color: var(--lm-muted); min-width: 0; flex: 1 1 0; }
     .step .via { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 8px; border-radius: 999px;
       background: var(--lm-accent-soft); color: var(--lm-accent); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .perm.kform { gap: 12px; }
