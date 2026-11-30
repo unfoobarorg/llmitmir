@@ -4,6 +4,16 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Seitenleiste: breiter ziehen, Navigation mit Text unter dem Symbol, Chat | Code als Symbole
+- **Breite per Ziehen**: Am rechten Rand der Seitenleiste lässt sich die Breite ziehen (220 bis 480 Pixel, Pfeiltasten
+  gehen auch, Doppelklick setzt zurück). Sie wird je Gerät im Browser gespeichert. Auf dem Handy und eingeklappt gibt es den Griff nicht.
+- **Navigation als Kacheln**: Der Text steht eine Zeile unter dem Symbol; wie viele Kacheln nebeneinander stehen, richtet sich nach der Breite.
+- **Chat | Code als Symbole**, mit farbigem Punkt oben rechts, wenn im jeweiligen Modus eine Freigabe auf dich wartet.
+- **Behoben:** Die Untermenüs „In Projekt verschieben“ und „In Sektion verschieben“ stehen nicht mehr kurz beide
+  übereinander (ein Untermenü schließt das andere sofort, das Schließen dauert kürzer).
+- **Der Knopf „Gespräch“ oben rechts im Chat entfällt**: Er doppelte den Eintrag „Im Gespräch sprechen“ im ⋯-Menü.
+- Technik: `frontend/src/sidebarwidth.ts` (Breite), `modeWaiting()` in `codemode.ts` (Punkt am Schalter).
+
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
   Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.

@@ -4,7 +4,8 @@ import { property, state } from "lit/decorators.js";
 import { Api, store, navigate, isSimple, codeVisible, hassBus, permHere } from "./api";
 import { tokens, base, icon, fmtTime, menuItemStyles, confirmDialog, safeElement } from "./ui";
 import { setLang, t, tb } from "./i18n";
-import { inMode, isCodeKind, setSideMode, sideMode, type SideMode } from "./codemode";
+import { inMode, isCodeKind, modeWaiting, setSideMode, sideMode, type SideMode } from "./codemode";
+import { NAV_DEFAULT, NAV_MAX, NAV_MIN, NAV_STEP, clampNavWidth, loadNavWidth, saveNavWidth } from "./sidebarwidth";
 import "./composer";
 import "./chat";
 import "./pages";
@@ -85,20 +86,29 @@ export class LLMitMirPanel extends LitElement {
       padding-left: var(--safe-area-content-inset-left, var(--safe-area-inset-left, env(safe-area-inset-left, 0px)));
       padding-right: var(--safe-area-content-inset-right, var(--safe-area-inset-right, env(safe-area-inset-right, 0px))); }
     .app { display: flex; height: 100%; }
-    nav { width: 272px; flex: none; background: var(--lm-side); border-right: 1px solid var(--lm-line); display: flex; flex-direction: column;
+    nav { width: var(--nav-w, 272px); position: relative; flex: none; background: var(--lm-side); border-right: 1px solid var(--lm-line); display: flex; flex-direction: column;
       height: 100%; transition: width .22s ease, transform .25s ease; overflow: hidden; }
     nav.col { width: 60px; }
+    nav.sizing { transition: none; }
+    /* Griff am rechten Rand: Ziehen ändert die Breite (sidebarwidth.ts); auf dem Handy und eingeklappt gibt es ihn nicht */
+    .grip { position: absolute; top: 0; right: 0; bottom: 0; width: 7px; z-index: 5; cursor: col-resize; touch-action: none; }
+    .grip::after { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 2px; background: transparent; transition: background .12s; }
+    .grip:hover::after, .grip:focus-visible::after, nav.sizing .grip::after { background: var(--lm-accent); }
+    .grip:focus-visible { outline: none; }
+    .small .grip, .col .grip { display: none; }
     .brand { display: flex; align-items: center; gap: 8px; padding: 12px 10px 8px 14px; min-height: 56px; }
     .brand b { font-family: var(--lm-head); font-size: 18px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
-    .nv { display: grid; gap: 2px; padding: 4px 8px; }
-    .ni { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 10px; cursor: pointer; color: var(--lm-text);
-      font-size: 14px; border: 0; background: none; width: 100%; text-align: left; white-space: nowrap; min-height: 38px; transition: background .12s; }
+    /* Navigation: Symbol oben, Text eine Zeile darunter; so viele Spalten, wie die Breite der Leiste hergibt */
+    .nv { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 2px; padding: 4px 8px; }
+    .ni { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; padding: 7px 4px 6px; border-radius: 10px; cursor: pointer; color: var(--lm-text);
+      font-size: 12px; line-height: 1.15; border: 0; background: none; width: 100%; text-align: center; min-height: 54px; position: relative; transition: background .12s; }
+    .ni .lbl { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; max-width: 100%; }
     .ni:hover { background: var(--lm-hover); }
     .ni.on { background: color-mix(in srgb, var(--lm-text) 9%, transparent); font-weight: 550; }
-    .ni.new { color: var(--lm-accent); font-weight: 560; }
+    .ni.new { grid-column: 1 / -1; flex-direction: row; justify-content: flex-start; gap: 11px; padding: 8px 10px; min-height: 38px; font-size: 14px; color: var(--lm-accent); font-weight: 560; text-align: left; white-space: nowrap; }
     .ni.new .plus { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--lm-accent); color: var(--lm-on-accent); margin: -2px; }
-    .ni .kbd { margin-left: auto; font-size: 11px; color: var(--lm-faint); border: 1px solid var(--lm-line); border-radius: 6px; padding: 0 5px; }
-    .ni .badge { margin-left: auto; font-size: 11px; background: var(--lm-accent-soft); color: var(--lm-accent); border-radius: 999px; padding: 1px 7px; }
+    .ni .kbd { display: none; }   /* die Tastenkombination steht im Tooltip */
+    .ni .badge { position: absolute; top: 3px; right: calc(50% - 22px); font-size: 10.5px; line-height: 1.3; background: var(--lm-accent-soft); color: var(--lm-accent); border-radius: 999px; padding: 0 5px; }
     .recents { flex: 1; overflow-y: auto; padding: 6px 8px; min-height: 0; }
     .rh { font-size: 11.5px; color: var(--lm-faint); padding: 12px 10px 4px; font-weight: 550; }
     .rc { display: flex; align-items: center; gap: 6px; padding: 6px 4px 6px 10px; border-radius: 9px; cursor: pointer; font-size: 13.5px; color: var(--lm-text); }
@@ -181,18 +191,45 @@ export class LLMitMirPanel extends LitElement {
       display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 10px; font-size: 13px;
       background: var(--lm-raise); color: var(--lm-text); border: 1px solid var(--lm-line); box-shadow: var(--lm-shadow); }
     .col .lbl, .col .recents, .col .selstart, .col .foot .name, .col .brand b, .col .badge, .col .kbd { display: none; }
-    @media (hover: none) { .ni .kbd { display: none; } }
-    .col .ni { justify-content: center; padding: 8px; }
+    .col .nv { grid-template-columns: 1fr; }
+    .col .ni, .col .ni.new { justify-content: center; padding: 8px; min-height: 38px; }
+    .col .ni .badge { right: 6px; }
     .col .foot { flex-direction: column; }
     /* Schalter Chat | Code (codemode.ts) */
     .modesw { display: inline-flex; border: 1px solid var(--lm-line); border-radius: 999px; padding: 2px; gap: 2px; }
-    .modesw button { border: 0; background: transparent; color: var(--lm-muted); font: inherit; font-size: 12.5px; padding: 3px 9px;
-      border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
-    .modesw button.on { background: var(--lm-hover); color: var(--lm-text); font-weight: 600; }
+    .modesw button { border: 0; background: transparent; color: var(--lm-muted); font: inherit; padding: 4px 9px; position: relative;
+      border-radius: 999px; cursor: pointer; display: inline-flex; align-items: center; }
+    .modesw button.on { background: var(--lm-hover); color: var(--lm-text); }
+    /* Punkt oben rechts am Symbol: In diesem Modus wartet etwas auf deine Eingabe (Freigabe) */
+    .modesw .wdot { position: absolute; top: 1px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--lm-warn);
+      border: 1.5px solid var(--lm-side); box-sizing: content-box; }
     .col .modesw { display: none; }
   `];
 
   /** Chat oder Code: welche Chats und Bereiche die Seitenleiste zeigt. Ohne Code (einfache Ansicht) immer „Chat“. */
+  /** Breite der Seitenleiste (sidebarwidth.ts); gezogen wird am Griff am rechten Rand. */
+  @state() private navW = loadNavWidth();
+  @state() private sizing = false;
+  private gripDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    const grip = e.currentTarget as HTMLElement, nav = grip.parentElement as HTMLElement;
+    grip.setPointerCapture(e.pointerId);
+    this.sizing = true;
+    const move = (ev: PointerEvent) => { this.navW = clampNavWidth(ev.clientX - nav.getBoundingClientRect().left); };
+    const end = () => {
+      grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", end); grip.removeEventListener("pointercancel", end);
+      this.sizing = false; saveNavWidth(this.navW);
+    };
+    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", end); grip.addEventListener("pointercancel", end);
+    e.preventDefault();
+  };
+  private gripKey = (e: KeyboardEvent) => {
+    const step = e.key === "ArrowLeft" ? -NAV_STEP : e.key === "ArrowRight" ? NAV_STEP : 0;
+    if (e.key === "Home") this.navW = NAV_DEFAULT; else if (e.key === "End") this.navW = NAV_MAX; else if (step) this.navW = clampNavWidth(this.navW + step); else return;
+    e.preventDefault(); saveNavWidth(this.navW);
+  };
+  private gripReset = () => { this.navW = NAV_DEFAULT; saveNavWidth(NAV_DEFAULT); };
+
   private get mode(): SideMode {
     return codeVisible() ? sideMode(store.data?.user?.id || "") : "chat";
   }
@@ -938,12 +975,17 @@ export class LLMitMirPanel extends LitElement {
     const boardErrors = (d?.boards?.tiles || []).filter((x: any) => x.rights?.owner && x.task?.last_run?.status === "error").length;
     const ni = (route: string, ic: string, label: string, active: boolean, badge?: any) =>
       html`<button class="ni ${active ? "on" : ""}" title=${label} @click=${() => navigate(route)}>${icon(ic)}<span class="lbl">${label}</span>${badge ? html`<span class="badge">${badge}</span>` : nothing}</button>`;
-    return html`<nav class="${this.collapsed && !this.small ? "col" : ""} ${this.drawer ? "open" : ""} ${this.drag ? "dragging" : ""}">
+    const waiting = modeWaiting(d?.chats || [], store.permissions);
+    const modeBtn = (m: SideMode, ic: string, label: string) => html`<button class=${mode === m ? "on" : ""} aria-pressed=${mode === m} title=${label} aria-label=${waiting[m] ? `${label} – ${t("Wartet auf deine Freigabe")}` : label}
+          @click=${() => this.setMode(m)}>${icon(ic, 18)}${waiting[m] ? html`<span class="wdot"></span>` : nothing}</button>`;
+    return html`<nav class="${this.collapsed && !this.small ? "col" : ""} ${this.drawer ? "open" : ""} ${this.drag ? "dragging" : ""} ${this.sizing ? "sizing" : ""}" style="--nav-w:${this.navW}px">
+      <div class="grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label=${t("Breite der Seitenleiste")} title=${t("Zum Ändern der Breite ziehen, Doppelklick setzt sie zurück")}
+        aria-valuemin=${NAV_MIN} aria-valuemax=${NAV_MAX} aria-valuenow=${this.navW}
+        @pointerdown=${this.gripDown} @keydown=${this.gripKey} @dblclick=${this.gripReset}></div>
       <div class="brand">${this.small ? html`<button class="iconbtn" title="Home Assistant" @click=${this.haMenu}>${icon("mdi:home-assistant")}</button>` : nothing}
         <lm-spark size="22" .active=${running > 0}></lm-spark><b class="grow">LLMitMir</b>
         ${codeVisible() ? html`<span class="modesw" role="group" aria-label=${t("Chat oder Code")}>
-          <button class=${mode === "chat" ? "on" : ""} aria-pressed=${mode === "chat"} @click=${() => this.setMode("chat")}>${t("Chat")}</button>
-          <button class=${mode === "code" ? "on" : ""} aria-pressed=${mode === "code"} @click=${() => this.setMode("code")}>${t("Code")}</button></span>` : nothing}
+          ${modeBtn("chat", "chat", t("Chat"))}${modeBtn("code", "code", t("Code"))}</span>` : nothing}
         <button class="iconbtn" title=${t("Seitenleiste")} @click=${this.toggleCollapse}>${icon(this.small ? "close" : "sidebar")}</button></div>
       <div class="nv">
         ${mode === "code"

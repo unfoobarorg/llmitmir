@@ -540,8 +540,16 @@ export class Submenu extends LitElement {
   private pointer = "mouse";
   private get trigger(): HTMLElement | null { return this.querySelector(":scope > [slot=trigger]"); }
 
-  private openNow() { clearTimeout(this.timer); this.open = true; }
-  private closeSoon() { clearTimeout(this.timer); this.timer = setTimeout(() => (this.open = false), 260); }
+  /** Nur ein Untermenü ist offen: Öffnet eins, gehen die Geschwister im selben Menü sofort zu (sonst stünden beim Wechsel
+   *  von „In Projekt“ zu „In Sektion verschieben“ kurz beide übereinander). */
+  private openNow() {
+    clearTimeout(this.timer);
+    this.parentElement?.querySelectorAll(":scope > lm-submenu").forEach((s: any) => { if (s !== this) s.shut(); });
+    this.open = true;
+  }
+  /** Sofort zu, ohne Wartezeit. */
+  shut() { clearTimeout(this.timer); this.open = false; }
+  private closeSoon() { clearTimeout(this.timer); this.timer = setTimeout(() => (this.open = false), 180); }
 
   connectedCallback() {
     super.connectedCallback();
