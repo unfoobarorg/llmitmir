@@ -77,7 +77,7 @@ PYTHONPATH=. pytest tests_ha        # gegen ein echtes Home Assistant – Einric
 |---|---|
 | Einrichtung, Panel | `__init__.py`, `config_flow.py`, `const.py`, `manifest.json` |
 | Chat- und Code-Schleife, Freigaben | `agent.py` |
-| LLMitMir Code: Umgebung (GitLab, Nextcloud), CLAUDE.md, Konflikte, Commit | `codeenv.py` (HA-frei), `tools/code.py`; WS `code/options`, `code/browse`, `chat/env`; Oberfläche `frontend/src/codemode.ts`, `envpick.ts` |
+| LLMitMir Code: Umgebung (GitLab, Nextcloud), CLAUDE.md, Konflikte, Commit | `codeenv.py` (HA-frei), `tools/code.py`; WS `code/options`, `code/browse`, `chat/env`; Oberfläche `frontend/src/codemode.ts`, `envpick.ts`; Seitenbereich `codetabs.ts` (Reiter Umgebung, Dateien, Editor; WS `code/files`, `code/file_get`, `code/file_put`) |
 | Anbieter, Modelle, Kosten | `provider.py`, `providers.py`, `models.py`, `claude_client.py`, `claude_convert.py`, `pricing.py` |
 | Schnittstellen des Panels | `ws.py` (Websocket), `http.py` (Dateien, Vorschau, Sprache, Import) |
 | Speicher, Lebensdauer | `storage.py`, `retention.py` |

@@ -4,6 +4,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### LLMitMir Code im Split-Screen (Paket 15d)
+- **Drei Reiter für Code-Sessions** im Seitenbereich: *Umgebung* (wo gearbeitet wird, Link nach GitLab, letzter Commit,
+  Ordner wechseln), *Dateien* (Dateibrowser des Ordners) und *Editor* (Textdateien ändern und speichern – bei GitLab ein
+  eigener Commit, bei Nextcloud mit ETag-Prüfung; hat sich die Datei geändert, *Neu laden* oder *Überschreiben*).
+- **Aus dem Chat in den Editor:** Am Schritt von `code_read`, `code_write`, `code_edit` und `code_move` öffnet ein Stift
+  die Datei.
+- **Auto-Modus für Code:** Im GitLab-Ordner gelten Code-Werkzeuge als versioniert, im Nextcloud-Ordner je nach Versionen
+  und Papierkorb; vorher fragten sie im Auto-Modus immer.
+
 ### Zugänge: Menü ⋯ in jeder Kachel
 - **Drei Punkte ganz rechts in jeder Kachel** der Zugangsliste (beide Ansichten) öffnen ein kleines Menü: *Umbenennen*
   (direkt in der Kachel), *Duplizieren* und *Löschen*. Ein Klick auf die Kachel öffnet wie bisher den ganzen Zugang.

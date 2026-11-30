@@ -58,3 +58,13 @@ export function toggleCode(cfg: CodeConfig, userId: string, what: string, on: bo
   if (Object.keys(u).length) users[userId] = u; else delete users[userId];
   return { ...cfg, users };
 }
+
+/** Arbeitet die Umgebung in einem Ordner (GitLab, Nextcloud) – nicht im Arbeitsbereich? */
+export const hasFolder = (env: any) => !!env && (env.art === "gitlab" || env.art === "nextcloud") && !!env.zugang;
+
+/** Übergeordneter Ordner eines Pfads relativ zum Session-Ordner („a/b“ → „a“, „a“ → „“). */
+export function parentPath(p: string): string {
+  const parts = String(p || "").split("/").filter(Boolean);
+  parts.pop();
+  return parts.join("/");
+}

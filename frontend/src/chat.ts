@@ -14,9 +14,19 @@ import "./connectors";
 import { stepAsk, stepReached, stepBannerCss } from "./stepbanner";
 import "./splitview";    // Seitenbereich rechts (Split-Screen)
 import "./sessionrail";  // erster Reiter: Session Rail
+import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
 import { chatContext, mailContext } from "./messagelogic";
-import { isCodeKind } from "./codemode";
+import { hasFolder, isCodeKind } from "./codemode";
+import { openSide } from "./splitview";
+
+/** Datei eines Code-Werkzeugs (lesen, schreiben, ändern, verschieben), die sich im Editor öffnen lässt – sonst "". */
+function codeFile(m: any, chat: any): string {
+  if (!chat || !hasFolder(chat.env) || m.status !== "ok" || isSimple()) return "";
+  const a = m.args || {};
+  if (m.name === "code_move") return String(a.nach || "");
+  return ["code_read", "code_write", "code_edit"].includes(m.name) ? String(a.pfad || "") : "";
+}
 
 /** Frage nach mehr Modellaufrufen (Werkzeug „more_steps“). */
 const isStepAsk = (p: any) => p.tool === "more_steps" || !!p.steps;
@@ -568,6 +578,8 @@ export class ChatView extends LitElement {
         <span class="st">${st === "running" ? html`<span class="spin"></span>` : st === "ok" ? html`<span class="ok">${icon("check", 16)}</span>`
           : st === "denied" ? html`<span class="den">${icon("lock", 16)}</span>` : html`<span class="err">${icon("alert", 16)}</span>`}
           ${m.ms ? (m.ms > 1000 ? fmtSec(m.ms / 1000) : m.ms + " ms") : ""}${icon(open ? "down" : "right", 16)}</span>
+        ${codeFile(m, this.chat) ? html`<button class="iconbtn reply" title=${t("Im Editor öffnen")} aria-label=${t("Im Editor öffnen")}
+          @click=${(e: Event) => { e.stopPropagation(); openSide("editor", { pfad: codeFile(m, this.chat) }, this); }}>${icon("edit", 16)}</button>` : nothing}
         ${reply ? html`<button class="iconbtn reply" title=${t("Antworten")} aria-label=${t("Antworten")}
           @click=${(e: Event) => { e.stopPropagation(); openMessage(reply); }}>${icon("compose", 16)}</button>` : nothing}</div>
         ${prev.length ? html`<div class="prev">${prev.map(l => html`<div>${l}</div>`)}</div>` : nothing}</div>
