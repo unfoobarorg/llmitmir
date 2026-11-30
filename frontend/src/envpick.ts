@@ -105,7 +105,10 @@ export class EnvPick extends LitElement {
     });
   }
 
-  private openAdd(on: boolean) { this.adding = on; this.newName = ""; this.error = ""; }
+  private openAdd(on: boolean) {
+    this.adding = on; this.newName = ""; this.error = "";
+    if (on) this.updateComplete.then(() => (this.renderRoot.querySelector(".add input") as HTMLInputElement | null)?.focus());
+  }
 
   /** „Neues Projekt“ (GitLab) bzw. „Neuer Ordner“ anlegen und gleich als Ordner der Session wählen. */
   private async create() {
