@@ -700,7 +700,7 @@ export class Confirm extends LitElement {
   @property() text = ""; @property() ok = "OK"; @property() cancel = ""; @property({ type: Boolean, reflect: true }) dark = false;
   private finished = false;
   static styles = [tokens, base, modalBoxCss, css`
-    .box { background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(420px, calc(100vw - 32px));
+    .box { max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(420px, calc(100vw - 32px));
       box-sizing: border-box; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
     .box p { margin: 0 0 18px; line-height: 1.5; }
   `];

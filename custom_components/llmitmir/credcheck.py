@@ -505,6 +505,9 @@ async def check_credential(session: aiohttp.ClientSession, cred: dict) -> dict:
     typ = cred.get("type") or "other"
     if typ == "other":
         return dict(_result(True, "Für diesen Typ gibt es keine automatische Prüfung"), skipped=True)
+    if typ == "matrix":
+        # braucht den entsperrten Tresor – das prüft ws._check_one über matrix_client.Hub.check
+        return dict(_result(True, "Matrix wird nach dem Entsperren geprüft"), skipped=True)
     # Konnektor ohne ein Feld, das die Prüfung braucht (vom Admin abgeschaltet): nicht prüfen statt „fehlt“ melden
     unused = [f for f in REQUIRED.get(typ, ()) if f in (cred.get("unused_fields") or [])]
     if unused:

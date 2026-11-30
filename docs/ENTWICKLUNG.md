@@ -54,6 +54,11 @@ PYTHONPATH=. pytest tests_ha        # gegen ein echtes Home Assistant – Einric
 - Logik möglichst in HA-freien, testbaren Modulen (`access.py`, `taskedit.py`, `credentials.py`, `dashboards.py` …).
 - Das Repository ist öffentlich: keine Geheimnisse, internen Adressen oder persönlichen Daten in Code, Tests und Commits
   (`tests/test_release.py` sucht nach Token-Mustern).
+- **Popups und Seiten mit Leiste oder festem Kopf/Fuß:** Leiste, Kopf und Fuß stehen, nur der Inhalt scrollt – als
+  eigener Scrollbereich (`flex: 1; min-height: 0; overflow-y: auto`), nicht die ganze Seite mit `position: sticky`.
+  Vorlage: `settingsLayout()` in `frontend/src/setui.ts` (`.snav` und `.sc` scrollen getrennt), Popups über
+  `lm-popup` (`frontend/src/popup.ts`). Eingebettete Seiten (`embedded`) scrollen nie selbst.
+  `frontend/test/scrollareas.test.ts` prüft das.
 
 ## Sprachen
 

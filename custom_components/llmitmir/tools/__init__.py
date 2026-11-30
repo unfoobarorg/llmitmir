@@ -48,6 +48,7 @@ GROUPS = {
     "dav": {"label": "Nextcloud / WebDAV / CalDAV", "icon": "mdi:cloud-outline"},
     "ews": {"label": "Exchange (EWS)", "icon": "mdi:calendar-sync-outline"},
     "mail": {"label": "E-Mail", "icon": "mdi:email-outline"},
+    "matrix": {"label": "Matrix (Element)", "icon": "mdi:forum-outline"},
     "http": {"label": "HTTP-Anfragen", "icon": "mdi:api"},
     "files": {"label": "Dateien", "icon": "mdi:file-document-outline"},
     "notify": {"label": "Benachrichtigungen", "icon": "mdi:bell-outline"},
@@ -116,5 +117,5 @@ async def read_body(resp, limit: int) -> tuple[bytes, bool]:
 
 def load_all() -> None:
     # import modules for their side effect of registering tools
-    from . import (code, connector, dashboards, dav, ews, files, ha, http, mail, manage, misc, style,  # noqa: F401
+    from . import (code, connector, dashboards, dav, ews, files, ha, http, mail, manage, matrix, misc, style,  # noqa: F401
                    sub, web, werkbank, zwischen)

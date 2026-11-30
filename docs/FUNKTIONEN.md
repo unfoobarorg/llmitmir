@@ -651,6 +651,37 @@
   LLMitMir das Passwort eines Exchange-Zugangs nie heraus: kein Platzhalter {{cred:…:password}} (Werkbank, HTTP, DAV) und kein
   `http_request` mit diesem Zugang.
   Ältere WebDAV-Zugänge mit DavMail-URL behandelt LLMitMir weiter als GWDG-Kalender (DavMail, `dav_request`).
+- **Matrix (Element) mit dem eigenen Konto** (ADR-0014), auch in **verschlüsselten Räumen**:
+  - **Nur über einen Konnektor des Admins** (Typ Matrix, feste https-Adresse des Servers; optional nur für bestimmte
+    Personen). Ein freier Zugang dieses Typs lässt sich nicht im Formular anlegen.
+  - **Anmeldung im Browser** über den Anmeldedienst des Servers (OAuth 2.0, Geräte-Code, wie bei Element): LLMitMir
+    wird ein eigenes Gerät im Konto. Kein Passwort geht durch LLMitMir. Das Gerät lässt sich in der Kontoverwaltung des
+    Servers jederzeit abmelden; Löschen des Zugangs meldet es auch ab.
+  - **Sicherheitsschlüssel einmal**: Damit kreuzsigniert LLMitMir sein Gerät (Element schickt Schlüssel nur an
+    bestätigte Geräte) und liest die alten Raumschlüssel aus der Schlüsselsicherung. Gespeichert wird er nicht. Statt des
+    Schlüssels geht auch die Sicherheitsphrase.
+  - **Entsperr-Kennwort**: Tokens und der Schlüssel des Schlüsselspeichers liegen nur verschlüsselt auf der Platte
+    (scrypt, AES-256-GCM, `matrix_vault.py`); matrix-nio verschlüsselt sein Olm-Konto und die Raumschlüssel damit.
+    **Nach jedem Neustart** von Home Assistant und mit „Sperren“ ist der Zugang gesperrt – dann liest und sendet
+    LLMitMir nichts, auch geplante Aufgaben nicht. Wer nur die Dateien hat, kommt an keinen Schlüssel heran; wer den
+    laufenden Server übernimmt, schon.
+  - **Räume opt-in**: Am Anfang ist kein Raum freigegeben; die Person wählt Räume und Direktchats einzeln.
+  - **Oberfläche** (*Plugins → Konnektoren*, einfache und Expertenansicht, `frontend/src/matrix.ts`): „Mit <Konnektor>
+    anmelden“ → Code und Link → Sicherheitsschlüssel und Entsperr-Kennwort → Räume → Rechte (nur lesen empfohlen,
+    externe Modelle). An jeder Verbindung: gesperrt/entsperrt, Entsperren mit dem Kennwort, Sperren, Räume ändern
+    (speichert sofort, mit „Rückgängig“), „Jetzt prüfen“. Im Admin legt der Schalter „Wer darf verbinden?“ fest, wer den
+    Konnektor sieht und nutzt (gilt für alle Konnektoren): *Nur diese Personen* (leer = niemand, Voreinstellung für neue)
+    oder *Alle Personen* (fragt nach). Der Server prüft das auch bei bestehenden Verbindungen; ältere Konnektoren ohne
+    Liste stehen auf *Alle Personen*. Menü ⋯ an der Verbindung: Umbenennen, „Weiteres Gerät
+    verbinden“ und Trennen. Kopieren lässt sich ein Matrix-Zugang nie – Konto, Gerät und Tresor gehören zusammen.
+  - Werkzeuge `matrix_rooms`, `matrix_read`, `matrix_search` (durchsucht je Raum die letzten Nachrichten, auch
+    verschlüsselte) und `matrix_send`* (Freigabe, bei „nur lesen“ gesperrt). Lesen setzt keine Lesebestätigung und keine
+    Anwesenheit. Entschlüsselte Nachrichten werden nicht zwischengespeichert. Anhänge erscheinen nur als Dateiname.
+  - Standardmäßig für externe Modelle gesperrt (wie jeder Zugang). Nachrichten Dritter gehen nur an erlaubte Modelle.
+  - Bekannte Grenzen: matrix-nio prüft die Kreuzsignierung anderer Personen nicht – beim Senden bekommen alle Geräte
+    der Mitglieder die Schlüssel (wie Element ohne „nur an bestätigte Geräte“). Server ohne OAuth-Anmeldedienst (MAS)
+    werden nicht unterstützt. Die Matrix-Integration von Home Assistant 2025.x schreibt `matrix-nio` 0.25.2 fest –
+    wer sie dort parallel nutzt, bekommt einen Versionskonflikt (ab HA 2026.10 nicht mehr).
 - **Zugänge werden geprüft**: Nach dem Speichern, auf Knopfdruck (einzeln oder „Alle prüfen“) und automatisch, wenn ein
   Werkzeug mit abgelehnter Anmeldung scheitert, meldet sich LLMitMir mit einer harmlosen Leseanfrage an (PROPFIND bei
   WebDAV, GET bei HTTP-APIs, `getMe` bei Telegram, LOGIN bei IMAP). Schlägt das fehl, steht der Zugang in der Liste rot

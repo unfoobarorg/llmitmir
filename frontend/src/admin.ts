@@ -18,6 +18,7 @@ import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 import { fieldLabel } from "./connectors";
+import { connectorUsers, NEW_AUDIENCE, audienceOf } from "./knusers";
 import { websuche } from "./websearchui";
 import { searchSection } from "./websearch";
 import { automodeAdminGroup } from "./automodeui";
@@ -111,7 +112,9 @@ export class AdminPage extends StoreElement {
     .mgr .nm { flex: 1 1 150px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mgempty { padding: 4px 12px 10px; }
     .mpop { display: grid; gap: 12px; padding: 16px 18px; overflow: auto; }
-    .mpop .mph { display: flex; align-items: center; gap: 8px; }
+    /* Kopf bleibt stehen, wenn das Modell-Popup scrollt (unter dem X des Popups, das liegt darüber) */
+    .mpop .mph { display: flex; align-items: center; gap: 8px; position: sticky; top: -16px; z-index: 1; margin: -16px -18px 0;
+      padding: 16px 18px 8px; background: var(--popup-bg, var(--lm-raise)); }
     .mpop .srow { padding: 6px 0; }
     .mpop .mph h3 { margin: 0; flex: 1; font-size: 17px; padding-right: 40px; }
     .mpop .acc { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 14px; }
@@ -652,7 +655,7 @@ export class AdminPage extends StoreElement {
       ${more(t("Daraus entsteht je Verbindung ein Zugang im Nutzerkontext der Person. Eingerichtet wird in einem geführten Chat: Das Modell folgt deiner Einrichtungsanleitung Schritt für Schritt, Passwörter und Tokens trägt die Person in ein Formular ein, das das Modell nie sieht. Danach wählt sie, wofür der Zugang verwendet werden darf, und kann einen Skill hinterlegen. Beim Nextcloud Login Flow meldet sich die Person im Browser bei der Nextcloud an, und LLMitMir bekommt ein eigenes App-Passwort. Die Anleitung für das Modell gilt bei jeder Arbeit mit einem verbundenen Zugang. Ausgeschaltete Konnektoren sperren ihre Zugänge."))}`;
     const i = this.knOpen;
     if (i >= 0 && i < list.length) return group(t("Konnektoren"), this.connectorEditor(list[i], i, types), { desc });
-    const add = () => { this.set("connectors", [...list, { name: "", type: "webdav", login: "form", fixed: {}, hosts: [], enabled: true }]); this.knOpen = list.length; };
+    const add = () => { this.set("connectors", [...list, { name: "", type: "webdav", login: "form", fixed: {}, hosts: [], enabled: true, ...NEW_AUDIENCE }]); this.knOpen = list.length; };
     return group(t("Konnektoren"), html`
       ${list.length ? nothing : empty("share", t("Noch keine Konnektoren. Ein Konnektor ist eine vorbereitete Anbindung, z. B. an die Nextcloud – jede Person verbindet nur noch ihr Konto."))}
       ${this.knSort ? html`<div class="pad"><div class="hint">${icon("info", 13)} ${t("Zieh die Kacheln an die gewünschte Stelle oder nimm die Pfeile. In dieser Reihenfolge sehen alle Personen die Konnektoren. Gespeichert wird automatisch.")}</div></div>` : nothing}
@@ -666,8 +669,10 @@ export class AdminPage extends StoreElement {
           @dragend=${() => (this.knDrag = -1)}>
           ${this.knSort ? html`<span class="kgrip" title=${t("Ziehen zum Umsortieren")}>${icon("mdi:drag-vertical", 20)}</span>` : nothing}
           <span class="kic">${icon(x.mcp ? "mdi:connection" : x.type === "webdav" ? "cloud" : ["imap", "ews", "gwdg"].includes(x.type) ? "mdi:email-outline" : "key", 20)}</span>
-          <span class="ktx"><b>${x.name || t("Ohne Namen")}</b><span class="hint">${tb(types[x.type]?.label) || x.type}${x.login === "nextcloud_flow" ? t(" · Login Flow") : ""}</span>
+          <span class="ktx"><b>${x.name || t("Ohne Namen")}</b><span class="hint">${tb(types[x.type]?.label) || x.type}${x.login === "nextcloud_flow" ? t(" · Login Flow") : x.type === "matrix" ? t(" · Gerät-Code") : ""}</span>
             <span class="kchips">${x.enabled === false ? html`<span class="chip">${t("aus")}</span>` : html`<span class="chip ok">${t("aktiv")}</span>`}
+              ${audienceOf(x) === "all" ? html`<span class="chip">${t("alle Personen")}</span>` : (x.users || []).length ? html`<span class="chip">${x.users.length === 1 ? t("1 Person") : t("{n} Personen", { n: x.users.length })}</span>`
+                : html`<span class="chip warn" title=${t("Noch niemand eingetragen – der Konnektor ist für keine Person nutzbar.")}>${t("für niemanden")}</span>`}
               ${x.setup ? html`<span class="chip accent" title=${t("Einrichtungsanleitung hinterlegt")}>${icon("chat", 12)} ${t("Anleitung")}</span>` : nothing}
               ${x.mcp ? html`<span class="chip">MCP · ${(x.mcp.tools || []).filter((tl: any) => tl.enabled !== false).length}</span>` : nothing}
               ${(x.rules || []).length ? html`<span class="chip">${icon("shield", 12)} ${x.rules.length}</span>` : nothing}</span></span>
@@ -696,11 +701,13 @@ export class AdminPage extends StoreElement {
               custom_fields: e.target.value === "other" ? [{ name: "", label: "", secret: false }] : [] })}>
             ${Object.entries(types).map(([k, v]: any) => html`<option value=${k} ?selected=${x.type === k}>${tb(v.label)}</option>`)}</select></label></div>
         <label class="f"><span>${t("Beschreibung für die Personen")}</span><input .value=${x.description || ""} @input=${(e: any) => this.setList("connectors", i, { description: e.target.value })}></label>
-        <div class="two"><label class="f"><span>${t("Anmeldung")}</span><select @change=${(e: any) => this.setList("connectors", i, { login: e.target.value })}>
-            <option value="form" ?selected=${x.login !== "nextcloud_flow"}>${t("Per Formular")}</option>
+        <div class="two"><label class="f"><span>${t("Anmeldung")}</span><select ?disabled=${x.type === "matrix"} @change=${(e: any) => this.setList("connectors", i, { login: e.target.value })}>
+            ${x.type === "matrix" ? html`<option value="matrix_device" selected>${t("Im Browser mit Gerät-Code (Matrix)")}</option>` : nothing}
+            <option value="form" ?selected=${x.login !== "nextcloud_flow" && x.type !== "matrix"}>${t("Per Formular")}</option>
             ${x.type === "webdav" ? html`<option value="nextcloud_flow" ?selected=${x.login === "nextcloud_flow"}>${t("Nextcloud Login Flow")}</option>` : nothing}</select></label>
           <label class="f"><span>${t("Weitere erlaubte Server")}</span><input placeholder=${t("Komma-getrennt, auch *.example.org")} .value=${(x.hosts || []).join(", ")}
             @change=${(e: any) => this.setList("connectors", i, { hosts: e.target.value.split(/[\s,;]+/).map((h: string) => h.trim()).filter(Boolean) })}></label></div>
+        ${connectorUsers(x, this.users(), (patch) => this.setList("connectors", i, patch))}
         ${x.type === "other" ? this.customFieldsEditor(x, i) : this.typeFieldsEditor(x, i, ty)}
         ${Object.keys(ty.services || {}).length ? html`<div class="f"><span class="hint">${t("Wofür der Konnektor gilt (ob lesen oder auch schreiben, wählt jede Person beim Verbinden)")}</span>
           <div class="row" style="flex-wrap:wrap;gap:12px">${Object.entries(ty.services).map(([k, l]: any) => html`<label class="row hint" style="gap:8px">

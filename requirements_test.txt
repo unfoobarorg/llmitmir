@@ -3,3 +3,6 @@ pytest==9.2.0
 pytest-cov==7.1.0
 aiohttp==3.14.5
 ruff==0.17.5
+# Matrix (matrix_keys.py, matrix_client.py): dieselbe nio-Version wie im Manifest, cryptography wie in Home Assistant
+matrix-nio[e2e]==0.26.0
+cryptography==50.0.1

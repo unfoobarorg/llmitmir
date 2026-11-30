@@ -52,6 +52,7 @@ DEFAULT_CFG = {"enabled": True, "default": False, "users": {}}
 
 # Gründe für eine Rückfrage (Deutsch ist die Quelle, Englisch über i18n)
 WHY_OUTWARD_MAIL = "Eine Mail geht nach außen."
+WHY_OUTWARD_MATRIX = "Eine Nachricht geht in einen Matrix-Raum – im Namen der Person."
 WHY_OUTWARD_INVITE = "Einladungen oder Absagen gehen an Teilnehmende."
 WHY_GIT = "Git: veröffentlichen oder Historie umschreiben fragt immer."
 WHY_MCP = "Werkzeug eines MCP-Servers, das der Admin nicht für den Auto-Modus freigegeben hat."
@@ -62,7 +63,7 @@ WHY_GUARD_DOWN = "Der Wächter des Auto-Modus hat nicht geantwortet."
 # Werkzeuge, deren Rückholbarkeit hier bekannt ist. Jedes Schreibwerkzeug ohne Vorschau-Karte muss hier stehen (Test).
 # Werkzeuge mit Vorschau-Karte (Skills, Aufgaben, Zugänge, Dashboards, Kacheln) fragen immer und kommen nie hierher.
 KNOWN_TOOLS = {
-    "mail_send", "mail_change", "ews_save", "caldav_entry", "dav_write", "dav_request", "ha_service", "ha_ws",
+    "mail_send", "matrix_send", "mail_change", "ews_save", "caldav_entry", "dav_write", "dav_request", "ha_service", "ha_ws",
     "http_request", "notify", "shell", "dashboard_update",
 }
 # LLMitMir Code (ADR-0016): Rückholbarkeit je Umgebung (``code_art``). GitLab: jede Änderung wird ein Commit, auch
@@ -246,6 +247,8 @@ def blocked(name: str, args: dict, *, mcp_auto: bool = False) -> str:
     args = args if isinstance(args, dict) else {}
     if name == "mail_send":
         return WHY_OUTWARD_MAIL
+    if name == "matrix_send":
+        return WHY_OUTWARD_MATRIX  # wie eine Mail: geht an andere Menschen, fragt im Auto-Modus immer
     if name == "ews_save" and str(args.get("einladungen") or "keine").strip().casefold() != "keine":
         return WHY_OUTWARD_INVITE
     if name == "caldav_entry" and str(args.get("aktion") or "").casefold() == "aendern" and _has_attendee(args.get("inhalt")):
@@ -275,7 +278,7 @@ def reversibility(name: str, args: dict, *, caps: dict | None = None, made: set[
     args = args if isinstance(args, dict) else {}
     made = made or set()
     caps = caps if isinstance(caps, dict) else None
-    if name in ("notify", "mail_send", "dashboard_update"):
+    if name in ("notify", "mail_send", "matrix_send", "dashboard_update"):
         return RV_SAFE
     if name == "mail_change":
         return RV_TRASH if str(args.get("aktion") or "").casefold() == "loeschen" else RV_SAFE

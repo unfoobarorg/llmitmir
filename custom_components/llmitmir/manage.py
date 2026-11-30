@@ -155,6 +155,7 @@ async def save_credential(m, user_id: str, st, c: dict, connector: dict | None =
     old = st.meta["credentials"].get(c.get("id") or "")
     if connector is None:
         check_free(m, old)
+        c = matrix_guard(old, c)
     cred = build_credential(st, c, allow_central=allow_central(m))
     k = connector or CN.by_id(m.config.data, (old or {}).get("connector_id"))
     if connector is not None:
@@ -165,6 +166,20 @@ async def save_credential(m, user_id: str, st, c: dict, connector: dict | None =
     await st.async_save_meta()
     m.emit(user_id, {"type": "meta", "section": "credentials"})
     return cred
+
+
+def matrix_guard(old: dict | None, c: dict) -> dict:
+    """Matrix-Zugänge entstehen nur über die Geräte-Anmeldung eines Konnektors (ws.py, matrix/*). Im Formular ändern
+    sich nur Name, Notiz und Einstellungen – Konto, Gerät und Tresor bleiben, der Typ auch."""
+    typ = c.get("type") or (old or {}).get("type")
+    if (old or {}).get("type") == "matrix":
+        if typ != "matrix":
+            raise ValueError("Ein Matrix-Zugang lässt sich nicht in einen anderen Typ umwandeln.")
+        return {k: v for k, v in c.items() if k not in ("fields", "remove_fields", "secret_fields")}
+    if typ == "matrix":
+        raise ValueError("Matrix-Zugänge entstehen über die Anmeldung beim Matrix-Konnektor (Seite „Plugins → "
+                         "Konnektoren“), nicht über dieses Formular.")
+    return c
 
 
 async def rename_credential(m, user_id: str, st, cid: str, name: str) -> dict:
@@ -194,6 +209,10 @@ async def duplicate_credential(m, user_id: str, st, cid: str) -> dict:
 
 
 async def delete_credential(m, user_id: str, st, cid: str) -> None:
+    old = st.meta["credentials"].get(cid)
+    if old and old.get("type") == "matrix":
+        # Gerät abmelden (wenn entsperrt), Verbindung schließen, Schlüsselspeicher löschen
+        await m.matrix.forget(user_id, old, m.session, st.base)
     st.meta["credentials"].pop(cid, None)
     # der Skill einer Konnektor-Verbindung gehört fest zu ihr und geht mit
     for sid in [k for k, s in st.meta["skills"].items() if s.get("connection_id") == cid]:

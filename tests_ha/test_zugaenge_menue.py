@@ -5,7 +5,7 @@ import json
 
 DOMAIN = "llmitmir"
 SECRET = "geheim-fuer-den-test-0815"  # secret-scan:ignore
-WETTER = {"name": "Wetter", "type": "bearer", "fixed": {"url": "https://api.wetter.example"}}
+WETTER = {"name": "Wetter", "type": "bearer", "audience": "all", "fixed": {"url": "https://api.wetter.example"}}
 
 
 async def _ws(client, typ: str, **kw) -> dict:
@@ -70,7 +70,7 @@ async def test_duplicate_has_the_settings_but_no_secrets(hass, llmitmir, hass_ws
 
 async def test_duplicate_and_rename_are_refused_for_connector_credentials(hass, llmitmir, hass_ws_client):
     client = await hass_ws_client(hass)
-    view = await _ok(client, "admin/save", config={"connectors": [WETTER]})
+    view = await _ok(client, "admin/save", confirmed=True, config={"connectors": [WETTER]})
     conn = await _ok(client, "connector/connect", connector_id=view["connectors"][0]["id"], fields={"token": "t" * 24})
     for typ, kw in (("credential/duplicate", {}), ("credential/rename", {"name": "Anders"})):
         msg = await _ws(client, typ, credential_id=conn["id"], **kw)

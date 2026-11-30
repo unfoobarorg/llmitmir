@@ -4,6 +4,32 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
+- **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
+  Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.
+- **Verschlüsselte Räume**: Sicherheitsschlüssel (oder -phrase) einmal eingeben – LLMitMir kreuzsigniert sein Gerät
+  und holt die alten Raumschlüssel aus der Sicherung. Der Schlüssel wird nicht gespeichert.
+- **Gesperrt nach jedem Neustart**: Tokens und Schlüssel liegen nur verschlüsselt auf der Platte, entsperrt wird mit
+  einem eigenen Kennwort. Räume sind opt-in.
+- Werkzeuge `matrix_rooms`, `matrix_read`, `matrix_search`, `matrix_send` (Freigabe). Lesen setzt keine Lesebestätigung.
+  Zeitraum (`seit`/`bis`/`tage`, z. B. „Juli bis August“): LLMitMir blättert selbst, ein Aufruf statt vieler. Texte werden
+  nie gekürzt. `matrix_send` schickt auch Bilder und Dateien aus dem Arbeitsbereich (in verschlüsselten Räumen verschlüsselt).
+- **Oberfläche** (Plugins → Konnektoren, in beiden Ansichten; Gestaltung „Variante B“, entstanden mit dem Skill unslop):
+  Die Verbindung ist ein Schlüsselanhänger mit Schloss (offen/zu), Konto und Gerät; Räume als Chips, Rechte und Skill
+  darunter; eine Hauptaktion je Zustand, der Rest im Menü ⋯. Räume wählen im Popup: Gewählte als Chips (× wählt ab,
+  verlassene gelb), darunter nur die übrigen. Einrichtung mit Schrittliste, Anmeldecode als Tasten, Entsperren als
+  echtes Formular (Passwortmanager). „Mit <Konnektor> anmelden“ zeigt Code und Link, danach
+  Sicherheitsschlüssel und Entsperr-Kennwort, dann die Räume (jeder Haken speichert sofort, mit „Rückgängig“). An der
+  Verbindung: gesperrt/entsperrt, Entsperren, Sperren, Räume, „Jetzt prüfen“ mit dem Prüf-Popup. Im Admin: Anmeldeart
+  fest. Im Formular für freie Zugänge gibt es den Typ Matrix nicht.
+- **Wer darf einen Konnektor nutzen?** Schalter je Konnektor (alle Typen): *Nur diese Personen* (Liste, leer = niemand;
+  Voreinstellung für neue Konnektoren) oder *Alle Personen* (keine Liste; Umstellen fragt nach). Der Server prüft das beim
+  Verbinden und bei jeder Nutzung – wer nicht (mehr) auf der Liste steht, dessen Verbindung ist gesperrt. Bestehende
+  Konnektoren ohne Liste stehen auf *Alle Personen*, es ändert sich für sie nichts.
+- **Menü ⋯ an der Matrix-Verbindung**: Umbenennen, „Weiteres Gerät verbinden“ (statt Duplizieren – eine Kopie wäre
+  dasselbe Gerät ohne Schlüssel, das Backend lehnt sie ab) und Trennen (meldet das Gerät ab).
+- Neue Abhängigkeit `matrix-nio[e2e]` 0.26 (mit `vodozemac`).
+
 ### Lange Chats werden zusammengefasst statt still gekürzt (ADR 0017)
 - Wird ein Chat zu lang für den Kontext seines Modells (Standard ab 70 %, im Admin 50–75 % einstellbar), fasst das
   Modell des Chats den älteren Verlauf zusammen, bevor es antwortet. Danach bekommt es die Zusammenfassung und die
@@ -378,6 +404,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Gilt für Spracheingabe, Sprachgespräch und Tonaufnahmen als Anhang.
 
 ### Behoben
+- **Entladen wartet nicht mehr auf offene Fragen.** Eine unbeantwortete Freigabe hielt das Neuladen oder Entfernen der
+  Integration bis zu einer Stunde auf. Jetzt werden offene Fragen dabei abgelehnt. Im Einrichtungs-Chat öffnet sich das
+  Formular nur noch für Konnektoren, die die Person nutzen darf.
+- **Popups: Die linke Leiste scrollt nicht mehr mit.** In *Einstellungen* und *Admin* scrollte die ganze Seite und die
+  Leiste klebte nur – sie wanderte mit dem Titel nach oben und scrollte mit, sobald sie höher als das Fenster war. Jetzt
+  stehen Titel und Leiste, Leiste und Inhalt scrollen getrennt (auch auf dem Handy: Titel und Reiterleiste bleiben oben),
+  und ein neuer Bereich beginnt oben. Im Modell-Popup des Admins bleibt der Kopf stehen. Rückfragen und das Prüf-Popup
+  scrollen bei sehr langem Text in sich. Auf der Seite „Kein Zugriff“ ist der eingebettete Admin wieder bis unten erreichbar.
 - **Spracherkennung brach bei Last mit „HTTP 429“ ab.** SAIA begrenzt die Abschriften auf 10 je 10 Sekunden *pro
   Konto* (nicht pro Schlüssel); laufen mehrere Instanzen oder Personen auf demselben Konto, half die eigene Drosselung
   nicht. Die Spracherkennung wartet ein kurzes Limit jetzt ab (bis 15 Sekunden) und versucht es neu, Serverfehler

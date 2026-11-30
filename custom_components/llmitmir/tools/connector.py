@@ -21,8 +21,9 @@ GROUP = "konnektor"
 def _setup(ctx) -> tuple[dict, dict]:
     setup = ctx.chat.get("connector_setup") or {}
     k = CN.by_id(ctx.manager.config.data, setup.get("connector_id"))
-    if not k or not k.get("enabled", True):
-        raise ValueError("Den Konnektor dieses Einrichtungs-Chats gibt es nicht mehr oder er ist ausgeschaltet.")
+    if not k or not k.get("enabled", True) or not CN.allowed_for(k, ctx.user_id):
+        raise ValueError("Den Konnektor dieses Einrichtungs-Chats gibt es nicht mehr, er ist ausgeschaltet oder für "
+                         "diese Person nicht freigegeben.")
     return setup, k
 
 

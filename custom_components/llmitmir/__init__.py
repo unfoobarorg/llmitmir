@@ -265,12 +265,15 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await manager.maintenance.cancel(quiet=True)
         for run in list(manager.runs.values()):
             run.cancel.set()
+        manager.deny_open_permissions()  # wartende Läufe (auch Werkzeuge ohne Lauf-Eintrag) kommen sofort frei
         if manager.scheduler:
             await manager.scheduler.async_stop()
         if getattr(manager, "boards", None):
             await manager.boards.async_stop()
         for st in list(manager.users.values()):
             await st.async_save_meta()
+        # Matrix: Verbindungen schließen, entsperrte Schlüssel aus dem Arbeitsspeicher werfen
+        await manager.matrix.lock_all(manager.session)
         await _flush_all(manager)
         # die eigene Client-Session (ohne Cookie-Speicher) gehört zu diesem Eintrag – sonst bliebe sie bis zum
         # Herunterfahren offen, bei jedem Neuladen eine mehr
