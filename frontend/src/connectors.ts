@@ -258,17 +258,24 @@ export class ConnectorsPage extends StoreElement {
   private connection(k: any, c: any) {
     const bad = c.check && !c.check.ok;
     const sk = (store.data?.skills || []).find((s: any) => s.connection_id === c.id);
-    if (this.open === c.id || this.open === `${c.id}:opts`) return html`<div class="conn">
-      <lm-connector-form .connector=${k} .credential=${c} ?optionsOnly=${this.open === `${c.id}:opts`}
-        @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form></div>`;
+    if (this.open === c.id || this.open === `${c.id}:opts`) {
+      const form = html`<lm-connector-form .connector=${k} .credential=${c} ?optionsOnly=${this.open === `${c.id}:opts`}
+        @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form>`;
+      // Matrix bringt beim Neu-Anmelden einen eigenen Rahmen mit (Schrittliste)
+      return isMatrix(c) && this.open === c.id ? form : html`<div class="conn">${form}</div>`;
+    }
+    if (isMatrix(c)) {
+      // Variante B (Nutzer, 30.11.2026): Verbindung als Schlüsselanhänger, eigene Karte in matrix.ts
+      return html`<lm-matrix-card .credential=${c} .skill=${sk} .rights=${rightsText(c) + (c.external ? ` · ${t("extern frei")}` : ` · ${t("externe Modelle gesperrt")}`)}
+        @matrix-reconnect=${() => (this.open = c.id)} @matrix-rights=${() => (this.open = `${c.id}:opts`)}
+        @matrix-new=${() => (this.open = `${k.id}:new`)} @matrix-disconnect=${() => this.disconnect(k, c)}></lm-matrix-card>`;
+    }
     return html`<div class="conn">
       <div class="row"><b class="grow ellipsis">${c.name}</b>
         ${c.setup_pending ? html`<span class="chip warn" title=${t("Räume und Rechte festlegen, dann „Fertig“.")}>${t("Einrichtung nicht abgeschlossen")}</span>`
           : bad ? html`<span class="chip err" title=${tb(c.check.message)}>${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : html`<span class="chip ok">${icon("check", 13)} ${t("verbunden")}</span>`}</div>
       <div class="hint">${icon("shield", 13)} ${rightsText(c)}${c.external ? ` · ${t("extern frei")}` : ""}${c.valid_until ? ` · ${t("bis")} ${c.valid_until.split("-").reverse().join(".")}` : ""}</div>
       ${bad ? html`<div class="hint" style="color:var(--lm-err)">${tb(c.check.message)}</div>` : nothing}
-      ${isMatrix(c) ? html`<lm-matrix-status .credential=${c} @matrix-new=${() => (this.open = `${k.id}:new`)}
-          @matrix-disconnect=${() => this.disconnect(k, c)}></lm-matrix-status>` : nothing}
       <div class="sk">${icon("skill", 15)} ${sk ? html`<span class="grow ellipsis">${t("Skill")}: ${sk.name}</span>
           <button class="btn ghost tiny" @click=${() => navigate(`/skill/${sk.id}/connector`)}>${t("Bearbeiten")}</button>`
         : html`<span class="grow hint">${t("Kein Skill")}</span>
@@ -278,6 +285,12 @@ export class ConnectorsPage extends StoreElement {
         <button class="btn" @click=${() => (this.open = `${c.id}:opts`)}>${icon("shield", 14)} ${t("Rechte")}</button>
         <button class="btn ghost" @click=${() => navigate(`/credential/${c.id}/connector`)}>${icon("key", 14)} ${t("Zugang")}</button>
         <button class="btn ghost danger" @click=${() => this.disconnect(k, c)}>${t("Trennen")}</button></div></div>`;
+  }
+
+  private newForm(k: any, conns: any[]) {
+    const form = html`<lm-connector-form .connector=${k} .suggested=${conns.length ? `${k.name} (${conns.length + 1})` : k.name}
+      @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form>`;
+    return isMatrix(k) ? form : html`<div class="conn">${form}</div>`;  // Matrix: eigener Rahmen mit Schrittliste
   }
 
   private card(k: any) {
@@ -290,8 +303,7 @@ export class ConnectorsPage extends StoreElement {
       ${(k.rules || []).length ? html`<div class="hint">${icon("shield", 13)} ${t("Datenregeln:")} ${k.rules.map((r: any) => r.name + (r.scope ? ` (${r.scope})` : "")).join(", ")}</div>` : nothing}
       ${conns.filter((c: any) => !(c.setup_pending && this.open === `${k.id}:new`))  // läuft gerade unten im Formular
         .map((c: any) => this.connection(k, c))}
-      ${this.open === `${k.id}:new` ? html`<div class="conn"><lm-connector-form .connector=${k} .suggested=${conns.length ? `${k.name} (${conns.length + 1})` : k.name}
-          @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form></div>`
+      ${this.open === `${k.id}:new` ? this.newForm(k, conns)
         : html`<div class="row more" style="flex-wrap:wrap">
           <!-- Einrichten direkt hier im Formular (Nutzer, 30.11.2026: die Variante mit geführtem Chat entfällt auf dieser Seite) -->
           <button class="btn ${conns.length ? "" : "primary"}" @click=${() => (this.open = `${k.id}:new`)}>${icon("plus", 16)} ${conns.length ? t("Weitere Verbindung") : t("Verbinden")}</button></div>`}

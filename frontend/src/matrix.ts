@@ -1,12 +1,13 @@
-// Matrix (Element): Verbinden mit Gerät-Code, Sicherheitsschlüssel einmal, Entsperren/Sperren und Raumauswahl
+// Matrix (Element): Verbinden mit Gerät-Code, Wiederherstellungsschlüssel einmal, Entsperren/Sperren und Raumauswahl
 // (Backend: matrix_auth.py, matrix_client.py, ws.py matrix/*; ADR-0014). Gilt in beiden Ansichten.
-// Ablauf beim Verbinden: 1. „Mit <Konnektor> anmelden“ – Code und Link, im Browser bestätigen. 2. Sicherheitsschlüssel aus
-// Element und ein eigenes Entsperr-Kennwort. 3. Räume wählen. Danach geht es im Formular des Konnektors mit den Rechten weiter.
+// Gestaltung nach Variante B (Nutzer, 30.11.2026), entstanden mit dem Skill „unslop“ von Damir Sokolovsky (CC BY 4.0):
+// ruhig und verschwiegen, die Verbindung als Schlüsselanhänger mit Schloss, Codes und Geräte-ID als Tasten, eine
+// Hauptaktion je Zustand. Farben aus den Tokens von LLMitMir, damit Hell und Dunkel stimmen.
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { StoreElement, base, icon, safeElement, copyText, menuItemStyles } from "./ui";
+import { StoreElement, base, icon, safeElement, copyText, menuItemStyles, tokens } from "./ui";
 import { nextName } from "./credmenu";
-import { store } from "./api";
+import { store, navigate } from "./api";
 import { t, tb } from "./i18n";
 import { AutoSave } from "./autosave";
 import { showSaveState } from "./undobar";
@@ -25,13 +26,13 @@ export function passphraseProblem(p: string, again: string): string {
   return "";
 }
 
-/** Ergebnis der Einrichtung in einem Satz. */
 /** Art eines Raums für die Liste: Direktchat (laut Server, m.direct) oder Gruppe mit Mitgliederzahl. */
 export function roomKind(r: { direct?: boolean; members?: number }): string {
   if (r.direct) return t("Direktchat");
   return r.members === 1 ? t("nur du") : t("{n} Mitglieder", { n: r.members ?? 0 });
 }
 
+/** Ergebnis der Einrichtung in einem Satz. */
 export function setupSummary(r: { verified?: boolean; imported?: number; failed?: number }): string {
   const parts = [r.verified ? t("Das Gerät „LLMitMir“ ist bestätigt.") : t("Das Gerät „LLMitMir“ ist noch nicht bestätigt – neue verschlüsselte Nachrichten kann es dann nicht lesen.")];
   if (r.imported) parts.push(t("{n} Schlüssel aus der Sicherung übernommen.", { n: r.imported }));
@@ -48,37 +49,51 @@ export function setupError(message: string | undefined | null): string {
   return tb(m) || t("Die Einrichtung ist fehlgeschlagen – bitte noch einmal versuchen.");
 }
 
+/** Anmeldecode in Tasten zerlegen: „W7KQ-4M2T“ → ["W","7","K","Q","","4",…] (leer = Lücke). Ohne DOM testbar. */
+export function codeKeys(code: string): string[] {
+  return String(code || "").toUpperCase().split("").map(ch => (/[\s-]/.test(ch) ? "" : ch));
+}
+
 async function check(c: any) {
   try { const r = await store.api.ws("credential/check", { credential_id: c.id }); await showCheckResult(c.id, c.name, null, r); }
   catch (e: any) { store.notify(e.message); }
 }
 
-const css_ = css`:host { display: block; }
-  .mx { display: grid; gap: 10px; }
-  .msg { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--lm-side); font-size: 13.5px; line-height: 1.45; }
-  .msg.err { color: var(--lm-err); } .msg.ok { color: var(--lm-ok); }
-  .code { font-family: var(--lm-mono); font-size: 26px; letter-spacing: .12em; font-weight: 700; padding: 8px 14px; border-radius: 10px;
-    background: var(--lm-bg); border: 1px solid var(--lm-line); display: inline-block; user-select: all; }
-  .codebox { display: grid; gap: 8px; justify-items: start; }
-  .rooms { display: grid; gap: 6px; max-height: 360px; overflow: auto; }
-  .room { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 1px solid var(--lm-line); border-radius: 10px; }
-  .room.on { border-color: var(--lm-accent); background: var(--lm-accent-soft); }
-  .room input { width: auto; }
-  .status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .status .btn { padding: 4px 10px; font-size: 12.5px; min-height: 30px; }
-  .status input { max-width: 240px; }
-  .loading { display: flex; gap: 8px; align-items: center; padding: 14px 4px; color: var(--lm-muted); font-size: 13.5px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .rchip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--lm-accent); background: var(--lm-accent-soft);
-    color: var(--lm-text); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; max-width: 100%; }
-  .rchip span { opacity: .6; } .rchip:hover span { opacity: 1; }
-  .rchip.left { border-color: var(--lm-warn); background: transparent; }
-  .steps { display: flex; gap: 8px; font-size: 12.5px; color: var(--lm-muted); align-items: center; flex-wrap: wrap; }
-  .steps .n { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--lm-side); font-size: 11.5px; font-weight: 600; }
-  .steps .on { color: var(--lm-text); font-weight: 600; } .steps .on .n { background: var(--lm-accent); color: var(--lm-on-accent); }
-  .steps .done .n { background: var(--lm-accent-soft); color: var(--lm-accent); }`;
+const look = css`:host { display: block; --mx-deep: var(--lm-bg); container-type: inline-size; }
+  .mx { display: grid; gap: 16px; min-width: 0; }
+  button { font: inherit; }
+  .txt { height: 32px; padding: 0 8px; border-radius: 8px; border: 0; background: none; color: var(--lm-muted); font-size: 13px;
+    font-weight: 500; cursor: pointer; white-space: nowrap; transition: background-color .15s, color .15s; }
+  .txt:hover { color: var(--lm-text); background: var(--lm-hover); }
+  .key { font-family: var(--lm-mono); font-size: 12px; color: var(--lm-muted); padding: 1px 6px; border-radius: 5px; background: var(--mx-deep);
+    border: 1px solid var(--lm-line); box-shadow: inset 0 -1px 0 var(--lm-line); white-space: nowrap; }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--lm-faint); flex: none; }
+  .dot.on { background: var(--lm-ok); } .dot.off { background: var(--lm-warn); } .dot.bad { background: var(--lm-err); }
+  .state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--lm-muted); white-space: nowrap; }
+  .note { color: var(--lm-faint); font-size: 12.5px; margin: 0; }
+  .msg { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--lm-muted); }
+  .msg.err { color: var(--lm-err); } .msg.ok { color: var(--lm-text); }
+  .msg svg { flex: none; margin-top: 1px; }
+  .msg.ok svg { color: var(--lm-ok); }
+  input[type=password], input[type=search], input.rn { height: 36px; border-radius: 8px; border: 1px solid var(--lm-line); background: var(--mx-deep);
+    color: var(--lm-text); padding: 0 12px; font: 13.5px var(--lm-sans); min-width: 0; width: 100%; }
+  label.f { display: grid; gap: 6px; font-size: 13px; color: var(--lm-muted); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  a.btn { text-decoration: none; }
+  /* Räume als eingerahmte Chips (Nutzer: auch in der Übersicht) */
+  .toks { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .tok { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border-radius: 7px; background: var(--lm-raise);
+    border: 1px solid var(--lm-line); color: var(--lm-text); font-size: 12.5px; max-width: 100%; overflow: hidden; }
+  .tok > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tok.gone { color: var(--lm-warn); border-color: color-mix(in srgb, var(--lm-warn) 45%, transparent); background: none; }
+  .tok.rm { padding-right: 2px; background: var(--lm-accent-soft); border-color: transparent; }
+  .tok.rm.gone { background: none; border-color: color-mix(in srgb, var(--lm-warn) 45%, transparent); }
+  .tok.rm button { width: 22px; height: 22px; border: 0; border-radius: 5px; background: none; color: var(--lm-muted); display: grid; place-items: center; cursor: pointer; flex: none; }
+  .tok.rm button:hover { background: var(--lm-hover); color: var(--lm-text); }
+  @container (max-width: 480px) { .pair { grid-template-columns: 1fr; } }`;
 
-/** Verbinden: Gerät-Code, Sicherheitsschlüssel, Räume. Meldet ``connected`` (detail = Zugang) oder ``abort``. */
+/** Verbinden: Gerät-Code, Wiederherstellungsschlüssel, Räume. Meldet ``connected`` (detail = Zugang) oder ``abort``. */
 @safeElement("lm-matrix-connect")
 export class MatrixConnect extends StoreElement {
   @property({ attribute: false }) connector: any = null;
@@ -94,7 +109,27 @@ export class MatrixConnect extends StoreElement {
   @state() private pass2 = "";
   @state() private result: any = null;
   private timer: number | undefined;
-  static styles = [base, css_];
+  static styles = [base, look, css`
+    .wiz { display: grid; grid-template-columns: 152px minmax(0, 1fr); border: 1px solid var(--lm-line); border-radius: 12px; background: var(--lm-panel); }
+    .wiz ol { list-style: none; margin: 0; padding: 20px 16px; border-right: 1px solid var(--lm-line); display: grid; gap: 12px; align-content: start; }
+    .wiz li { display: flex; gap: 10px; color: var(--lm-faint); font-size: 13px; white-space: nowrap; }
+    .wiz li .n { font-family: var(--lm-mono); font-size: 12px; width: 14px; }
+    .wiz li.done { color: var(--lm-muted); } .wiz li.done .n { color: var(--lm-accent); }
+    .wiz li.on { color: var(--lm-text); } .wiz li.on .n { color: var(--lm-accent); }
+    .body { padding: 20px 24px 24px; display: grid; gap: 16px; align-content: start; min-width: 0; }
+    h3 { margin: 0; font-size: 15px; font-weight: 500; }
+    p.lead { margin: 0; color: var(--lm-muted); font-size: 13.5px; max-width: 56ch; }
+    .code { display: flex; gap: 6px; flex-wrap: wrap; }
+    .code span { width: 36px; height: 44px; display: grid; place-items: center; font-family: var(--lm-mono); font-size: 20px; border-radius: 8px;
+      background: var(--mx-deep); border: 1px solid var(--lm-line); box-shadow: inset 0 -2px 0 var(--lm-line); user-select: all; }
+    .code span.gap { width: 6px; background: none; border: 0; box-shadow: none; }
+    .rooms-box { border: 1px solid var(--lm-line); border-radius: 10px; overflow: hidden; }
+    /* nach der eigenen Breite, nicht nach dem Bildschirm: im schmalen Kartenraster stapeln */
+    @container (max-width: 560px) {
+      .wiz { grid-template-columns: minmax(0, 1fr); }
+      .wiz ol { grid-auto-flow: column; border-right: 0; border-bottom: 1px solid var(--lm-line); padding: 12px 16px; overflow-x: auto; justify-content: start; gap: 16px; }
+      .body { padding: 16px; } .code span { width: 30px; height: 40px; font-size: 18px; }
+    }`];
 
   disconnectedCallback() { super.disconnectedCallback(); window.clearTimeout(this.timer); }
 
@@ -106,7 +141,7 @@ export class MatrixConnect extends StoreElement {
       const url = r.verification_uri_complete || r.verification_uri;
       if (win) { try { win.opener = null; } catch { /* egal */ } win.location.href = url; } else window.open(url, "_blank", "noopener");
       this.flow = r; this.status = "waiting"; this.phase = "code"; this.poll();
-    } catch (e: any) { win?.close(); this.error = tb(e.message); }
+    } catch (e: any) { win?.close(); this.error = setupError(e?.message); }
     this.busy = false;
   }
   private poll() {
@@ -123,7 +158,8 @@ export class MatrixConnect extends StoreElement {
       } catch (e: any) { this.error = setupError(e?.message); this.phase = "start"; this.flow = null; }
     }, 3000);
   }
-  private async setup() {
+  private async setup(e?: Event) {
+    e?.preventDefault();
     const bad = passphraseProblem(this.pass, this.pass2);
     if (bad) { this.error = bad; return; }
     if (!this.recovery.trim()) { this.error = t("Bitte den Wiederherstellungsschlüssel eingeben."); return; }
@@ -134,12 +170,12 @@ export class MatrixConnect extends StoreElement {
       this.result = r; this.phase = "rooms";
       await store.load();
       void check(r.credential);  // Prüf-Anzeige wie bei den anderen Zugängen
-    } catch (e: any) {
+    } catch (err: any) {
       // Test mit echtem Server (30.11.2026): Die Einrichtung lief durch, die Antwort kam aber nicht an – dann fragen,
       // ob der Zugang schon da ist, und mit den Räumen weitermachen statt hängen zu bleiben.
       if (!(await this.recover())) {
-        this.error = setupError(e?.message);
-        if (/Unbekannte Matrix-Anmeldung|Unknown Matrix sign-in/.test(String(e?.message || ""))) { this.phase = "start"; this.flow = null; }
+        this.error = setupError(err?.message);
+        if (/Unbekannte Matrix-Anmeldung|Unknown Matrix sign-in/.test(String(err?.message || ""))) { this.phase = "start"; this.flow = null; }
       }
     }
     this.busy = false;
@@ -167,61 +203,62 @@ export class MatrixConnect extends StoreElement {
     this.dispatchEvent(new CustomEvent("connected", { detail: c, bubbles: true, composed: true }));
   }
 
-  private stepper() {
-    const order = ["start", "setup", "rooms"];
-    const cur = Math.max(0, order.indexOf(this.phase === "code" ? "start" : this.phase));
-    const steps = [t("Anmelden"), t("Schlüssel"), t("Räume")];
-    return html`<div class="steps">${steps.map((s, i) => html`<span class=${i === cur ? "on" : i < cur ? "done" : ""}><span class="n">${i < cur ? icon("check", 12) : String(i + 1)}</span> ${s}</span>${i < steps.length - 1 ? html`<span>›</span>` : nothing}`)}</div>`;
+  private steps() {
+    const cur = { start: 0, code: 0, setup: 1, rooms: 2 }[this.phase];
+    return html`<ol>${[t("Anmelden"), t("Schlüssel"), t("Räume"), t("Rechte")].map((s, i) => html`<li class=${i === cur ? "on" : i < cur ? "done" : ""}>
+      <span class="n">${i < cur ? "✓" : String(i + 1)}</span>${s}</li>`)}</ol>`;
   }
 
   private body() {
     const k = this.connector;
     if (this.phase === "start") return html`
-      <div class="hint">${t("LLMitMir meldet sich als eigenes Gerät „LLMitMir“ in deinem Matrix-Konto an. Du bestätigst das im Browser mit deinem Konto – dein Passwort sieht LLMitMir nie. Abmelden kannst du das Gerät jederzeit in der Kontoverwaltung deines Matrix-Servers.")}</div>
-      ${k?.fixed?.url ? html`<div class="hint">${t("Server")}: <span class="mono">${k.fixed.url}</span></div>` : nothing}
-      <div class="row" style="flex-wrap:wrap"><button class="btn primary" ?disabled=${this.busy} @click=${() => this.start()}>
-        ${this.busy ? html`<lm-spark size="16"></lm-spark>` : icon("mdi:forum-outline", 16)} ${this.credential ? t("Neu anmelden") : t("Mit {name} anmelden", { name: k?.name || "Matrix" })}</button>
-        <button class="btn ghost" @click=${() => this.abort()}>${t("Abbrechen")}</button></div>`;
+      <h3>${this.credential ? t("Neu anmelden") : t("Mit {name} verbinden", { name: k?.name || "Matrix" })}</h3>
+      <p class="lead">${t("LLMitMir meldet sich als eigenes Gerät „LLMitMir“ in deinem Matrix-Konto an. Du bestätigst das im Browser mit deinem Konto – dein Passwort sieht LLMitMir nie. Abmelden kannst du das Gerät jederzeit in der Kontoverwaltung deines Matrix-Servers.")}</p>
+      ${k?.fixed?.url ? html`<p class="note">${t("Server")} <span class="key">${k.fixed.url.replace(/^https:\/\//, "")}</span></p>` : nothing}
+      <div class="actions"><button class="btn primary" ?disabled=${this.busy} @click=${() => this.start()}>
+        ${this.busy ? html`<lm-spark size="16"></lm-spark>` : nothing}${t("Mit {name} anmelden", { name: k?.name || "Matrix" })}</button>
+        <button class="txt" @click=${() => this.abort()}>${t("Abbrechen")}</button></div>`;
     if (this.phase === "code") {
       const f = this.flow;
-      return html`<div class="codebox">
-        <div class="hint">${t("Im neuen Fenster: mit deinem Konto anmelden und diesen Code bestätigen.")}</div>
-        <span class="code" aria-label=${t("Code")}>${f.user_code}</span>
-        <div class="row" style="flex-wrap:wrap">
-          <a class="btn" href=${f.verification_uri_complete || f.verification_uri} target="_blank" rel="noopener noreferrer">${icon("external", 16)} ${t("Anmeldeseite öffnen")}</a>
-          <button class="btn ghost" @click=${() => { copyText(f.user_code); store.notify(t("Kopiert")); }}>${icon("copy", 16)} ${t("Code kopieren")}</button></div>
-        <div class="msg">${html`<lm-spark size="16"></lm-spark>`}<div>${t("Warte auf die Bestätigung …")}</div></div>
-        <button class="btn ghost" @click=${() => this.abort()}>${t("Abbrechen")}</button></div>`;
+      return html`
+        <h3>${t("Im Browser bestätigen")}</h3>
+        <p class="lead">${t("Melde dich auf der Anmeldeseite deines Matrix-Servers an und tippe diesen Code ein.")}</p>
+        <div class="code" aria-label=${t("Code")} title=${f.user_code}>${codeKeys(f.user_code).map(ch => html`<span class=${ch ? "" : "gap"}>${ch}</span>`)}</div>
+        <div class="actions">
+          <a class="btn primary" href=${f.verification_uri_complete || f.verification_uri} target="_blank" rel="noopener noreferrer">${t("Anmeldeseite öffnen")}</a>
+          <button class="btn" @click=${() => { copyText(f.user_code); store.notify(t("Kopiert")); }}>${t("Code kopieren")}</button>
+          <button class="txt" @click=${() => this.abort()}>${t("Abbrechen")}</button></div>
+        <div class="state"><span class="dot"></span>${t("Wartet auf die Bestätigung")}</div>`;
     }
-    if (this.phase === "setup") return html`
-      <div class="msg ok">${icon("check", 18)}<div>${t("Angemeldet als {user}.", { user: this.flow?.user_id || "?" })}</div></div>
-      <label class="f"><span>${t("Wiederherstellungsschlüssel aus Element")}</span>
-        <input type="password" autocomplete="off" spellcheck="false" .value=${this.recovery} @input=${(e: any) => (this.recovery = e.target.value)}
-          placeholder="EsTc 1234 …">
-        <span class="hint">${t("Steht in Element unter Einstellungen → Verschlüsselung (Encryption) als Wiederherstellungsschlüssel (Recovery key, 48 Zeichen in Vierergruppen). Hast du ihn nicht mehr: dort „Wiederherstellungsschlüssel ändern“ wählen – Element zeigt einen neuen, den du sicher ablegst. Eine Sicherheitsphrase geht auch. LLMitMir braucht ihn nur jetzt: Damit bestätigt es sein Gerät und übernimmt die Schlüssel älterer Nachrichten. Gespeichert wird er nicht.")}</span></label>
-      <div class="two"><label class="f"><span>${t("Entsperr-Kennwort")}</span>
-          <input type="password" autocomplete="new-password" .value=${this.pass} @input=${(e: any) => (this.pass = e.target.value)}></label>
-        <label class="f"><span>${t("Kennwort wiederholen")}</span>
-          <input type="password" autocomplete="new-password" .value=${this.pass2} @input=${(e: any) => (this.pass2 = e.target.value)}></label></div>
-      <div class="hint">${t("Damit liegen die Schlüssel nur verschlüsselt auf dem Server. Nach jedem Neustart von Home Assistant entsperrst du den Zugang mit diesem Kennwort – leg es am besten in deinem Passwortmanager ab. Vergessen heißt: neu verbinden.")}</div>
-      <div class="row" style="flex-wrap:wrap"><button class="btn primary" ?disabled=${this.busy} @click=${() => this.setup()}>
-        ${this.busy ? html`<lm-spark size="16"></lm-spark>` : icon("lock", 16)} ${this.busy ? t("Richte ein …") : t("Einrichten")}</button>
-        <button class="btn ghost" @click=${() => this.abort()}>${t("Abbrechen")}</button></div>`;
+    if (this.phase === "setup") return html`<form class="mx" @submit=${(e: Event) => this.setup(e)}>
+      <h3>${t("Angemeldet als {user}", { user: this.flow?.user_id || "?" })}</h3>
+      <label class="f">${t("Wiederherstellungsschlüssel aus Element")}
+        <input type="password" autocomplete="off" spellcheck="false" .value=${this.recovery} @input=${(e: any) => (this.recovery = e.target.value)} placeholder="EsTc 1234 …"></label>
+      <p class="note">${t("Element, Einstellungen, Verschlüsselung (Recovery key). Hast du ihn nicht mehr, erzeugt „Wiederherstellungsschlüssel ändern“ dort einen neuen. Nur jetzt gebraucht, damit LLMitMir sein Gerät bestätigt und ältere Nachrichten lesen kann. Gespeichert wird er nicht.")}</p>
+      <div class="pair">
+        <label class="f">${t("Entsperr-Kennwort")}<input type="password" autocomplete="new-password" .value=${this.pass} @input=${(e: any) => (this.pass = e.target.value)}></label>
+        <label class="f">${t("Wiederholen")}<input type="password" autocomplete="new-password" .value=${this.pass2} @input=${(e: any) => (this.pass2 = e.target.value)}></label></div>
+      <p class="note">${t("Damit entsperrst du den Zugang nach jedem Neustart von Home Assistant. Am besten im Passwortmanager ablegen – vergessen heißt neu verbinden.")}</p>
+      <div class="actions"><button class="btn primary" type="submit" ?disabled=${this.busy}>
+        ${this.busy ? html`<lm-spark size="16"></lm-spark>` : nothing}${this.busy ? t("Richte ein …") : t("Einrichten")}</button>
+        <button class="txt" type="button" @click=${() => this.abort()}>${t("Abbrechen")}</button></div></form>`;
     return html`
-      <div class="msg ${this.result?.verified ? "ok" : ""}">${icon(this.result?.verified ? "check" : "info", 18)}<div>${setupSummary(this.result || {})}</div></div>
-      <lm-matrix-rooms .credential=${this.result?.credential}></lm-matrix-rooms>
-      <div class="row"><button class="btn primary" @click=${() => this.next()}>${t("Weiter")}</button></div>`;
+      <h3>${t("Räume freigeben")}</h3>
+      <div class="msg ${this.result?.verified ? "ok" : ""}">${icon(this.result?.verified ? "check" : "info", 16)}<span>${setupSummary(this.result || {})}</span></div>
+      <div class="rooms-box"><lm-matrix-rooms .credential=${this.result?.credential}></lm-matrix-rooms></div>
+      <div class="actions"><button class="btn primary" @click=${() => this.next()}>${t("Weiter zu den Rechten")}</button></div>`;
   }
 
   render() {
     if (!this.connector) return nothing;
-    return html`<div class="mx">${this.stepper()}
-      ${this.error ? html`<div class="msg err">${icon("alert", 18)}<div>${this.error}</div></div>` : nothing}
-      ${this.body()}</div>`;
+    return html`<div class="wiz">${this.steps()}<div class="body">
+      ${this.error ? html`<div class="msg err">${icon("alert", 16)}<span>${this.error}</span></div>` : nothing}
+      ${this.body()}</div></div>`;
   }
 }
 
-/** Räume eines Matrix-Zugangs freigeben (opt-in). Jeder Haken speichert sofort, mit „Rückgängig“ (autosave.ts). */
+/** Räume eines Matrix-Zugangs freigeben (opt-in): oben die gewählten als Chips (× wählt ab), darunter Suche und nur die
+ *  übrigen Räume (Antippen gibt frei). Jede Änderung speichert sofort, mit „Rückgängig“ (autosave.ts). */
 @safeElement("lm-matrix-rooms")
 export class MatrixRooms extends StoreElement {
   @property({ attribute: false }) credential: any = null;
@@ -237,7 +274,19 @@ export class MatrixRooms extends StoreElement {
     onState: (s, sv) => showSaveState(s, sv),
     label: () => t("Räume"),
   });
-  static styles = [base, css_];
+  static styles = [base, look, css`
+    .picked { padding: 12px 16px; display: grid; gap: 8px; border-bottom: 1px solid var(--lm-line); }
+    .find { padding: 12px 16px 4px; }
+    .opts { padding: 4px 8px 8px; max-height: 320px; overflow: auto; }
+    .opt { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 44px; padding: 0 8px;
+      border-radius: 8px; cursor: pointer; border: 0; background: none; color: var(--lm-text); width: 100%; text-align: left; }
+    .opt:hover { background: var(--lm-hover); }
+    .opt .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; }
+    .opt .n svg { color: var(--lm-faint); vertical-align: -2px; margin-left: 6px; }
+    .opt .m { color: var(--lm-faint); font-size: 12.5px; white-space: nowrap; }
+    .loading { display: flex; gap: 8px; align-items: center; padding: 16px; color: var(--lm-muted); font-size: 13.5px; }
+    .empty { padding: 12px 8px; }
+    .foot { padding: 8px 16px 12px; }`];
 
   connectedCallback() { super.connectedCallback(); void this.load(); }
   disconnectedCallback() { super.disconnectedCallback(); void this.saver.flush(); }
@@ -249,14 +298,6 @@ export class MatrixRooms extends StoreElement {
       this.rooms = r.rooms; this.allowed = r.rooms.filter((x: any) => x.allowed).map((x: any) => x.id); this.error = "";
     } catch (e: any) { this.error = tb(e.message); this.rooms = []; }
   }
-  /** Die gewählten Räume als kleine Chips – auch wenn die Suche gerade anderes zeigt. Ein Klick wählt ab. */
-  private chosen() {
-    const byId = new Map((this.rooms || []).map(r => [r.id, r]));
-    const sel = this.allowed.map(id => byId.get(id) || { id, name: id });
-    if (!sel.length) return nothing;
-    return html`<div class="chips" aria-label=${t("Freigegebene Räume")}>${sel.map((r: any) => html`<button class="rchip ${r.left ? "left" : ""}"
-      title=${t("Abwählen")} @click=${() => this.toggle(r.id, false)}>${r.name}<span aria-hidden="true">×</span></button>`)}</div>`;
-  }
   private toggle(id: string, on: boolean) {
     const prev = [...this.allowed];
     const next = on ? [...prev.filter(x => x !== id), id] : prev.filter(x => x !== id);
@@ -265,50 +306,129 @@ export class MatrixRooms extends StoreElement {
   }
 
   render() {
-    if (this.rooms === null) return html`<div class="loading"><lm-spark size="16"></lm-spark> ${t("Lade Räume …")}</div>`;
+    if (this.rooms === null) return html`<div class="loading"><lm-spark size="16"></lm-spark>${t("Lade Räume …")}</div>`;
+    const byId = new Map(this.rooms.map(r => [r.id, r]));
+    const picked = this.allowed.map(id => byId.get(id) || { id, name: id, left: true });
     const q = this.q.trim().toLowerCase();
-    const list = this.rooms.filter(r => !q || `${r.name} ${r.alias}`.toLowerCase().includes(q));
-    return html`<div class="mx">
-      <div class="hint">${t("Welche Räume und Direktchats darf LLMitMir sehen? Am Anfang ist keiner freigegeben. Was du anhakst, gilt sofort.")}</div>
-      ${this.error ? html`<div class="msg err">${icon("alert", 18)}<div>${this.error}</div></div>` : nothing}
-      ${this.chosen()}
-      ${this.rooms.length > 8 ? html`<input type="search" placeholder=${t("Räume filtern")} .value=${this.q} @input=${(e: any) => (this.q = e.target.value)}>` : nothing}
-      <div class="rooms">${list.map(r => {
-        const on = this.allowed.includes(r.id);
-        return html`<label class="room ${on ? "on" : ""}"><input type="checkbox" .checked=${on} @change=${(e: any) => this.toggle(r.id, e.target.checked)}>
-          <span class="grow"><b>${r.name}</b><div class="hint">${r.left ? t("nicht mehr Mitglied (verlassen oder gelöscht)") : roomKind(r)}${r.alias ? ` · ${r.alias}` : ""}</div></span>
-          ${r.left ? html`<span class="chip warn">${t("verlassen")}</span>` : nothing}
-          ${r.encrypted ? html`<span class="chip" title=${t("Ende-zu-Ende-verschlüsselt")}>${icon("lock", 12)} ${t("verschlüsselt")}</span>` : nothing}</label>`;
-      })}${list.length ? nothing : html`<div class="hint">${t("Keine Räume gefunden.")}</div>`}</div></div>`;
+    const rest = this.rooms.filter(r => !this.allowed.includes(r.id) && !r.left && (!q || `${r.name} ${r.alias}`.toLowerCase().includes(q)));
+    return html`
+      ${this.error ? html`<div class="picked"><div class="msg err">${icon("alert", 16)}<span>${this.error}</span></div></div>` : nothing}
+      <div class="picked">
+        <span class="note">${picked.length ? t("Freigegeben · {n}", { n: picked.length }) : t("Noch kein Raum freigegeben – LLMitMir sieht nichts, bis du Räume antippst.")}</span>
+        ${picked.length ? html`<div class="toks">${picked.map((r: any) => html`<span class="tok rm ${r.left ? "gone" : ""}"
+            title=${r.left ? t("Verlassen oder gelöscht – LLMitMir kann ihn nicht mehr lesen") : roomKind(r)}><span>${r.name}</span>
+            <button title=${t("Abwählen")} aria-label=${t("{name} abwählen", { name: r.name })} @click=${() => this.toggle(r.id, false)}>${icon("close", 12)}</button></span>`)}</div>` : nothing}
+      </div>
+      <div class="find"><input type="search" placeholder=${t("Raum suchen")} .value=${this.q} @input=${(e: any) => (this.q = e.target.value)}></div>
+      <div class="opts">${rest.map(r => html`<button class="opt" @click=${() => this.toggle(r.id, true)} title=${t("Freigeben")}>
+          <span class="n">${r.name}${r.encrypted ? html`<span title=${t("Ende-zu-Ende-verschlüsselt")}>${icon("lock", 13)}</span>` : nothing}</span>
+          <span class="m">${roomKind(r)}</span></button>`)}
+        ${rest.length ? nothing : html`<p class="note empty">${q ? t("Keine Räume gefunden.") : t("Alle Räume sind freigegeben.")}</p>`}</div>
+      <div class="foot"><p class="note">${t("Antippen gibt frei, gilt sofort. Gelb umrandet: verlassen oder gelöscht.")}</p></div>`;
   }
 }
 
-/** Zustand einer Matrix-Verbindung auf der Seite der Konnektoren: gesperrt/entsperrt, Entsperren, Sperren, Räume, Prüfen.
- *  Menü ⋯ wie in der Zugangsliste: Umbenennen, „Weiteres Gerät verbinden“ statt Duplizieren (eine Kopie wäre dasselbe Gerät
- *  ohne Schlüssel – das Backend lehnt sie ab), Trennen. Die beiden letzten meldet es als matrix-new / matrix-disconnect. */
-@safeElement("lm-matrix-status")
-export class MatrixStatus extends StoreElement {
+/** Raumauswahl als Popup (Top-Layer wie das Prüf-Fenster), damit sie die Seite nicht verlängert. */
+export function openRoomsDialog(credential: any): Promise<void> {
+  const el = document.createElement("lm-matrix-rooms-dialog") as MatrixRoomsDialog;
+  el.credential = credential; el.dark = !!store.data?.__dark;
+  document.body.appendChild(el);
+  return new Promise(resolve => el.addEventListener("done", () => { el.remove(); resolve(); }));
+}
+
+@safeElement("lm-matrix-rooms-dialog")
+export class MatrixRoomsDialog extends StoreElement {
   @property({ attribute: false }) credential: any = null;
+  @property({ type: Boolean, reflect: true }) dark = false;
+  static styles = [tokens, base, look, css`
+    dialog { padding: 0; border: 0; background: transparent; color: var(--lm-text); max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: visible; }
+    dialog::backdrop { background: rgba(0,0,0,.45); }
+    .box { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 48px); display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+      background: var(--lm-panel); border: 1px solid var(--lm-line); border-radius: 14px; box-shadow: var(--lm-shadow); overflow: hidden; }
+    .head { display: flex; align-items: center; padding: 14px 8px 8px 16px; gap: 8px; }
+    .head h2 { margin: 0; font-size: 15px; font-weight: 500; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .scroll { overflow: auto; min-height: 0; }
+    .end { display: flex; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--lm-line); }`];
+  private closed = false;
+  firstUpdated() {
+    const d = this.renderRoot.querySelector("dialog");
+    if (d && !d.open) { try { d.showModal(); } catch { d.setAttribute("open", ""); } }
+  }
+  willUpdate() { if (store.data?.__dark !== undefined) this.dark = !!store.data.__dark; }
+  private close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.renderRoot.querySelector("dialog")?.close();
+    this.dispatchEvent(new CustomEvent("done"));
+  }
+  render() {
+    return html`<dialog aria-label=${t("Räume wählen")} @cancel=${(e: Event) => { e.preventDefault(); this.close(); }}
+        @click=${(e: Event) => e.target === e.currentTarget && this.close()}>
+      <div class="box">
+        <div class="head"><h2>${t("Räume für {name}", { name: this.credential?.name || "Matrix" })}</h2>
+          <button class="iconbtn" title=${t("Schließen")} aria-label=${t("Schließen")} @click=${() => this.close()}>${icon("close", 18)}</button></div>
+        <div class="scroll"><lm-matrix-rooms .credential=${this.credential}></lm-matrix-rooms></div>
+        <div class="end"><button class="btn primary" @click=${() => this.close()}>${t("Fertig")}</button></div>
+      </div></dialog>`;
+  }
+}
+
+/** Eine Matrix-Verbindung auf der Seite der Konnektoren – als „Schlüsselanhänger“: Schloss, Name, Konto, Gerät und Zustand;
+ *  darunter Räume (Chips), Rechte und Skill mit je einer leisen Aktion; eine Hauptaktion je Zustand (gesperrt: Entsperren,
+ *  nicht fertig eingerichtet: Fertigstellen). Menü ⋯: Umbenennen, Neu anmelden, Weiteres Gerät (statt Duplizieren – eine
+ *  Kopie wäre dasselbe Gerät ohne Schlüssel), Trennen. Nach außen meldet sie matrix-reconnect, matrix-rights, matrix-new,
+ *  matrix-disconnect. */
+@safeElement("lm-matrix-card")
+export class MatrixCard extends StoreElement {
+  @property({ attribute: false }) credential: any = null;
+  /** Rechte in Worten (connectors.rightsText) – von außen, damit matrix.ts connectors.ts nicht importieren muss. */
+  @property() rights = "";
+  @property({ attribute: false }) skill: any = null;
   @state() private unlocked: boolean | null = null;
   @state() private pass = "";
   @state() private busy = false;
-  @state() private showRooms = false;
   @state() private renaming = false;
-  static styles = [base, css_, menuItemStyles, css`.top { display: flex; gap: 8px; align-items: center; } .top .grow { min-width: 0; }
-    .top input { max-width: 260px; }`];
+  static styles = [base, look, menuItemStyles, css`
+    .card { border: 1px solid var(--lm-line); border-radius: 12px; background: var(--lm-bg); min-width: 0; }
+    .tag { display: flex; align-items: center; gap: 12px; padding: 14px 12px 14px 16px; }
+    .ring { width: 36px; height: 36px; border-radius: 50%; border: 2px solid var(--lm-line); display: grid; place-items: center; color: var(--lm-muted); flex: none; }
+    .ring.open { border-color: color-mix(in srgb, var(--lm-accent) 55%, transparent); color: var(--lm-accent); }
+    .who { flex: 1; min-width: 0; display: grid; gap: 2px; }
+    .who .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .who .acct { color: var(--lm-muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .who input.rn { height: 30px; }
+    .r { display: grid; grid-template-columns: 80px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 44px; padding: 6px 12px 6px 16px;
+      border-top: 1px solid var(--lm-line); }
+    .r .l { color: var(--lm-faint); font-size: 13px; }
+    .r .v { min-width: 0; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; }
+    .r .v .sec { color: var(--lm-faint); }
+    .act { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px 12px 12px 16px; border-top: 1px solid var(--lm-line); }
+    .act .grow { flex: 1; }
+    .err-line { padding: 0 16px 12px; font-size: 12.5px; color: var(--lm-err); }
+    form.unlock { display: flex; gap: 8px; flex: 1 1 260px; min-width: 0; }
+    @container (max-width: 420px) { .r { grid-template-columns: minmax(0, 1fr) auto; } .r .l { grid-column: 1 / -1; padding-top: 4px; }
+      .state .st { display: none; } /* auf dem Handy nur der Punkt, damit der Name Platz hat */ }`];
 
   connectedCallback() { super.connectedCallback(); void this.refresh(); }
   private async refresh() {
     try { const s = await store.api.ws("matrix/status"); this.unlocked = !!s?.[this.credential?.id]?.unlocked; }
     catch { this.unlocked = false; }
   }
-  private async unlock() {
+  /** Echtes Formular: Passwortmanager (Bitwarden) erkennen es und füllen es aus, ohne auf andere Knöpfe durchzuklicken. */
+  private async unlock(e: Event) {
+    e.preventDefault();
     if (!this.pass) return;
     this.busy = true;
     try {
       await store.api.ws("matrix/unlock", { credential_id: this.credential.id, passphrase: this.pass });
       this.pass = ""; this.unlocked = true; store.notify(t("Entsperrt"));
-    } catch (e: any) { store.notify(tb(e.message)); }
+    } catch (err: any) { store.notify(tb(err.message)); }
+    this.busy = false;
+  }
+  private async lock() {
+    this.busy = true;
+    try { await store.api.ws("matrix/lock", { credential_id: this.credential.id }); this.unlocked = false; store.notify(t("Gesperrt")); }
+    catch (e: any) { store.notify(tb(e.message)); }
     this.busy = false;
   }
   private fire(name: string) { this.dispatchEvent(new CustomEvent(name, { bubbles: true, composed: true })); }
@@ -324,40 +444,59 @@ export class MatrixStatus extends StoreElement {
     try { await store.api.ws("credential/rename", { credential_id: this.credential.id, name, via_connector: true }); await store.load(); store.notify(t("Umbenannt")); }
     catch (e: any) { store.notify(tb(String(e?.message || e))); }
   }
-  private async lock() {
-    this.busy = true;
-    try { await store.api.ws("matrix/lock", { credential_id: this.credential.id }); this.unlocked = false; this.showRooms = false; store.notify(t("Gesperrt")); }
-    catch (e: any) { store.notify(tb(e.message)); }
-    this.busy = false;
+
+  private menu() {
+    return html`<lm-menu direction="down" align="right"><button slot="trigger" class="iconbtn" title=${t("Mehr")} aria-label=${t("Mehr")}>${icon("dots", 18)}</button>
+      <button class="mi" data-close @click=${() => this.startRename()}>${icon("edit", 18)} ${t("Umbenennen")}</button>
+      <button class="mi" data-close @click=${() => this.fire("matrix-reconnect")}>${icon("retry", 18)} ${t("Neu anmelden")}</button>
+      <button class="mi" data-close title=${t("Eine Kopie gibt es bei Matrix nicht: Jede Verbindung ist ein eigenes Gerät mit eigener Anmeldung.")}
+        @click=${() => this.fire("matrix-new")}>${icon("plus", 18)} ${t("Weiteres Gerät verbinden")}</button>
+      <div class="msep"></div>
+      <button class="mi" style="color:var(--lm-err)" data-close @click=${() => this.fire("matrix-disconnect")}>${icon("trash", 18)} ${t("Trennen")}</button>
+    </lm-menu>`;
   }
 
   render() {
-    const c = this.credential; if (!c) return nothing;
-    const n = (c.rooms || []).length;
-    if (this.unlocked === null) return nothing;
-    return html`<div class="mx">
-      <div class="top"><div class="hint grow ellipsis">${icon("mdi:forum-outline", 13)} ${c.fields?.user_id || ""} · ${n === 1 ? t("1 Raum freigegeben") : t("{n} Räume freigegeben", { n })}</div>
-        <lm-menu direction="down" align="right"><button slot="trigger" class="iconbtn" title=${t("Mehr")} aria-label=${t("Mehr")}>${icon("dots", 18)}</button>
-          <button class="mi" data-close @click=${() => this.startRename()}>${icon("edit", 18)} ${t("Umbenennen")}</button>
-          <button class="mi" data-close title=${t("Eine Kopie gibt es bei Matrix nicht: Jede Verbindung ist ein eigenes Gerät mit eigener Anmeldung.")}
-            @click=${() => this.fire("matrix-new")}>${icon("plus", 18)} ${t("Weiteres Gerät verbinden")}</button>
-          <div class="msep"></div>
-          <button class="mi" style="color:var(--lm-err)" data-close @click=${() => this.fire("matrix-disconnect")}>${icon("trash", 18)} ${t("Trennen")}</button>
-        </lm-menu></div>
-      ${this.renaming ? html`<input class="rn" .value=${c.name || ""} maxlength="80" aria-label=${t("Umbenennen")}
-          @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") this.finishRename((e.target as HTMLInputElement).value, true);
-            else if (e.key === "Escape") { e.preventDefault(); this.finishRename("", false); } }}
-          @blur=${(e: Event) => this.finishRename((e.target as HTMLInputElement).value, true)}>` : nothing}
-      ${this.unlocked ? html`<div class="status"><span class="chip ok">${icon("mdi:lock-open-variant-outline", 12)} ${t("entsperrt")}</span>
-          <button class="btn" @click=${() => (this.showRooms = !this.showRooms)}>${icon("mdi:forum-outline", 14)} ${t("Räume")}</button>
-          <button class="btn" ?disabled=${this.busy} @click=${() => check(c)}>${icon("shield", 14)} ${t("Jetzt prüfen")}</button>
-          <button class="btn" ?disabled=${this.busy} @click=${() => this.lock()}>${icon("lock", 14)} ${t("Sperren")}</button></div>
-        ${this.showRooms ? html`<lm-matrix-rooms .credential=${c}></lm-matrix-rooms>` : nothing}`
-      : html`<div class="status"><span class="chip">${icon("lock", 12)} ${t("gesperrt")}</span>
-          <input type="password" autocomplete="current-password" placeholder=${t("Entsperr-Kennwort")} .value=${this.pass}
-            @input=${(e: any) => (this.pass = e.target.value)} @keydown=${(e: KeyboardEvent) => e.key === "Enter" && this.unlock()}>
-          <button class="btn primary" ?disabled=${this.busy || !this.pass} @click=${() => this.unlock()}>${icon("mdi:lock-open-variant-outline", 14)} ${t("Entsperren")}</button></div>
-        <div class="hint">${t("Nach jedem Neustart von Home Assistant gesperrt. Solange gesperrt, liest und sendet LLMitMir nichts in Matrix – auch geplante Aufgaben nicht.")}</div>`}
-    </div>`;
+    const c = this.credential; if (!c || this.unlocked === null) return nothing;
+    const f = c.fields || {};
+    const pending = !!c.setup_pending;
+    const bad = c.check && !c.check.ok && !c.check.locked;
+    const rooms: any[] = c.rooms || [];
+    const [stateCls, stateText] = !this.unlocked ? ["off", t("Gesperrt")] : pending ? ["off", t("Einrichtung nicht abgeschlossen")]
+      : bad ? ["bad", t("Anmeldung prüfen")] : ["on", t("Entsperrt")];
+    const tag = html`<div class="tag">
+      <div class="ring ${this.unlocked ? "open" : ""}">${icon(this.unlocked ? "mdi:lock-open-variant-outline" : "lock", 18)}</div>
+      <div class="who">${this.renaming ? html`<input class="rn" .value=${c.name || ""} maxlength="80" aria-label=${t("Umbenennen")}
+            @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") this.finishRename((e.target as HTMLInputElement).value, true);
+              else if (e.key === "Escape") { e.preventDefault(); this.finishRename("", false); } }}
+            @blur=${(e: Event) => this.finishRename((e.target as HTMLInputElement).value, true)}>`
+          : html`<span class="name">${c.name}</span>`}
+        <span class="acct">${this.unlocked ? html`${f.user_id || ""}${f.device_id ? html` · ${t("Gerät")} <span class="key">${f.device_id}</span>` : nothing}`
+          : t("Gesperrt seit dem Neustart · liest und sendet nichts")}</span></div>
+      <span class="state" title=${stateText}><span class="dot ${stateCls}"></span><span class="st">${stateText}</span></span>
+      ${this.menu()}</div>`;
+    if (!this.unlocked) return html`<div class="card">${tag}
+      <div class="act">
+        <form class="unlock" @submit=${(e: Event) => this.unlock(e)}>
+          <input type="text" name="username" autocomplete="username" .value=${f.user_id || ""} hidden>
+          <input type="password" name="password" autocomplete="current-password" placeholder=${t("Entsperr-Kennwort")}
+            .value=${this.pass} @input=${(e: any) => (this.pass = e.target.value)}>
+          <button class="btn primary" type="submit" ?disabled=${this.busy || !this.pass}>${t("Entsperren")}</button>
+        </form></div></div>`;
+    return html`<div class="card">${tag}
+      ${bad ? html`<div class="err-line">${tb(c.check.message)}</div>` : nothing}
+      <div class="r"><span class="l">${t("Räume")}</span>
+        <div class="v">${rooms.length ? html`<div class="toks">${rooms.map((r: any) => html`<span class="tok" title=${r.alias || r.id}><span>${r.name || r.id}</span></span>`)}</div>`
+          : html`<span class="sec">${t("Noch keiner – LLMitMir sieht nichts")}</span>`}</div>
+        <button class="txt" @click=${() => openRoomsDialog(c)}>${t("Wählen")}</button></div>
+      <div class="r"><span class="l">${t("Rechte")}</span><div class="v">${this.rights}</div>
+        <button class="txt" @click=${() => this.fire("matrix-rights")}>${t("Ändern")}</button></div>
+      <div class="r"><span class="l">${t("Skill")}</span><div class="v">${this.skill ? this.skill.name : html`<span class="sec">${t("Keiner")}</span>`}</div>
+        <button class="txt" @click=${() => navigate(this.skill ? `/skill/${this.skill.id}/connector` : `/skill/new/connector/${c.id}`)}>${this.skill ? t("Bearbeiten") : t("Hinterlegen")}</button></div>
+      <div class="act">
+        ${pending ? html`<button class="btn primary" @click=${() => this.fire("matrix-rights")}>${t("Fertigstellen")}</button>`
+          : html`<button class="btn" ?disabled=${this.busy} @click=${() => check(c)}>${t("Jetzt prüfen")}</button>`}
+        <span class="grow"></span>
+        <button class="txt" ?disabled=${this.busy} @click=${() => this.lock()}>${t("Sperren")}</button></div></div>`;
   }
 }

@@ -14,7 +14,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Werkzeuge `matrix_rooms`, `matrix_read`, `matrix_search`, `matrix_send` (Freigabe). Lesen setzt keine Lesebestätigung.
   Zeitraum (`seit`/`bis`/`tage`, z. B. „Juli bis August“): LLMitMir blättert selbst, ein Aufruf statt vieler. Texte werden
   nie gekürzt. `matrix_send` schickt auch Bilder und Dateien aus dem Arbeitsbereich (in verschlüsselten Räumen verschlüsselt).
-- **Oberfläche** (Plugins → Konnektoren, in beiden Ansichten): „Mit <Konnektor> anmelden“ zeigt Code und Link, danach
+- **Oberfläche** (Plugins → Konnektoren, in beiden Ansichten; Gestaltung „Variante B“, entstanden mit dem Skill unslop):
+  Die Verbindung ist ein Schlüsselanhänger mit Schloss (offen/zu), Konto und Gerät; Räume als Chips, Rechte und Skill
+  darunter; eine Hauptaktion je Zustand, der Rest im Menü ⋯. Räume wählen im Popup: Gewählte als Chips (× wählt ab,
+  verlassene gelb), darunter nur die übrigen. Einrichtung mit Schrittliste, Anmeldecode als Tasten, Entsperren als
+  echtes Formular (Passwortmanager). „Mit <Konnektor> anmelden“ zeigt Code und Link, danach
   Sicherheitsschlüssel und Entsperr-Kennwort, dann die Räume (jeder Haken speichert sofort, mit „Rückgängig“). An der
   Verbindung: gesperrt/entsperrt, Entsperren, Sperren, Räume, „Jetzt prüfen“ mit dem Prüf-Popup. Im Admin: Anmeldeart
   fest. Im Formular für freie Zugänge gibt es den Typ Matrix nicht.
