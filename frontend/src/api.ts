@@ -1,6 +1,7 @@
 // Websocket/HTTP access and the shared client-side state.
 import { builtVersion, isStale } from "./version";
 import { lang, setLang, t, tb } from "./i18n";
+import { replaceInPopup } from "./popuproute";
 
 // Version, mit der dieses Skript geladen wurde (aus seiner eigenen Adresse)
 const BUILT = builtVersion(import.meta.url);
@@ -135,9 +136,10 @@ export class Store extends EventTarget {
   newVersion = "";
   private firstVersion = "";
   async load() {
-    const dark = this.data?.__dark;  // kommt von Home Assistant (main.ts), nicht vom Server – ein Neuladen darf es nicht verlieren
     this.data = await this.api.ws("bootstrap");
-    if (dark !== undefined && this.data) this.data.__dark = dark;
+    // Der Hell/Dunkel-Zustand gehört nicht zum Bootstrap, aber Dialoge (confirmDialog u. a.) lesen ihn hier: nach jedem Neuladen
+    // neu setzen, sonst erscheinen sie im Dunkelmodus hell (sonst käme er nur mit einer Änderung von `hass` zurück).
+    if (this.data) this.data.__dark = !!this.api.hass?.themes?.darkMode;
     // Sprache: Wahl in den Einstellungen, „Automatisch“ folgt Home Assistant
     setLang(this.data?.settings?.language || "auto", this.api.hass?.language);
     // Push-Nachrichten und Sprachausgabe kommen vom Server – er erfährt so die Sprache, die hier wirklich gilt
@@ -188,10 +190,17 @@ export class Store extends EventTarget {
         d.chats.sort((a: any, b: any) => (b.updated || 0) - (a.updated || 0));
         const full = this.chats.get(e.chat.id);
         if (full) {
-          Object.assign(full, { title: e.chat.title, status: e.chat.status, model: e.chat.model, model_auto: e.chat.model_auto, pinned: e.chat.pinned, project_id: e.chat.project_id, tools: e.chat.tools, internal_only: e.chat.internal_only });
+          Object.assign(full, { title: e.chat.title, status: e.chat.status, model: e.chat.model, model_auto: e.chat.model_auto, pinned: e.chat.pinned, project_id: e.chat.project_id, tools: e.chat.tools, internal_only: e.chat.internal_only, env: e.chat.env });
+          if (e.chat.automode) full.automode = { ...(full.automode || {}), on: e.chat.automode.mode === "auto", paused: !!e.chat.automode.paused };
           // Teilaufgabe: ihr Stand kommt mit der Zusammenfassung (die Karte im Hauptchat und die Leiste lesen ihn)
           if (full.sub && e.chat.sub_status) full.sub.status = e.chat.sub_status;
         }
+        break;
+      }
+      case "automode": {
+        // Auto-Modus hat nachgefragt oder pausiert (Notbremse): Moduswahl und Abzeichen nachziehen
+        const c = this.chats.get(e.chat_id);
+        if (c) c.automode = { ...(c.automode || {}), on: e.mode === "auto", paused: !!e.paused };
         break;
       }
       case "queued": {
@@ -255,7 +264,7 @@ export class Store extends EventTarget {
       case "usage":
         d.usage = e.usage;
         if (e.usage?.external) d.external = e.usage.external;
-        if (e.chat_id && e.chat_usage) { const c = this.chats.get(e.chat_id); if (c) c.usage = e.chat_usage; }
+        if (e.chat_id && e.chat_usage) { const c = this.chats.get(e.chat_id); if (c) { c.usage = e.chat_usage; if (e.chat_ctx) c.ctx = e.chat_ctx; } }
         break;
       case "cred_usage": {
         const c = (d.credentials || []).find((x: any) => x.id === e.id);
@@ -277,7 +286,7 @@ export class Store extends EventTarget {
         if (this.inbox.some((x: any) => !before.has(x.id))) this.inboxPing++;
         break;
       }
-      case "models": d.models = e.models; d.defaults = e.defaults; if (e.external) d.external = e.external; break;
+      case "models": d.models = e.models; d.defaults = e.defaults; if (e.external) d.external = e.external; if (e.model_groups) d.model_groups = e.model_groups; break;
       case "meta": this.load(); return;
       case "boards": this.loadBoards(); return;
       case "tile_data": this.tileData.set(e.key, e.record); break;
@@ -297,12 +306,15 @@ export const isSimple = () => store.data?.view?.view !== "expert";
 
 /** Gehört die Freigabe in diesen Chat? Sie erscheint in der Teilaufgabe selbst und in allen Chats darüber. */
 export const permHere = (p: any, id: string) => p.chat_id === id || p.root_chat_id === id || (p.chain || []).includes(id);
-/** Ob „Code“ (heute: Coworks) zu sehen ist – Seitenleiste und Reiter der Suche. Die eine Stelle, an der Code
+/** Ob „Code“ zu sehen ist – Seitenleiste und Reiter der Suche: Expertenansicht, und der Admin hat es nicht ausgeschaltet.
+ *  Die eine Stelle, an der Code
  *  später auch für die einfache Ansicht freigeschaltet wird. */
-export const codeVisible = () => !isSimple();
+export const codeVisible = () => !isSimple() && !store.data?.code_off;
 
 export function navigate(path: string, replace = false) {
   const url = `/llmitmir${path.startsWith("/") ? path : "/" + path}`;
+  // Innerhalb der Popups (Einstellungen, Admin) kein neuer Verlaufseintrag: Zurück schließt das Popup
+  if (replaceInPopup(location.pathname.replace(/^\/[^/]+/, ""), path)) replace = true;
   if (replace) history.replaceState(null, "", url); else history.pushState(null, "", url);
   window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace } }));
 }

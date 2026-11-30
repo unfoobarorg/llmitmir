@@ -21,9 +21,10 @@ GERMAN = re.compile(r"[äöüÄÖÜß„“]|\b(und|oder|nicht|der|die|das|ist|m
                     r"dein|deine|sich|zu|im|am|bei|nach|gibt|braucht|fehlt|lesen|schreiben|speichern|ansehen|Zugang|Kachel|keinen|"
                     r"unbekannt|gefunden|ohne|Nachricht|Projekt)\b")
 # Meldungen dieser Module sieht die Person (Websocket-Fehler, Fehler im Chat, Hinweise auf den Seiten)
-RAISE_MODULES = ["ws.py", "boards.py", "access.py", "connectors.py", "credentials.py", "cron.py", "policy.py", "manage.py",
+RAISE_MODULES = ["ws.py", "sections.py", "boards.py", "access.py", "connectors.py", "credentials.py", "cron.py", "policy.py", "manage.py",
                  "skillcheck.py", "idm.py", "retention.py", "inbox.py", "views.py", "auditexport.py", "datarules.py", "agent.py",
-                 "dashboards.py", "audit.py", "i18n.py", "mcp.py", "http.py", "speech.py", "claude_client.py", "provider.py"]
+                 "dashboards.py", "audit.py", "i18n.py", "mcp.py", "http.py", "speech.py", "claude_client.py", "provider.py",
+                 "org.py", "roletasks.py", "messages.py", "ws_messages.py"]
 RAISE_NAMES = {"ValueError", "PermissionError", "KeyError", "QuotaError", "QuotaExhausted", "ProviderError"}
 
 
@@ -132,3 +133,15 @@ def test_push_message_for_an_approval_in_english():
     assert text == "I need your permission: Read file. It's about: a.txt"
     title, text = pn.message({"label": "Datei lesen", "args": {"pfad": "a.txt"}}, "", simple=True)
     assert title == "LLMitMir: Freigabe nötig" and text.startswith("Ich brauche deine Erlaubnis: Datei lesen.")
+
+
+def test_credential_hints_shown_in_the_panel_have_an_english_version():
+    """Die Texte der Zugangsart (policy.py) schickt der Server als Konstanten an die Oberfläche (cred_policy); das Panel übersetzt
+    sie mit tb(). Sie stehen nicht in raise-Anweisungen, der Test oben findet sie also nicht."""
+    from _lm import load
+
+    P = load("policy")
+    texts = {"GENERAL_HINT": P.GENERAL_HINT, **{f"TYPE_TIPS[{k}]": v for k, v in P.TYPE_TIPS.items()},
+             **{f"SCOPE_LABELS[{k}]": v for k, v in P.SCOPE_LABELS.items()}}
+    missing = [name for name, text in texts.items() if text not in EN]
+    assert not missing, f"Ohne Übersetzung in locales/en.json: {missing}"

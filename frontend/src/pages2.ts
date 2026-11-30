@@ -1,9 +1,10 @@
 // Scheduled tasks, skills and credentials.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { StoreElement, base, icon, md, fmtTime, fmtDuration, confirmDialog, copyText, safeElement } from "./ui";
-import { store, navigate, isSimple } from "./api";
-import { t, tb } from "./i18n";
+import { StoreElement, base, icon, md, fmtTime, fmtDuration, confirmDialog, copyText, safeElement, menuItemStyles } from "./ui";
+import { store, navigate, isSimple, codeVisible } from "./api";
+import "./envpick";
+import { t, tb, dateLocale } from "./i18n";
 import { defaultLabel } from "./modelpick";
 import { taskUsageCard, taskUsageCss } from "./taskusage";
 import { explainer, explainerCss, more } from "./simple";
@@ -14,6 +15,8 @@ import { fmtDay } from "./credresult";
 import { schedulePresets, runsPerDay } from "./pages3";
 import { switchCss, switchEl } from "./switch";
 import { ObjectSaver } from "./objsave";
+import { roleChip, roleTaskPage } from "./roletask";
+import { credUsers, nextName, userCount, userLine } from "./credmenu";
 
 const LS_TILES = "llmitmir.tasks.tiles";
 const showTileTasks = () => { try { return localStorage.getItem(LS_TILES) === "1"; } catch { return false; } };
@@ -117,7 +120,7 @@ export class Tasks extends StoreElement {
         ${limitHit(tasks).map((x: any) => x.name).join(", ")}. ${t("Öffne die Aufgabe und gib sie für mehr Modellaufrufe frei – dann hat ein Lauf bis zu 150 statt 60.")}</div></div>` : nothing}
       ${this.suggestions()}
       <div class="list">${tasks.length ? tasks.map((x: any) => html`<div class="item task ${x.limit_hit && !x.heavy ? "bad" : ""}" @click=${() => navigate(`/task/${x.id}`)}>
-        ${icon("task")}<div class="grow"><div class="row" style="flex-wrap:wrap"><span class="clamp2">${x.name}</span>${x.imported && !x.enabled ? html`<span class="chip warn">${t("importiert – prüfen")}</span>` : nothing}
+        ${icon("task")}<div class="grow"><div class="row" style="flex-wrap:wrap"><span class="clamp2">${x.name}</span>${roleChip(x)}${x.imported && !x.enabled ? html`<span class="chip warn">${t("importiert – prüfen")}</span>` : nothing}
           ${x.central_skill_id ? html`<span class="chip" title=${t("Nach einem Vorschlag des Admins eingerichtet – beruht auf einem zentralen Skill")}>${icon("skill", 13)} ${x.central_skill_name || t("zentraler Skill fehlt")}</span>` : nothing}
           ${x.heavy ? html`<span class="chip" title=${t("Besonders aufwändig: bis zu 150 Modellaufrufe je Lauf")}>${icon("list", 13)} ${t("150 Modellaufrufe")}</span>` : nothing}
           ${x.limit_hit && !x.heavy ? html`<span class="chip err" title=${t("Ein Lauf hat das Limit von 60 Modellaufrufen erreicht – die Aufgabe lässt sich für 150 freigeben")}>${icon("alert", 13)} ${t("Limit erreicht")}</span>` : nothing}
@@ -130,7 +133,7 @@ export class Tasks extends StoreElement {
         <span class="st-wide">${this.status(x)}</span>
         <button class="iconbtn" title=${t("Jetzt ausführen")} @click=${async (e: Event) => { e.stopPropagation(); const r = await store.api.ws("task/run_now", { task_id: x.id });
           store.notify(r.position > 0 ? t("In der Warteschlange (Platz {n})", { n: r.position }) : t("Läuft bereits oder wartet schon")); }}>${icon("play")}</button>
-        ${switchEl(!!x.enabled, async (v) => { await store.api.ws("task/save", { task: { ...x, enabled: v } }); }, { stop: true, label: `${x.name || ""} ${t("Aktiv")}`.trim() })}
+        ${x.locked ? nothing : switchEl(!!x.enabled, async (v) => { await store.api.ws("task/save", { task: { ...x, enabled: v } }); }, { stop: true, label: `${x.name || ""} ${t("Aktiv")}`.trim() })}
       </div>`) : html`<div class="hint">${isSimple() ? t("Noch keine geplanten Aufgaben.") : t("Noch keine geplanten Aufgaben. Lege eine an oder importiere sie aus Claude (Einstellungen → Import aus Claude).")}</div>`}</div>
       ${tiles.length && showTileTasks() ? this.tileRows(tiles) : nothing}</div>`;
   }
@@ -239,6 +242,13 @@ export class TaskPage extends StoreElement {
     this.setShare(this.shareUsers().map((u: any) => (u.user_id === uid ? { ...u, [key]: on } : u)));
   }
   private set(k: string, v: any) { this.edit({ ...this.d, [k]: v }); }
+  /** LLMitMir Code: Ordner, in dem die Läufe arbeiten (GitLab/Nextcloud). Ändert nur die Eigentümerin bzw. der Eigentümer. */
+  private envCard(x: any) {
+    return html`<div class="card"><b>${icon("code", 16)} ${t("Ordner (Code)")}</b>
+      <div class="hint" style="margin:4px 0 10px">${t("Die Läufe arbeiten in diesem GitLab- oder Nextcloud-Ordner, mit dessen CLAUDE.md. Bei GitLab wird jeder Lauf ein Commit. Zum Schreiben „Datei schreiben“ (code_write) unter den Freigaben anhaken; bei Konflikten legt der Lauf eine Kopie an.")}</div>
+      <lm-env-pick .env=${x.env || null} @env=${(e: CustomEvent) => this.set("env", e.detail?.art && e.detail.art !== "arbeitsbereich" ? e.detail : null)}></lm-env-pick></div>`;
+  }
+
   /** Einen von jemand anderem geänderten Auftrag bestätigen oder verwerfen (nur, wem die Aufgabe gehört). */
   private async approve(ok: boolean) {
     try { await store.api.ws("task/approve", { task_id: this.d.id, approve: ok }); await store.load(); this.dirty = false; this.reload();
@@ -394,6 +404,7 @@ export class TaskPage extends StoreElement {
   render() {
     const x = this.d; if (!x) return nothing;
     if (x.tile) return this.tileTask(x);
+    if (x.locked) return roleTaskPage(x);   // Pflichtaufgabe (roletask.ts): nur lesen, eigene Zugänge zuordnen
     if (x.shared && !x.can_edit) return this.readOnly(x);
     const d = store.data; const s = x.schedule || {};
     // confirm: always asks; dashboard_update belongs to the tasks of dashboard tiles only
@@ -484,6 +495,7 @@ export class TaskPage extends StoreElement {
             return html`<label title=${viaWb ? t("Freigegeben durch „Braucht die Werkbank“") : ""}><input type="checkbox" ?disabled=${viaWb} .checked=${viaWb || (x.allow_write || []).includes(n)}
             @change=${(e: any) => { const set = new Set(x.allow_write || []); e.target.checked ? set.add(n) : set.delete(n); this.set("allow_write", [...set]); }}>${icon(v.icon, 16)} ${tb(v.label)}</label>`; })}</div></div>
         ${!x.shared ? this.credCard(x) : nothing}
+        ${!x.shared && !x.tile && !simple && codeVisible() ? this.envCard(x) : nothing}
         <div class="card"><label class="row" style="gap:10px">${switchEl((x.requires || []).includes("werkbank"), (on) => this.set("requires", on ? ["werkbank"] : []))}<b>${t("Braucht die Werkbank")}</b></label>
           <div class="hint" style="margin:4px 0 8px">${t("Für Schritte mit Befehlen, Python-Skripten, Office-Dateien oder Whisper. Gibt „Befehl ausführen“ frei. Ohne Werkbank läuft die Aufgabe nur teilweise.")}</div>
           ${(x.requires || []).includes("werkbank") ? html`<textarea rows="2" placeholder=${t("Was geht ohne Werkbank nicht? (z. B. Sprachnachrichten abschreiben)")} .value=${x.requires_note || ""}
@@ -531,9 +543,10 @@ export class Skills extends StoreElement {
         <p class="hint">${t("Diese Skills gehören zu einer Verbindung eines Konnektors. Du öffnest und änderst sie über den Konnektor – so bleiben Verbindung und Skill zusammen.")}</p>
         <div class="list">${kn.map((s: any) => ownedItem("skill", s.name, s.description, s.connection_id))}</div>` : nothing}
       ${zs.length ? html`<h3 class="sub">${icon("shield", 16)} ${t("Zentrale Skills")}</h3>
-        <p class="hint">${t("Diese Skills stellt der Admin bereit. Du siehst sie, weil eine deiner geplanten Aufgaben auf ihnen beruht – ändern kann sie nur der Admin.")}</p>
+        <p class="hint">${t("Diese Skills stellt der Admin bereit. Du siehst sie, weil eine deiner geplanten Aufgaben auf ihnen beruht oder weil sie für deine Rolle gelten – ändern kann sie nur der Admin.")}</p>
         <div class="list">${zs.map((s: any) => html`<div class="item" @click=${() => navigate(`/skill/${s.id}/central`)}>
-          ${icon("skill")}<div class="grow"><div class="ellipsis">${s.name}</div><div class="hint clamp2">${s.description || t("Für: {x}", { x: s.tasks.join(", ") })}</div></div>
+          ${icon("skill")}<div class="grow"><div class="ellipsis">${s.name}</div><div class="hint clamp2">${s.description || (s.tasks.length ? t("Für: {x}", { x: s.tasks.join(", ") }) : "")}</div></div>
+          ${(s.roles || []).map((r: string) => html`<span class="chip" title=${t("Gilt für deine Rolle")}>${tb(r)}</span>`)}
           <span class="chip">${icon("lock", 13)} ${t("zentral")}</span></div>`)}</div>` : nothing}</div>`;
   }
 }
@@ -569,11 +582,12 @@ export class CentralSkillPage extends StoreElement {
       <div class="hint">${t("Diesen Skill siehst du nicht (mehr) – er gehört zu keiner deiner geplanten Aufgaben, oder der Admin hat ihn ausgeschaltet.")}</div></div>`;
     const tasks = (store.data?.tasks || []).filter((x: any) => x.central_skill_id === s.id && !x.shared);
     return html`<div class="page"><div class="row">${back}<h1 class="grow">${s.name}</h1><span class="chip">${icon("lock", 13)} ${t("zentral")}</span></div>
-      <div class="banner">${icon("shield")}<div>${t("Diesen Skill stellt der Admin für alle bereit. Du kannst ihn ansehen, aber nicht ändern. Was deine Aufgabe genau tun soll, legst du in ihrem Auftrag fest.")}</div></div>
+      <div class="banner">${icon("shield")}<div>${s.roles?.length ? t("Diesen Skill gibt der Admin für deine Rolle vor ({roles}). Du kannst ihn ansehen, aber nicht ändern oder ausschalten.", { roles: s.roles.map((r: string) => tb(r)).join(", ") })
+        : t("Diesen Skill stellt der Admin für alle bereit. Du kannst ihn ansehen, aber nicht ändern. Was deine Aufgabe genau tun soll, legst du in ihrem Auftrag fest.")}</div></div>
       <div class="form">
         ${s.description ? html`<div class="card"><b>${t("Beschreibung")}</b><div class="hint" style="margin-top:6px;color:var(--lm-text)">${s.description}</div></div>` : nothing}
-        <div class="card"><b>${t("Deine Aufgaben mit diesem Skill")}</b><div class="list" style="margin-top:8px">${tasks.map((x: any) => html`<div class="item task" @click=${() => navigate(`/task/${x.id}`)}>
-          ${icon("task")}<div class="grow"><div class="ellipsis">${x.name}</div><div class="hint">${tb(x.schedule_text)}</div></div>${icon("right", 18)}</div>`)}</div></div>
+        ${tasks.length ? html`<div class="card"><b>${t("Deine Aufgaben mit diesem Skill")}</b><div class="list" style="margin-top:8px">${tasks.map((x: any) => html`<div class="item task" @click=${() => navigate(`/task/${x.id}`)}>
+          ${icon("task")}<div class="grow"><div class="ellipsis">${x.name}</div><div class="hint">${tb(x.schedule_text)}</div></div>${icon("right", 18)}</div>`)}</div></div>` : nothing}
         <div><b>${t("Anleitung")}</b><div class="preview md" style="margin-top:8px">${md(s.body || "")}</div></div></div></div>`;
   }
 }
@@ -764,8 +778,45 @@ function extUseText(c: any) {
 export class Credentials extends StoreElement {
   /** In der Plugins-Seite eingebettet: ohne eigene Überschrift. */
   @property({ type: Boolean }) embedded = false;
-  static styles = [base, pageCss];
+  static styles = [base, pageCss, menuItemStyles, css`
+    /* Menü ⋯ immer oben rechts in der Kachel, egal wie Name und Chips umbrechen (die Kachel lässt rechts Platz dafür) */
+    .item.cred { position: relative; padding-right: 54px; }
+    .item.cred > .credmenu { position: absolute; top: 10px; right: 8px; }
+    .rn { width: 100%; font: inherit; color: var(--lm-text); background: var(--lm-bg); border: 1.5px solid var(--lm-accent);
+      border-radius: 7px; padding: 3px 7px; margin: -4px 0; outline: none; box-sizing: border-box; }`];
   @state() private checking = false;
+  /** Id des Zugangs, dessen Name gerade in der Kachel geändert wird. */
+  @state() private renaming: string | null = null;
+  private startRename(c: any) {
+    this.renaming = c.id;
+    this.updateComplete.then(() => { const i = this.shadowRoot?.querySelector("input.rn") as HTMLInputElement | null; i?.focus(); i?.select(); });
+  }
+  private async finishRename(c: any, value: string, save: boolean) {
+    if (this.renaming !== c.id) return;   // Enter und der folgende Fokusverlust speichern nur einmal
+    this.renaming = null;
+    const name = nextName(c.name || "", value);
+    if (!save || name === null) return;
+    try { await store.api.ws("credential/rename", { credential_id: c.id, name }); await store.load(); store.notify(t("Umbenannt")); }
+    catch (e: any) { store.notify(String(e?.message || e)); }
+  }
+  /** Kopie ohne Passwort und Token; sie öffnet sich gleich, damit die Person die neuen Geheimnisse einträgt. */
+  private async duplicate(c: any) {
+    try {
+      const r = await store.api.ws("credential/duplicate", { credential_id: c.id }); await store.load();
+      store.notify(t("Kopie angelegt – Passwort bzw. Token trägst du neu ein."));
+      navigate(`/credential/${r.id}`);
+    } catch (e: any) { store.notify(String(e?.message || e)); }
+  }
+  /** Löschen mit Rückfrage; wird der Zugang noch benutzt, nennt sie die Nutzer. */
+  private async deleteCred(c: any) {
+    const u = credUsers(c.id, store.data?.skills, store.data?.projects, store.data?.tasks);
+    const used = userCount(u) ? userLine(u, { skills: t("Skills"), projects: t("Projekte"), tasks: t("Aufgaben") }) : "";
+    const q = used ? t("Zugang „{name}“ löschen? Er wird noch verwendet von: {used}. Diese Verweise gehen verloren.", { name: c.name, used })
+      : t("Zugang „{name}“ löschen? Das gespeicherte Passwort bzw. der Token geht verloren.", { name: c.name });
+    if (!(await confirmDialog(q))) return;
+    try { await store.api.ws("credential/delete", { credential_id: c.id }); await store.load(); }
+    catch (e: any) { store.notify(String(e?.message || e)); }
+  }
   private async checkAll() {
     this.checking = true;
     try { await store.api.ws("credential/check_all"); await store.load(); }
@@ -783,7 +834,7 @@ export class Credentials extends StoreElement {
     const refs = (id: string) => [...(store.data?.skills || []).filter((s: any) => (s.credentials || []).includes(id)).map((s: any) => s.name),
       ...(store.data?.projects || []).filter((p: any) => (p.credentials || []).includes(id)).map((p: any) => p.name)];
     const broken = allc.filter((c: any) => c.check && !c.check.ok);
-    return html`<div class=${this.embedded ? "" : "page"}><div class="row">${this.embedded ? html`<span class="grow"></span>` : html`<h1 class="grow">${t("Zugänge")}</h1>`}
+    return html`<div class=${this.embedded ? "" : "page"}><div class="row" style="margin-bottom:14px">${this.embedded ? html`<span class="grow"></span>` : html`<h1 class="grow">${t("Zugänge")}</h1>`}
       ${allc.length ? html`<button class="btn" ?disabled=${this.checking} @click=${this.checkAll}>
         ${icon("shield", 18)} ${this.checking ? t("Prüfe …") : t("Alle prüfen")}</button>` : nothing}
       ${store.data?.cred_policy?.free_credentials !== false ? html`<button class="btn primary" @click=${() => navigate("/credential/new")}>${icon("plus", 18)} ${t("Neuer Zugang")}</button>` : nothing}</div>
@@ -794,7 +845,12 @@ export class Credentials extends StoreElement {
       ${isSimple() ? explainer("credentials", !cs.length) : html`
       <div class="banner">${icon("lock")}<div>${t("Zugangsdaten liegen getrennt von Skills und Projekten.")} <b>${t("Das Modell sieht nie ein Passwort oder Token")}</b> – ${t("es nennt nur den Namen des Zugangs, und die Werkzeuge setzen die Geheimnisse auf dem Server ein. Ergebnisse werden zusätzlich nach Geheimnissen durchsucht und geschwärzt.")}</div></div>`}
       <div class="list">${cs.length ? cs.map((c: any) => html`<div class="item cred ${c.check && !c.check.ok ? "bad" : ""}" @click=${() => navigate(`/credential/${c.id}`)}>
-        ${icon(c.check && !c.check.ok ? "alert" : "key")}<div class="grow"><div class="ellipsis">${c.name}</div><div class="hint ellipsis">${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}${c.fields?.username ? ` · ${c.fields.username}` : ""}</div>
+        ${icon(c.check && !c.check.ok ? "alert" : "key")}<div class="grow">${this.renaming === c.id ? html`<input class="rn" .value=${c.name || ""} maxlength="80" aria-label=${t("Umbenennen")}
+            @click=${(e: Event) => e.stopPropagation()}
+            @keydown=${(e: KeyboardEvent) => { e.stopPropagation();
+              if (e.key === "Enter") this.finishRename(c, (e.target as HTMLInputElement).value, true);
+              else if (e.key === "Escape") { e.preventDefault(); this.finishRename(c, "", false); } }}
+            @blur=${(e: Event) => this.finishRename(c, (e.target as HTMLInputElement).value, true)}>` : html`<div class="ellipsis">${c.name}</div>`}<div class="hint ellipsis">${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}${c.fields?.username ? ` · ${c.fields.username}` : ""}</div>
         ${c.check && !c.check.ok ? html`<div class="cred-err">${tb(c.check.message)}</div>` : nothing}</div>
         <div class="tags">
         ${checkChip(c)}
@@ -804,7 +860,13 @@ export class Credentials extends StoreElement {
         ${useChip(c)}
         ${extUseChip(c)}
         ${expiryChip(c)}
-        ${refs(c.id).length ? html`<span class="chip" title=${t("Wird verwendet von: {x}", { x: refs(c.id).join(", ") })}>${t("{n}× verknüpft", { n: refs(c.id).length })}</span>` : nothing}</div></div>`) : html`<div class="hint">${t("Noch keine eigenen Zugänge.")}</div>`}</div>
+        ${refs(c.id).length ? html`<span class="chip" title=${t("Wird verwendet von: {x}", { x: refs(c.id).join(", ") })}>${t("{n}× verknüpft", { n: refs(c.id).length })}</span>` : nothing}</div>
+        <lm-menu class="credmenu" direction="down" align="right" @click=${(e: Event) => e.stopPropagation()}><button slot="trigger" class="iconbtn" title=${t("Mehr")} aria-label=${t("Mehr")}>${icon("dots", 18)}</button>
+          <button class="mi" data-close @click=${() => this.startRename(c)}>${icon("edit", 18)} ${t("Umbenennen")}</button>
+          ${store.data?.cred_policy?.free_credentials !== false ? html`<button class="mi" data-close @click=${() => this.duplicate(c)}>${icon("copy", 18)} ${t("Duplizieren")}</button>` : nothing}
+          <div class="msep"></div>
+          <button class="mi" style="color:var(--lm-err)" data-close @click=${() => this.deleteCred(c)}>${icon("trash", 18)} ${t("Löschen")}</button>
+        </lm-menu></div>`) : html`<div class="hint">${t("Noch keine eigenen Zugänge.")}</div>`}</div>
       ${kn.length ? html`<h3 class="sub">${icon("share", 16)} ${t("Zugänge von Konnektoren")}</h3>
         <p class="hint">${t("Diese Zugänge sind beim Verbinden eines Konnektors entstanden. Du änderst oder trennst sie über den Konnektor – sonst funktioniert er nicht mehr.")}</p>
         <div class="list">${kn.map((c: any) => ownedItem(c.check && !c.check.ok ? "alert" : "key", c.name, `${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}`, c.id))}</div>` : nothing}</div>`;

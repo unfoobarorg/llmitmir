@@ -24,6 +24,8 @@ from . import auditexport as AX
 from . import idm as IDM
 from . import dashboards as DB
 from . import colors as CO
+from . import sections as SEC
+from . import codeenv as CE
 from . import search as SE
 from . import credcheck as CK
 from . import credentials as C
@@ -31,17 +33,24 @@ from . import ctxlimit as CL
 from . import inbox as IB
 from . import manage as M
 from . import models as MS
+from . import modelgroups as MG
 from . import notifydevices as ND
 from . import pricing as PR
 from . import retention as RT
 from . import subchats as SC
+from . import automode as AM
 from . import providers as PV
 from . import sharing as SH
+from . import org as ORG
+from . import roletasks as RTK
 from . import taskedit as TE
 from . import speech as SP
 from . import views as V
+from . import websearch as WSR
 from . import i18n as I18N
-from .const import (DOMAIN, KEY_MODES, KEY_SHARED, KIND_CHAT, KIND_COWORK, KIND_TASK_RUN, KNOWN_CONTEXT, ORIGIN_DASHBOARD,
+from . import messages as MSG
+from . import styleprofile as SPR
+from .const import (DOMAIN, KEY_MODES, KEY_SHARED, KIND_CHAT, KIND_CODE, KIND_COWORK, KIND_TASK_RUN, KNOWN_CONTEXT, ORIGIN_DASHBOARD,
                     PRESETS, TASK_KEY_CHOICES, TASK_KEY_MODES, TASK_KEY_OWN, TILE_RUN_BUDGET, VERSION)
 from .scheduler import describe, next_run, schedule_to_cron
 from .storage import mask_credential, new_id, now
@@ -155,9 +164,33 @@ def _task_view(m, user_id: str, t: dict, owner_id: str | None = None, names: dic
     if pend:
         # ein geänderter Auftrag wartet auf die Bestätigung der Eigentümerin bzw. des Eigentümers (taskedit.py)
         out["pending_by_name"] = (names or {}).get(pend.get("by")) or ""
+    if RTK.is_role_task(t):
+        # Pflichtaufgabe (roletasks.py): gibt die Organisation vor – die Person ordnet nur ihre Zugänge zu
+        out["can_edit"] = False
+        out["locked"] = True
+        defn = RTK.by_id(m.role_defs(), t.get("role_task_id"))
+        if defn:
+            out["role_task"] = RTK.person_view(defn, t, m.role_names())
+        out.pop("role_usage", None)
     if run_chats is not None:
         out["run_chats"] = run_chats
     return out
+
+
+async def _org_mine(m, user) -> dict:
+    """Was die Person über ihre Organisation sieht (Transparenz, ADR-0013): Einheit, Leitungen, Rollen, Vorgaben."""
+    org = m.org()
+    if not org.get("enabled"):
+        return {"enabled": False}
+    roles = m.roles_of(user.id)
+    names = await _names(m, ORG.people(org))
+    view = ORG.person_view(org, user.id, names)
+    st = await m.user_store(user.id)
+    rn = m.role_names()
+    view["role_tasks"] = [RTK.person_view(d, st.meta["tasks"].get(RTK.task_id(d["id"])), rn)
+                          for d in m.role_defs() if RTK.applies(d, roles)]
+    view["role_skills"] = [s for s in SK.visible_central(m.config.data, st.meta["tasks"], roles, rn) if s.get("roles")]
+    return view
 
 
 async def _names(m, user_ids) -> dict:
@@ -207,6 +240,8 @@ async def _bootstrap(hass, m, user, st) -> dict:
     s["inbox_mode"] = IB.clean_mode(st.meta["settings"].get("inbox_mode"))
     s["inbox_minutes"] = IB.minutes(st.meta["settings"])
     s["inbox_muted"] = IB.muted(st.meta["settings"])
+    # Schreibstil aus Korrekturen lernen: immer ein Wert, damit „Rückgängig“ (Auto-Save) einen Vorwert hat
+    s["style_learn"] = SPR.learn_enabled(st.meta["settings"])
     # Teilaufgaben: was gerade gilt (auch ohne eigene Wahl)
     s["sub_mode_effective"] = m.sub_mode(user.id)
     # The device this person actually uses (own choice, else their only device) – the panel shows its name
@@ -224,12 +259,15 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "version": VERSION,
         "user": {"id": user.id, "name": user.name, "is_admin": user.is_admin},
         "view": m.view(user.id),
+        "automode_allowed": m.automode_allowed(user.id),  # Auto-Modus (automode.py), nur in der Expertenansicht
         "provider": {"name": (m.config.data.get("provider") or {}).get("name"), "preset": (m.config.data.get("provider") or {}).get("preset"),
                      "hint": m.preset().get("hint", "")},
         "key_mode": m.config.data.get("key_mode"),
+        "messages": MSG.clean_config(m.config.data.get("messages")),  # Nachricht schreiben / Schreibstil (Admin)
         "settings": s,
         "memory": st.meta.get("memory", ""),
         "projects": [dict(p, retention_days=RT.project_days(p)) for p in st.meta["projects"].values()],
+        "sections": SEC.ordered(st.meta["sections"]),
         "skills": list(st.meta["skills"].values()),
         "credentials": [mask_credential(c, C.secret_fields(c)) for c in st.meta["credentials"].values()],
         "credential_types": {k: {"label": v["label"], "fields": v["fields"], "secret": sorted(v["secret"]), "hint": v.get("hint", ""),
@@ -243,13 +281,18 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "tasks": await _tasks_view(m, user),
         # Aufgaben-Vorschläge des Admins an zentralen Skills und die zentralen Skills, die die Person über eine
         # eingerichtete Aufgabe nutzt (sichtbar, nicht änderbar) – skillcheck.py
-        "task_suggestions": SK.suggestions_view(m.config.data, st.meta["tasks"], st.meta["settings"].get("hidden_suggestions")),
-        "used_central_skills": SK.visible_central(m.config.data, st.meta["tasks"]),
+        "task_suggestions": SK.suggestions_view(m.config.data, st.meta["tasks"], st.meta["settings"].get("hidden_suggestions"),
+                                                m.roles_of(user.id)),
+        # dazu die rollenbasierten (Paket 17) mit dem Hinweis, für welche Rolle sie gelten
+        "used_central_skills": SK.visible_central(m.config.data, st.meta["tasks"], m.roles_of(user.id), m.role_names()),
+        # Organisation und Vorgaben für diese Person (org.py, roletasks.py) – nur, wenn der Admin sie eingeschaltet hat
+        "org": await _org_mine(m, user),
         # Dashboards, Kacheln und die Kurzform der Kachel-Aufgaben (boards.py)
         "boards": await m.boards.view(user) if m.boards else None,
         "inbox": IB.prune(st.meta.get("inbox"), now(), IB.minutes(st.meta["settings"])),
         "chats": sorted(st.meta["chats"].values(), key=lambda c: c.get("updated") or 0, reverse=True),
         "models": _models_for_users(m, user.id),
+        "model_groups": m.groups_view(),
         "defaults": m.defaults_view(user.id),
         "external": m.external_view(user.id),
         "tool_groups": GROUPS,
@@ -265,6 +308,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         # Lebensdauer: Standard (aus), Vorschlag beim Einschalten und Obergrenze für Projekt und Einstellungen
         "retention": {"default": RT.DEFAULT_DAYS, "suggest": RT.SUGGEST_DAYS, "max": RT.MAX_DAYS},
         "werkbank": {"configured": m.werkbank is not None},
+        "code_off": CE.rules(m.config.data, user.id)["off"],   # Admin → Code: für diese Person aus
         "maintenance": m.maintenance.view(),
         # Zugänge (policy.py): Arten, Tipps je Typ und ob der Admin zentrale Systemzugänge erlaubt
         "cred_policy": {"allow_central": M.allow_central(m), "scopes": P.SCOPE_LABELS, "tips": P.TYPE_TIPS,
@@ -423,12 +467,89 @@ async def ws_chat_branch(hass, conn, msg, m, user, st):
     return st.chat_summary(sub)
 
 
-@command(_t("chat/create") | {vol.Optional("kind", default=KIND_CHAT): vol.In([KIND_CHAT, KIND_COWORK]),
+@command(_t("chat/create") | {vol.Optional("kind", default=KIND_CHAT): vol.In([KIND_CHAT, KIND_CODE, KIND_COWORK]),
                                vol.Optional("project_id"): vol.Any(str, None), vol.Optional("model"): vol.Any(str, None),
-                               vol.Optional("tools"): vol.Any([str], None), vol.Optional("voice", default=False): bool})
+                               vol.Optional("tools"): vol.Any([str], None), vol.Optional("voice", default=False): bool,
+                               vol.Optional("env"): vol.Any(dict, None)})
 async def ws_chat_create(hass, conn, msg, m, user, st):
+    env = None
+    if msg["kind"] in (KIND_CODE, KIND_COWORK):
+        env = _code_env_check(m, user.id, st, msg.get("env") or _project_env(st, msg.get("project_id")))
     chat = await m.create_chat(user.id, msg["kind"], msg.get("project_id"), msg.get("model"), tools=msg.get("tools"),
-                               voice=msg["voice"])
+                               voice=msg["voice"], env=env)
+    return st.chat_summary(chat)
+
+
+# ------------------------------------------------------------------ LLMitMir Code (codeenv.py, tools/code.py)
+def _code_creds(m, st) -> dict:
+    """Zugänge, die die Person für Code nutzen darf (wie ToolContext.creds ohne externes Modell)."""
+    cfg = m.config.data
+    central = bool((cfg.get("credentials_policy") or {}).get("allow_central"))
+    return {k: c for k, c in st.meta["credentials"].items() if not P.locked(c, central) and not CN.locked(c, cfg)}
+
+
+def _project_env(st, project_id: str | None) -> dict | None:
+    """Standard-Ordner eines Projekts (Feld ``code_env``): neue Code-Sessions im Projekt starten dort."""
+    return ((st.meta["projects"].get(project_id or "") or {}).get("code_env")) or None
+
+
+def _code_env_check(m, user_id: str, st, env: Any) -> dict:
+    rules = CE.rules(m.config.data, user_id)
+    if rules["off"]:
+        raise PermissionError("Code ist für dich ausgeschaltet – bitte den Admin fragen.")
+    clean = CE.clean_env(env, _code_creds(m, st))
+    if clean["art"] in rules["arts_off"]:
+        raise PermissionError(f"{CE.LABELS[clean['art']]} ist für dich gesperrt – bitte den Admin fragen.")
+    return clean
+
+
+@command(_t("code/options"))
+async def ws_code_options(hass, conn, msg, m, user, st):
+    rules = CE.rules(m.config.data, user.id)
+    return {"off": rules["off"], "max_file_mb": rules["max_file_mb"],
+            "arten": CE.env_options(_code_creds(m, st), rules["arts_off"], read_only=C.read_only)}
+
+
+@command(_t("code/browse") | {vol.Required("art"): vol.In([CE.ART_GITLAB, CE.ART_NEXTCLOUD]), vol.Required("zugang"): str,
+                              vol.Optional("projekt", default=""): str, vol.Optional("ordner", default=""): str,
+                              vol.Optional("branch", default=""): str})
+async def ws_code_browse(hass, conn, msg, m, user, st):
+    from .tools import code as CODE
+
+    cred = _code_creds(m, st).get(msg["zugang"])
+    if not cred:
+        raise ValueError("Zugang unbekannt")
+    CE.clean_env({"art": msg["art"], "zugang": cred["id"], "projekt": msg["projekt"] or "x", "ordner": msg["ordner"]},
+                 {cred["id"]: cred})
+    try:
+        return await CODE.browse(m.session, cred, msg["art"], msg["projekt"], msg["ordner"], msg["branch"])
+    except CODE.CodeError as e:
+        raise ValueError(str(e)) from e
+
+
+@command(_t("chat/env") | {vol.Required("chat_id"): str, vol.Required("env"): vol.Any(dict, None)})
+async def ws_chat_env(hass, conn, msg, m, user, st):
+    """Ordner einer Code-Session wählen oder wechseln (beim Start und während der Arbeit)."""
+    chat = await st.async_get_chat(msg["chat_id"])
+    if not chat or not CE.is_code_kind(chat.get("kind")):
+        raise ValueError("Nur Code-Sessions haben einen Ordner")
+    if SC.is_sub(chat):
+        raise ValueError("Eine Teilaufgabe arbeitet im Ordner ihres Hauptchats")
+    if m.active_run(chat["id"]):
+        raise ValueError("Während eine Antwort läuft, lässt sich der Ordner nicht wechseln")
+    env = _code_env_check(m, user.id, st, msg["env"])
+    chat["env"] = env
+    chat.pop("code_seen", None)  # gelesene Stände gelten nur im alten Ordner
+    if CE.active(env):
+        P.grant(chat, env["zugang"])  # selbst gewählt = für diese Session erlaubt
+    await st.async_save_chat(chat, keep_updated=True)
+    for sub_id in SC.descendants(st.meta["chats"], chat["id"]):
+        sub = await st.async_get_chat(sub_id)
+        if sub is not None:
+            sub["env"] = dict(env)
+            sub.pop("code_seen", None)
+            await st.async_save_chat(sub, keep_updated=True)
+    m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
     return st.chat_summary(chat)
 
 
@@ -445,6 +566,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     for k in ("title", "pinned", "project_id", "model", "tools", "no_thinking"):
         if k in msg:
             chat[k] = msg[k][:120] if k == "title" else msg[k]
+    if msg.get("project_id"):
+        chat["section_id"] = ""  # im Projekt steht der Chat in der Sektion seines Projekts (sections.py)
     if "title" in msg:
         chat["title_auto"] = False  # selbst benannt: LLMitMir schreibt den Titel nicht mehr neu (chattitle)
     if "color" in msg:
@@ -462,6 +585,27 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
                 await st.async_save_chat(sub, keep_updated=True)
                 m.emit(user.id, {"type": "chat", "chat": st.chat_summary(sub)})
     return st.chat_summary(chat)
+
+
+@command(_t("chat/automode") | {vol.Required("chat_id"): str, vol.Required("on"): bool,
+                                 vol.Optional("confirmed", default=False): bool})
+async def ws_chat_automode(hass, conn, msg, m, user, st):
+    """Auto-Modus eines Chats ein- oder ausschalten (automode.py, ADR 0012). Einschalten ist heikel: nur mit
+    ``confirmed``. Teilaufgaben folgen ihrem Hauptchat, geplante Aufgaben kennen ihn nicht."""
+    chat = await st.async_get_chat(msg["chat_id"])
+    if not chat:
+        raise ValueError("Chat nicht gefunden")
+    if msg["on"]:
+        if not m.automode_allowed(user.id) or m.simple(user.id):
+            raise ValueError("Der Auto-Modus ist für dich nicht freigegeben.")
+        if chat.get("kind") not in (KIND_CHAT, KIND_CODE, KIND_COWORK) or SC.is_sub(chat):
+            raise ValueError("Den Auto-Modus gibt es nur in Chats und Code-Sessions – Teilaufgaben folgen ihrem Hauptchat.")
+        if not msg["confirmed"]:
+            raise ValueError("Bitte bestätigen: Im Auto-Modus handelt LLMitMir ohne zu fragen.")
+    AM.set_mode(chat, msg["on"])
+    await st.async_save_chat(chat, keep_updated=True)
+    m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+    return AM.summary(chat)
 
 
 @command(_t("chat/seen") | {vol.Required("chat_id"): str})
@@ -643,7 +787,7 @@ async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
     return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
 
 
-@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "lots", "wrap", "stop", "deny", "skip"])})
+@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "lots", "wrap", "stop", "deny", "skip", *CE.CONFLICT_ANSWERS])})
 async def ws_permission(hass, conn, msg, m, user, st):
     return {"ok": m.answer_permission(user.id, msg["permission_id"], msg["decision"])}
 
@@ -682,6 +826,12 @@ async def ws_project_save(hass, conn, msg, m, user, st):
         if m.is_external(p.get(k) or ""):
             raise ValueError("Externe Modelle lassen sich nicht als Standard eines Projekts festlegen – nur im Chat auswählen.")
     proj = dict(old, **{k: p[k] for k in keep if k in p}, id=pid, updated=now())
+    if "code_env" in p:  # Standard-Ordner für neue Code-Sessions im Projekt (codeenv.py)
+        env = CE.clean_env(p["code_env"], _code_creds(m, st)) if p["code_env"] else None
+        if env and CE.active(env):
+            proj["code_env"] = env
+        else:
+            proj.pop("code_env", None)
     # Das Kennzeichen „von LLMitMir angelegt“ (Projekt „Gespräche“) bleibt, auch wenn die Person das Projekt
     # umbenennt oder die Frist ändert – daran findet LLMitMir es beim nächsten Gespräch wieder.
     if old.get("auto"):
@@ -719,6 +869,72 @@ async def ws_project_delete(hass, conn, msg, m, user, st):
     await st.async_save_meta()
     m.emit(user.id, {"type": "meta", "section": "all"})
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- Sektionen (sections.py)
+@command(_t("section/save") | {vol.Required("section"): dict})
+async def ws_section_save(hass, conn, msg, m, user, st):
+    """Sektion anlegen oder ändern (Name, Farbe, auf/zu)."""
+    sec = SEC.save(st.meta["sections"], msg["section"], new_id("s"), now(), CO.clean)
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "sections"})
+    return sec
+
+
+@command(_t("section/move") | {vol.Required("section_id"): str, vol.Required("step"): vol.All(int, vol.Range(min=-50, max=50))})
+async def ws_section_move(hass, conn, msg, m, user, st):
+    """Eine Sektion in der Seitenleiste nach oben (-1) oder unten (+1) verschieben."""
+    SEC.move(st.meta["sections"], msg["section_id"], msg["step"])
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "sections"})
+    return {"sections": SEC.ordered(st.meta["sections"])}
+
+
+@command(_t("section/delete") | {vol.Required("section_id"): str})
+async def ws_section_delete(hass, conn, msg, m, user, st):
+    """Sektion löschen. Projekte und Chats darin bleiben erhalten und werden lose."""
+    sid = msg["section_id"]
+    if sid not in st.meta["sections"]:
+        raise ValueError("Sektion nicht gefunden")
+    chat_ids = SEC.members(st.meta["chats"], sid)
+    SEC.release(st.meta["sections"], st.meta["projects"], sid)
+    for cid in chat_ids:
+        chat = await st.async_get_chat(cid)
+        if chat:
+            chat["section_id"] = ""
+            await st.async_save_chat(chat, keep_updated=True)
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "all"})
+    return {"ok": True}
+
+
+@command(_t("section/assign") | {vol.Required("kind"): vol.In(["project", "chat"]), vol.Required("item_id"): str,
+                                 vol.Optional("section_id"): vol.Any(str, None)})
+async def ws_section_assign(hass, conn, msg, m, user, st):
+    """Ein Projekt oder einen Chat ohne Projekt in eine Sektion legen (leer = aus der Sektion nehmen)."""
+    sid = SEC.valid(st.meta["sections"], msg.get("section_id"))
+    if msg.get("section_id") and not sid:
+        raise ValueError("Sektion nicht gefunden")
+    if msg["kind"] == "project":
+        proj = st.meta["projects"].get(msg["item_id"])
+        if not proj:
+            raise ValueError("Projekt nicht gefunden")
+        proj["section_id"] = sid
+        proj["updated"] = now()
+        await st.async_save_meta()
+        m.emit(user.id, {"type": "meta", "section": "projects"})
+        return proj
+    chat = await st.async_get_chat(msg["item_id"])
+    if not chat:
+        raise ValueError("Chat nicht gefunden")
+    if SC.is_sub(chat):
+        raise ValueError("Eine Teilaufgabe steht bei ihrem Hauptchat – nur der Hauptchat lässt sich einer Sektion zuordnen")
+    if chat.get("project_id"):
+        raise ValueError("Dieser Chat liegt in einem Projekt und steht in dessen Sektion – ordne das Projekt zu")
+    chat["section_id"] = sid
+    await st.async_save_chat(chat, keep_updated=True)  # Einsortieren macht einen Chat nicht „neu“
+    m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+    return st.chat_summary(chat)
 
 
 # ---------------------------------------------------------------- skills
@@ -996,6 +1212,28 @@ async def ws_cred_delete(hass, conn, msg, m, user, st):
     return {"ok": True}
 
 
+@command(_t("credential/rename") | {vol.Required("credential_id"): str, vol.Required("name"): str})
+async def ws_cred_rename(hass, conn, msg, m, user, st):
+    """Menü ⋯ der Zugangsliste: nur den Namen ändern (nicht über credential/save – der verlangt bei einer Kopie
+    ohne Passwort erst ein neues)."""
+    old = st.meta["credentials"].get(msg["credential_id"])
+    _guard_connector_item(m, old, "Der Zugang", False)
+    cred = await M.rename_credential(m, user.id, st, msg["credential_id"], msg["name"])
+    CR.obj_bump(cred, cred, user.id)
+    await st.async_save_meta()
+    return mask_credential(cred, C.secret_fields(cred))
+
+
+@command(_t("credential/duplicate") | {vol.Required("credential_id"): str})
+async def ws_cred_duplicate(hass, conn, msg, m, user, st):
+    """Menü ⋯ der Zugangsliste: Kopie ohne Geheimnisse; die Oberfläche öffnet sie zum Eintragen des neuen Passworts."""
+    _guard_connector_item(m, st.meta["credentials"].get(msg["credential_id"]), "Der Zugang", False)
+    cred = await M.duplicate_credential(m, user.id, st, msg["credential_id"])
+    CR.obj_bump(cred, None, user.id)
+    await st.async_save_meta()
+    return mask_credential(cred, C.secret_fields(cred))
+
+
 @command(_t("credential/check") | {vol.Required("credential_id"): str})
 async def ws_cred_check(hass, conn, msg, m, user, st):
     """Prueft einen Zugang mit einer harmlosen Leseanfrage und merkt sich das Ergebnis (rot in der Liste)."""
@@ -1063,6 +1301,8 @@ async def ws_task_save(hass, conn, msg, m, user, st):
     owner_id, owner_st, old = user.id, st, None
     if t.get("id"):
         owner_id, owner_st, old = await _task_for(m, user, t["id"], need_edit=True)
+    if RTK.is_role_task(old):
+        raise PermissionError(RTK.locked_error(old))  # nur die Zugänge: task/role_credentials
     await _autosave_guard(hass, user, old, msg, "task", [])  # Version; heikle Änderungen erst nach den Rechten (unten)
     editor = old is not None and owner_id != user.id
     if not editor:
@@ -1181,6 +1421,9 @@ async def ws_task_run(hass, conn, msg, m, user, st):
                               "Eigentümers – vorher läuft die Aufgabe nicht.")
     if _task.get("origin") == ORIGIN_DASHBOARD:
         return {"position": await m.boards.run_now(user, owner_id, _task.get("tile_id") or "")}
+    if RTK.is_role_task(_task) and _task.get("setup_missing"):
+        raise ValueError("Diese Pflichtaufgabe braucht erst einen eigenen Zugang: " + ", ".join(
+            C.TYPES.get(t, {}).get("label", t) for t in _task["setup_missing"]) + ".")
     pos = m.scheduler.enqueue(owner_id, msg["task_id"], "manuell")
     if owner_id != user.id:
         # The run belongs to the owner, but the person who started it should see it in their queue
@@ -1301,6 +1544,8 @@ async def ws_task_share(hass, conn, msg, m, user, st):
     owner_id, owner_st, task = await _task_for(m, user, msg["task_id"])
     if owner_id != user.id:
         raise PermissionError("Wer mit wem teilt, entscheidet nur, wem die Aufgabe gehört.")
+    if RTK.is_role_task(task):
+        raise PermissionError(RTK.locked_error(task))
     allowed = {u.id for u in await _users(hass) if m.allowed(u)}
     users = SH.clean(msg["users"])
     unknown = [uid for uid in users if uid not in allowed]
@@ -1313,6 +1558,31 @@ async def ws_task_share(hass, conn, msg, m, user, st):
     m.emit_task(owner_id, task)
     names = await _names(m, [owner_id, *users])
     return _task_view(m, user.id, task, owner_id, names, await _run_chats(owner_st, task))
+
+
+@command(_t("task/role_credentials") | {vol.Required("task_id"): str, vol.Required("credentials"): [str]})
+async def ws_task_role_credentials(hass, conn, msg, m, user, st):
+    """Das Einzige, was eine Person an einer Pflichtaufgabe ändert: welche eigenen Zugänge sie nutzt (roletasks.py).
+    Der Admin sieht die Zugänge der Personen nicht – deshalb ordnet die Person sie selbst zu."""
+    task = st.meta["tasks"].get(msg["task_id"])
+    if not RTK.is_role_task(task):
+        raise ValueError("Das ist keine Pflichtaufgabe.")
+    defn = RTK.by_id(m.role_defs(), task.get("role_task_id"))
+    if defn is None:
+        raise ValueError("Diese Pflichtaufgabe gibt es nicht mehr.")
+    ids = P.clean_cred_allow(msg["credentials"], st.meta["credentials"])
+    RTK.set_creds(task, defn, ids, st.meta["credentials"])
+    task["updated"] = now()
+    m.scheduler.plan(user.id, task)
+    await st.async_save_meta()
+    m.emit_task(user.id, task)
+    return _task_view(m, user.id, task, user.id, await _names(m, [user.id]), await _run_chats(st, task))
+
+
+@command(_t("org/mine"))
+async def ws_org_mine(hass, conn, msg, m, user, st):
+    """Organisation aus Sicht der Person: Einheit, Leitungen, wohin sie berichtet, Rollen und ihre Vorgaben."""
+    return await _org_mine(m, user)
 
 
 @command(_t("task/people"))
@@ -1362,6 +1632,11 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
     if "retention_days" in s:
         # Lebensdauer der Chats und Coworks außerhalb von Projekten (0 = unbegrenzt)
         cur["retention_days"] = RT.clean_days(s["retention_days"])
+    if "automode_new" in s:
+        # Auto-Modus (ADR 0012): neue Coworks starten im Auto-Modus – nur mit Freigabe des Admins
+        if s["automode_new"] and not m.automode_allowed(user.id):
+            raise ValueError("Der Auto-Modus ist für dich nicht freigegeben.")
+        cur["automode_new"] = bool(s["automode_new"])
     if "sub_mode" in s:
         # Teilaufgaben: aus, nur auf Wunsch oder automatisch (leer = Standard der Ansicht)
         if s["sub_mode"] not in (None, "", *SC.MODES):
@@ -1370,6 +1645,9 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
     if "permission_push" in s:
         # Wartende Freigaben aufs Handy melden, wenn kein Panel verbunden ist (Standard: an)
         cur["permission_push"] = bool(s["permission_push"])
+    if "style_learn" in s:
+        # Schreibstil aus Korrekturen lernen (styleprofile.py, Standard: an)
+        cur["style_learn"] = bool(s["style_learn"])
     if "permission_timeout_min" in s:
         # 0 = ohne Antwort eine Stunde warten und dann ablehnen; sonst nach so vielen Minuten ohne die Aktion weitermachen
         try:
@@ -1516,9 +1794,11 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "models": cfg.get("models"), "known_context": KNOWN_CONTEXT,
         "learned_context": CL.view((cfg.get("models") or {}).get("context_learned"), time.time()), "models_live": m.models_for_users(all_known=True),
         "auto_models": {r: MS.pick(m.live_models(), r) or "" for r in MS.ROLES},
-        "search": cfg.get("search"),
+        "automode": AM.clean_cfg(cfg.get("automode")),
+        "search": WSR.view(cfg.get("search")),
         "search_index": _search_index(m).stats(),
         "speech": {"enabled": SP.enabled(cfg), "installed": SP.available()},
+        "messages": MSG.clean_config(cfg.get("messages")),
         "werkbank": {"url": (cfg.get("werkbank") or {}).get("url", ""), "token": MASK if (cfg.get("werkbank") or {}).get("token") else ""},
         "users": [{"id": u.id, "name": u.name, "is_admin": u.is_admin, "is_active": u.is_active,
                    "view": (m.users[u.id].meta["settings"].get("view") if u.id in m.users else None),
@@ -1534,11 +1814,14 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "providers": [_provider_view(m, p) for p in m.providers()],
         "provider_info": PV.INFO,
         "ext_models": [{k: v for k, v in x.items()} for x in m.ext_models()],
+        # Modellgruppen (modelgroups.py): ohne „seen“ – das pflegt nur der Server
+        "model_groups": {k: v for k, v in MG.clean(cfg.get(MG.KEY)).items() if k != "seen"},
         "list_prices": PR.KNOWN_USD,
         "model_access": cfg.get("model_access") or {},
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
         "costs": {u.id: {"months": PR.months(m.billing.ledger, u.id, 12), "limit": m.ext_limit(u.id)} for u in users},
         "sdk": claude_available(),
+        "code": CE.clean_config(cfg.get("code")),   # Admin → Code (codeenv.py)
         "subchats": m.sub_config() | {"code_defaults": m.sub_defaults, "ranges": SC.LIMIT_RANGE,
                                       "neigung_names": list(SC.NEIGUNG)},
         "dashboards": {"tile_budget": (cfg.get("dashboards") or {}).get("tile_budget", TILE_RUN_BUDGET),
@@ -1556,6 +1839,8 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "central_skills": cfg.get("central_skills") or [], "skill_policies": cfg.get("skill_policies") or [],
         "skill_presets": SK.PRESETS,
         "cred_scopes": _cred_scopes(m, users),
+        # Rollen & Teams (org.py) und Pflichtaufgaben (roletasks.py) – Bereiche „org“ und „role_tasks“ von admin/save
+        "org": m.org(), "role_tasks": m.role_defs(), "org_info": _org_info(m, users),
     }
 
 
@@ -1611,9 +1896,15 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         by = (cfg.get(CR.REVISIONS) or {}).get(old[0], {}).get("by") or ""
         u = await hass.auth.async_get_user(by) if by else None
         raise CR.Conflict(old[0], u.name if u and by != user.id else "")
-    if not msg.get("confirmed") and (what := CR.admin_sensitive(cfg, c, user.id)):
+    # Rollen & Teams: Organisation, Rollen an zentralen Skills und Pflichtaufgaben vorab prüfen (ADR-0013)
+    plan = _org_plan(m, c, await _users(hass)) if {"org", "role_tasks", "central_skills"} & set(c) else None
+    if not msg.get("confirmed") and (what := CR.admin_sensitive(cfg, c, user.id) + (plan["confirm"] if plan else [])):
         raise CR.NeedsConfirm(what)
     cfg_before = AU.config_snapshot(cfg)  # welche Bereiche sich ändern, kommt ins Zugriffsprotokoll (nur die Namen)
+    if plan and "org" in c:
+        cfg["org"] = plan["org"]
+    if plan and "role_tasks" in c:
+        cfg["role_tasks"] = plan["role_tasks"]
     if "provider" in c:
         p = c["provider"]
         if not str(p.get("base_url") or "").startswith("http"):
@@ -1645,13 +1936,20 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
             else:
                 keys.pop(uid, None)
         cfg["user_keys"] = keys
-    for k in ("allowed_users", "quota_default", "quota_users", "search"):
+    for k in ("allowed_users", "quota_default", "quota_users"):
         if k in c:
             cfg[k] = c[k]
+    if "search" in c:
+        cfg["search"] = WSR.clean(c["search"])
     if "views" in c:
         cfg["views"] = V.clean(c["views"])
+    if "automode" in c:
+        cfg["automode"] = AM.clean_cfg(c["automode"])  # Auto-Modus je Person (automode.py, ADR 0012)
     if "speech" in c:
         cfg["speech"] = {"enabled": bool((c["speech"] or {}).get("enabled"))}
+    if "messages" in c:
+        # Nachricht schreiben und Schreibstil lernen (ADR 0015), beide Standard an
+        cfg["messages"] = MSG.clean_config(c["messages"])
     if "notify_devices" in c:
         cfg["notify_devices"] = ND.clean_links(c["notify_devices"])
     if "werkbank" in c:
@@ -1710,6 +2008,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         except (TypeError, ValueError):
             raise ValueError("Budget und gleichzeitige Läufe sind ganze Zahlen.") from None
         cfg["dashboards"] = {"tile_budget": budget, "tile_parallel": parallel}
+    if "code" in c:
+        # Admin → Code: Grenze je Datei, Code bzw. GitLab/Nextcloud je Person aus
+        cfg["code"] = CE.clean_config(c["code"])
     if "subchats" in c:
         # Admin → Teilaufgaben: Grenzen (Standard und je Person), Regler „Wie gern aufteilen?“, kleine Kontexte
         cfg["subchats"] = SC.clean_config(c["subchats"], m.sub_defaults)
@@ -1717,7 +2018,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     if "central_skills" in c or "skill_policies" in c:
         before = SK.config_hash(cfg)
         if "central_skills" in c:
-            cfg["central_skills"] = SK.clean_central(c["central_skills"])
+            # Rollen schon in _org_plan geprüft; eine Pflichtaufgabe, die einen gelöschten Skill nutzt, ebenfalls
+            cfg["central_skills"] = SK.clean_central(c["central_skills"], ORG.role_ids(m.org()))
         if "skill_policies" in c:
             cfg["skill_policies"] = SK.clean_policies(c["skill_policies"])
         recheck = SK.config_hash(cfg) != before
@@ -1741,6 +2043,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         if "export" in a_new:
             a_old["export"] = AX.clean(a_new["export"], a_old.get("export"))
         cfg["audit"] = a_old
+    if MG.KEY in c:
+        cfg[MG.KEY] = MG.clean(c[MG.KEY], cfg.get(MG.KEY) or {})
     if "search_index" in c:
         # Höchstzahl des Suchindex; kleiner gestellt wird erst beim nächsten Suchen oder mit „Jetzt aufräumen“ gekürzt
         cfg["search_index"] = {"limit": SE.clean_limit((c["search_index"] or {}).get("limit"))}
@@ -1757,12 +2061,51 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     if changed:
         # Admin-Einstellungen (Sperren, Aufbewahrung, Export, Konnektoren, Richtlinien …): wer wann welchen Bereich
         _audit_admin(hass, m, user, "admin_undo" if msg.get("undo") else "admin_save", changed)
+    if {"allowed_users", "org", "role_tasks"} & set(c):
+        # Zugriff, Organisation oder Pflichtaufgaben geändert: Pflichtaufgaben bei allen Betroffenen angleichen
+        await m.sync_all_role_tasks()
     for uid in list(m.subscribers):
         m.emit(uid, {"type": "meta", "section": "all"})
     m.emit_models()
     if recheck:  # Richtlinien oder zentrale Skills geändert: alle Skills neu prüfen – erst 30 s nach der letzten Änderung
         _recheck_later(hass, m)
     return _admin_view(m, await _users(hass), await _devices(hass, m))
+
+
+# ---------------------------------------------------------------- Rollen & Teams (org.py, roletasks.py, ADR-0013)
+def _org_info(m, users) -> dict:
+    """Zusatz zur Admin-Ansicht: Rollen zum Zuweisen, Hinweise (Einheit ohne Leitung, Personen ohne Zugriff), Zugangsarten."""
+    org = m.org()
+    allowed = {u.id for u in users if m.allowed(u)}
+    return {"roles": [{"id": r, "name": ORG.role_name(org, r), "builtin": r in ORG.BUILTIN or r == ORG.ROLE_ALL}
+                      for r in [ORG.ROLE_ALL, *ORG.BUILTIN, *sorted(set(org.get("roles") or {}) - set(ORG.BUILTIN))]],
+            "warnings": ORG.warnings(org, allowed, {u.id: u.name for u in users}),
+            "credential_types": {k: v["label"] for k, v in C.TYPES.items()},
+            "levels": list(ORG.LEVELS), "kinds": list(ORG.KINDS)}
+
+
+def _org_plan(m, c: dict, users) -> dict:
+    """Organisation, zentrale Skills (Rollen) und Pflichtaufgaben aus einem admin/save prüfen, **bevor** etwas geändert
+    wird. Ergebnis: geprüfte Organisation und Pflichtaufgaben und die heiklen Änderungen (Rückfrage)."""
+    cfg = m.config.data
+    cur = m.org()
+    new_org = ORG.clean(c["org"], {u.id for u in users}, old=cur) if "org" in c else cur
+    rids = ORG.role_ids(new_org)
+    skills = SK.clean_central(c["central_skills"], rids) if "central_skills" in c else (cfg.get("central_skills") or [])
+    for s in skills:
+        bad = [r for r in s.get("roles") or [] if r not in rids]
+        if bad:
+            raise ValueError(f"Der zentrale Skill „{s['name']}“ nutzt die Rolle „{ORG.role_name(cur, bad[0])}“ – erst dort entfernen.")
+    old_defs = m.role_defs()
+    defs = RTK.clean(c["role_tasks"] if "role_tasks" in c else old_defs, role_ids=rids, skill_ids={s["id"] for s in skills},
+                     is_external=lambda k: PV.is_external(k) or m.is_external(k), cred_types=set(C.TYPES), old=old_defs)
+    confirm = ORG.changes_needing_confirm(cur, new_org) if "org" in c else []
+    prev = {d["id"]: d for d in old_defs}
+    for d in defs:
+        added = sorted(set(d["allow_write"]) - set((prev.get(d["id"]) or {}).get("allow_write") or []))
+        if added:
+            confirm.append(f"Pflichtaufgabe „{d['name']}“ darf ohne Rückfrage: {', '.join(added)}")
+    return {"org": new_org, "role_tasks": defs, "confirm": confirm}
 
 
 ADMIN_AUDIT_WINDOW = 60.0   # so lange zählen weitere Auto-Saves desselben Admins im selben Bereich als ein Eintrag
@@ -1851,6 +2194,14 @@ async def ws_werkbank_test(hass, conn, msg, m, user, st):
         return {"ok": True, **(await Werkbank(m.session, url, token).health())}
     except WerkbankError as e:
         return {"ok": False, "error": str(e)}
+
+
+@command(_t("admin/search_test") | {vol.Optional("search"): dict}, admin=True)
+async def ws_search_test(hass, conn, msg, m, user, st):
+    """Websuche testen: eine Suche über alle Engines bis zur Höchststufe, Antwort je Engine (ok, CAPTCHA, 429 …)."""
+    from .tools.web import search_probe
+
+    return await search_probe(m.session, msg.get("search") or m.config.data.get("search"))
 
 
 # ---------------------------------------------------------------- Zugriffsprotokoll (nur Admins)
@@ -2016,3 +2367,7 @@ async def ws_admin_audit_agents(hass, conn, msg, m, user, st):
 def async_register(hass: HomeAssistant) -> None:
     for h in HANDLERS:
         websocket_api.async_register_command(hass, h)
+
+
+# Befehle für „Nachricht schreiben“ und das Stilprofil (registrieren sich über ``command`` in HANDLERS)
+from . import ws_messages as _ws_messages  # noqa: E402,F401

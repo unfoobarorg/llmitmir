@@ -1,0 +1,60 @@
+// Schalter „Chat | Code“ oben in der Seitenleiste (LLMitMir Code, ADR-0016).
+// Der Modus entscheidet, welche Chats und Bereiche die Seitenleiste zeigt: unter „Chat“ normale Chats, unter „Code“
+// die Code-Sessions (früher Coworks). Er gilt je Person und Gerät (Browser-Speicher, Schlüssel mit der Person).
+
+export type SideMode = "chat" | "code";
+
+const KEY = "lm.seitenleiste.modus";
+const EVENT = "lm-side-mode";
+
+/** Code-Session (auch ein früheres Cowork, solange der Server es noch nicht umgeschrieben hat). */
+export const isCodeKind = (kind: any) => kind === "code" || kind === "cowork";
+
+/** Gehört ein Chat in den Modus? Läufe geplanter Aufgaben stehen in keinem (sie haben ihre eigene Seite). */
+export function inMode(chat: any, mode: SideMode): boolean {
+  if (!chat || chat.kind === "task_run") return false;
+  return mode === "code" ? isCodeKind(chat.kind) : !isCodeKind(chat.kind);
+}
+
+function key(user: string) { return `${KEY}:${user || "-"}`; }
+
+export function sideMode(user = ""): SideMode {
+  try { return localStorage.getItem(key(user)) === "code" ? "code" : "chat"; } catch { return "chat"; }
+}
+
+export function setSideMode(mode: SideMode, user = ""): void {
+  try { localStorage.setItem(key(user), mode); } catch { /* privates Fenster: gilt nur bis zum Neuladen */ }
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: mode }));
+}
+
+export function onSideMode(cb: (m: SideMode) => void): () => void {
+  const h = (e: Event) => cb((e as CustomEvent).detail);
+  window.addEventListener(EVENT, h);
+  return () => window.removeEventListener(EVENT, h);
+}
+
+/** Kurzer Text für den Chip unten im Eingabefeld. */
+export function envLabel(env: any, credName = ""): string {
+  if (!env || !env.art || env.art === "arbeitsbereich") return "";
+  const folder = env.ordner ? `/${env.ordner}` : "/";
+  if (env.art === "gitlab") return `${(env.projekt || "").split("/").pop() || credName}${folder === "/" ? "" : folder}`;
+  return `${credName || "Nextcloud"} ${folder}`.trim();
+}
+
+// Admin → Code (admincode.ts): Code bzw. einzelne Arten je Person – reine Logik, ohne Browser getestet.
+export type CodeConfig = { max_file_mb: number; users: Record<string, { off?: boolean; arts_off?: string[] }> };
+
+/** Eine Person umschalten: `what` = "code" (ganz) oder eine Art ("gitlab", "nextcloud"). Nur Abweichungen bleiben. */
+export function toggleCode(cfg: CodeConfig, userId: string, what: string, on: boolean): CodeConfig {
+  const users = { ...(cfg.users || {}) };
+  const u = { ...(users[userId] || {}) };
+  if (what === "code") {
+    if (on) delete u.off; else u.off = true;
+  } else {
+    const arts = new Set(u.arts_off || []);
+    if (on) arts.delete(what); else arts.add(what);
+    if (arts.size) u.arts_off = [...arts].sort(); else delete u.arts_off;
+  }
+  if (Object.keys(u).length) users[userId] = u; else delete users[userId];
+  return { ...cfg, users };
+}

@@ -109,7 +109,8 @@ def cred_verdict(cred_id: str, *, chat: dict | None = None, root: dict | None = 
     if project and cred_id in _ids(project.get("credentials")):
         return ALLOW, "project"
     if task is not None:
-        if cred_id in _ids(task.get("cred_allow")):
+        if cred_id in _ids(task.get("cred_allow")) or cred_id == ((task.get("env") or {}).get("zugang") or None):
+            # der Zugang des Ordners, den die Eigentümerin bzw. der Eigentümer der Aufgabe gewählt hat (Code)
             return ALLOW, "task"
         return DENY, "task"
     for c in (chat, root):
