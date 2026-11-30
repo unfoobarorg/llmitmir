@@ -12,6 +12,7 @@ als eingeschränkte Alternative – deshalb laufen Mails, Kalender und Kontakte 
 """
 from __future__ import annotations
 
+import contextvars
 import re
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
@@ -471,16 +472,26 @@ def _restriction(suche: str | None = None, von: str | None = None, bis: str | No
 
 def find_messages(folder: str | None = "inbox", suche: str | None = None, von: str | None = None,
                   bis: str | None = None, ungelesen: bool = False, max_entries: int = 20,
-                  fields: dict[str, str] | None = None, props: bool = True) -> str:
+                  fields: dict[str, str] | None = None, props: bool = True, query: str = "") -> str:
     """Nachrichten eines Ordners, neueste zuerst. Der Server filtert und sortiert; der Text bleibt draußen.
 
     ``fields`` ist das Ergebnis der Aushandlung (negotiate_mail_fields) – ohne Angabe gilt die Vorgabe.
     ``props=False`` fragt ohne Zusatzfelder an: BaseShape=Default allein liefert Betreff, Datum, Absender,
     Empfänger, Lesestatus, Anhänge und Größe. Das ist der Rückfallweg, wenn ein Server die Zusatzfelder zwar
     annimmt, die Liste damit aber leer zurückkommt (Treffer gemeldet, keine Nachricht geliefert).
+
+    ``folder`` darf eine Liste sein: FindItem durchsucht dann alle diese Ordner in **einem** Aufruf.
+    ``query`` ist eine AQS-Suche (``QueryString``, Inhaltsindex des Servers: Betreff, Text, Absender, Anhänge).
+    Sie schließt eine Restriction aus – dann gelten ``suche``/``von``/``bis``/``ungelesen`` hier nicht, der
+    Aufrufer filtert Zeitraum und Lesestatus selbst.
     """
-    props_xml = (f"<t:AdditionalProperties>{''.join(_field(f) for f in mail_fields(fields))}"
+    folders = folder if isinstance(folder, (list, tuple)) else [folder]
+    # Ohne Zusatzfelder heißt wirklich ohne – genau das ist der Rückfallweg (siehe oben). Über mehrere Ordner
+    # kommt der Ordner jeder Mail dazu (item:ParentFolderId), damit die Antwort ihn nennen kann.
+    extra = (*mail_fields(fields), *(("item:ParentFolderId",) if len(folders) > 1 else ()))
+    props_xml = (f"<t:AdditionalProperties>{''.join(_field(f) for f in extra)}"
                  "</t:AdditionalProperties>") if props else ""
+    refs = "".join(folder_ref(f) for f in folders if str(f or "").strip()) or folder_ref("inbox")
     return envelope(
         '<m:FindItem Traversal="Shallow">'
         # BaseShape=Default, nicht IdOnly: IsRead, From und die Empfängerlisten gibt es bei IdOnly nicht,
@@ -488,12 +499,51 @@ def find_messages(folder: str | None = "inbox", suche: str | None = None, von: s
         f"<m:ItemShape><t:BaseShape>Default</t:BaseShape>{props_xml}</m:ItemShape>"
         f'<m:IndexedPageItemView MaxEntriesReturned="{max(1, min(int(max_entries or 20), MAX_ENTRIES))}" '
         'Offset="0" BasePoint="Beginning"/>'
-        # Reihenfolge laut Schema (FindItem): Restriction vor SortOrder vor ParentFolderIds
-        + _restriction(suche, von, bis, ungelesen)
+        # Reihenfolge laut Schema: Restriction, SortOrder, ParentFolderIds, QueryString
+        + ("" if query else _restriction(suche, von, bis, ungelesen))
         + '<m:SortOrder><t:FieldOrder Order="Descending"><t:FieldURI FieldURI="item:DateTimeReceived"/>'
         "</t:FieldOrder></m:SortOrder>"
-        f"<m:ParentFolderIds>{folder_ref(folder)}</m:ParentFolderIds>"
-        "</m:FindItem>")
+        f"<m:ParentFolderIds>{refs}</m:ParentFolderIds>"
+        + (f"<m:QueryString>{_esc(query)}</m:QueryString>" if query else "")
+        + "</m:FindItem>")
+
+
+def aqs(suche: str | None = None, absender: str | None = None) -> str:
+    """AQS-Suchtext: freie Wörter (Betreff, Text, Anhänge) und der Absender als ``from:``.
+
+    Mehrere Wörter müssen alle vorkommen (AQS verknüpft mit AND). Ein Absender mit Leerzeichen kommt in
+    Anführungszeichen. Anführungszeichen im Suchtext bleiben – sie bilden in AQS eine Wortgruppe.
+    """
+    parts = []
+    text = " ".join(str(suche or "").split())
+    if text:
+        parts.append(text)
+    who = " ".join(str(absender or "").replace('"', "").split())
+    if who:
+        parts.append(f'from:"{who}"' if " " in who else f"from:{who}")
+    return " ".join(parts)
+
+
+# Ordner, die eine Suche über „alle Mailordner“ auslässt (Papierkorb, Junk, Entwürfe, Postausgang) – über den
+# Namen, weil die Ordnerliste keine DistinguishedFolderId mitliefert.
+SKIP_FOLDERS = {"gelöschte elemente", "geloeschte elemente", "deleted items", "papierkorb", "trash",
+                "junk-e-mail", "junk e-mail", "junk-email", "junk email", "spam", "entwürfe", "entwuerfe", "drafts",
+                "postausgang", "outbox", "conversation history", "unterhaltungsverlauf", "sync issues",
+                "synchronisierungsprobleme"}
+
+
+def mail_folder_ids(folders: list[dict], limit: int = 200) -> list[str]:
+    """Die Ids aller Mailordner für eine Suche in einem Aufruf (ohne Papierkorb, Junk, Entwürfe …)."""
+    out = []
+    skip_ids = {f.get("id") for f in folders if str(f.get("name") or "").casefold() in SKIP_FOLDERS}
+    for f in folders:
+        if str(f.get("art") or "IPF.Note") not in ("", "IPF.Note"):
+            continue
+        if f.get("id") in skip_ids or f.get("parent") in skip_ids:
+            continue
+        if f.get("id"):
+            out.append(str(f["id"]))
+    return out[:limit]
 
 
 def complete(known: dict[str, str] | None, groups: dict[str, tuple[str, ...]]) -> bool:
@@ -559,6 +609,131 @@ def get_mime(item_id: str, change_key: str = "") -> str:
         "<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape>"
         "<t:IncludeMimeContent>true</t:IncludeMimeContent></m:ItemShape>"
         f'<m:ItemIds><t:ItemId Id="{_esc(item_id)}"{ck}/></m:ItemIds></m:GetItem>')
+
+
+BATCH = 10            # Mails je GetItem (Microsoft empfiehlt kleine Gruppen; das Budget wird je Mail geprüft)
+# MaximumBodySize: Der GWDG-Exchange liest die Zahl als Bytes (gemessen 30.11.2026: 64 → 64 Zeichen Text), nicht
+# als KB, wie es in der Doku steht. Deshalb in Bytes angeben – liest ein Server KB, ist die Grenze nur großzügiger.
+BODY_BYTES = 65536    # je Mail; gekürzt fürs Modell wird ohnehin auf 8.000 Zeichen
+THREAD_MAX = 30       # höchstens so viele Mails eines Verlaufs
+TEXT_PROPS = ("item:UniqueBody", "item:ConversationId", "item:DateTimeReceived", "item:ParentFolderId")
+
+
+def get_items_text(ids: list[str], max_bytes: int = BODY_BYTES) -> str:
+    """Mehrere Nachrichten in einem Aufruf, als Text: Kopf, Text, nur der neue Teil (UniqueBody), Anhangsnamen.
+
+    BaseShape=Default liefert Betreff, Absender, Empfänger, Body und die Anhangsliste in der Schreibweise des
+    Servers – so braucht es keine Feld-Aushandlung. Dazu ``item:UniqueBody`` (nur was diese Mail neu schreibt, ohne
+    zitierte Vorgeschichte), die ConversationId für den Verlauf und der Ordner. ``MaximumBodySize`` begrenzt jeden
+    Text serverseitig; kein MIME, keine Anhänge im Inhalt.
+    """
+    props = "".join(_field(f) for f in TEXT_PROPS)
+    inner = "".join(f'<t:ItemId Id="{_esc(i)}"/>' for i in ids if str(i or "").strip())
+    return envelope(
+        "<m:GetItem><m:ItemShape><t:BaseShape>Default</t:BaseShape>"
+        "<t:BodyType>Text</t:BodyType><t:UniqueBodyType>Text</t:UniqueBodyType>"
+        f"<t:MaximumBodySize>{max(1024, int(max_bytes))}</t:MaximumBodySize>"
+        f"<t:AdditionalProperties>{props}</t:AdditionalProperties></m:ItemShape>"
+        f"<m:ItemIds>{inner}</m:ItemIds></m:GetItem>")
+
+
+def get_conversation(conversation_ids: list[str], fields: dict[str, str] | None = None,
+                     max_items: int = THREAD_MAX, max_bytes: int = 32768) -> str:
+    """Ganze Verläufe in einem Aufruf (GetConversationItems, ab Exchange 2013) – über alle Ordner, ohne Papierkorb
+    und Entwürfe, älteste zuerst. Felder für Absender/Empfänger in der ausgehandelten Schreibweise."""
+    chosen = mail_fields(fields)
+    want = [f for f in chosen if f.split(":", 1)[1] in ("Subject", "DateTimeReceived", "From", "ToRecipients",
+                                                        "CcRecipients", "HasAttachments")]
+    props = "".join(_field(f) for f in (*want, "item:UniqueBody", "item:ParentFolderId"))
+    convs = "".join(f'<t:Conversation><t:ConversationId Id="{_esc(c)}"/></t:Conversation>'
+                    for c in conversation_ids if str(c or "").strip())
+    return envelope(
+        "<m:GetConversationItems>"
+        "<m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:BodyType>Text</t:BodyType>"
+        f"<t:UniqueBodyType>Text</t:UniqueBodyType><t:MaximumBodySize>{max(1024, int(max_bytes))}</t:MaximumBodySize>"
+        f"<t:AdditionalProperties>{props}</t:AdditionalProperties></m:ItemShape>"
+        '<m:FoldersToIgnore><t:DistinguishedFolderId Id="deleteditems"/><t:DistinguishedFolderId Id="drafts"/>'
+        "</m:FoldersToIgnore>"
+        f"<m:MaxItemsToReturn>{max(1, min(int(max_items), 100))}</m:MaxItemsToReturn>"
+        "<m:SortOrder>DateOrderAscending</m:SortOrder>"
+        f"<m:Conversations>{convs}</m:Conversations></m:GetConversationItems>")
+
+
+def _boxes(el: ET.Element | None) -> list[dict]:
+    if el is None:
+        return []
+    return [b for b in (_mailbox(m) for m in _kids(el, "Mailbox")) if b.get("email") or b.get("name")]
+
+
+def _addr(box: dict) -> str:
+    name, mail = box.get("name") or "", box.get("email") or ""
+    return f"{name} <{mail}>" if name and mail and name != mail else (mail or name)
+
+
+def _truncated(el: ET.Element | None) -> bool:
+    return el is not None and (el.get("IsTruncated") or "").lower() == "true"
+
+
+def parse_full(xml: str | bytes) -> list[dict]:
+    """Nachrichten aus GetItem bzw. GetConversationItems mit Text – je Mail ein Wörterbuch.
+
+    Gelesen werden nur die direkten Kinder eines ``Items``-Elements: Eine angehängte Nachricht (ItemAttachment)
+    ist kein Teil des Verlaufs. ``text`` ist der neue Teil (UniqueBody), sonst der ganze Text; ``text_voll`` der
+    ganze Text, ``gekuerzt`` sagt, ob der Server ihn abgeschnitten hat.
+    """
+    out: list[dict] = []
+    try:
+        root = ET.fromstring(xml)
+    except ET.ParseError:
+        return out
+    for holder in (el for el in root.iter() if _local(el.tag) == "Items"):
+        for el in list(holder):
+            if _local(el.tag) not in ITEM_TAGS:
+                continue
+            iid = _kid(el, "ItemId")
+            if iid is None or not iid.get("Id"):
+                continue
+            body, unique = _kid(el, "Body"), _kid(el, "UniqueBody")
+            full = (body.text or "").strip() if body is not None else ""
+            new = (unique.text or "").strip() if unique is not None else ""
+            conv = _kid(el, "ConversationId")
+            parent = _kid(el, "ParentFolderId")
+            atts = []
+            for holder_att in _kids(el, "Attachments"):
+                for att in list(holder_att):
+                    name = _text(att, "Name")
+                    if name:
+                        entry = {"name": name}
+                        typ = _text(att, "ContentType")
+                        if typ:
+                            entry["typ"] = typ
+                        size = _text(att, "Size")
+                        if size.isdigit():
+                            entry["groesse"] = int(size)
+                        atts.append(entry)
+            sender = _mailbox(_kid(el, "From")) or _mailbox(_kid(el, "Sender"))
+            entry = {
+                "uid": iid.get("Id") or "",
+                "change_key": iid.get("ChangeKey") or "",
+                "betreff": _text(el, "Subject"),
+                "von": _addr(sender),
+                "an": ", ".join(_addr(b) for b in _boxes(_kid(el, "ToRecipients"))),
+                "cc": ", ".join(_addr(b) for b in _boxes(_kid(el, "CcRecipients"))),
+                "datum": _local_time(_text(el, "DateTimeReceived") or _text(el, "DateTimeSent")),
+                "text": new or full,
+                "text_voll": full,
+                "neuer_teil": bool(new) and new != full,
+                # gekürzt zählt nur für den Text, der gezeigt wird – ist der neue Teil vollständig da, ist es egal,
+                # dass der Server den ganzen Text (mit allen Zitaten) abgeschnitten hat
+                "gekuerzt": _truncated(unique if new else body),
+                "anhaenge": atts,
+                "conversation_id": (conv.get("Id") or "") if conv is not None else "",
+                "ordner_id": (parent.get("Id") or "") if parent is not None else "",
+            }
+            if _local(el.tag) != "Message":
+                entry["art"] = _local(el.tag)
+            out.append(entry)
+    return out
 
 
 def create_message_mime(mime_b64: str, disposition: str = "SendAndSaveCopy") -> str:
@@ -852,6 +1027,9 @@ def parse_messages(xml: str | bytes) -> list[dict]:
             entry["markiert"] = True
         if _local(el.tag) != "Message":  # Termineinladung, Absage, Aufgabenanfrage – nicht verschweigen
             entry["art"] = _local(el.tag)
+        parent = _kid(el, "ParentFolderId")
+        if parent is not None and parent.get("Id"):
+            entry["ordner_id"] = parent.get("Id")
         out.append(entry)
     return out
 
@@ -932,14 +1110,43 @@ class EwsBusy(EwsError):
 # antwortet der Server mit ErrorServerBusy (HTTP 500, im Fehler oft ``BackOffMilliseconds``) oder HTTP 503.
 # Microsoft rät: sofort aufhören und die Wartezeit abwarten – jede weitere Anfrage verlängert die Sperre.
 # Kurze Wartezeiten wartet LLMitMir selbst ab und versucht es einmal neu; längere sperren das Konto bis dahin,
-# und jede Anfrage in dieser Zeit scheitert sofort, ohne den Server zu belasten.
+# und jede Anfrage in dieser Zeit scheitert sofort, ohne den Server zu belasten. Dazu kommt der Takt je Konto
+# (ewstakt.py): eine Anfrage nach der anderen, und ein gelerntes Budget an Serverzeit mit Puffer.
 BUSY_CODES = ("ErrorServerBusy",)
 MAX_INLINE_WAIT = 30.0   # so lange wartet ein Werkzeugaufruf selbst (Sekunden)
 UNKNOWN_WAIT = 5.0       # Wartezeit vor dem zweiten Versuch, wenn der Server keine nennt
 DEFAULT_BLOCK = 60.0     # Sperre, wenn der Server auch beim zweiten Mal bremst und keine Zeit nennt
-_BLOCKED: dict[str, float] = {}   # "endpoint|benutzer" -> Zeitpunkt (time.time()), bis zu dem nicht gefragt wird
 _NTLM_ONLY: set[str] = set()      # Endpunkte, die Basic ablehnen und NTLM anbieten (GWDG) – Basic nicht mehr probieren
+_NO_REUSE: dict[str, int] = {}    # Endpunkte, bei denen die angemeldete Verbindung nicht hält (Fehlversuche in Folge)
+_SESSIONS: dict[str, aiohttp.ClientSession] = {}   # eigene Verbindung je Konto (NTLM gilt je Verbindung)
 _sleep = None                     # Tests setzen hier Ersatz für asyncio.sleep ein
+
+# Zählung je Werkzeugaufruf (agent.py setzt ein Wörterbuch, solange ein Werkzeug läuft): Exchange-Aufrufe,
+# Wartezeit, und ``note`` – eine Funktion, die einen Hinweis („Exchange bremst – warte 12 s“) in die Karte schreibt.
+STATS: contextvars.ContextVar[dict | None] = contextvars.ContextVar("llmitmir_ews_stats", default=None)
+
+
+def _stat(key: str, value: float) -> None:
+    s = STATS.get()
+    if s is not None:
+        s[key] = s.get(key, 0) + value
+
+
+def _note(text: str) -> None:
+    s = STATS.get()
+    fn = s.get("note") if s else None
+    if fn:
+        try:
+            fn(text)
+        except Exception:  # noqa: BLE001 - ein Hinweis darf keinen Aufruf scheitern lassen
+            pass
+
+
+def _takt():
+    """ewstakt erst hier laden – die Tests laden ews.py auch ohne Paket (nur die SOAP-Bausteine)."""
+    from . import ewstakt
+
+    return ewstakt
 
 
 def backoff_seconds(text: str) -> float | None:
@@ -963,7 +1170,42 @@ def blocked_for(endpoint: str, username: str) -> float:
     """Wie viele Sekunden dieses Konto noch gesperrt ist (0 = frei)."""
     import time
 
-    return max(0.0, _BLOCKED.get(f"{endpoint}|{username}", 0.0) - time.time())
+    return _takt().get(f"{endpoint}|{username}").blocked_for(time.time())
+
+
+def _own_session(key: str, session):
+    """Eigene Verbindung je Konto: NTLM meldet eine Verbindung an, nicht eine Anfrage.
+
+    Über die gemeinsame Session von Home Assistant könnte eine angemeldete Verbindung bei einem anderen Konto
+    landen – deshalb wird dort jede Anfrage neu angemeldet. Mit einer eigenen Session (höchstens eine Verbindung)
+    gehört jede Verbindung genau einem Konto, und Folgeanfragen brauchen keinen neuen Handschlag.
+    Gibt (Session, eigen) zurück; ohne echte aiohttp-Session (Tests) bleibt es bei der übergebenen.
+    """
+    if not isinstance(session, aiohttp.ClientSession):
+        return session, False
+    own = _SESSIONS.get(key)
+    if own is None or own.closed:
+        ssl_ctx: Any = True
+        try:
+            from homeassistant.util.ssl import client_context
+
+            ssl_ctx = client_context()
+        except Exception:  # noqa: BLE001 - außerhalb von Home Assistant gilt die Vorgabe von aiohttp
+            pass
+        own = aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=1, keepalive_timeout=60, ssl=ssl_ctx),
+                                    cookie_jar=aiohttp.DummyCookieJar())
+        _SESSIONS[key] = own
+    return own, True
+
+
+async def close_sessions() -> None:
+    """Beim Entladen: die eigenen Verbindungen schließen."""
+    for s in list(_SESSIONS.values()):
+        try:
+            await s.close()
+        except Exception:  # noqa: BLE001
+            pass
+    _SESSIONS.clear()
 
 
 async def _post(session: aiohttp.ClientSession, endpoint: str, body: bytes, headers: dict,
@@ -1021,27 +1263,56 @@ async def call(session: aiohttp.ClientSession, endpoint: str, username: str, pas
     import asyncio
     import time
 
+    T = _takt()
     key = f"{endpoint}|{username}"
-    left = _BLOCKED.get(key, 0.0) - time.time()
-    if left > 0:
-        raise EwsBusy(_busy_text(left), wait=left)
+    takt = T.get(key)
     sleep = _sleep or asyncio.sleep
-    for attempt in (1, 2):
-        try:
-            return await _call_once(session, endpoint, username, password, body, timeout, domain)
-        except EwsBusy as e:
-            wait = e.wait
-            if attempt == 1 and (wait is None or wait <= MAX_INLINE_WAIT):
-                await sleep(wait if wait is not None else UNKNOWN_WAIT)
-                continue
-            block = wait if wait is not None else DEFAULT_BLOCK
-            _BLOCKED[key] = time.time() + block
-            raise EwsBusy(_busy_text(block), wait=block) from e
+    async with takt.lock:  # je Konto eine Anfrage nach der anderen
+        left = takt.blocked_for(time.time())
+        if left > 0:
+            raise EwsBusy(_busy_text(left), wait=left)
+        for attempt in (1, 2):
+            pace = takt.wait_needed(time.time())
+            if pace > 0:
+                _note(f"Exchange: warte {max(1, round(pace))} s (Takt)")
+                _stat("wartezeit", pace)
+                await sleep(pace)
+            _stat("aufrufe", 1)
+            t0 = time.monotonic()
+            try:
+                out = await _call_once(session, endpoint, username, password, body, timeout, domain, key=key)
+            except EwsBusy as e:
+                takt.record(time.time(), time.monotonic() - t0)
+                wait = e.wait
+                if attempt == 1 and (wait is None or wait <= MAX_INLINE_WAIT):
+                    takt.busy(time.time(), None)
+                    T.changed()
+                    pause = wait if wait is not None else UNKNOWN_WAIT
+                    _note(f"Exchange bremst – warte {max(1, round(pause))} s")
+                    _stat("wartezeit", pause)
+                    await sleep(pause)
+                    continue
+                block = wait if wait is not None else DEFAULT_BLOCK
+                takt.busy(time.time(), block)
+                T.changed()
+                raise EwsBusy(_busy_text(block), wait=block) from e
+            except EwsError:
+                takt.record(time.time(), time.monotonic() - t0)
+                raise
+            takt.record(time.time(), time.monotonic() - t0)
+            if takt.relax(time.time()):
+                T.changed()
+            return out
     raise EwsError("Exchange antwortet nicht")  # nicht erreichbar – die Schleife endet mit return oder raise
 
 
+REUSE_GIVE_UP = 2   # so oft in Folge abgelehnt, dann die angemeldete Verbindung bei diesem Server nicht mehr probieren
+REUSE_ALIVE = 30.0  # Sekunden nach der letzten erfolgreichen Anfrage gilt die Verbindung als noch offen
+_LAST_OK: dict[str, float] = {}   # Konto -> letzte erfolgreiche Anfrage (time.monotonic())
+
+
 async def _call_once(session: aiohttp.ClientSession, endpoint: str, username: str, password: str, body: str,
-                     timeout: int = TIMEOUT, domain: str = "") -> dict:
+                     timeout: int = TIMEOUT, domain: str = "", key: str = "") -> dict:
     """Eine SOAP-Anfrage ohne Wiederholung.
 
     Erst Basic Auth. Antwortet der Server mit 401 und bietet nur ``Negotiate``/``NTLM`` an (so macht es der
@@ -1055,8 +1326,23 @@ async def _call_once(session: aiohttp.ClientSession, endpoint: str, username: st
     headers = {"Content-Type": "text/xml; charset=utf-8", "Accept": "text/xml, application/xml"}
     payload = body.encode("utf-8")
     if username and endpoint in _NTLM_ONLY:
-        status, raw, reply = await _ntlm_post(session, endpoint, payload, headers, username, password,
-                                              domain, timeout)
+        import time
+
+        akey = key or f"{endpoint}|{username}"
+        own, is_own = _own_session(akey, session)
+        status = 401
+        recent = time.monotonic() - _LAST_OK.get(akey, -1e9) < REUSE_ALIVE
+        if is_own and recent and _NO_REUSE.get(endpoint, 0) < REUSE_GIVE_UP:
+            # Erst ohne Anmeldung: Ist die eigene Verbindung noch angemeldet, reicht eine einzige Anfrage. Nur kurz
+            # nach einer erfolgreichen Anfrage – nach einer Pause ist die Verbindung ohnehin zu.
+            status, raw, reply = await _post(own, endpoint, payload, headers, None, timeout)
+            # Abgelehnt, obwohl die Verbindung eben noch lief: Dieser Server hält die Anmeldung nicht je Verbindung
+            _NO_REUSE[endpoint] = _NO_REUSE.get(endpoint, 0) + 1 if status == 401 else 0
+        if status == 401:
+            status, raw, reply = await _ntlm_post(own, endpoint, payload, headers, username, password,
+                                                  domain, timeout)
+        if status not in (401, 407):
+            _LAST_OK[akey] = time.monotonic()
     else:
         auth = aiohttp.BasicAuth(username, password) if username else None
         status, raw, reply = await _post(session, endpoint, payload, headers, auth, timeout)

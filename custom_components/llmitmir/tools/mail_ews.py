@@ -12,13 +12,18 @@ from __future__ import annotations
 
 import base64
 import email
+import json
+import logging
+import time
 from email.policy import default as POLICY
 
 from .. import credentials as C
 from .. import ews as E
+from .. import ewscache as EC
 from .. import mailbox as MB
 
 MAX_ATTACH = 25_000_000
+_LOGGER = logging.getLogger(__name__)
 
 
 class MailEwsError(Exception):
@@ -81,12 +86,28 @@ async def folders(ctx, cred: dict, baum: bool = False, tiefe: int | None = None)
     return MB.folder_out(E.folder_paths(E.parse_folders(out.get("raw") or "")), baum=baum, tiefe=tiefe)
 
 
+def _cache(ctx, cred: dict) -> EC.Cache:
+    """Zwischenspeicher dieser Person für dieses Konto (nur im Arbeitsspeicher, ADR-0019)."""
+    return EC.for_account(str(getattr(ctx, "user_id", "") or ""), _server_key(cred))
+
+
+def _forget(ctx, cred: dict) -> None:
+    """Nach einer Änderung im Postfach: Zwischenspeicher des Kontos leeren."""
+    EC.drop(str(getattr(ctx, "user_id", "") or ""), _server_key(cred))
+
+
 async def _folder_list(ctx, cred: dict) -> list[dict]:
-    """Ordner mit vollem Pfad – Grundlage für jede Namensauflösung."""
+    """Ordner mit vollem Pfad – Grundlage für jede Namensauflösung (15 Minuten zwischengespeichert)."""
+    cache = _cache(ctx, cred)
+    hit = cache.get("ordner", time.time())
+    if hit is not None:
+        return hit
     out = await call(ctx, cred, E.find_folders())
     if not out.get("ok"):
         return []
-    return E.folder_paths(E.parse_folders(out.get("raw") or ""))
+    folders = E.folder_paths(E.parse_folders(out.get("raw") or ""))
+    cache.put("ordner", folders, time.time())
+    return folders
 
 
 async def _find(ctx, cred: dict, folder_id: str, a: dict, anzahl: int, fields: dict[str, str]) -> tuple[dict, list]:
@@ -150,12 +171,308 @@ def _result(ordner: str, out: dict, rows: list[dict], who: str) -> dict:
 async def list_messages(ctx, cred: dict, a: dict) -> dict:
     ordner = str(a.get("ordner") or "inbox")
     anzahl = max(1, min(int(a.get("anzahl") or 20), 100))
-    if a.get("alle_ordner"):
-        return await _list_all(ctx, cred, a, anzahl)
-    folder_id = await _folder_id(ctx, cred, ordner, a.get("ordner_id"))
-    out, rows = await _find_fresh(ctx, cred, folder_id, a, anzahl)
-    # Absender filtert der Client: EWS kann „From“ nicht zuverlässig serverseitig durchsuchen
-    return _result(ordner, out, rows, str(a.get("absender") or "").strip().casefold())
+    cache = _cache(ctx, cred)
+    key = "liste:" + json.dumps({k: a.get(k) for k in sorted(a) if k != "zugang"}, sort_keys=True, default=str)
+    hit = cache.get(key, time.time())
+    if hit is not None:
+        return dict(hit, zwischengespeichert=True)
+    suche = str(a.get("suche") or "").strip()
+    absender = str(a.get("absender") or "").strip()
+    no_folder = not str(a.get("ordner") or "").strip() and not str(a.get("ordner_id") or "").strip()
+    if (suche or absender) and (a.get("alle_ordner") or no_folder):
+        # Suche über alle Mailordner in einem Aufruf (Volltext, wenn der Server es kann)
+        result = await _search_all(ctx, cred, a, anzahl)
+    elif a.get("alle_ordner"):
+        result = await _list_all(ctx, cred, a, anzahl)
+    else:
+        folder_id = await _folder_id(ctx, cred, ordner, a.get("ordner_id"))
+        if suche or absender:
+            result = await _search_in(ctx, cred, [folder_id], a, anzahl, ordner)
+        else:
+            out, rows = await _find_fresh(ctx, cred, folder_id, a, anzahl)
+            result = _result(ordner, out, rows, "")
+    cache.put(key, result, time.time(), EC.TTL_SEARCH)
+    return result
+
+
+def _aqs_mode(ctx, cred: dict) -> str:
+    """Was dieser Server bei der Volltextsuche (AQS) kann: "" = noch nichts bekannt (alles probieren),
+    "einzeln" = nur je Ordner, "nein" = gar nicht."""
+    store = getattr(ctx.manager, "ews", None)
+    return str(store.fields(f"{_server_key(cred)}|aqs").get("aqs") or "") if store else ""
+
+
+def _aqs_ok(ctx, cred: dict) -> bool:
+    """Hat dieser Server die Volltextsuche (AQS) schon einmal ganz abgelehnt? Dann gleich den alten Weg nehmen."""
+    return _aqs_mode(ctx, cred) != "nein"
+
+
+async def _no_aqs(ctx, cred: dict, mode: str = "nein") -> None:
+    store = getattr(ctx.manager, "ews", None)
+    if store:
+        store.remember(f"{_server_key(cred)}|aqs", {"aqs": mode})
+        await store.async_save()
+
+
+SPREAD = 8   # so viele Ordner bekommen je eine Volltextsuche, wenn der Server nur einzeln kann
+INBOX_NAMES = {"posteingang", "inbox"}
+SENT_NAMES = {"gesendete elemente", "gesendete objekte", "sent items", "gesendet", "sent"}
+
+
+async def _search_spread(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl: int, ordner: str, query: str,
+                         want: int, fields: dict) -> dict:
+    """Volltext nur je Ordner (GWDG): Posteingang, Gesendete und die größten Ordner einzeln mit AQS, alle übrigen
+    in einem Aufruf über den Betreff. So bleiben es höchstens SPREAD + 1 Anfragen – alle über den Suchindex bzw.
+    eine einzige Betreffsuche, kein Durchkämmen Ordner für Ordner."""
+    info = {f.get("id"): f for f in await _folder_list(ctx, cred)}
+
+    def rank(fid: str) -> tuple:
+        f = info.get(fid) or {}
+        name = str(f.get("name") or "").casefold()
+        return (0 if name in INBOX_NAMES else 1 if name in SENT_NAMES else 2, -int(f.get("anzahl") or 0))
+
+    ordered = sorted(folder_ids, key=rank)
+    full, rest = ordered[:SPREAD], ordered[SPREAD:]
+    rows: list[dict] = []
+    total = 0
+    for fid in full:
+        out = _check(await call(ctx, cred, E.find_messages(fid, max_entries=want, fields=fields, query=query)),
+                     "Volltextsuche")
+        found = E.parse_messages(out.get("raw") or "")
+        for r in found:
+            r.setdefault("ordner_id", fid)
+        rows += found
+        total += max(int(out.get("total") or 0), len(found))
+    note = f"Volltext in den {len(full)} wichtigsten Ordnern (Posteingang, Gesendete, die größten)"
+    if rest and str(a.get("suche") or "").strip():
+        args = (a.get("suche"), a.get("von"), a.get("bis"), bool(a.get("ungelesen")), want)
+        out = _check(await call(ctx, cred, E.find_messages(rest, *args, fields=fields)), "Nachrichten lesen")
+        found = E.parse_messages(out.get("raw") or "")
+        rows += found
+        total += max(int(out.get("total") or 0), len(found))
+        note += f", in den übrigen {len(rest)} nur im Betreff"
+    elif rest:
+        note += f"; die übrigen {len(rest)} Ordner nicht (nur Absender gesucht)"
+    seen: set = set()
+    rows = [r for r in rows if not (r.get("uid") in seen or seen.add(r.get("uid")))]
+    await _folder_names(ctx, cred, rows, folder_ids)
+    filtered = any(a.get(k) for k in ("von", "bis", "ungelesen"))
+    rows = _local_filter(rows, a) if filtered else rows
+    rows.sort(key=lambda r: str(r.get("datum") or ""), reverse=True)
+    total = len(rows) if filtered else max(total, len(rows))
+    result = {"ordner": ordner, "suche": query, "treffer": total, "gezeigt": len(rows[:anzahl]),
+              "nachrichten": rows[:anzahl], "volltext": note}
+    if total > len(rows[:anzahl]):
+        result["hinweis"] = "Mehr Treffer als gezeigt – mit Zeitraum (von/bis) oder genaueren Wörtern eingrenzen."
+    return result
+
+
+def _local_filter(rows: list[dict], a: dict) -> list[dict]:
+    """Zeitraum und „ungelesen“ – bei der Volltextsuche filtert sie der Client (AQS schließt eine Restriction aus)."""
+    von, bis = str(a.get("von") or "").strip(), str(a.get("bis") or "").strip()
+    out = []
+    for r in rows:
+        day = E.day(r.get("datum") or "")
+        if von and day < E.day(von):
+            continue
+        if bis and day >= E.day(bis):
+            continue
+        if a.get("ungelesen") and not r.get("ungelesen"):
+            continue
+        out.append(r)
+    return out
+
+
+async def _search_in(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl: int, ordner: str) -> dict:
+    """Volltextsuche (AQS) in den genannten Ordnern – ein Aufruf. Lehnt der Server AQS ab, gilt der alte Weg
+    (Betreff als Restriction, Absender im Client, weiterhin alle Ordner in einem Aufruf); das wird je Server gemerkt."""
+    query = E.aqs(a.get("suche"), a.get("absender"))
+    filtered = any(a.get(k) for k in ("von", "bis", "ungelesen"))
+    # Mit Zeitraum/ungelesen mehr holen – gefiltert wird danach (Suche liefert höchstens 250 Treffer)
+    want = min(250, anzahl * 5) if filtered else anzahl
+    fields = await _mail_fields(ctx, cred)
+    out = None
+    why = "auf diesem Server abgeschaltet"
+    if len(folder_ids) > 1 and _aqs_mode(ctx, cred) == "einzeln":
+        return await _search_spread(ctx, cred, folder_ids, a, anzahl, ordner, query, want, fields)
+    if _aqs_ok(ctx, cred):
+        try:
+            out = _check(await call(ctx, cred, E.find_messages(folder_ids, max_entries=want, fields=fields,
+                                                               query=query)), "Volltextsuche")
+        except MailEwsBusy:
+            raise
+        except MailEwsError as e:
+            # Kein AQS (älterer Server, Suchdienst aus). Gemerkt wird das nur bei einer eindeutigen Ablehnung.
+            why = str(e)[:300]
+            if len(folder_ids) > 1 and "multiple folders" in why.casefold():
+                # GWDG-Exchange: „Shared folder search cannot be performed on multiple folders“ – Volltext geht
+                # nur je Ordner. Merken und ab jetzt gleich so suchen.
+                await _no_aqs(ctx, cred, "einzeln")
+                return await _search_spread(ctx, cred, folder_ids, a, anzahl, ordner, query, want, fields)
+            _LOGGER.warning("Exchange-Volltextsuche nicht möglich, Rückfall auf Betreff: %s", why)
+            if E.field_error(why) or "query" in why.casefold():
+                await _no_aqs(ctx, cred)
+    if out is None:
+        args = (a.get("suche"), a.get("von"), a.get("bis"), bool(a.get("ungelesen")), anzahl)
+        out = _check(await call(ctx, cred, E.find_messages(folder_ids, *args, fields=fields)), "Nachrichten lesen")
+        rows = E.parse_messages(out.get("raw") or "")
+        await _folder_names(ctx, cred, rows, folder_ids)
+        result = _result(ordner, out, rows, str(a.get("absender") or "").strip().casefold())
+        # Ehrlich sagen, was gesucht wurde: ohne Volltext nur der Betreff, Absender nur unter den neuesten
+        result["volltext"] = f"nicht verfügbar ({why}) – gesucht wurde nur im Betreff"
+        return result
+    rows = E.parse_messages(out.get("raw") or "")
+    if not rows and int(out.get("total") or 0):  # Treffer ohne Nachricht: ohne Zusatzfelder noch einmal
+        retry = await call(ctx, cred, E.find_messages(folder_ids, max_entries=want, props=False, query=query))
+        if retry.get("ok"):
+            rows = E.parse_messages(retry.get("raw") or "")
+    await _folder_names(ctx, cred, rows, folder_ids)
+    rows = _local_filter(rows, a) if filtered else rows
+    rows.sort(key=lambda r: str(r.get("datum") or ""), reverse=True)
+    total = max(int(out.get("total") or 0), len(rows)) if not filtered else len(rows)
+    result = {"ordner": ordner, "suche": query, "treffer": total, "gezeigt": len(rows[:anzahl]),
+              "nachrichten": rows[:anzahl]}
+    if total > len(rows[:anzahl]):
+        result["hinweis"] = "Mehr Treffer als gezeigt – mit Zeitraum (von/bis) oder genaueren Wörtern eingrenzen."
+    return result
+
+
+async def _folder_names(ctx, cred: dict, rows: list[dict], folder_ids: list[str]) -> None:
+    """Über mehrere Ordner: den Ordnerpfad jeder Mail dazuschreiben (Ordnerliste ist zwischengespeichert)."""
+    if len(folder_ids) < 2:
+        return
+    paths = {f.get("id"): f.get("pfad") or f.get("name") for f in await _folder_list(ctx, cred)}
+    for r in rows:
+        if r.get("ordner_id") in paths:
+            r["ordner"] = paths[r["ordner_id"]]
+
+
+async def _search_all(ctx, cred: dict, a: dict, anzahl: int) -> dict:
+    """Suche über alle Mailordner (ohne Papierkorb, Junk, Entwürfe) – ein FindItem mit allen Ordner-Ids."""
+    ids = E.mail_folder_ids(await _folder_list(ctx, cred)) or ["inbox"]
+    return await _search_in(ctx, cred, ids, a, anzahl, "*")
+
+
+TEXT_MAX = 8000   # Zeichen je Mail, wenn nur eine gelesen wird; bei mehreren wird geteilt
+TOTAL_MAX = 18000  # alle Texte einer Antwort zusammen (das Werkzeugergebnis ist auf 24.000 Zeichen begrenzt)
+
+
+def _shape(r: dict, limit: int, ordner: str = "") -> dict:
+    """Eine Mail für das Modell: Kopf, Text (nur der neue Teil), Anhangsnamen. Ehrlich, wenn gekürzt."""
+    text = str(r.get("text") or "")
+    out = {"uid": r.get("uid"), "betreff": r.get("betreff"), "von": r.get("von"), "an": r.get("an"),
+           "datum": r.get("datum"), "text": text[:limit]}
+    if r.get("cc"):
+        out["cc"] = r["cc"]
+    if ordner or r.get("ordner"):
+        out["ordner"] = ordner or r.get("ordner")
+    if r.get("anhaenge"):
+        out["anhaenge"] = r["anhaenge"]
+    if r.get("art"):
+        out["art"] = r["art"]
+    if r.get("neuer_teil"):
+        out["nur_neuer_teil"] = True
+    if len(text) > limit or r.get("gekuerzt"):
+        out["text"] += "\n… (gekürzt)"
+        out["gekuerzt"] = True
+    return out
+
+
+async def _texts(ctx, cred: dict, uids: list[str]) -> list[dict]:
+    """Mehrere Mails als Text, je GetItem bis zu E.BATCH, gemerkt für 15 Minuten.
+
+    Lehnt der Server die Anfrage ab (z. B. ein älterer Exchange ohne UniqueBody), wird jede Mail einzeln als MIME
+    gelesen – der alte Weg.
+    """
+    cache = _cache(ctx, cred)
+    now = time.time()
+    found: dict[str, dict] = {}
+    missing = []
+    for uid in uids:
+        hit = cache.get(f"mail:{uid}", now)
+        if hit is not None:
+            found[uid] = hit
+        else:
+            missing.append(uid)
+    for i in range(0, len(missing), E.BATCH):
+        chunk = missing[i:i + E.BATCH]
+        try:
+            out = await call(ctx, cred, E.get_items_text(chunk))
+        except MailEwsBusy:
+            raise
+        except MailEwsError as e:
+            if not E.field_error(str(e)):
+                raise
+            out = {"ok": False, "raw": ""}
+        rows = E.parse_full(out.get("raw") or "")
+        if not rows and not out.get("ok"):
+            for uid in chunk:  # Rückfallweg: MIME, einzeln
+                msg = await read_message(ctx, cred, {"uid": uid})
+                rows.append({"uid": uid, "betreff": msg.get("betreff"), "von": msg.get("von"), "an": msg.get("an"),
+                             "cc": msg.get("cc"), "datum": msg.get("datum"), "text": msg.get("text") or "",
+                             "anhaenge": msg.get("anhaenge") or [], "conversation_id": ""})
+        for r in rows:
+            found[str(r.get("uid"))] = r
+            cache.put(f"mail:{r.get('uid')}", r, time.time())
+    return [found.get(uid) or {"uid": uid, "fehler": "nicht gefunden (uid aus mail_list verwenden)"} for uid in uids]
+
+
+async def _thread(ctx, cred: dict, conversation_ids: list[str]) -> list[dict]:
+    """Ganze Verläufe (GetConversationItems) – ein Aufruf, gemerkt für 15 Minuten."""
+    cache = _cache(ctx, cred)
+    key = "verlauf:" + "|".join(sorted(conversation_ids))
+    hit = cache.get(key, time.time())
+    if hit is not None:
+        return hit
+    fields = await _mail_fields(ctx, cred)
+    out = _check(await call(ctx, cred, E.get_conversation(conversation_ids, fields)), "Verlauf lesen")
+    rows = E.parse_full(out.get("raw") or "")
+    paths = {f.get("id"): f.get("pfad") or f.get("name") for f in await _folder_list(ctx, cred)}
+    for r in rows:
+        if r.get("ordner_id") in paths:
+            r["ordner"] = paths[r["ordner_id"]]
+    rows.sort(key=lambda r: str(r.get("datum") or ""))
+    cache.put(key, rows, time.time())
+    return rows
+
+
+async def read_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
+    """mail_read über Exchange: eine oder mehrere Mails, kurz (nur der neue Teil) oder vollständig, auf Wunsch mit
+    dem ganzen Verlauf – so wenige Aufrufe wie möglich (ADR-0019)."""
+    uids = uids[:E.BATCH * 2]
+    if a.get("vollstaendig") or a.get("anhaenge_speichern"):
+        msgs = [await read_message(ctx, cred, dict(a, uid=uid)) for uid in uids]
+        return msgs[0] if len(msgs) == 1 else {"nachrichten": msgs}
+    rows = await _texts(ctx, cred, uids)
+    limit = max(1500, min(TEXT_MAX, TOTAL_MAX // max(1, len(rows))))
+    ordner = str(a.get("ordner") or "")
+    shaped = [r if r.get("fehler") else _shape(r, limit, ordner) for r in rows]
+    result: dict = dict(shaped[0]) if len(shaped) == 1 else {"nachrichten": shaped}
+    if any(r.get("nur_neuer_teil") for r in shaped):
+        result["hinweis"] = ("Gezeigt ist nur der neue Teil jeder Mail; die zitierten älteren Mails liefert "
+                             "verlauf: true einzeln und kürzer. vollstaendig: true nur, wenn der Originaltext samt "
+                             "Zitaten wirklich gebraucht wird.")
+    if a.get("verlauf"):
+        convs = list(dict.fromkeys(r.get("conversation_id") for r in rows if r.get("conversation_id")))[:5]
+        if not convs:
+            result["verlauf_hinweis"] = "Zu dieser Mail kennt Exchange keinen Verlauf."
+            return result
+        try:
+            thread = await _thread(ctx, cred, convs)
+        except MailEwsBusy:
+            raise
+        except MailEwsError as e:
+            result["verlauf_hinweis"] = f"Verlauf nicht lesbar ({e}) – mit mail_list nach dem Betreff suchen."
+            return result
+        asked = set(uids)
+        others = [r for r in thread if r.get("uid") not in asked]
+        each = max(600, min(4000, TOTAL_MAX // max(1, len(others) + len(shaped))))
+        result["verlauf"] = [_shape(r, each) for r in others]
+        result["verlauf_anzahl"] = len(thread)
+        if any(v.get("gekuerzt") for v in result["verlauf"]):
+            result["verlauf_hinweis"] = ("Gekürzte Mails im Verlauf mit mail_read und ihren uids nachlesen (mehrere "
+                                         "auf einmal, nur der neue Teil, bis 8.000 Zeichen) – nicht mit vollstaendig.")
+    return result
 
 
 async def read_message(ctx, cred: dict, a: dict) -> dict:
@@ -195,6 +512,7 @@ async def send_message(ctx, cred: dict, a: dict, files: list[tuple[str, bytes]],
     # CRLF statt Pythons LF: Exchange liest eine MIME-Datei mit nackten LF falsch – Anhänge kamen mit 0 Byte an
     mime = base64.b64encode(MB.mime_bytes(msg)).decode()
     _check(await call(ctx, cred, E.create_message_mime(mime)), "Senden")
+    _forget(ctx, cred)  # „Gesendete Elemente“ und der Verlauf haben sich geändert
     return {"ok": True, "an": str(a.get("an") or ""), "betreff": msg["Subject"], "message_id": msg["Message-ID"],
             "kopie": "in „Gesendete Elemente“ abgelegt"}
 
@@ -283,6 +601,7 @@ async def _change_key(ctx, cred: dict, uid: str) -> str:
 
 
 async def change_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
+    _forget(ctx, cred)  # das Postfach ändert sich – Zwischengespeichertes gilt nicht mehr
     aktion = str(a.get("aktion") or "")
     flags = {"gelesen": {"gelesen": True}, "ungelesen": {"gelesen": False},
              "markieren": {"markiert": True}, "entmarkieren": {"markiert": False}}

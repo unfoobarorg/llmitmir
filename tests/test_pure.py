@@ -2998,7 +2998,7 @@ def test_ews_call_waits_on_short_backoff_and_retries(monkeypatch):
     import asyncio
 
     E = _pkg("ews")
-    E._BLOCKED.clear()
+    E._takt().reset()
     waits = []
 
     async def fake_sleep(seconds):
@@ -3017,7 +3017,7 @@ def test_ews_call_blocks_the_account_on_long_backoff(monkeypatch):
     import asyncio
 
     E = _pkg("ews")
-    E._BLOCKED.clear()
+    E._takt().reset()
     waits = []
 
     async def fake_sleep(seconds):
@@ -3037,7 +3037,7 @@ def test_ews_call_blocks_the_account_on_long_backoff(monkeypatch):
     fake_post2, seen2 = _ews_fake_server(E, [(200, OK_REPLY)])
     monkeypatch.setattr(E, "_post", fake_post2)
     assert asyncio.run(E.call(None, "https://lang/EWS/Exchange.asmx", "andere", "", "<x/>"))["ok"] is not None
-    E._BLOCKED.clear()
+    E._takt().reset()
 
 
 def test_ews_call_busy_without_time_and_as_response_message(monkeypatch):
@@ -3045,7 +3045,7 @@ def test_ews_call_busy_without_time_and_as_response_message(monkeypatch):
     import asyncio
 
     E = _pkg("ews")
-    E._BLOCKED.clear()
+    E._takt().reset()
     waits = []
 
     async def fake_sleep(seconds):
@@ -3065,7 +3065,7 @@ def test_ews_call_busy_without_time_and_as_response_message(monkeypatch):
     monkeypatch.setattr(E, "_post", fake_post)
     assert asyncio.run(E.call(None, "https://200/EWS/Exchange.asmx", "", "", "<x/>"))["ok"] is True
     assert len(seen) == 2
-    E._BLOCKED.clear()
+    E._takt().reset()
 
 
 def test_ews_call_remembers_that_the_server_wants_ntlm(monkeypatch):
@@ -3150,11 +3150,13 @@ def test_mail_list_renegotiates_only_after_a_field_error():
     orig_e, orig_ew = E.call, EW.call
     try:
         E.call, EW.call = fake_e_call, fake_call
+        _pkg("ewscache").reset()
         ctx = types.SimpleNamespace(session=None, manager=types.SimpleNamespace(ews=Store(good)))
         asyncio.run(EW.list_messages(ctx, cred, {"ordner": "inbox"}))
         assert probes == [] and len(finds) == 1, "gemerkte Felder: eine Anfrage, keine Probe"
 
         finds.clear()
+        _pkg("ewscache").reset()  # sonst käme die zweite Liste aus dem Zwischenspeicher
         ctx.manager.ews = Store(stale)
         asyncio.run(EW.list_messages(ctx, cred, {"ordner": "inbox"}))
         assert len(finds) == 2 and probes, "abgelehnt → neu ausgehandelt → wiederholt"

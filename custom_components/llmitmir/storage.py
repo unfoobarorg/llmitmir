@@ -161,11 +161,24 @@ class EwsStore:
         self.data: dict[str, Any] = {"fields": {}}
 
     async def async_load(self) -> None:
+        from . import ewstakt
+
         data = await self._store.async_load() or {}
         self.data = {"fields": dict(data.get("fields") or {})}
+        # Takt je Konto (ADR-0019): gelerntes Budget und „gesperrt bis“, nur Zahlen und Zeiten
+        ewstakt.load_all(data.get("takt"))
+        ewstakt.set_on_change(self.schedule_save)
+
+    def _snapshot(self) -> dict[str, Any]:
+        from . import ewstakt
+
+        return {**self.data, "takt": ewstakt.dump_all()}
 
     async def async_save(self) -> None:
-        await self._store.async_save(self.data)
+        await self._store.async_save(self._snapshot())
+
+    def schedule_save(self, delay: float = 10.0) -> None:
+        self._store.async_delay_save(self._snapshot, delay)
 
     def fields(self, key: str) -> dict[str, str]:
         """Die gemerkte Feldbelegung eines Servers (leer, wenn noch nichts ausgehandelt wurde)."""

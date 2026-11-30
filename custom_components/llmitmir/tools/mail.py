@@ -178,9 +178,10 @@ async def mail_list(ctx, a: dict):
 async def mail_read(ctx, a: dict):
     acc = _account(ctx, a.get("zugang", ""))
     ordner = str(a.get("ordner") or "INBOX")
-    uid = _uids(a, acc["ews"])[0]
-    if acc["ews"]:
-        return await _ews(lambda: EW.read_message(ctx, acc["cred"], a))
+    uids = _uids(a, acc["ews"])
+    uid = uids[0]
+    if acc["ews"]:  # Exchange: mehrere Mails in einem Aufruf, kurz oder vollständig, auf Wunsch mit Verlauf
+        return await _ews(lambda: EW.read_messages(ctx, acc["cred"], a, uids))
 
     def work():
         with _box(acc) as box:
@@ -298,32 +299,45 @@ Z = {"type": "string", "description": "Name des Zugangs (E-Mail- oder Exchange-Z
 O = {"type": "string", "description": "Ordner: voller Pfad aus mail_folders (z. B. „Microsoft 365/MPG“), "
                                       "ein eindeutiger Ordnername oder eine Ordner-ID; Standard INBOX"}
 OID = {"type": "string", "description": "Ordner-ID aus mail_folders – stabile Adresse, unabhängig vom Namen"}
+# Für mail_list: Kleine Modelle setzen sonst immer einen Ordner und suchen damit nur dort (Messung 30.11.2026)
+OL = {"type": "string", "description": "nur angeben, wenn die Mail sicher in diesem Ordner liegt. Bei einer Suche "
+                                       "(suche/absender) weglassen – dann werden alle Mailordner durchsucht"}
 register(Tool("mail_folders", "mail",
-              "Listet die Ordner eines E-Mail-Postfachs mit vollem Pfad, Trennzeichen, ID und Zählern – auch verschachtelte.",
+              "Listet die Ordner eines E-Mail-Postfachs mit vollem Pfad, Trennzeichen, ID und Zählern – auch verschachtelte. Vor einer Suche nicht nötig – mail_list sucht ohne Ordnerangabe überall.",
               obj({"zugang": Z, "baum": {"type": "boolean", "description": "zusätzlich eingerückte Baumansicht"},
                    "tiefe": {"type": "integer", "description": "nur Ordner bis zu dieser Tiefe (0 = oberste Ebene)"}},
                   ["zugang"]),
               _safe(mail_folders), label="Mail-Ordner", icon="mdi:folder-outline"))
 register(Tool("mail_list", "mail",
-              "Sucht Nachrichten in einem Ordner (neueste zuerst; ändert nichts, markiert nichts als gelesen). "
-              "Mit alle_ordner über den ganzen Ordnerbaum. Lieber wenige gezielte Suchen (Zeitraum, Ordner) als "
-              "viele; meldet Exchange „bremst“, nicht erneut versuchen.",
-              obj({"zugang": Z, "ordner": O, "ordner_id": OID,
+              "Sucht Nachrichten (neueste zuerst; ändert nichts, markiert nichts als gelesen). Ohne suche/absender: "
+              "ein Ordner (Standard Posteingang). Exchange mit suche oder absender und ohne ordner: Volltextsuche über "
+              "alle Mailordner in einem Aufruf. Wenige gezielte Suchen statt vieler; meldet Exchange „bremst“, nicht "
+              "erneut versuchen.",
+              obj({"zugang": Z, "ordner": OL, "ordner_id": OID,
                    "alle_ordner": {"type": "boolean", "description": "alle Ordner durchsuchen, Treffer mit Ordnerpfad "
-                                   "(bei Exchange je Ordner eine Anfrage – nur, wenn die Mail sonst nicht auftaucht)"},
-                   "suche": {"type": "string", "description": "Exchange: Text im Betreff (nicht im Inhalt); "
-                                                              "IMAP: Betreff und Inhalt"},
-                   "absender": {"type": "string", "description": "Exchange: gefiltert wird nur unter den neuesten "
-                                "„anzahl“ Nachrichten – für ältere mit von/bis eingrenzen"},
+                                   "(Exchange: mit suche/absender ohnehin der Standard)"},
+                   "suche": {"type": "string", "description": "Wörter in Betreff, Text oder Anhängen (alle müssen "
+                                                              "vorkommen); Exchange: Volltextsuche des Servers"},
+                   "absender": {"type": "string", "description": "Name oder Adresse des Absenders (Exchange: vom "
+                                "Server gesucht, auch in älteren Mails)"},
                    "von": {"type": "string", "description": "ab JJJJ-MM-TT"},
                    "bis": {"type": "string", "description": "vor JJJJ-MM-TT"}, "ungelesen": {"type": "boolean"},
                    "anzahl": {"type": "integer", "description": "1–100, Standard 20"}}, ["zugang"]),
               _safe(mail_list), label="Mails suchen", icon="mdi:email-search-outline"))
 register(Tool("mail_read", "mail",
-              "Liest eine Nachricht (Kopf, Text, Anhänge) – ohne sie als gelesen zu markieren. Anhänge auf Wunsch in den Arbeitsbereich.",
+              "Liest Nachrichten (Kopf, Text, Anhangsnamen) – ohne sie als gelesen zu markieren. Exchange: bis zu 20 "
+              "auf einmal (uids), standardmäßig nur der neue Teil jeder Mail; verlauf: true holt den ganzen "
+              "Mailverlauf (alle Ordner) in einem Aufruf – der schnellste Weg zu Kontext, statt viele Suchen. "
+              "Anhänge auf Wunsch in den Arbeitsbereich.",
               obj({"zugang": Z, "ordner": O, "ordner_id": OID,
                    "uid": {"type": "string", "description": "UID bzw. Kennung aus mail_list"},
-                   "anhaenge_speichern": {"type": "boolean"}}, ["zugang", "uid"]),
+                   "uids": {"type": "array", "items": {"type": "string"},
+                            "description": "mehrere Kennungen aus mail_list (Exchange)"},
+                   "verlauf": {"type": "boolean", "description": "Exchange: den ganzen Verlauf dazu (Antworten, "
+                               "Weiterleitungen, auch Gesendetes)"},
+                   "vollstaendig": {"type": "boolean", "description": "Exchange: ganzer Text samt Zitaten statt nur "
+                                    "des neuen Teils – selten nötig, die älteren Mails liefert verlauf"},
+                   "anhaenge_speichern": {"type": "boolean"}}, ["zugang"]),
               _safe(mail_read), label="Mail lesen", icon="mdi:email-open-outline"))
 register(Tool("mail_send", "mail",
               "Sendet eine E-Mail (nur wenn das Postfach des Zugangs „lesen und schreiben“ hat). Kopie landet in Gesendet.",

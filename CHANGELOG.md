@@ -4,6 +4,24 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
+- **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
+  Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner
+  (GWDG-Exchange), sucht LLMitMir Posteingang, Gesendete und die größten Ordner einzeln im Volltext und den Rest in einem
+  Aufruf über den Betreff; kann er es gar nicht, gilt der alte Weg (Betreff).
+- **`mail_read` liest bis zu 20 Mails auf einmal** (`uids`), standardmäßig nur den neuen Teil jeder Mail ohne zitierte
+  Vorgeschichte (höchstens 8.000 Zeichen); `vollstaendig: true` liefert alles. **`verlauf: true`** holt den ganzen
+  Mailverlauf über alle Ordner, auch Gesendetes, in einem Aufruf.
+- **Takt je Konto**: eine Exchange-Anfrage nach der anderen; LLMitMir lernt aus jeder Bremse, wie viel der Server
+  verträgt, bleibt 30 % darunter und tastet sich langsam wieder hoch. Gelerntes und „gesperrt bis“ überdauern einen
+  Neustart (nur Zahlen und Zeiten). Eigene Verbindung je Konto, damit nicht jede Anfrage neu angemeldet werden muss.
+- **Zwischenspeicher nur im Arbeitsspeicher**, je Person und Konto: Ordnerliste und gelesene Mails 15 Minuten,
+  Suchen 2 Minuten. Senden, Verschieben oder Markieren leert ihn.
+- **Expertenansicht**: Jeder Werkzeugschritt zeigt, wie viele Exchange-Anfragen er gebraucht und wie lange er gewartet
+  hat; während des Wartens steht „Exchange bremst – warte 12 s“ in der Karte.
+- Anleitung für das Modell: erst den Verlauf lesen, mehrere Mails auf einmal, wenige gezielte Suchen. Das Stilprofil
+  liest gesendete Mails ebenfalls zu zehnt und nur den selbst geschriebenen Teil. ADR 0019.
+
 ### Exchange: weniger Anfragen, Drosselung wird abgewartet
 - **Mailsuche ohne Probe-Anfragen**: Die Feld-Schreibweise des Servers wurde vor jeder Suche neu geprüft (11 zusätzliche
   Anfragen je `mail_list`, 3 je `ews_contacts`). Jetzt nur noch, wenn nichts gemerkt ist oder der Server die gemerkte
@@ -17,8 +35,6 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - `mail_change`: der ChangeKey wird nur noch neu geholt, wenn die Aushandlung die Nachricht tatsächlich angefasst hat.
 - **Suche mit `suche`, `von`, `bis` oder `ungelesen`**: Filter und Sortierung standen in der falschen Reihenfolge –
   Exchange verlangt laut Schema erst die Bedingung, dann die Sortierung.
-- Werkzeugbeschreibung von `mail_list` ehrlich: Bei Exchange sucht `suche` nur im Betreff, `absender` filtert nur
-  unter den neuesten Treffern.
 
 ### „Erstelle einen Unterchat“ wird verstanden
 - Teilaufgabe, Unterchat und Subagent (englisch subtask, subchat, sub-agent) gelten als dasselbe. Bittet die Person

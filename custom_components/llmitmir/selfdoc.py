@@ -262,6 +262,9 @@ Kalender, Kontakte); die Adresse setzt LLMitMir selbst (https://email.gwdg.de/EW
 GWDG den Zugang für Exchange-Konten. Postfach mit mail_folders, mail_list, mail_read, mail_send und mail_change; \
 Kalender mit `ews_events` (oder `caldav_events`, das intern auf EWS geht), Termine anlegen/ändern/löschen mit \
 `ews_save`; Kontakte mit `ews_contacts`. \
+Kontext aus dem Exchange-Postfach: zuerst `mail_read` mit `verlauf: true` (ganzer Mailverlauf in einem Aufruf), mehrere \
+Mails mit `uids` auf einmal lesen, dann nur wenige gezielte `mail_list`-Suchen (suche/absender = Volltext über alle Ordner, \
+am besten mit Zeitraum, ohne Ordnerangabe und ohne vorher mail_folders) und mit dem Gefundenen antworten. Meldet Exchange „bremst“, nicht erneut versuchen. \
 Was nicht angehakt ist oder nur lesend freigegeben, lehnen die Werkzeuge ab – das Passwort eines Exchange-Zugangs gibt \
 LLMitMir nie heraus (kein Platzhalter, kein http_request). Braucht eine Aufgabe Schreibrechte, der Person sagen, dass \
 sie das beim Zugang umstellen muss; selbst ändern geht nur mit `credential_save` und ihrer Bestätigung. \

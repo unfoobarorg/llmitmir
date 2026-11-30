@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 from . import audit as AU
 from . import automode as AM
 from . import chattitle as CT
+from . import ews as EWS
 from . import policy as P
 from . import skillcheck as SK
 from . import connectors as CN
@@ -4001,6 +4002,14 @@ class ToolContext:
         t0 = time.monotonic()
         if tool.group == "unterchat":
             args = dict(args, _call_id=call.get("id"))  # die Karte im Hauptchat findet ihre Teilaufgabe darüber
+
+        def ews_note(text: str, _msg=msg) -> None:
+            """Hinweis in der laufenden Karte, z. B. „Exchange bremst – warte 12 s“."""
+            self.manager.emit(self.user_id, {"type": "message", "chat_id": self.chat_id,
+                                             "message": dict(_msg, status="running", content="", note=text)})
+
+        ews_stats: dict = {"aufrufe": 0, "note": ews_note}   # zählt Exchange-Aufrufe dieses Werkzeugs (ews.STATS)
+        ews_token = EWS.STATS.set(ews_stats)
         try:
             result = await tool.handler(self, args)
             text = as_text(result)
@@ -4012,6 +4021,10 @@ class ToolContext:
         except Exception as e:  # noqa: BLE001
             _LOGGER.debug("tool %s failed", name, exc_info=True)
             text, status = f"Fehler: {type(e).__name__}: {e}", "error"
+        finally:
+            EWS.STATS.reset(ews_token)
+        if ews_stats.get("aufrufe"):  # Expertenansicht: wie viele Exchange-Aufrufe, wie lange gewartet
+            msg["ews"] = {"aufrufe": int(ews_stats["aufrufe"]), "wartezeit": round(float(ews_stats.get("wartezeit") or 0))}
         text = C.scrub(text, self._secrets)
         limit = TOOL_RESULT_MAX_CHARS if tool.max_chars is None else tool.max_chars
         if limit and len(text) > limit:
