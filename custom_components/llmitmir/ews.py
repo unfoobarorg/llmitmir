@@ -612,12 +612,14 @@ def get_mime(item_id: str, change_key: str = "") -> str:
 
 
 BATCH = 10            # Mails je GetItem (Microsoft empfiehlt kleine Gruppen; das Budget wird je Mail geprüft)
-BODY_KB = 64          # MaximumBodySize je Mail in KB – mehr gibt das Modell ohnehin nicht weiter
+# MaximumBodySize: Der GWDG-Exchange liest die Zahl als Bytes (gemessen 30.11.2026: 64 → 64 Zeichen Text), nicht
+# als KB, wie es in der Doku steht. Deshalb in Bytes angeben – liest ein Server KB, ist die Grenze nur großzügiger.
+BODY_BYTES = 65536    # je Mail; gekürzt fürs Modell wird ohnehin auf 8.000 Zeichen
 THREAD_MAX = 30       # höchstens so viele Mails eines Verlaufs
 TEXT_PROPS = ("item:UniqueBody", "item:ConversationId", "item:DateTimeReceived", "item:ParentFolderId")
 
 
-def get_items_text(ids: list[str], max_kb: int = BODY_KB) -> str:
+def get_items_text(ids: list[str], max_bytes: int = BODY_BYTES) -> str:
     """Mehrere Nachrichten in einem Aufruf, als Text: Kopf, Text, nur der neue Teil (UniqueBody), Anhangsnamen.
 
     BaseShape=Default liefert Betreff, Absender, Empfänger, Body und die Anhangsliste in der Schreibweise des
@@ -630,13 +632,13 @@ def get_items_text(ids: list[str], max_kb: int = BODY_KB) -> str:
     return envelope(
         "<m:GetItem><m:ItemShape><t:BaseShape>Default</t:BaseShape>"
         "<t:BodyType>Text</t:BodyType><t:UniqueBodyType>Text</t:UniqueBodyType>"
-        f"<t:MaximumBodySize>{max(1, int(max_kb))}</t:MaximumBodySize>"
+        f"<t:MaximumBodySize>{max(1024, int(max_bytes))}</t:MaximumBodySize>"
         f"<t:AdditionalProperties>{props}</t:AdditionalProperties></m:ItemShape>"
         f"<m:ItemIds>{inner}</m:ItemIds></m:GetItem>")
 
 
 def get_conversation(conversation_ids: list[str], fields: dict[str, str] | None = None,
-                     max_items: int = THREAD_MAX, max_kb: int = 32) -> str:
+                     max_items: int = THREAD_MAX, max_bytes: int = 32768) -> str:
     """Ganze Verläufe in einem Aufruf (GetConversationItems, ab Exchange 2013) – über alle Ordner, ohne Papierkorb
     und Entwürfe, älteste zuerst. Felder für Absender/Empfänger in der ausgehandelten Schreibweise."""
     chosen = mail_fields(fields)
@@ -648,7 +650,7 @@ def get_conversation(conversation_ids: list[str], fields: dict[str, str] | None 
     return envelope(
         "<m:GetConversationItems>"
         "<m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:BodyType>Text</t:BodyType>"
-        f"<t:UniqueBodyType>Text</t:UniqueBodyType><t:MaximumBodySize>{max(1, int(max_kb))}</t:MaximumBodySize>"
+        f"<t:UniqueBodyType>Text</t:UniqueBodyType><t:MaximumBodySize>{max(1024, int(max_bytes))}</t:MaximumBodySize>"
         f"<t:AdditionalProperties>{props}</t:AdditionalProperties></m:ItemShape>"
         '<m:FoldersToIgnore><t:DistinguishedFolderId Id="deleteditems"/><t:DistinguishedFolderId Id="drafts"/>'
         "</m:FoldersToIgnore>"

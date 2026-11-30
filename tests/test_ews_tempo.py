@@ -189,6 +189,7 @@ def test_get_items_text_and_conversation_requests():
                                      "<t:MaximumBodySize>", "<t:AdditionalProperties>")]
     assert order == sorted(order)
     assert "item:UniqueBody" in body and "item:ConversationId" in body and "IncludeMimeContent" not in body
+    assert "<t:MaximumBodySize>65536<" in body, "Bytes, nicht KB – der GWDG-Exchange liest Bytes"
     conv = E.get_conversation(["C1"], {"from": "message:From"})
     assert 'FieldURI="message:From"' in conv and "<m:MaxItemsToReturn>" in conv
     assert conv.index("<m:FoldersToIgnore>") < conv.index("<m:MaxItemsToReturn>") < conv.index("<m:SortOrder>") \
