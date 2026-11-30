@@ -13,6 +13,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Seitenleiste ruhiger beim Schreiben**: Neue Textstücke einer Antwort zeichnen nur noch den Chat (und das Gespräch)
   neu, nicht mehr die ganze Seitenleiste rund zwölfmal je Sekunde. „Zuletzt“ zeigt erst die 50 neuesten Einträge
   (der offene Chat immer), „Alle anzeigen“ klappt den Rest auf.
+- **Platzhalter beim Laden**: Beim Start zeigt LLMitMir schon Seitenleiste und Chat als graue Platzhalter statt nur des
+  Roboters; ein Chat, der noch lädt, zeigt angedeutete Nachrichten statt „Laden …“.
 - **Schnellerer Start**: Abo und Startdaten werden gleichzeitig angefragt; Ereignisse dazwischen gehen nicht verloren.
 - **Speichern hält Home Assistant kürzer an**: Chats und Einstellungen werden einmal statt zweimal in JSON umgewandelt.
 - **Langsame Befehle im Log**: Braucht ein Befehl der Oberfläche länger als 0,5 s, steht er mit Dauer im Debug-Log

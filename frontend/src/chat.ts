@@ -2,6 +2,7 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
 import { base, icon, md, fmtNum, fmtTime, fmtDuration, copyText, menuItemStyles, confirmDialog, safeElement } from "./ui";
+import { chatSkeleton, skeletonStyles } from "./skeleton";
 import { store, navigate, isSimple, permHere, DELTA } from "./api";
 import { stepSummary, stepTitle } from "./websearch";
 import { t, tb, lang, dateLocale } from "./i18n";
@@ -158,7 +159,7 @@ export class ChatView extends LitElement {
     }, 16);
   };
 
-  static styles = [base, menuItemStyles, externalCss, stepBannerCss, css`
+  static styles = [base, menuItemStyles, externalCss, stepBannerCss, skeletonStyles, css`
     :host { display: flex; height: 100%; min-height: 0; }
     .offer { display: grid; gap: 8px; font-size: 13.5px; margin-top: 4px; }
     .offer svg { vertical-align: -3px; color: var(--lm-warn); }
@@ -1005,7 +1006,7 @@ export class ChatView extends LitElement {
 
   render() {
     const chat = this.chat;
-    if (!chat) return html`<div class="main"><div class="empty"><lm-spark></lm-spark><p>${t("Laden …")}</p></div></div>`;
+    if (!chat) return html`<div class="main">${chatSkeleton()}</div>`;   // Verlauf lädt: Platzhalter (skeleton.ts)
     const run = store.runs[chat.id];
     const isWork = chat.kind !== "chat";
     const task = chat.task_id ? (store.data?.tasks || []).find((x: any) => x.id === chat.task_id) : null;
