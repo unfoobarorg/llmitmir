@@ -4,6 +4,29 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Lange Chats werden zusammengefasst statt still gekürzt (ADR 0017)
+- Wird ein Chat zu lang für den Kontext seines Modells (Standard ab 70 %, im Admin 50–75 % einstellbar), fasst das
+  Modell des Chats den älteren Verlauf zusammen, bevor es antwortet. Danach bekommt es die Zusammenfassung und die
+  neueren Runden wörtlich; die Originalnachrichten bleiben im Chat (aufklappbare Zeile *Älterer Verlauf
+  zusammengefasst*). Wird es wieder zu lang, arbeitet die neue Zusammenfassung die alte ein.
+- Vorher ließ LLMitMir ab 75 % still die ältesten Nachrichten weg. Das passiert jetzt nur noch, wenn das Zusammenfassen
+  scheitert oder der Admin es ausschaltet (*Admin → Kontextauslastung → Lange Chats*).
+- Der Aufruf zählt zum Kontingent der Person; mit einem kostenpflichtigen Modell kostet er Geld. Gilt auch in der
+  einfachen Ansicht und für Teilaufgaben (ihr Auftrag bleibt wörtlich).
+- Technik: Nachricht `summary` mit `why` (`switch`/`auto`) und `ctx`, `modelswitch.use_summary`/`should_compact`,
+  Einstellung `ctx_monitor.compact`/`compact_at`.
+
+### Kontextauslastung im Admin
+- **Admin → Kontextauslastung** zeigt, wie voll der Kontext der Modelle im Alltag ist: je Modell die Verteilung in
+  10-%-Stufen, der Anteil der Aufrufe ab der Schwelle „wird dümmer“ (Standard 60 %, einstellbar 50/60/70 %) und ab
+  80 %, wie oft gekürzt wurde, wie viele Läufe ab 80 % kamen und wie oft zusammengefasst wurde. Lokale Modelle des
+  Hauptanbieters oben, externe getrennt darunter. Zeitraum 24 Stunden bis 1 Jahr; ein Modell antippen öffnet die
+  Einzelheiten (Stufen, Arten – Chats, Code, geplante Aufgaben, Teilaufgaben – und Verlauf je Tag).
+- Gezählt werden **nur Zahlen** je Tag, Modell und Art des Laufs – keine Personen, keine Chats, keine Inhalte. Schalter
+  zum Abschalten, Zähler löschen, Aufbewahrung 400 Tage.
+- Technik: neues Modul `ctxstats.py`, Speicher `llmitmir.ctxstats`, WebSocket-Befehle `admin/ctx_stats` und
+  `admin/ctx_stats_reset`, Einstellung `ctx_monitor`.
+
 ### Modell mitten im Chat wechseln: Hinweis, Vorschläge, Zusammenfassung
 - **Hinweis vor dem Wechsel** (Expertenansicht): Wählt man im Chat ein anderes Modell, prüft LLMitMir den Verlauf. Bei
   viel Verlauf (ab 20.000 Tokens) oder einem kostenpflichtigen Modell erscheint ein Popup mit der Token-Zahl und den

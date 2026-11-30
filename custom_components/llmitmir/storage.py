@@ -28,7 +28,7 @@ from . import datalock as DL
 from . import subchats as SC
 from . import policy as P
 from . import codeenv as CE
-from .const import (BILLING_STORE_KEY, CONFIG_STORE_KEY, EWS_STORE_KEY, KEY_SHARED, STORAGE_VERSION,
+from .const import (BILLING_STORE_KEY, CONFIG_STORE_KEY, CTXSTATS_STORE_KEY, EWS_STORE_KEY, KEY_SHARED, STORAGE_VERSION,
                     TASK_KEY_SAME, TILE_PARALLEL, TILE_RUN_BUDGET)
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -195,6 +195,25 @@ class BillingStore:
     @property
     def ledger(self) -> dict:
         return self.data["ledger"]
+
+
+class CtxStatsStore:
+    """Monitoring der Kontextauslastung (ctxstats.py): Tageszähler je Modell und Art des Laufs, keine Personen."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._store = Store(hass, STORAGE_VERSION, CTXSTATS_STORE_KEY, private=True)
+        self.data: dict[str, Any] = {"days": {}}
+
+    async def async_load(self) -> None:
+        data = await self._store.async_load() or {}
+        data.setdefault("days", {})
+        self.data = data
+
+    async def async_save(self) -> None:
+        await self._store.async_save(self.data)
+
+    def schedule_save(self, delay: float = 30.0) -> None:
+        self._store.async_delay_save(lambda: self.data, delay)
 
 
 class UserStore:

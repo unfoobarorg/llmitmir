@@ -102,10 +102,11 @@ async def test_switch_to_a_smaller_model_summarizes_with_the_source_model_and_ba
     unsub()
 
 
-async def test_no_summary_without_a_switch(hass, llmitmir, hass_admin_user):
-    """Q13: Ein Chat, der ohne Wechsel wächst, wird wie bisher gekürzt, nicht zusammengefasst."""
+async def test_long_chat_without_a_switch_is_trimmed_when_summarizing_is_off(hass, llmitmir, hass_admin_user):
+    """Admin hat „Lange Chats zusammenfassen“ ausgeschaltet (ADR 0017): Ohne Wechsel wird wie bisher gekürzt."""
     m = llmitmir["manager"]
     _with_models(m)
+    m.config.data["ctx_monitor"] = {"compact": False}
     uid = hass_admin_user.id
     chat, st = await _long_chat(m, uid)
     chat["model"], chat["usage"]["context_model"] = "klein", "klein"
@@ -116,6 +117,44 @@ async def test_no_summary_without_a_switch(hass, llmitmir, hass_admin_user):
     await m.runs[run_id].task
     assert len(bodies) == 1 and bodies[0]["model"] == "klein"
     assert not any(x["role"] == "summary" for x in (await st.async_get_chat(chat["id"]))["messages"])
+
+
+async def test_long_chat_is_summarized_by_its_own_model_and_counted(hass, llmitmir, hass_admin_user):
+    """ADR 0017: Wächst ein Chat über die Schwelle (Standard 70 %), fasst das Modell des Chats den älteren Verlauf
+    zusammen; das Modell bekommt Zusammenfassung und neuere Runden, die Originale bleiben, das Monitoring zählt „auto“.
+    Im nächsten Lauf gilt die Zusammenfassung weiter, ohne neu zusammenzufassen."""
+    m = llmitmir["manager"]
+    _with_models(m)
+    uid = hass_admin_user.id
+    chat, st = await _long_chat(m, uid)
+    chat["model"], chat["usage"]["context_model"] = "klein", "klein"
+    await st.async_save_chat(chat)
+    bodies: list[dict] = []
+    m.provider.chat_stream = _fake(bodies)
+    events: list[dict] = []
+    unsub = m.subscribe(uid, events.append)
+    run_id = await m.send(hass_admin_user, chat["id"], "Weiter")
+    await m.runs[run_id].task
+
+    ask, answer = bodies
+    assert ask["model"] == "klein" and ASK in str(ask["messages"][0]["content"])  # das Modell des Chats selbst (3b)
+    assert "zu lang für den Kontext" in ask["messages"][0]["content"]
+    assert answer["model"] == "klein" and "ZUSAMMENFASSUNG" in answer["messages"][0]["content"]
+    assert "FRAGE0" not in str(answer["messages"]) and "Weiter" in str(answer["messages"])
+    assert any(e.get("type") == "run" and e.get("status") == "summarizing" and (e.get("detail") or {}).get("why") == "auto"
+               for e in events)
+    saved = await st.async_get_chat(chat["id"])
+    summary = [x for x in saved["messages"] if x["role"] == "summary"]
+    assert len(summary) == 1 and summary[0]["why"] == "auto" and summary[0]["by"] == "klein" and summary[0]["ctx"] == 8_000
+    assert sum(1 for x in saved["messages"] if x["role"] == "user") == 11  # Originale bleiben
+    day = next(iter(m.ctxstats.data["days"].values()))
+    assert day["klein"]["chat"]["summ"] == {"auto": 1}
+
+    bodies.clear()
+    run_id = await m.send(hass_admin_user, chat["id"], "Und noch etwas")
+    await m.runs[run_id].task
+    assert len(bodies) == 1 and "ZUSAMMENFASSUNG" in bodies[0]["messages"][0]["content"]
+    unsub()
 
 
 async def test_a_subtask_summarizes_its_own_history_and_keeps_its_assignment(hass, llmitmir, hass_admin_user):

@@ -159,6 +159,7 @@ def test_bitte_zum_zusammenfassen_mit_werkzeugen_und_bildern():
 def test_bitte_ohne_bilder_ist_reiner_text():
     req = MW.summary_request([{"role": "user", "content": "Hallo"}], "", 500, "M")
     assert isinstance(req[1]["content"], str) and "### Person\nHallo" in req[1]["content"]
+    assert req[1]["content"].endswith(MW.END_MARK)  # klares Ende, damit kleine Modelle nicht weiterschreiben
 
 
 def test_automatisch_nur_direkt_nach_einem_wechsel_auf_ein_kleineres_modell():
@@ -179,3 +180,52 @@ def test_herkunft_der_kontextgroesse():
     assert CL.source(64_000, None, 256_000, 128_000, now) == "admin"
     assert CL.source(0, {"n": 32_000, "at": now}, 256_000, 128_000, now) == "learned"
     assert CL.source(0, {"n": 512_000, "at": now}, 256_000, 128_000, now) == "known"  # nur kleinere Grenzen zählen
+
+
+# ------------------------------------------------------------------ lange Chats (ADR 0017)
+def test_langer_chat_schwelle():
+    assert MW.should_compact(7001, 10_000, 70) is True
+    assert MW.should_compact(7000, 10_000, 70) is False
+    assert MW.should_compact(9000, 0, 70) is False  # Kontextgröße unbekannt: nie
+    # Systemprompt und Werkzeuge füllen das Modell fast allein: Zusammenfassen brächte nichts (sonst jeder Lauf erneut)
+    assert MW.should_compact(7001, 10_000, 70, verbatim=2000) is False
+    assert MW.should_compact(7001, 10_000, 70, verbatim=2600) is True
+
+
+def test_woertlicher_verlauf_nach_der_zusammenfassung():
+    msgs = [user("a" * 3200, 0), {"id": "a0", "role": "assistant", "content": "b" * 3200},
+            MW.summary_message("kurz", "a0", "m", "m", False, "s1", "t", why=MW.WHY_AUTO), user("c" * 320, 1)]
+    assert MW.verbatim_tokens(msgs, None) == 2100           # ohne Zusammenfassung: alles außer ihr selbst
+    assert MW.verbatim_tokens(msgs, MW.active_summary(msgs, False)) == 100
+
+
+def test_langer_chat_rechnet_systemprompt_und_werkzeuge_mit():
+    snap = {"model": "m", "parts": [{"kind": "history", "tokens": 900}, {"kind": "system", "tokens": 300},
+                                     {"kind": "tools", "tokens": 200}, {"kind": "summary", "tokens": 50}]}
+    assert MW.overhead(snap) == 500
+    assert MW.overhead(None) == 0
+    msgs = [user("x" * 320, 0)]
+    assert MW.compact_tokens(msgs, None, 0, snap) == MW.estimate(msgs) + 500
+
+
+def test_zusammenfassung_wegen_laenge_gilt_fuer_gleich_grosse_und_kleinere_modelle():
+    auto = MW.summary_message("kurz", "a3", "m", "m", False, "s1", "t", why=MW.WHY_AUTO, ctx_size=32_000)
+    assert auto["why"] == "auto" and auto["ctx"] == 32_000
+    # passt der volle Verlauf ins Budget, gilt sie trotzdem für dasselbe oder ein kleineres Modell …
+    assert MW.use_summary(auto, 32_000, 100, 24_000) is True
+    assert MW.use_summary(auto, 16_000, 100, 12_000) is True
+    # … ein größeres Modell bekommt wieder den vollen Verlauf, solange er passt
+    assert MW.use_summary(auto, 128_000, 100, 96_000) is False
+    assert MW.use_summary(auto, 128_000, 100_000, 96_000) is True
+    # beim Modellwechsel wie bisher: nur wenn der volle Verlauf nicht passt
+    sw = MW.summary_message("kurz", "a3", "gross", "klein", False, "s2", "t")
+    assert sw["why"] == "switch"
+    assert MW.use_summary(sw, 8_000, 100, 6_000) is False
+    assert MW.use_summary(sw, 8_000, 7_000, 6_000) is True
+
+
+def test_bitte_bei_langem_chat_nennt_kein_neues_modell():
+    req = MW.summary_request([{"role": "user", "content": "Hallo"}], "", 500, "Qwen", MW.WHY_AUTO)
+    assert "zu lang für den Kontext des Modells (Qwen)" in req[0]["content"]
+    assert "anderes Modell" not in req[0]["content"]
+    assert "anderes Modell (Qwen)" in MW.summary_request([{"role": "user", "content": "Hallo"}], "", 500, "Qwen")[0]["content"]
