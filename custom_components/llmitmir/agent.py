@@ -58,6 +58,7 @@ from . import org as ORG
 from . import roletasks as RTK
 from . import views as V
 from . import i18n as I18N
+from . import loopguard as LG
 from . import voice as VO
 from . import codeenv as CE
 from .tools import code as CODE
@@ -1975,6 +1976,7 @@ class Manager:
             if is_tile and self.boards:
                 ctx.tile, ctx.tile_record = await self.boards.tile_context(user.id, task)
             last_progress = 0  # step of the last progress_update (or reminder)
+            guard = LG.LoopGuard()  # gleiche Werkzeugaufrufe immer wieder: erst Hinweis, dann Abbruch (loopguard.py)
             step = -1
             while True:
                 step += 1
@@ -2263,6 +2265,22 @@ class Manager:
                                 await self._close_later(user.id, st, chat, later)
                                 continue  # die Aufgabe ist fertig: jetzt die zurückgestellten Einträge
                     break
+                verdict, loop_tool, loop_n = guard.check(calls)
+                if verdict != LG.OK:
+                    # nicht ausführen: dasselbe Ergebnis steht schon im Verlauf – stattdessen „Du wiederholst dich …“
+                    note = LG.hint(loop_tool, loop_n)
+                    for c in calls:
+                        res_msg = {"id": new_id("m"), "role": "tool", "tool_call_id": c.get("id"),
+                                   "name": (c.get("function") or {}).get("name") or "", "created": now(),
+                                   "content": note, "status": "error", "loop": True}
+                        chat["messages"].append(res_msg)
+                        self.emit(user.id, {"type": "message", "chat_id": chat["id"], "message": res_msg})
+                    await st.async_save_chat(chat)
+                    _LOGGER.info("Run %s: %s %d-mal gleich aufgerufen – %s", run.id, loop_tool, loop_n,
+                                 "abgebrochen" if verdict == LG.STOP else "nicht ausgeführt, Hinweis ans Modell")
+                    if verdict == LG.STOP:
+                        raise ValueError(LG.stop_message(loop_tool, loop_n))
+                    continue
                 ci = 0
                 while ci < len(calls):
                     if run.cancel.is_set():

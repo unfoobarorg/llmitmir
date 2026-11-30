@@ -772,6 +772,12 @@
   (noch 15, das Modell fasst dann zusammen) und *Stopp* (noch 2: der Bericht) – die Zahlen sieht die Person nicht. Ohne
   Antwort bringt LLMitMir die Arbeit in den letzten Aufrufen zu Ende. Endet eine Antwort am Limit, bietet eine rote
   Meldung *Weitermachen* an. Im Sprachgespräch heißt Ja „Weitermachen“, Nein „Zum Ende kommen“.
+- **Schleifenschutz** (`loopguard.py`): Ruft ein Modell dasselbe Werkzeug mit denselben Argumenten immer wieder auf,
+  führt LLMitMir den Aufruf ab dem dritten gleichen Schritt hintereinander nicht mehr aus und antwortet dem Modell
+  „Du wiederholst dich …“. Beim fünften endet die Antwort mit einer verständlichen Meldung und *Erneut versuchen*.
+  Derselbe Aufruf zählt auch über den ganzen Lauf, wenn er abwechselnd mit anderen kommt (Hinweis ab 6, Abbruch bei
+  10). Bei Abfragen, auf deren Änderung man wartet (z. B. `ha_states`, `shell`, `unterchat_warten`), sind die Grenzen
+  doppelt so hoch. Gilt für Chats, Code-Sessions, Teilaufgaben, geplante Aufgaben und den Auto-Modus.
 - **Ablaufdatum bei Zugängen** (optional): LLMitMir warnt zwei Wochen vorher in der Liste und nennt den Grund, wenn ein
   Werkzeug scheitert, weil der Token abgelaufen ist. Ohne Ablaufdatum ändert sich nichts.
 - **Freigaben ohne Warten**: Bleibt eine Freigabe unbeantwortet, lässt sich einstellen, dass LLMitMir nach 5, 15 oder 60

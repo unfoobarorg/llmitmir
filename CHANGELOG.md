@@ -4,6 +4,13 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Schleifenschutz: kein endloses Wiederholen desselben Werkzeugaufrufs
+- Ein kleines Modell rief in einer Messung über 100-mal hintereinander dasselbe Werkzeug mit denselben Argumenten auf.
+  Jetzt führt LLMitMir den Aufruf ab dem dritten gleichen Schritt nicht mehr aus und sagt dem Modell „Du wiederholst
+  dich …“. Beim fünften endet die Antwort mit einer Meldung, die erklärt, was passiert ist.
+- Abwechselnde Wiederholungen zählen über den ganzen Lauf. Abfragen, bei denen Warten normal ist (Zustände, Befehle,
+  Teilaufgaben), haben doppelt so viel Spielraum. Gilt auch für Teilaufgaben, geplante Aufgaben und den Auto-Modus.
+
 ### „Erstelle einen Unterchat“ wird verstanden
 - Teilaufgabe, Unterchat und Subagent (englisch subtask, subchat, sub-agent) gelten als dasselbe. Bittet die Person
   darum, startet das Modell eine Teilaufgabe, statt nachzufragen, was gemeint ist. Ebenso versteht es „Routine“ oder
