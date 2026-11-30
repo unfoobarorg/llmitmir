@@ -373,6 +373,9 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Gilt für Spracheingabe, Sprachgespräch und Tonaufnahmen als Anhang.
 
 ### Behoben
+- **Entladen wartet nicht mehr auf offene Fragen.** Eine unbeantwortete Freigabe hielt das Neuladen oder Entfernen der
+  Integration bis zu einer Stunde auf. Jetzt werden offene Fragen dabei abgelehnt. Im Einrichtungs-Chat öffnet sich das
+  Formular nur noch für Konnektoren, die die Person nutzen darf.
 - **Popups: Die linke Leiste scrollt nicht mehr mit.** In *Einstellungen* und *Admin* scrollte die ganze Seite und die
   Leiste klebte nur – sie wanderte mit dem Titel nach oben und scrollte mit, sobald sie höher als das Fenster war. Jetzt
   stehen Titel und Leiste, Leiste und Inhalt scrollen getrennt (auch auf dem Handy: Titel und Reiterleiste bleiben oben),

@@ -2837,6 +2837,16 @@ class Manager:
             status, detail = (main.detail.get("before") or ("tool", {}))
             await self._status(main, status, detail)
 
+    def deny_open_permissions(self) -> int:
+        """Beim Entladen: alle offenen Fragen ablehnen. Sonst warten ihre Läufe bis zu einer Stunde auf eine Antwort,
+        die nicht mehr kommen kann, und halten das Entladen (in Tests ``async_block_till_done``) so lange auf."""
+        n = 0
+        for _uid, fut, _info in list(self.permissions.values()):
+            if not fut.done():
+                fut.set_result("deny")
+                n += 1
+        return n
+
     async def ask_permission(self, run: Run, info: dict) -> str:
         pid = new_id("p")
         fut = self.hass.loop.create_future()

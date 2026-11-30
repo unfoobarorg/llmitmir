@@ -264,6 +264,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await manager.maintenance.cancel(quiet=True)
         for run in list(manager.runs.values()):
             run.cancel.set()
+        manager.deny_open_permissions()  # wartende Läufe (auch Werkzeuge ohne Lauf-Eintrag) kommen sofort frei
         if manager.scheduler:
             await manager.scheduler.async_stop()
         if getattr(manager, "boards", None):

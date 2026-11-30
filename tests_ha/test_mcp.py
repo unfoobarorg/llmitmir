@@ -31,7 +31,7 @@ async def test_frozen_mcp_tools_run_with_the_persons_token(hass, llmitmir, hass_
     bad = await _ws(admin, "admin/save", config={"connectors": [{"name": "Git", "type": "webdav", "mcp": {"tools": TOOLS},
                                                                   "fixed": {"url": "https://git.example.org/mcp"}}]})
     assert not bad["success"] and "MCP-Server" in bad["error"]["message"]
-    view = await _ok(admin, "admin/save", config={"connectors": [{"name": "Git", "type": "bearer", "mcp": {"tools": TOOLS},
+    view = await _ok(admin, "admin/save", confirmed=True, config={"connectors": [{"name": "Git", "type": "bearer", "audience": "all", "mcp": {"tools": TOOLS},
                                                                    "fixed": {"url": "https://git.example.org/mcp"}}]})
     k = view["connectors"][0]
     boot = await _ok(admin, "bootstrap")
