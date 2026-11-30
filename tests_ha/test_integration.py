@@ -511,6 +511,15 @@ async def test_sections_group_projects_and_chats_and_belong_to_one_person(
     assert next(p for p in boot["projects"] if p["id"] == proj["id"]).get("section_id") in ("", None)
     assert not any(c.get("section_id") for c in boot["chats"])
     assert len(boot["chats"]) == 3
+    # Modus Chat | Code: Eintrag und Sektion müssen zusammenpassen; ein Wechsel nimmt das Projekt aus der Sektion
+    codesec = await _ok(admin, "section/save", section={"name": "Code-Kram", "mode": "code"})
+    assert codesec["mode"] == "code" and proj.get("mode", "chat") == "chat"
+    assert not (await _ws(admin, "section/assign", kind="project", item_id=proj["id"], section_id=codesec["id"]))["success"]
+    res = await _ok(admin, "mode/set", kind="project", item_id=proj["id"], mode="code")
+    assert res["mode"] == "code"
+    assert (await _ok(admin, "section/assign", kind="project", item_id=proj["id"], section_id=codesec["id"]))["section_id"] == codesec["id"]
+    res = await _ok(admin, "mode/set", kind="section", item_id=codesec["id"], mode="chat")
+    assert res["mode"] == "chat" and next(p for p in (await _ok(admin, "bootstrap"))["projects"] if p["id"] == proj["id"])["mode"] == "chat"
 
 
 async def test_backgrounds_patterns_emoji_and_own_images_stay_private(

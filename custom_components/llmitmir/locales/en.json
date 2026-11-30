@@ -3502,5 +3502,11 @@
   "Breite der Seitenleiste": "Sidebar width",
   "Zum Ändern der Breite ziehen, Doppelklick setzt sie zurück": "Drag to change the width, double-click to reset",
   "Projekt nach oben": "Move project up",
-  "Projekt nach unten": "Move project down"
+  "Projekt nach unten": "Move project down",
+  "Die Sektion gehört zum anderen Modus – wähle eine Sektion aus dem aktuellen Modus": "The section belongs to the other mode – pick a section from the current mode",
+  "Das Projekt gehört zum anderen Modus – Chats stehen in Chat-Projekten, Code-Sessions in Code-Projekten": "The project belongs to the other mode – chats go in chat projects, code sessions in code projects",
+  "In Code verschieben": "Move to Code",
+  "In Chat verschieben": "Move to Chat",
+  "In Code verschoben": "Moved to Code",
+  "In Chat verschoben": "Moved to Chat"
 }

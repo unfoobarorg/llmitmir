@@ -111,3 +111,56 @@ def test_projects_get_a_manual_order_unknown_ids_fall_away():
     assert SEC.order_projects(projects, ["p2", "x", "p1", "p2"]) == ["p2", "p1"]
     assert projects["p2"]["order"] == 1 and projects["p1"]["order"] == 2
     assert projects["p3"]["order"] == 9      # nicht genannt: bleibt
+
+
+# ---------------------------------------------------------------- Modus Chat | Code
+def _meta():
+    return {
+        "projects": {"p_chat": {}, "p_code": {"section_id": "s_code"}, "p_mix": {}, "p_empty": {"section_id": "s_mix"}},
+        "sections": {"s_code": {}, "s_mix": {}, "s_none": {}, "s_chatchat": {}},
+        "chats": {
+            "c1": {"kind": "chat", "project_id": "p_chat"},
+            "c2": {"kind": "code", "project_id": "p_code"}, "c3": {"kind": "cowork", "project_id": "p_code"},
+            "c4": {"kind": "chat", "project_id": "p_mix"}, "c5": {"kind": "code", "project_id": "p_mix"},
+            "c6": {"kind": "code", "section_id": "s_mix"},
+            "c7": {"kind": "chat", "section_id": "s_chatchat"},
+            "c8": {"kind": "task_run", "project_id": "p_code"},               # Läufe geplanter Aufgaben zählen nicht
+            "c9": {"kind": "chat", "project_id": "p_code", "parent_id": "c2"},  # Teilaufgaben zählen nicht
+        }}
+
+
+def test_modes_are_set_once_from_the_content_and_nothing_else_changes():
+    meta = _meta()
+    assert SEC.migrate_modes(meta) > 0
+    pm = {k: v["mode"] for k, v in meta["projects"].items()}
+    assert pm == {"p_chat": "chat", "p_code": "code", "p_mix": "chat", "p_empty": "chat"}
+    sm = {k: v["mode"] for k, v in meta["sections"].items()}
+    assert sm == {"s_code": "code", "s_mix": "chat", "s_none": "chat", "s_chatchat": "chat"}
+    assert meta["projects"]["p_code"]["section_id"] == "s_code" and len(meta["chats"]) == 9   # nichts umgehängt
+    meta["projects"]["p_chat"]["mode"] = "code"
+    assert SEC.migrate_modes(meta) == 0 and meta["projects"]["p_chat"]["mode"] == "code"      # läuft nur einmal
+
+
+def test_mode_helpers_default_to_chat():
+    assert SEC.mode_of(None) == "chat" and SEC.mode_of({}) == "chat" and SEC.mode_of({"mode": "code"}) == "code"
+    assert SEC.mode_of({"mode": "unsinn"}) == "chat"
+    assert SEC.chat_mode({"kind": "code"}) == SEC.chat_mode({"kind": "cowork"}) == "code"
+    assert SEC.chat_mode({"kind": "chat"}) == SEC.chat_mode({"kind": "task_run"}) == "chat"
+
+
+def test_new_section_takes_the_given_mode_but_a_save_never_changes_it():
+    secs: dict = {}
+    a = _save(secs, {"name": "Code-Zeug", "mode": "code"}, "a")
+    assert a["mode"] == "code"
+    assert _save(secs, {"id": "a", "name": "Umbenannt", "mode": "chat"}, "x")["mode"] == "code"
+    assert _save(secs, {"name": "Ohne Angabe"}, "b")["mode"] == "chat"
+
+
+def test_an_item_only_goes_into_a_section_of_its_own_mode():
+    secs = {"s1": {"mode": "code"}, "s2": {}}
+    SEC.check_assign(secs, "s1", "code")
+    SEC.check_assign(secs, "s2", "chat")
+    SEC.check_assign(secs, "", "code")          # aus der Sektion nehmen geht immer
+    for sid, mode in (("s1", "chat"), ("s2", "code")):
+        with pytest.raises(ValueError):
+            SEC.check_assign(secs, sid, mode)

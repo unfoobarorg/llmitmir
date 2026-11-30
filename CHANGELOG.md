@@ -19,8 +19,18 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **„Gespräch“ steht nicht mehr im ⋯-Menü der Seitenleiste**, nur noch im ⋯-Menü oben rechts im Chat.
 - **Projekte und Sektionen per Ziehen ordnen** (nicht mehr nach zuletzt benutzt): Sektion auf eine andere Sektion ziehen, Projekt auf ein anderes Projekt oder in eine Sektion.
   „Sektion nach oben/unten“ im Menü gibt es nur noch auf Geräten ohne Maus (dort mit „Projekt nach oben/unten“).
-- Technik: `frontend/src/sidebarwidth.ts` (Breite), `modeWaiting()` in `codemode.ts` (Punkt am Schalter), WebSocket `project/order`,
-  Feld `order` am Projekt, `bg.color` am Muster.
+- **Projekte und Sektionen gehören genau einem Modus (Chat oder Code).** Die Seitenleiste, die Projektseite und die Auswahl im
+  Eingabefeld zeigen nur die des aktiven Modus; neue Einträge bekommen den Modus des Schalters. Im ⋯-Menü steht
+  „In Code verschieben“ bzw. „In Chat verschieben“ (der Inhalt zieht mit). Beim ersten Laden werden bestehende Einträge einmal
+  zugeordnet: Projekte mit nur Code-Sessions nach Code, alles andere nach Chat; Sektionen folgen ihrem Inhalt. Nichts wird
+  gelöscht oder umgehängt. Ein Chat, dessen Projekt in einem anderen Modus liegt, steht lose in der Liste „Zuletzt“.
+- **Status-Punkte** in einer senkrechten Linie ganz rechts jeder Zeile (Chat, Projekt, Sektion; Projekt und Sektion fassen
+  zusammen): grau blinkend = arbeitet, blau = Antwort ungelesen, gelb = wartet auf deine Eingabe, rot = Fehler. Beim Überfahren wird der Punkt zum ⋯.
+- **Gestaltung**: Sektionen sind leicht hinterlegte Gruppen mit 16 px Abstand; die Zeilenhöhen fallen von groß nach klein
+  (Sektion 40, Projekt 36, Chat 32, Teilaufgabe 28 px).
+- **Rechtsklick** auf Chats, Projekte und Sektionen öffnet das ⋯-Menü an der Mauszeigerstelle (Umschalt+Rechtsklick: Menü des Browsers).
+- Technik: `frontend/src/sidebarwidth.ts` (Breite), `status.ts` (Punkte), `modeWaiting()` und `itemMode()` in `codemode.ts`,
+  WebSocket `project/order` und `mode/set`, Felder `order` und `mode` am Projekt, `mode` an der Sektion, `bg.color` am Muster.
 
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im

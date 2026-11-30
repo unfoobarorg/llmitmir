@@ -28,6 +28,7 @@ from . import datalock as DL
 from . import subchats as SC
 from . import policy as P
 from . import codeenv as CE
+from . import sections as SEC
 from .const import (BILLING_STORE_KEY, CONFIG_STORE_KEY, CTXSTATS_STORE_KEY, EWS_STORE_KEY, KEY_SHARED, STORAGE_VERSION,
                     TASK_KEY_SAME, TILE_PARALLEL, TILE_RUN_BUDGET)
 
@@ -253,6 +254,8 @@ class UserStore:
         migrated = P.migrate_tasks(meta)
         # Code ersetzt Cowork (ADR-0016): die Übersicht sofort, jeder Chat beim nächsten Laden (async_get_chat)
         migrated += CE.migrate_meta(meta)
+        # Projekte und Sektionen gehören genau einem Modus, Chat oder Code (sections.migrate_modes)
+        migrated += SEC.migrate_modes(meta)
         self.meta = meta
         if migrated:
             self.schedule_save(5)

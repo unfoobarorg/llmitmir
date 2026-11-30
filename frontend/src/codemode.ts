@@ -84,3 +84,12 @@ export function modeWaiting(chats: any[], permissions: any[]): Record<SideMode, 
   }
   return out;
 }
+
+/** Modus eines Projekts oder einer Sektion (Feld `mode`): ohne Angabe Chat. */
+export const itemMode = (item: any): SideMode => (item?.mode === "code" ? "code" : "chat");
+
+/** Gehört ein Projekt oder eine Sektion in den Modus? */
+export const itemInMode = (item: any, mode: SideMode): boolean => itemMode(item) === mode;
+
+/** Projekte und Sektionen eines Modus. */
+export const inModeItems = (items: any[] | undefined, mode: SideMode): any[] => (items || []).filter(x => itemInMode(x, mode));

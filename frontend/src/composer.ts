@@ -1,4 +1,5 @@
 // The message composer: textarea, attachments, voice, mode, tools, model picker and usage meters.
+import { inModeItems } from "./codemode";
 import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
 import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeElement, confirmDialog } from "./ui";
@@ -468,7 +469,7 @@ export class Composer extends LitElement {
   }
 
   private projectMenu() {
-    const ps = store.data?.projects || [];
+    const ps = inModeItems(store.data?.projects, this.mode);   // nur Projekte des Modus (Chat | Code)
     return html`<div class="mh">${t("Projekte")}</div>
       <button class="mi ${!this.projectId ? "sel" : ""}" data-close @click=${() => { this.projectId = null; this.dispatchEvent(new CustomEvent("project", { detail: null })); }}>
         ${icon("chat", 18)} ${t("Ohne Projekt")}</button>

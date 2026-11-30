@@ -17,7 +17,7 @@ import "./sessionrail";  // erster Reiter: Session Rail
 import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
 import { chatContext, mailContext } from "./messagelogic";
-import { hasFolder, isCodeKind } from "./codemode";
+import { hasFolder, inModeItems, isCodeKind } from "./codemode";
 import { openSide } from "./splitview";
 
 /** Datei eines Code-Werkzeugs (lesen, schreiben, ändern, verschieben), die sich im Editor öffnen lässt – sonst "". */
@@ -1031,7 +1031,7 @@ export class ChatView extends LitElement {
           ${chat.parent_id ? nothing : html`<button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, pinned: !chat.pinned })}>${icon(chat.pinned ? "pinOff" : "pin", 18)} ${chat.pinned ? t("Lösen") : t("Anheften")}</button>
           <div class="mh">${t("In Projekt verschieben")}</div>
           <button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, project_id: null })}>${icon("chat", 18)} ${t("Ohne Projekt")}</button>
-          ${(store.data?.projects || []).map((p: any) => html`<button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, project_id: p.id })}>${icon("project", 18)} ${p.name}</button>`)}`}
+          ${inModeItems(store.data?.projects, isCodeKind(chat.kind) ? "code" : "chat").map((p: any) => html`<button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, project_id: p.id })}>${icon("project", 18)} ${p.name}</button>`)}`}
           <div class="msep"></div>
           <button class="mi" style="color:var(--lm-err)" data-close @click=${async () => { if (await confirmDialog(t("Diesen Chat endgültig löschen?"))) { await store.api.ws("chat/delete", { chat_id: chat.id }); navigate(chat.parent_id ? `/chat/${chat.parent_id}` : "/"); } }}>${icon("trash", 18)} ${t("Löschen")}</button>
         </lm-menu>

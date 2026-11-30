@@ -93,3 +93,9 @@ test("Ziele lassen sich erkennen und zerlegen", () => {
   assert.equal(secOf("sec:abc"), "abc");
   assert.equal(secOf("sec:none"), "");
 });
+
+test("ein Chat, dessen Projekt in diesem Modus fehlt, steht lose da (nichts geht verloren)", () => {
+  const chats = [{ id: "a", updated: 9, project_id: "anderer-modus" }, { id: "b", updated: 8, project_id: "p1" }];
+  const g = group(chats, [{ id: "p1", updated: 1 }], [], true);
+  assert.deepEqual(g.recent.map(c => c.id), ["a"]);   // b liegt in seinem Projekt p1
+});

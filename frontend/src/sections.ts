@@ -48,7 +48,9 @@ export function group(chats: any[], projects: any[], sections: Section[], enable
   const sec = (x: any): string => (known.has(x?.section_id) ? x.section_id : "");
   const ps = byActivity(projects, chats);
   const pinned = main.filter(c => c.pinned);
-  const loose = main.filter(c => !c.pinned && !c.project_id);
+  // Ein Chat, dessen Projekt hier fehlt (anderer Modus oder gelöscht), steht lose da: Nichts geht verloren
+  const projectIds = new Set(projects.map(p => p.id));
+  const loose = main.filter(c => !c.pinned && (!c.project_id || !projectIds.has(c.project_id)));
   return {
     pinned,
     sections: enabled ? [...sections].sort((a, b) => (a.order || 0) - (b.order || 0)).map(s => ({
@@ -83,24 +85,22 @@ export function dropRule(kind: DragKind, chat: any, target: string | null): "ok"
 }
 
 export const sectionCss = css`
-  .sec { display: flex; align-items: center; gap: 2px; padding: 2px 4px 2px 0; border-radius: 9px; font-size: 13.5px; cursor: pointer; }
+  /* Eine Sektion ist eine Gruppe: leicht hinterlegt, 16 px Abstand zur nächsten (auf- und zugeklappt) */
+  .sg { background: color-mix(in srgb, var(--lm-text) 4%, transparent); border-radius: 12px; padding: 4px 0; margin: 4px 0 16px; }
+  .sec { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 0 0 4px; border-radius: 9px; font-size: 14px; cursor: pointer; }
   .sec:hover { background: var(--lm-hover); }
   .sec { touch-action: pan-y; }
   .sec.drag { opacity: .45; }
   .sec .chev { width: 26px; height: 26px; flex: none; }
   .sec .nm { display: flex; align-items: center; gap: 6px; padding: 5px 0; font-weight: 550; min-width: 0; flex: 1; }
   .sec .cnt { font-size: 11px; color: var(--lm-faint); padding: 0 4px; flex: none; }
-  .sec .more { opacity: 0; } .sec:hover .more, .sec .more:focus-within { opacity: 1; }
-  .sec .more .iconbtn { width: 28px; height: 28px; }
-  .secc { margin-left: 13px; padding-left: 8px; border-left: 1px solid var(--lm-line); }
-  .secc .rc { padding-left: 8px; }
+  .secc { padding-left: 12px; }
   .rh.sech { display: flex; align-items: center; gap: 4px; }
   .rh.sech .iconbtn { width: 24px; height: 24px; margin-left: auto; }
   .sec.drop, .secc.drop { background: var(--lm-accent-soft); outline: 1.5px dashed var(--lm-accent); outline-offset: -1.5px; border-radius: 9px; }
   nav.dragging .sec { outline: 1px dashed var(--lm-line); outline-offset: -1px; }
   .pj { touch-action: pan-y; -webkit-touch-callout: none; }
   .pj.drag { opacity: .45; }
-  .pj .more { opacity: 0; } .pj:hover .more, .pj .more:focus-within { opacity: 1; }
-  .pj .more .iconbtn { width: 28px; height: 28px; }
-  @media (hover: none) { .sec .more, .pj .more { opacity: 1; } }
+@@@END
+
 `;

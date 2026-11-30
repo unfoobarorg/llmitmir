@@ -419,6 +419,9 @@ export class Menu extends LitElement {
   @property({ type: Boolean, reflect: true }) open = false;
   @property() align: "left" | "right" = "left";
   @property() direction: "up" | "down" = "up";
+  /** Rechtsklick: das Menü steht an dieser Stelle (Fensterkoordinaten) statt unter dem Auslöser. */
+  @property({ attribute: false }) anchor: { x: number; y: number } | null = null;
+  openAt(x: number, y: number) { this.anchor = { x, y }; this.open = true; }
   static styles = [base, css`
     :host { position: relative; display: inline-block; }
     .pop { position: fixed; left: 0; top: 0; visibility: hidden; z-index: 30; min-width: min(240px, calc(100vw - 16px)); max-width: min(360px, calc(100vw - 16px)); max-height: min(60vh, 520px); overflow-y: auto;
@@ -465,7 +468,7 @@ export class Menu extends LitElement {
   }
   updated(ch: Map<string, any>) {
     // ein geschlossenes Menü öffnet beim nächsten Mal ohne offenes Untermenü
-    if (ch.has("open") && !this.open) this.querySelectorAll("lm-submenu").forEach((s: any) => { s.open = false; });
+    if (ch.has("open") && !this.open) { this.anchor = null; this.querySelectorAll("lm-submenu").forEach((s: any) => { s.open = false; }); }
     if (this.open) this.place(0);
   }
 
@@ -479,14 +482,15 @@ export class Menu extends LitElement {
     pop.style.left = "0px"; pop.style.top = "0px"; pop.style.maxHeight = "";
     const o = pop.getBoundingClientRect();       // Ursprung des Bezugsrahmens
     const w = pop.offsetWidth, natural = pop.offsetHeight;
-    const h = this.getBoundingClientRect(), m = 8, gap = this.direction === "up" ? 8 : 6;
+    const a = this.anchor;
+    const h = a ? { left: a.x, right: a.x, top: a.y, bottom: a.y } : this.getBoundingClientRect(), m = 8, gap = a ? 2 : this.direction === "up" ? 8 : 6;
     const below = innerHeight - m - h.bottom - gap, above = h.top - m - gap;
     let up = this.direction === "up";
     if (up ? above < natural && below > above : below < natural && above > below) up = !up;
     const room = Math.max(160, up ? above : below);
     const height = Math.min(natural, room);
     if (natural > room) pop.style.maxHeight = `${room}px`;
-    const x = Math.max(m, Math.min(this.align === "right" ? h.right - w : h.left, innerWidth - m - w));
+    const x = Math.max(m, Math.min(this.align === "right" && !a ? h.right - w : h.left, innerWidth - m - w));
     const y = Math.max(m, Math.min(up ? h.top - gap - height : h.bottom + gap, innerHeight - m - height));
     pop.style.left = `${Math.round(x - o.left)}px`; pop.style.top = `${Math.round(y - o.top)}px`;
     pop.style.visibility = "visible";
