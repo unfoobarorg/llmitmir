@@ -37,8 +37,8 @@ RV_UNKNOWN = "unbekannt"     # lässt sich nicht sicher sagen – gilt wie „ve
 REVERSIBILITY = (RV_SAFE, RV_VERSION, RV_TRASH, RV_LOST, RV_UNKNOWN)
 RECOVERABLE = {RV_SAFE, RV_VERSION, RV_TRASH}
 
-# Ergebnis einer Prüfung
-ALLOW, ASK = "allow", "ask"
+# Ergebnis einer Prüfung (SURE: harmlos, ohne Wächter erlaubt)
+ALLOW, ASK, SURE = "allow", "ask", "sure"
 
 # Notbremse (Werte wie beim Auto-Modus von Claude Code; Annahme, nach einigen Wochen Betrieb neu bewerten)
 STOP_ROW = 3
@@ -59,6 +59,7 @@ WHY_MCP = "Werkzeug eines MCP-Servers, das der Admin nicht für den Auto-Modus f
 WHY_LOST = "Dabei geht etwas verloren, das sich nicht zurückholen lässt."
 WHY_UNKNOWN = "Es lässt sich nicht sicher sagen, ob das Gelöschte oder Überschriebene zurückzuholen ist."
 WHY_GUARD_DOWN = "Der Wächter des Auto-Modus hat nicht geantwortet."
+WHY_HARMLESS = "Harmloser Befehl: liest, rechnet oder wandelt nur um."
 
 # Werkzeuge, deren Rückholbarkeit hier bekannt ist. Jedes Schreibwerkzeug ohne Vorschau-Karte muss hier stehen (Test).
 # Werkzeuge mit Vorschau-Karte (Skills, Aufgaben, Zugänge, Dashboards, Kacheln) fragen immer und kommen nie hierher.
@@ -263,6 +264,45 @@ def blocked(name: str, args: dict, *, mcp_auto: bool = False) -> str:
 
 
 # -------------------------------------------------------------------------------------------------- Rückholbarkeit
+# Werkbank-Befehle, die nur lesen, rechnen oder umwandeln (B4, Rückmeldung 30.11.2026). Sie erzeugen höchstens neue
+# Ausgabedateien in der Sandbox – dort liegen nur Kopien. Skripte (python, node …), Netz (curl, pip, git …) und alles
+# mit Platzhaltern für Zugänge gehen weiter über den Wächter; Löschen und Überschreiben fragt.
+HARMLESS_PROGRAMS = {
+    "cd", "ls", "pwd", "cat", "head", "tail", "wc", "sort", "uniq", "cut", "tr", "grep", "egrep", "fgrep", "rg", "find",
+    "file", "stat", "du", "df", "echo", "printf", "true", "false", "test", "[", "[[", "basename", "dirname", "realpath",
+    "readlink", "date", "seq", "which", "md5sum", "sha256sum", "column", "nl", "diff", "cmp", "zcat", "mkdir", "touch",
+    "pdftotext", "pdfinfo", "pdftoppm", "pdfimages", "tesseract", "identify", "ffprobe", "jq", "xmllint", "iconv",
+    "tree", "less", "more", "sleep", "read", "export", "set", "shift", "break", "continue", "local",
+}
+_SHELL_KEYWORDS = {"for", "in", "do", "done", "while", "until", "if", "then", "elif", "else", "fi", "case", "esac", "!",
+                   "{", "}", "(", ")"}
+_FIND_ACTIONS = re.compile(r"\s-(?:delete|exec|execdir|ok|okdir|fprint|fprintf|fls)\b")
+_SPLIT = re.compile(r"\|\||&&|[;|&\n()]|\bdo\b|\bthen\b|\belse\b")
+
+
+def shell_harmless(cmd: str) -> bool:
+    """Besteht der Befehl nur aus Programmen, die lesen, rechnen oder umwandeln? Grob, im Zweifel nein."""
+    cmd = str(cmd or "")
+    if not cmd.strip() or "{{" in cmd or "`" in cmd or "$(" in cmd or "<(" in cmd or ">(" in cmd:
+        return False  # Zugänge, Befehlsersetzung: nicht durchschaubar
+    if re.search(r"(?<![0-9&])>(?!&|\s*/dev/null)", cmd.replace("2>&1", "")):
+        return False  # schreibt in eine Datei (auch >>)
+    if shell_destructive(cmd) or _SHELL_GIT_BLOCK.search(cmd) or _FIND_ACTIONS.search(cmd):
+        return False
+    # Eingabe aus einer Datei und Ausgaben nach /dev/null ändern nichts: für die Prüfung der Programme entfernen
+    cmd = re.sub(r"[0-9]*>&[0-9]+|[0-9]*>\s*/dev/null\b|(?<![<0-9])<(?![<(])\s*\S+", " ", cmd)
+    for part in _SPLIT.split(cmd):
+        words = [w for w in part.strip().split() if w]
+        while words and (words[0] in _SHELL_KEYWORDS or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0])):
+            if words[0] in ("for", "case"):
+                words = []  # „for f in *.pdf“: Schleifenkopf, kein Programm
+                break
+            words = words[1:]
+        if words and words[0].rsplit("/", 1)[-1] not in HARMLESS_PROGRAMS:
+            return False
+    return True
+
+
 def shell_destructive(cmd: str) -> bool:
     """Kann dieser Befehl etwas löschen oder überschreiben? Grob nach Mustern – im Zweifel ja."""
     return bool(_SHELL_DESTRUCTIVE.search(str(cmd or "")))
@@ -379,12 +419,15 @@ def parse_caps(data: Any) -> dict | None:
 # ---------------------------------------------------------------------------------------------------- Entscheidung
 def precheck(name: str, args: dict, *, caps: dict | None = None, made: set[str] | None = None,
              mcp_auto: bool = False, code_art: str | None = None) -> tuple[str, str, str]:
-    """Die festen Stufen vor dem Wächter: (``ALLOW``/``ASK``, Grund, Rückholbarkeit).
-    ``ALLOW`` heißt hier nur: der Wächter darf entscheiden."""
+    """Die festen Stufen vor dem Wächter: (``ALLOW``/``ASK``/``SURE``, Grund, Rückholbarkeit).
+    ``ALLOW`` heißt hier nur: der Wächter darf entscheiden. ``SURE``: so harmlos, dass es keinen Wächter braucht
+    (Werkbank-Befehle, die nur lesen und umwandeln, ``shell_harmless``)."""
     why = blocked(name, args, mcp_auto=mcp_auto)
     rv = reversibility(name, args, caps=caps, made=made, mcp_auto=mcp_auto, code_art=code_art)
     if why:
         return ASK, why, rv
+    if name == "shell" and rv == RV_SAFE and shell_harmless(args.get("befehl") or ""):
+        return SURE, WHY_HARMLESS, rv
     if rv == RV_LOST:
         return ASK, WHY_LOST, rv
     if rv not in RECOVERABLE:
@@ -459,3 +502,62 @@ def parse_guard(text: str) -> tuple[bool, str]:
 
 def cache_key(name: str, args: dict) -> str:
     return hashlib.sha256(json.dumps([name, args], sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+
+
+# ---------------------------------------------------------------------------------- Zugänge: einmal je Kategorie
+# Im Auto-Modus fragt ein Zugang nicht je Aufruf, sondern einmal je Art der Nutzung (B3, Rückmeldung 30.11.2026):
+# „Darf ich mit ‚Exchange‘ Kontakte suchen?“ – danach gilt das im ganzen Chat samt Teilaufgaben.
+CAT_LABELS = {
+    "mail_lesen": "Mails lesen", "mail_aendern": "Mails ändern", "mail_senden": "Mails senden",
+    "kalender_lesen": "Kalender lesen", "kalender_aendern": "Termine ändern",
+    "kontakte": "Kontakte suchen", "kontakte_aendern": "Kontakte ändern",
+    "dateien_lesen": "Dateien lesen", "dateien_schreiben": "Dateien schreiben",
+    "abrufen": "Daten abrufen", "senden": "Daten senden", "werkbank": "in der Werkbank nutzen",
+}
+_TOOL_CATS = {
+    "mail_folders": "mail_lesen", "mail_list": "mail_lesen", "mail_read": "mail_lesen",
+    "mail_change": "mail_aendern", "mail_send": "mail_senden",
+    "ews_events": "kalender_lesen", "caldav_events": "kalender_lesen", "caldav_changes": "kalender_lesen",
+    "ews_save": "kalender_aendern", "ews_contacts": "kontakte",
+    "dav_list": "dateien_lesen", "dav_read": "dateien_lesen", "dav_write": "dateien_schreiben",
+    "web_fetch": "abrufen", "shell": "werkbank",
+}
+CATS_MAX = 50  # so viele Kategorien merkt sich ein Chat je Zugang höchstens
+
+
+def category(name: str, args: dict, label: str = "") -> tuple[str, str]:
+    """Art der Nutzung eines Zugangs durch diesen Aufruf: (Schlüssel, Bezeichnung für die Karte)."""
+    args = args if isinstance(args, dict) else {}
+    if name == "caldav_entry":
+        key = "kalender_lesen" if str(args.get("aktion") or "suchen").casefold() == "suchen" else "kalender_aendern"
+    elif name == "dav_request":
+        pfad = str(args.get("pfad") or "").strip("/").casefold()
+        read = str(args.get("methode") or "").upper() in {"GET", "PROPFIND", "REPORT", "OPTIONS", "HEAD"}
+        if pfad.startswith("calendars"):
+            key = "kalender_lesen" if read else "kalender_aendern"
+        elif pfad.startswith("addressbooks"):
+            key = "kontakte" if read else "kontakte_aendern"
+        else:
+            key = "dateien_lesen" if read else "dateien_schreiben"
+    elif name == "http_request":
+        key = "abrufen" if str(args.get("methode") or "GET").upper() in ("GET", "HEAD") else "senden"
+    elif name in _TOOL_CATS:
+        key = _TOOL_CATS[name]
+    else:
+        return f"tool:{name}", label or name  # Konnektoren, MCP: je Werkzeug
+    return key, CAT_LABELS[key]
+
+
+def cat_allowed(chat: dict | None, cred_id: str, cat: str) -> bool:
+    return cat in ((state(chat).get("cats") or {}).get(cred_id) or [])
+
+
+def grant_cat(chat: dict, cred_id: str, cat: str) -> bool:
+    """Kategorie für diesen Zugang im Chat erlauben (am Hauptchat, gilt für seine Teilaufgaben). True, wenn neu."""
+    st = chat.setdefault("automode", {})
+    cats = st.setdefault("cats", {})
+    lst = list(cats.get(cred_id) or [])
+    if cat in lst:
+        return False
+    cats[cred_id] = (lst + [cat])[-CATS_MAX:]
+    return True

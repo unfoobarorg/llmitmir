@@ -3499,5 +3499,22 @@
   "Wird ein Chat zu lang, fasst das Modell des Chats den älteren Verlauf zusammen, statt ihn später still wegzulassen. Die Nachrichten bleiben im Chat sichtbar. Der Aufruf zählt zum Kontingent der Person; bei einem kostenpflichtigen Modell kostet er Geld.": "When a chat gets too long, the chat’s model summarises the older history instead of silently dropping it later. The messages stay visible in the chat. The call counts towards the person’s quota; with a paid model it costs money.",
   "Zusammenfassen ab": "Summarise from",
   "Füllung des Kontexts, ab der LLMitMir zusammenfasst. Über 75 % kürzt LLMitMir ohnehin, und Antwort und Werkzeugergebnisse brauchen Platz.": "Context fill level at which LLMitMir summarises. Above 75 % LLMitMir shortens anyway, and the answer and tool results need room.",
-  "Claude Code, Codex und Roo Code fassen erst bei 90–100 % zusammen – mit großen Kontextfenstern. Kleine lokale Modelle werden nach Messungen (NoLiMa, RULER) schon deutlich früher schlechter, und das Zusammenfassen braucht selbst Platz. 70 % ist deshalb die Vorgabe; wer möglichst nie im Bereich „wird dümmer“ arbeiten will, stellt die Schwelle darauf.": "Claude Code, Codex and Roo Code only summarise at 90–100 % – with large context windows. According to measurements (NoLiMa, RULER), small local models get worse much earlier, and summarising needs room itself. So 70 % is the default; if you never want to work in the “gets dumber” range, set the threshold to it."
+  "Claude Code, Codex und Roo Code fassen erst bei 90–100 % zusammen – mit großen Kontextfenstern. Kleine lokale Modelle werden nach Messungen (NoLiMa, RULER) schon deutlich früher schlechter, und das Zusammenfassen braucht selbst Platz. 70 % ist deshalb die Vorgabe; wer möglichst nie im Bereich „wird dümmer“ arbeiten will, stellt die Schwelle darauf.": "Claude Code, Codex and Roo Code only summarise at 90–100 % – with large context windows. According to measurements (NoLiMa, RULER), small local models get worse much earlier, and summarising needs room itself. So 70 % is the default; if you never want to work in the “gets dumber” range, set the threshold to it.",
+  "Darf ich mit {name}: {what}?": "May I use {name} to: {what}?",
+  "Auto-Modus: Einmal erlaubt, fragt LLMitMir für diese Art der Nutzung in diesem Chat und seinen Teilaufgaben nicht mehr. Schreibendes prüft weiter der Wächter.": "Auto mode: once allowed, LLMitMir does not ask again for this kind of use in this chat and its subtasks. The guard still checks writing actions.",
+  "Erlauben: {what}": "Allow: {what}",
+  "Zugang ganz erlauben": "Allow the credential completely",
+  "für diese Art erlaubt": "allowed for this kind",
+  "Mails lesen": "read mails",
+  "Mails senden": "send mails",
+  "Kalender lesen": "read the calendar",
+  "Termine ändern": "change appointments",
+  "Kontakte suchen": "search contacts",
+  "Kontakte ändern": "change contacts",
+  "Dateien lesen": "read files",
+  "Dateien schreiben": "write files",
+  "Daten abrufen": "fetch data",
+  "Daten senden": "send data",
+  "in der Werkbank nutzen": "use it in the workbench",
+  "Harmloser Befehl: liest, rechnet oder wandelt nur um.": "Harmless command: only reads, computes or converts."
 }

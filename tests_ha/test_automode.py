@@ -252,3 +252,35 @@ async def test_new_coworks_start_in_auto_mode_when_the_person_wants(hass, llmitm
     cowork = await _ok(client, "chat/create", kind="cowork")
     chat = await _ok(client, "chat/create", kind="chat")
     assert cowork["automode"]["mode"] == "auto" and chat["automode"]["mode"] == "ask"
+
+
+# ------------------------------------------------------------------ Zugänge einmal je Kategorie, keine Gruppenkarte
+async def test_credential_asks_once_per_kind_in_auto_mode(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m = llmitmir["manager"]
+    admin = await _setup(hass, hass_ws_client, hass_admin_user.id)
+    cred = await _ok(admin, "credential/save", credential={"name": "Wetter-API", "type": "bearer",
+                                                           "fields": {"url": "https://api.wetter.example", "token": "t" * 24},
+                                                           "secret_fields": ["token"]})
+    st = await m.user_store(hass_admin_user.id)
+    ctx, chat = _ctx(m, hass_admin_user, st)
+    hdr = {"Authorization": "Bearer {{cred:Wetter-API:token}}"}
+    ask = AsyncMock(return_value="category")
+    with patch.object(m, "complete", AsyncMock(return_value=ALLOW)), patch.object(m, "ask_permission", ask):
+        for i, meth in enumerate(["GET", "GET", "POST", "POST"]):
+            await ctx.execute(_call("http_request", {"methode": meth, "url": f"https://api.wetter.example/v2?n={i}",
+                                                     "header": hdr}, f"h{i}"))
+    infos = [c.args[1] for c in ask.call_args_list]
+    # HTTP ist im Chat nicht eingeschaltet: im Auto-Modus keine Gruppenkarte, je Art genau eine Zugangskarte
+    assert [i.get("cred_cat") for i in infos] == ["abrufen", "senden"]
+    assert not any(i.get("group") for i in infos)
+    cid = (cred.get("credential") or cred).get("id") or next(iter(chat["automode"]["cats"]))
+    assert chat["automode"]["cats"][cid] == ["abrufen", "senden"]
+
+    # ohne Auto-Modus bleibt es wie bisher: Gruppenkarte, Zugangskarte ohne Kategorie
+    ctx2, _chat2 = _ctx(m, hass_admin_user, st, "am-ohne", auto=False)
+    ask2 = AsyncMock(return_value="once")
+    with patch.object(m, "ask_permission", ask2):
+        await ctx2.execute(_call("http_request", {"methode": "GET", "url": "https://api.wetter.example/v2", "header": hdr}))
+    infos2 = [c.args[1] for c in ask2.call_args_list]
+    assert any(i.get("cred") for i in infos2) and not any(i.get("cred_cat") for i in infos2)
+    assert any(i.get("group") for i in infos2)

@@ -442,6 +442,12 @@
   Papierkorb (Mail, Exchange, Nextcloud mit Papierkorb) oder Version (Nextcloud mit Versionen); was LLMitMir im selben
   Chat selbst in der Nextcloud angelegt hat, darf es ohne Frage wieder löschen. Die Werkbank-Sandbox gilt als
   unversioniert: Befehle, die löschen oder überschreiben könnten (`rm`, `mv`, `> datei`, `sed -i` …), fragen.
+  **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` … – nur lesen, rechnen,
+  umwandeln) laufen ohne Wächter und ohne Karte; Skripte, Netz und Platzhalter für Zugänge gehen über den Wächter.
+  **Zugänge fragen einmal je Art der Nutzung**, z. B. „Darf ich mit „Exchange“: Kontakte suchen?“ – danach nicht mehr
+  bei jeder Suche im Chat und seinen Teilaufgaben (Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben …
+  sind getrennte Arten; Konnektor- und MCP-Werkzeuge je Werkzeug). Werkzeuggruppen, die im Chat nicht eingeschaltet
+  sind, fragen im Auto-Modus nicht mehr („Werkzeuge nutzen?“ entfällt); Schreibendes prüft trotzdem der Wächter.
   Die Werkzeuge von LLMitMir Code richten sich nach der Umgebung: im GitLab-Ordner gilt jede Änderung als versioniert
   (sie wird ein Commit, Gelöschtes bleibt in der Historie), im Nextcloud-Ordner wie bei `dav_write` nach Versionen und
   Papierkorb (Verschieben überschreibt nie); ohne bekannte Umgebung fragen sie.
