@@ -871,9 +871,17 @@ async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
     return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
 
 
-@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "category", "lots", "wrap", "stop", "deny", "skip", *CE.CONFLICT_ANSWERS])})
+@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "category", "lots", "wrap", "stop", "deny", "skip", "edit", *CE.CONFLICT_ANSWERS]),
+                                    vol.Optional("edit"): dict, vol.Optional("draft", default=""): str})
 async def ws_permission(hass, conn, msg, m, user, st):
-    return {"ok": m.answer_permission(user.id, msg["permission_id"], msg["decision"])}
+    # „edit“: Antwort aus dem Popup „Nachricht schreiben“ (Knopf „Bearbeiten“ an der Karte) – das Werkzeug sendet mit den
+    # geänderten Feldern. Weicht der Text stark vom Entwurf des Modells ab, lernt das Stilprofil daraus (wie im Popup).
+    ok = m.answer_permission(user.id, msg["permission_id"], msg["decision"], msg.get("edit"))
+    if ok and msg["decision"] == "edit":
+        from . import ws_messages as WM
+
+        WM._maybe_learn(hass, m, user, st, {"draft": msg["draft"]}, str((msg.get("edit") or {}).get("text") or ""))
+    return {"ok": ok}
 
 
 @command(_t("files") | {vol.Required("scope"): vol.In(["chat", "project", "skill"]), vol.Required("owner"): str})

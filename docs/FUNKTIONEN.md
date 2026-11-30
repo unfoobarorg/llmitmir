@@ -154,6 +154,13 @@
   Direktnachrichten legt LLMitMir nicht an. Ist der Zugang nach einem Neustart gesperrt, entsperrt man ihn direkt im Popup
   mit dem Entsperr-Kennwort; der Entwurf bleibt. Es gelten die Regeln von `matrix_send` („nur lesen“ sperrt), das
   Zugriffsprotokoll nennt Zugang und Raum, nie den Text. Der zuletzt genutzte Raum ist vorgewählt.
+  **„Bearbeiten“ an der Freigabe-Karte** (Expertenansicht): Will das Modell im Chat selbst eine Mail (`mail_send`) oder
+  Matrix-Nachricht (`matrix_send`) senden, hat die Karte neben *Erlauben* und *Ablehnen* den Knopf *Bearbeiten*. Er öffnet
+  dieses Popup mit dem Entwurf des Modells; Kanal und Zugang bleiben fest, Empfänger bzw. Raum, Betreff und Text lassen
+  sich ändern, *Neu generieren* verbessert den Entwurf mit dem Prompt. *Annehmen + Versenden* (nach 10 Sekunden mit
+  *Rückgängig*) beantwortet die Karte: Das Werkzeug sendet genau einmal mit den geänderten Feldern, und das Modell erfährt,
+  was wirklich gesendet wurde. *Ablehnen* lehnt die Karte ab. Das gilt auch im Auto-Modus (Nachrichten fragen dort immer)
+  und für Karten aus Teilaufgaben im Hauptchat. Mit Anhängen bleibt es bei *Erlauben*/*Ablehnen*.
 - **Schreibstil lernen**: Im Chat „Lerne meinen Schreibstil“ sagen. Das Modell sammelt mit `style_collect` eigene Texte –
   gesendete Mails (bis 300 je Zugang aus 12 Monaten, nur der eigene Text), eigene Matrix-Nachrichten aus freigegebenen
   Räumen (bis 500, nur entsperrt; ältere verschlüsselte nur mit Schlüsselsicherung), Dateien, Nextcloud-Ordner, eingefügte Texte –,

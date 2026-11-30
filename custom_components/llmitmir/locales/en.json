@@ -3591,5 +3591,9 @@
   "Matrix ist gesperrt (nach einem Neustart). Mit deinem Entsperr-Kennwort entsperren – der Entwurf bleibt.": "Matrix is locked (after a restart). Unlock it with your unlock password – the draft stays.",
   "Entsperren …": "Unlocking …",
   "Diesen Matrix-Zugang gibt es nicht.": "This Matrix credential does not exist.",
-  "Dieser Raum ist für LLMitMir nicht freigegeben – Räume wählst du unter „Plugins → Zugänge“.": "This room is not released for LLMitMir – choose rooms under “Plugins → Credentials”."
+  "Dieser Raum ist für LLMitMir nicht freigegeben – Räume wählst du unter „Plugins → Zugänge“.": "This room is not released for LLMitMir – choose rooms under “Plugins → Credentials”.",
+  "Diese Freigabe ist nicht mehr offen – das Modell hat inzwischen ohne sie weitergemacht.": "This approval is no longer open – the model has carried on without it.",
+  "Freigegeben – LLMitMir sendet die Nachricht jetzt.": "Approved – LLMitMir is sending the message now.",
+  "LLMitMir möchte diese Nachricht senden. Du kannst sie ändern – „Annehmen + Versenden“ gilt als Freigabe, „Ablehnen“ lehnt ab.": "LLMitMir wants to send this message. You can change it – “Accept + send” counts as approval, “Reject” declines.",
+  "Diese Aktion lässt sich nicht bearbeiten.": "This action cannot be edited."
 }

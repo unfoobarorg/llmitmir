@@ -83,3 +83,27 @@ def test_matrix_accounts_only_released_rooms_and_lock_state():
     assert MS.remember_room({"k1": "!z"}, "k9", "!b:x") == {"k1": "!z", "k9": "!b:x"}
     assert [c["id"] for c in MS.channels({"mail", "matrix"})] == ["mail", "matrix"]
     assert MS.CHANNELS["matrix"]["betreff"] is False
+
+
+def test_edit_form_and_apply_edit_for_permission_cards():
+    args = {"zugang": "Mail", "an": "kim@example.org", "betreff": "Termin", "text": "Hallo", "antwort_auf": {"uid": "4"}}
+    form = MS.edit_form("mail_send", args)
+    assert form == {"channel": "mail", "zugang": "Mail", "an": "kim@example.org", "cc": "", "bcc": "", "betreff": "Termin",
+                    "text": "Hallo", "antwort_auf": True}
+    assert MS.edit_form("mail_send", {**args, "anhaenge": ["a.pdf"]}) is None   # Anhänge: nur Erlauben/Ablehnen
+    assert MS.edit_form("http_request", args) is None
+    assert MS.edit_form("matrix_send", {"zugang": "GWDG Matrix", "raum": "Team", "text": "Hi"}) == {
+        "channel": "matrix", "zugang": "GWDG Matrix", "raum": "Team", "text": "Hi"}
+    new = MS.apply_edit("mail_send", args, {"text": "Hallo Kim!", "betreff": "Re: Termin", "zugang": "Anderer"})
+    assert new["text"] == "Hallo Kim!" and new["zugang"] == "Mail" and new["antwort_auf"] == {"uid": "4"}  # Zugang bleibt
+    with pytest.raises(ValueError):
+        MS.apply_edit("mail_send", args, {"an": "kaputt"})
+    with pytest.raises(ValueError):
+        MS.apply_edit("mail_send", args, {"text": " "})
+    with pytest.raises(ValueError):
+        MS.apply_edit("http_request", args, {"text": "x"})
+    with pytest.raises(ValueError):
+        MS.apply_edit("matrix_send", {"zugang": "M", "raum": "!a", "text": "x"}, {"raum": ""})
+    note = MS.edit_note("mail_send", args, new)
+    assert "bearbeitet (Betreff, Text)" in note and "Text: Hallo Kim!" in note
+    assert "unverändert" in MS.edit_note("mail_send", args, dict(args))

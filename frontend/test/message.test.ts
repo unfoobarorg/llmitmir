@@ -1,7 +1,7 @@
 // Popup „Nachricht schreiben“: Kontext, Prüfung vor dem Senden, Entwurf im Browser (messagelogic.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chatContext, draftKey, isEmpty, mailContext, pickMatrix, prefillTo, problems, readDraft, replySubject, splitAddrs,
+import { chatContext, draftKey, editAnswer, isEmpty, mailContext, permissionContext, pickMatrix, prefillTo, problems, readDraft, replySubject, splitAddrs,
   writeDraft, UNDO_SECONDS } from "../src/messagelogic";
 
 const READ = { name: "mail_read", status: "ok", args: { zugang: "Mail", ordner: "INBOX" },
@@ -68,4 +68,16 @@ test("Matrix: Raum statt Empfänger, Raum vorbelegen", () => {
   assert.deepEqual(pickMatrix(accs, "GWDG Matrix", "!a:x"), { zugang: "GWDG Matrix", raum: "!a:x" });
   assert.deepEqual(pickMatrix(accs, "Zweit", "!weg"), { zugang: "Zweit", raum: "!c:x" });
   assert.deepEqual(pickMatrix([], "x", "y"), { zugang: "", raum: "" });
+});
+
+test("Freigabe-Karte: Kontext, Entwurf je Karte, Antwort nur mit bearbeitbaren Feldern", () => {
+  const p = { id: "p1", tool: "mail_send", chat_id: "c1", editable: { channel: "mail", zugang: "Mail", an: "kim@example.org", text: "Hallo" } };
+  const ctx = permissionContext(p, "Planung")!;
+  assert.equal(ctx.freigabe?.id, "p1");
+  assert.equal(ctx.freigabe?.form.text, "Hallo");
+  assert.equal(draftKey(ctx), "lm-message:perm:p1");
+  assert.equal(permissionContext({ id: "p2", tool: "http_request" }), null);
+  assert.equal(permissionContext({ id: "p3", editable: { channel: "fax" } }), null);
+  assert.deepEqual(editAnswer("mail", { an: "a@x.de", text: "T", raum: "!x" }), { an: "a@x.de", cc: "", bcc: "", betreff: "", text: "T" });
+  assert.deepEqual(editAnswer("matrix", { an: "a@x.de", text: "T", raum: "!x" }), { raum: "!x", text: "T" });
 });

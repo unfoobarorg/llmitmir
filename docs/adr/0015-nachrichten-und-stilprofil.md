@@ -92,6 +92,11 @@ Im Einzelnen:
   das Modell sendet nie, der Klick ist die Freigabe, sonst gelten die Regeln von `matrix_send` (ADR 0014). Gesendet wird
   nur in freigegebene Räume; ein gesperrter Zugang sendet nichts, das Popup bietet das Entsperren an. Als Quelle zählen
   nur eigene Nachrichten aus freigegebenen Räumen, nur entsperrt.
+- „Bearbeiten“ an der Freigabe-Karte (30.11.2026, ergänzt solange „vorgeschlagen“): Sendet das Modell selbst
+  (`mail_send`, `matrix_send`), öffnet „Bearbeiten“ das Popup mit seinem Entwurf. Das Popup sendet dann **nicht** selbst,
+  sondern beantwortet die Karte (Entscheidung `edit`); das Werkzeug sendet einmal mit den geänderten Feldern, über
+  denselben Weg mit Zugriffsprotokoll. Kanal und Zugang sind im Popup fest, damit die Zugangsfreigabe des Chats nicht
+  umgangen wird. Im Auto-Modus fragen Nachrichten weiter immer (ADR 0012).
 - Hinweis (keine Rechtsberatung): Bei dienstlichem Einsatz kann das Lernen aus dienstlichen Mails Datenschutz und
   Personalrat berühren – vor dem Einsatz in einer Organisation klären; dafür gibt es den Admin-Schalter.
 

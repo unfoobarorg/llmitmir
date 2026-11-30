@@ -29,6 +29,7 @@ from . import mcp as MCP
 from . import auditexport as AX
 from . import maintenance as MT
 from . import matrix_client as MXC
+from . import messages as MSG
 from . import claude_convert as CC
 from . import credcheck as CK
 from . import dashboards as DB
@@ -129,6 +130,7 @@ class Run:
     queue_due: list = field(default_factory=list)  # eingeschleuste Einträge, die das Modell in diesem Schritt einordnet
     end_after_tools: bool = False  # nach den Werkzeugen dieses Schritts enden (Rückfrage einer Teilaufgabe)
     counted: bool = False         # schon als Nutzung des Modells gezählt (modeluse.py, einmal je Lauf)
+    last_edit: dict | None = None  # Freigabe mit „Bearbeiten“: was die Person im Popup geändert hat (messages.apply_edit)
 
 
 # Werkzeuge, die im selben Schritt parallel laufen (alle anderen nacheinander)
@@ -3042,7 +3044,10 @@ class Manager:
             if mins > 0:
                 wait = max(60, mins * 60)
         try:
-            return await asyncio.wait_for(fut, timeout=wait)
+            decision = await asyncio.wait_for(fut, timeout=wait)
+            # „Bearbeiten“ (Popup „Nachricht schreiben“): die geänderten Felder hängen an der Karte, der Lauf holt sie ab
+            run.last_edit = info.get("edited") if decision == "edit" else None
+            return decision
         except asyncio.TimeoutError:
             # eine Teilaufgabe macht ohne die Aktion weiter und nennt die Lücke in ihrem Ergebnis
             return SC.timeout_answer(wait != 3600, bool(run.parent_id))
@@ -3066,10 +3071,17 @@ class Manager:
             _LOGGER.info("Chat %s: neue Nachricht, %d offene Freigabe(n) ohne die Aktion weiter", chat_id, n)
         return n
 
-    def answer_permission(self, user_id: str, pid: str, decision: str) -> bool:
+    def answer_permission(self, user_id: str, pid: str, decision: str, edit: dict | None = None) -> bool:
         item = self.permissions.get(pid)
         if not item or item[0] != user_id or item[1].done():
             return False
+        if decision == "edit":
+            # „Bearbeiten“ gibt es nur an Karten für Nachrichtenwerkzeuge (messages.EDITABLE); geprüft wird beim Senden
+            if not item[2].get("editable") or not isinstance(edit, dict):
+                return False
+            item[2]["edited"] = {k: edit[k] for k in MSG.EDIT_FIELDS[item[2]["editable"]["channel"]] if k in edit}
+            item[1].set_result("edit")
+            return True
         if item[2].get("tool") == CE.CONFLICT_TOOL:
             item[1].set_result(decision if decision in (*CE.CONFLICT_ANSWERS, "deny", "skip") else "deny")
             return True
@@ -3928,8 +3940,13 @@ class ToolContext:
             else:
                 decision = await self.manager.ask_permission(self.run, {
                     "tool": name, "label": msg["label"], "icon": tool.icon, "args": msg["args"],
-                    "group": tool.group, "group_label": GROUPS.get(tool.group, {}).get("label", tool.group)})
+                    "group": tool.group, "group_label": GROUPS.get(tool.group, {}).get("label", tool.group),
+                    **self._editable(name, args)})
                 self._decided(decision)
+                if decision == "edit":
+                    args, denied = self._take_edit(msg, name, args)
+                    if denied:
+                        return denied
                 if decision in ("deny", "skip"):
                     msg.update(content=f"Abgelehnt: Die Person möchte „{GROUPS.get(tool.group, {}).get('label', tool.group)}“ "
                                        "hier nicht nutzen. Ohne dieses Werkzeug weitermachen.", status="denied")
@@ -3978,8 +3995,12 @@ class ToolContext:
             elif perm == PERM_ASK and not VO.allowed(self.chat, name):
                 decision = await self.manager.ask_permission(self.run, {"tool": name, "label": msg["label"],
                                                                          "icon": tool.icon, "args": msg["args"],
-                                                                         **self._auto_ask})
+                                                                         **self._auto_ask, **self._editable(name, args)})
                 self._decided(decision)
+                if decision == "edit":
+                    args, denied = self._take_edit(msg, name, args)
+                    if denied:
+                        return denied
                 if decision in ("deny", "skip"):
                     msg.update(content=SKIP_TEXT if decision == "skip" else "Abgelehnt: Die Person hat diese Aktion nicht erlaubt.",
                                status="denied")
@@ -4016,6 +4037,8 @@ class ToolContext:
         limit = TOOL_RESULT_MAX_CHARS if tool.max_chars is None else tool.max_chars
         if limit and len(text) > limit:
             text = text[:limit] + f"\n… (gekürzt, {len(text)} Zeichen insgesamt)"
+        if msg.get("edited") and status == "ok":
+            text += "\n\n" + msg["edited"]  # das Modell erfährt, was wirklich gesendet wurde (Popup „Bearbeiten“)
         msg.update(content=text, status=status, ms=round((time.monotonic() - t0) * 1000))
         if status == "ok":  # only a call that really got through counts as a use of the Zugang
             self._count_credential_use(args)
@@ -4120,6 +4143,32 @@ class ToolContext:
         except Exception:  # noqa: BLE001 - unbekannt heißt: fragen
             _LOGGER.debug("Auto-Modus: Fähigkeiten der Nextcloud nicht abrufbar", exc_info=True)
             return None
+
+    def _editable(self, name: str, args: dict) -> dict:
+        """Freigabe-Karte für ein Nachrichtenwerkzeug: Vorbelegung für „Bearbeiten“ (Popup „Nachricht schreiben“)."""
+        form = MSG.edit_form(name, args)
+        if form is None:
+            return {}
+        if form["channel"] == MSG.MATRIX and form.get("raum"):
+            cred = C.find(self.creds, form["zugang"])
+            try:  # Name oder Adresse des Modells → Raum-ID der Freigabe, damit das Popup den Raum vorwählt
+                form["raum"] = MXC.resolve_room(form["raum"], cred or {})["id"]
+            except Exception:  # noqa: BLE001 – unbekannter Raum: die Person wählt im Popup
+                form["raum"] = ""
+        return {"editable": form}
+
+    def _take_edit(self, msg: dict, name: str, args: dict) -> tuple[dict, dict | None]:
+        """Antwort „Bearbeiten“: die Felder aus dem Popup übernehmen und einmal senden (gilt wie „einmal erlauben“)."""
+        edited, self.run.last_edit = self.run.last_edit, None
+        try:
+            new = MSG.apply_edit(name, args, edited)
+        except ValueError as e:
+            msg.update(content=f"Fehler: {e}", status="error")
+            return args, msg
+        msg["args"] = json.loads(C.scrub(json.dumps(new, ensure_ascii=False), self._secrets))
+        msg["edited"] = MSG.edit_note(name, args, new)
+        self._decided("once")
+        return new, None
 
     def _connector_label(self, args: dict) -> str:
         """Name der Konnektoren, über die ein Aufruf läuft (bei mehreren Verbindungen mit dem Namen der Verbindung)."""

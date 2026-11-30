@@ -4,6 +4,17 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Freigabe-Karte für Nachrichten: „Bearbeiten“
+- Will das Modell im Chat selbst eine Mail oder Matrix-Nachricht senden, hat die Freigabe-Karte (Expertenansicht) den Knopf
+  **Bearbeiten**. Er öffnet das Popup *Nachricht schreiben* mit dem Entwurf des Modells – Kanal und Zugang fest,
+  Empfänger bzw. Raum, Betreff und Text änderbar, *Neu generieren* mit Prompt.
+- **Annehmen + Versenden** (10 s *Rückgängig*) beantwortet die Karte: Das Werkzeug sendet genau einmal mit den geänderten
+  Feldern, das Modell bekommt zurück, was wirklich gesendet wurde. **Ablehnen** lehnt ab. Starke Änderungen fließen ins
+  Lernen aus Korrekturen.
+- Gilt auch im Auto-Modus und für Karten aus Teilaufgaben; mit Anhängen bleibt es bei Erlauben/Ablehnen.
+- Technik: Entscheidung `edit` in `permission/answer` (mit `edit`, `draft`), `messages.edit_form` / `apply_edit` /
+  `edit_note`, `Run.last_edit`.
+
 ### „Erstelle einen Unterchat“ wird verstanden
 - Teilaufgabe, Unterchat und Subagent (englisch subtask, subchat, sub-agent) gelten als dasselbe. Bittet die Person
   darum, startet das Modell eine Teilaufgabe, statt nachzufragen, was gemeint ist. Ebenso versteht es „Routine“ oder
