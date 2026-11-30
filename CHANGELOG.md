@@ -36,6 +36,16 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Expertenansicht**: Bei *Diese Stunde* und *Heute* zeigt ein Hover, wie viele Anfragen von wie vielen verbraucht sind
   (Schlüssel und Tageskontingent). Das gilt im Popup, auf der Seite *Nutzung* und am Ring neben dem Eingabefeld.
 
+### Miniaturen verarbeiteter Bilder im Chat
+- **Neben dem Prompt:** Angehängte Fotos und Screenshots stehen als kleine Miniatur rechts neben der Nachricht.
+- **Neben der Antwort:** Bilder, die ein Werkzeug in diesem Schritt gelesen hat (Datei lesen, Nextcloud, Code-Ordner,
+  Webseite …), stehen als Miniaturen rechts neben der Antwort – auch in der einfachen Ansicht.
+- **Klick:** Großansicht mit „Mit deiner Nachricht geschickt“ bzw. „Gelesen bei „Schritt“ · Uhrzeit“; liegt das Bild im
+  Arbeitsbereich oder Projekt, das Original, sonst eine kleine Vorschau.
+- Datenschutz: Die Vorschau (höchstens 480 px, JPEG) entsteht aus dem Bild, das das Werkzeug ohnehin gelesen hat, liegt
+  nur im Chat der Person und geht nie an ein Modell; fremde Adressen lädt das Panel nicht (nur `data:`-Bilder).
+- Technik: neues HA-freies Modul `imagethumbs.py`, Feld `images` am Werkzeugschritt; `thumbs.ts`, `thumblogic.ts`.
+
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
   Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.

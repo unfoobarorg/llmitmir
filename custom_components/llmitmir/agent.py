@@ -35,6 +35,7 @@ from . import dashboards as DB
 from . import credentials as C
 from . import ctxlimit as CL
 from . import ctxparts as CP
+from . import imagethumbs as IT
 from . import ctxstats as CS
 from . import models as MS
 from . import modelswitch as MW
@@ -3076,6 +3077,7 @@ class ToolContext:
         self.tile_record: dict | None = None
         self._secrets = C.secret_values(store.meta["credentials"])
         self._img: dict[str, str] = {}
+        self.images_seen: list[dict] = []  # Miniaturen des laufenden Werkzeugaufrufs (imagethumbs.py)
         # Kontext der letzten Anfrage in Zeichen, nach Art (ctxparts.py, Session Rail)
         self._prompt_sizes: dict[str, int] = {}
         self.ctx_measure: dict | None = None
@@ -3788,7 +3790,11 @@ class ToolContext:
         self._decision = "auto"
         self._ext_block = ""
         self._auto_info = {}
+        self.images_seen = []  # Bilder, die dieser Aufruf gelesen hat (Miniaturen, imagethumbs.py)
         msg = await self._execute(call)
+        if self.images_seen and msg.get("status") == "ok":
+            msg["images"] = IT.clean(self.images_seen)  # nur fürs Panel, geht nie an ein Modell
+        self.images_seen = []
         if self._ext_block and msg.get("status") == "ok":
             msg["ext_block"] = self._ext_block  # beim Wechsel auf ein externes Modell aus dem Verlauf entfernen
         allc = self.store.meta["credentials"]
