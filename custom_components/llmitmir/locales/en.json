@@ -3525,5 +3525,6 @@
   "Eine Teilaufgabe arbeitet in den Ordnern ihres Hauptchats": "A subtask works in the folders of its main chat",
   "Ein weiterer Ordner liegt in GitLab oder in der Nextcloud": "Another folder lives in GitLab or in Nextcloud",
   "Das ist schon der Hauptordner dieser Session": "This is already the main folder of this session",
-  "Höchstens {n} weitere Ordner je Session": "At most {n} additional folders per session"
+  "Höchstens {n} weitere Ordner je Session": "At most {n} additional folders per session",
+  "Weitere Ordner": "More folders"
 }

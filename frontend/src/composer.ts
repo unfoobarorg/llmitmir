@@ -109,6 +109,7 @@ export class Composer extends LitElement {
     .send.stop { background: var(--lm-text); color: var(--lm-bg); }
     .send.mic { background: var(--lm-hover); color: var(--lm-text); }
     .envmain { flex: 0 1 auto; min-width: 44px; }   /* Ordner-Chip schrumpft zuerst, Modell und Mikrofon bleiben sichtbar */
+    .xlist { display: contents; } .xmenu { display: none; } .xcount { cursor: pointer; padding: 2px 8px; background: transparent; }
     .xchip { display: inline-flex; align-items: center; gap: 4px; max-width: 160px; border: 1px dashed var(--lm-line); border-radius: 999px;
       padding: 2px 4px 2px 9px; font-size: 12.5px; color: var(--lm-muted); flex: none; }
     .xchip button { border: 0; background: none; color: inherit; cursor: pointer; display: grid; padding: 1px; border-radius: 50%; }
@@ -187,6 +188,7 @@ export class Composer extends LitElement {
       .box { border-radius: 18px; padding: 10px 10px 6px 12px; }
       .model { max-width: 96px; padding: 6px 4px; } .hide-s { display: none; }
       .bar { gap: 1px; } .iconbtn { width: 32px; } .seg button { padding: 5px 7px; } .meter { padding: 4px; }
+      .xlist { display: none; } .xmenu { display: inline-block; }   /* schmal: weitere Ordner als „+N“ mit Liste */
     }
   `];
 
@@ -514,9 +516,16 @@ export class Composer extends LitElement {
         ${this.plusMenu()}
         ${this.mode === "code" && !this.simple ? html`<lm-env-pick class="envmain" .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed || (busy && !!this.envChat)}
           @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>
-          ${this.envExtra.map(x => html`<span class="xchip" title=${`${x.name}${x.recht === "lesen" && x.quelle === "freigabe" ? ` · ${t("nur lesen")}` : ""}`}>
-            ${icon(x.art === "gitlab" ? "gitlab" : "cloud", 13)}<span class="ellipsis hide-s">${x.name}</span>
-            ${this.envFixed ? nothing : html`<button title=${t("Ordner entfernen")} ?disabled=${busy && !!this.envChat} @click=${() => this.removeExtra(x.name)}>${icon("close", 13)}</button>`}</span>`)}
+          <span class="xlist">${this.envExtra.map(x => html`<span class="xchip" title=${this.extraTitle(x)}>
+            ${icon(x.art === "gitlab" ? "gitlab" : "cloud", 13)}<span class="ellipsis">${x.name}</span>
+            ${this.envFixed ? nothing : html`<button title=${t("Ordner entfernen")} ?disabled=${busy && !!this.envChat} @click=${() => this.removeExtra(x.name)}>${icon("close", 13)}</button>`}</span>`)}</span>
+          ${this.envExtra.length ? html`<lm-menu class="xmenu" direction="up"><button slot="trigger" class="xchip xcount" title=${this.envExtra.map(x => x.name).join(", ")}>
+              ${icon("folder", 13)}+${this.envExtra.length}</button>
+            <div class="mh">${t("Weitere Ordner")}</div>
+            ${this.envExtra.map(x => html`<div class="mi">${icon(x.art === "gitlab" ? "gitlab" : "cloud", 18)}<span class="grow ellipsis">${x.name}
+                <div class="hint">${this.extraTitle(x)}</div></span>
+              ${this.envFixed ? nothing : html`<button class="iconbtn" title=${t("Ordner entfernen")} ?disabled=${busy && !!this.envChat} @click=${() => this.removeExtra(x.name)}>${icon("close", 16)}</button>`}</div>`)}
+          </lm-menu>` : nothing}
           <lm-env-pick addMode .chatId=${this.envChat} @extra=${(e: CustomEvent) => this.setExtra(e.detail)}
             @extra-add=${(e: CustomEvent) => this.setExtra([...this.envExtra, { ...e.detail, name: this.extraName(e.detail) }])}></lm-env-pick>` : nothing}
         ${this.showProject ? html`<lm-menu direction="up"><button slot="trigger" class="model" title=${t("Projekte")}>${icon("project", 16)}<span class="ellipsis hide-s">${proj?.name || t("Projekt")}</span></button>${this.projectMenu()}</lm-menu>` : nothing}
@@ -572,6 +581,11 @@ export class Composer extends LitElement {
 
   private openEnv() { (this.renderRoot.querySelector("lm-env-pick:not([addMode])") as any)?.show?.(); }
   private openExtra() { (this.renderRoot.querySelector("lm-env-pick[addMode]") as any)?.show?.(); }
+
+  private extraTitle(x: any): string {
+    const where = `${x.art === "gitlab" ? `${x.projekt} ` : ""}/${x.ordner || ""}`;
+    return `${x.name}: ${where}${x.recht === "lesen" && x.quelle === "freigabe" ? ` · ${t("nur lesen")}` : ""}`;
+  }
 
   private setExtra(list: any[]) {
     this.envExtra = list;
