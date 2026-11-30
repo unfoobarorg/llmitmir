@@ -174,7 +174,7 @@ export class ChatView extends LitElement {
     /* Der Chat darf nie breiter als das Fenster werden: Raster mit minmax(0, 1fr) und
        min-width: 0 an den Kindern, damit breite Inhalte (Code, Tabellen) nur in ihrem
        eigenen Kasten scrollen und nicht den ganzen Verlauf auseinanderziehen. */
-    .scroll { flex: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+    .scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
     .thread { max-width: 780px; margin: 0 auto; padding: 10px 22px 30px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
     .thread > * { min-width: 0; }
     .user { justify-self: end; max-width: min(85%, 640px); background: var(--lm-user); border-radius: 18px 18px 6px 18px;

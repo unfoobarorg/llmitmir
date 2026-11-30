@@ -158,7 +158,8 @@ export class LLMitMirPanel extends LitElement {
     .update .btn.primary { margin-left: auto; }
     /* Einstellungen und Admin im Popup: der Inhalt füllt das Fenster und scrollt selbst */
     lm-popup > .inpop { flex: 1; min-height: 0; height: auto; }
-    .deny { display: grid; place-items: center; height: 100%; text-align: center; padding: 24px; }
+    /* Seite „Kein Zugriff“: Der eingebettete Admin ist höher als der Bildschirm – die Seite muss dann scrollen */
+    .deny { display: grid; place-items: center; height: 100%; text-align: center; padding: 24px; box-sizing: border-box; overflow-y: auto; }
     .deny .card { max-width: 440px; }
     /* Chats per Ziehen in ein Projekt verschieben */
     .rc { touch-action: pan-y; -webkit-touch-callout: none; }   /* langes Halten öffnet unsere Auswahl, nicht das System-Menü */

@@ -49,7 +49,7 @@ export class MessagePopup extends StoreElement {
     :host { display: flex; flex-direction: column; min-height: 0; flex: 1; }
     .head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 10px 16px; border-bottom: 1px solid var(--lm-line); }
     .head b { font-size: 15.5px; }
-    .body { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
     .body > * { flex: none; }
     .fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; }
     .fields > span { font-size: 13px; color: var(--lm-muted); }

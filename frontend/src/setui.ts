@@ -1,6 +1,7 @@
 // Bausteine der Einstellungsseiten (persönlich und Admin) nach dem Vorbild der Claude-Einstellungen:
 // links eine Liste der Bereiche, rechts ein Bereich mit Gruppen aus Zeilen „Bezeichnung + Erklärung | Bedienelement“.
 import { css, html, nothing, type TemplateResult } from "lit";
+import { keyed } from "lit/directives/keyed.js";
 import { icon } from "./ui";
 import { t } from "./i18n";
 import { switchCss, switchEl } from "./switch";
@@ -9,7 +10,9 @@ export type NavItem = { id: string; label: string; icon: string; badge?: string 
 
 type Content = TemplateResult | typeof nothing | string | (TemplateResult | typeof nothing)[];
 
-/** Ganze Seite: Titel, Navigation links (schmal: Leiste oben), Inhalt rechts, Speicherleiste unten. */
+/** Ganze Seite: Titel, Navigation links (schmal: Leiste oben), Inhalt rechts, Speicherleiste unten.
+ *  Leiste und Inhalt sind GETRENNTE Scrollbereiche (`.snav`, `.sc`): Scrollt man rechts, bleiben Titel und Leiste stehen –
+ *  wie in den Claude-Einstellungen. Die Seite selbst scrollt nicht. Ein neuer Bereich beginnt oben (`keyed`). */
 export function settingsLayout(o: {
   title: string; items: NavItem[]; active: string; pick: (id: string) => void;
   heading: string; lead?: Content; body: Content; dirty?: boolean; save?: () => void; discard?: () => void;
@@ -19,9 +22,9 @@ export function settingsLayout(o: {
       <nav class="snav" aria-label=${o.title}>${o.items.map(it => html`${it.sep ? html`<div class="sep"></div>` : nothing}
         <button class=${o.active === it.id ? "on" : ""} aria-current=${o.active === it.id ? "page" : "false"} @click=${() => o.pick(it.id)}>
           ${icon(it.icon, 18)}<span class="grow">${it.label}</span>${it.badge ? html`<span class="nb">${it.badge}</span>` : nothing}</button>`)}</nav>
-      <div class="sc fade-in">
+      ${keyed(o.active, html`<div class="sc fade-in">
         <h2 class="st">${o.heading}</h2>${o.lead ? html`<p class="slead">${o.lead}</p>` : nothing}
-        ${o.body}</div></div>
+        ${o.body}</div>`)}</div>
     ${o.dirty ? html`<div class="savebar"><div class="sbar fade-in" role="status"><span class="grow">${t("Ungespeicherte Änderungen")}</span>
       <button class="btn ghost" @click=${o.discard}>${t("Verwerfen")}</button>
       <button class="btn primary" @click=${o.save}>${icon("check", 16)} ${t("Speichern")}</button></div></div>` : nothing}
@@ -93,11 +96,15 @@ export const itemCard = (head: Content, body: Content, off = false) =>
   html`<div class="icard ${off ? "off" : ""}"><div class="ihead">${head}</div>${body && body !== nothing ? html`<div class="ibody">${body}</div>` : nothing}</div>`;
 
 export const settingsCss = css`
-  :host { display: block; height: 100%; overflow-y: auto; container-type: inline-size; scroll-padding-top: 60px; }
-  .sp { max-width: 1100px; margin: 0 auto; padding: 28px 28px 110px; min-width: 0; }
-  .sp > h1 { font-family: var(--lm-head); font-weight: 650; font-size: 28px; margin: 4px 0 22px; letter-spacing: -.02em; }
-  .sl { display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 36px; align-items: start; }
-  .snav { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 2px; }
+  /* Die Seite scrollt nicht selbst: Titel fest, darunter Leiste (.snav) und Inhalt (.sc) als eigene Scrollbereiche.
+     Ohne feste Höhe (eingebettet auf der Seite „Kein Zugriff“) wächst alles einfach mit. */
+  :host { display: block; height: 100%; overflow: hidden; container-type: inline-size; }
+  .sp { position: relative; box-sizing: border-box; height: 100%; max-width: 1100px; margin: 0 auto; padding: 28px 0 0 28px; min-width: 0;
+    display: flex; flex-direction: column; }
+  .sp > h1 { flex: none; font-family: var(--lm-head); font-weight: 650; font-size: 28px; margin: 4px 0 22px; letter-spacing: -.02em; }
+  .sl { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); gap: 32px; }
+  .snav { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 2px;
+    padding: 2px 2px 24px; scrollbar-width: thin; }
   .snav button { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; border: 0; background: transparent;
     color: var(--lm-muted); font: inherit; font-size: 14px; text-align: left; cursor: pointer; transition: background .15s, color .15s; min-height: 38px; }
   .snav button:hover { background: var(--lm-hover); color: var(--lm-text); }
@@ -105,7 +112,10 @@ export const settingsCss = css`
   .snav button.on .i { color: var(--lm-accent); }
   .snav .sep { height: 1px; background: var(--lm-line); margin: 8px 10px; }
   .snav .nb { font-size: 11px; min-width: 18px; padding: 1px 6px; border-radius: 999px; background: var(--lm-accent-soft); color: var(--lm-accent); text-align: center; }
-  .sc { min-width: 0; }
+  /* Eingebettete Seiten (Plugins, Monitoring) scrollen nie selbst, sondern mit .sc – sonst zwei Scrollbalken ineinander */
+  .sc > [embedded] { height: auto; overflow: visible; }
+  .sc { min-width: 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-padding-top: 16px;
+    padding: 0 28px 110px 4px; margin-left: -4px; }   /* 4 px links: Fokusringe am Rand werden nicht abgeschnitten */
   .st { font-family: var(--lm-head); font-size: 21px; font-weight: 650; margin: 3px 0 4px; letter-spacing: -.01em; }
   .slead { color: var(--lm-muted); font-size: 14px; margin: 0 0 22px; line-height: 1.5; max-width: 70ch; }
   .grp { margin: 0 0 28px; }
@@ -164,7 +174,7 @@ export const settingsCss = css`
   .ibody { display: grid; gap: 10px; padding: 0 16px 14px; }
   .gb > .icard + .gfoot { border-top: 0; }
   .gfoot { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 16px; background: color-mix(in srgb, var(--lm-hover) 50%, transparent); }
-  .savebar { position: sticky; bottom: 16px; display: flex; justify-content: center; margin-top: 18px; z-index: 5; pointer-events: none; }
+  .savebar { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; justify-content: center; z-index: 5; pointer-events: none; padding: 0 16px; }
   .sbar { pointer-events: auto; display: flex; align-items: center; gap: 8px; min-width: min(460px, 100%); padding: 8px 8px 8px 18px;
     background: var(--lm-raise); border: 1px solid var(--lm-line); border-radius: 999px; box-shadow: 0 10px 34px rgba(0,0,0,.18); font-size: 14px; }
   .sbar .btn { border-radius: 999px; }
@@ -172,11 +182,12 @@ export const settingsCss = css`
   .kv > div { background: var(--lm-panel); padding: 14px 16px; display: grid; gap: 2px; }
   .kv b { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
   @container (max-width: 780px) {
-    .sp { padding: 14px 14px 110px; }
-    .sp > h1 { font-size: 25px; margin-bottom: 12px; }
-    .sl { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    .snav { flex-direction: row; overflow-x: auto; top: 0; z-index: 4; background: var(--lm-bg); margin: 0 -14px; padding: 6px 14px 8px;
+    .sp { padding: 14px 0 0; }
+    .sp > h1 { font-size: 25px; margin: 0 56px 12px 14px; }   /* rechts Platz für das X des Popups */
+    .sl { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 0; }
+    .snav { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 6px 14px 8px;
       scrollbar-width: none; border-bottom: 1px solid var(--lm-line); }
+    .sc { padding: 16px 14px 110px; margin-left: 0; }
     .snav::-webkit-scrollbar { display: none; }
     .snav button { flex: none; white-space: nowrap; padding: 7px 12px; min-height: 34px; border-radius: 999px; }
     .snav button.on { background: var(--lm-accent-soft); color: var(--lm-accent); }
