@@ -82,3 +82,19 @@ async def test_admin_order_reaches_the_model_menu(hass, llmitmir, hass_ws_client
     assert view["model_groups"]["order"] == ["llama", "neu"]
     boot = await _ok(admin, "bootstrap")
     assert {x["id"]: x.get("rank") for x in boot["models"]}["llama"] == 0
+
+
+async def test_most_used_models_reach_the_menu(hass, llmitmir, hass_ws_client, hass_admin_user):
+    """D4: die meistgenutzten Modelle kommen als „model_top“ an – nur solche, die die Person nutzen darf."""
+    from custom_components.llmitmir import modeluse as MU
+
+    m = llmitmir["manager"]
+    _with_models(m)
+    st = await m.user_store(hass_admin_user.id)
+    for _ in range(3):
+        MU.count(st.meta, "llama")
+    MU.count(st.meta, "saia-claude")  # extern und nicht freigegeben: erscheint nicht
+    MU.count(st.meta, "gibt-es-nicht")
+    admin = await hass_ws_client(hass)
+    boot = await _ok(admin, "bootstrap")
+    assert boot["model_top"] == ["llama"]

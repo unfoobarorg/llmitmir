@@ -514,7 +514,7 @@ export class AdminPage extends StoreElement {
             <span class="hint">${models.length}</span>
             <span class="mgact">
               <button class="btn ghost" title=${t("Wer darf die Modelle dieser Gruppe nutzen?")} ?disabled=${!models.length} @click=${() => { this.grpAccess = g.id; }}>${icon("user", 16)} ${t("Wer darf?")}</button>
-              <label class="row hint" style="gap:6px" title=${t("Im Modellmenü des Chats eingeklappt")}>${toggle(!!g.collapsed, (on) => this.setMg(patchGroup(this.mg(), g.id, { collapsed: on })), { label: t("Eingeklappt") })}<span class="lbl">${t("eingeklappt")}</span></label>
+              <!-- „eingeklappt“ entfällt: Im Chat öffnet jede Gruppe ein Untermenü (D4) -->
               <button class="iconbtn" title=${t("Nach oben")} ?disabled=${gi === 0} @click=${() => this.setMg(moveGroup(this.mg(), gi, gi - 1), { later: true })}>${icon("up", 16)}</button>
               <button class="iconbtn" title=${t("Gruppe löschen")} @click=${() => this.dropGroup(g.id, g.name)}>${icon("trash", 16)}</button></span></div>
           <div class="mghint"><input placeholder=${t("Hinweis im Modellmenü (optional), z. B. „Für schwierige Aufgaben“")} .value=${g.hint || ""}
@@ -522,7 +522,7 @@ export class AdminPage extends StoreElement {
           ${models.length ? html`<div class="mgl">${models.map(m => this.modelRow(m, g.id))}</div>`
             : html`<div class="hint mgempty">${t("Leer – Modelle hierher ziehen. Leere Gruppen erscheinen im Chat nicht.")}</div>`}</div>`; })}
       </div>
-      ${pad(more(t("Gruppen ordnen nur das Modellmenü im Chat: in dieser Reihenfolge, mit Hinweistext, auf Wunsch eingeklappt. Innerhalb einer Gruppe legst du die Reihenfolge per Ziehen fest; noch nie gezogene Modelle stehen dahinter, günstigste zuerst, dann die geeignetsten. Wer ein Modell nutzen darf, steht weiter je Person und Modell; „Wer darf?“ an einer Gruppe setzt das nur für alle ihre Modelle auf einmal. Automatik, Notfall-Reihenfolge und Monatslimits hängen nicht von den Gruppen ab. Neue Modelle stehen zuerst unter „Nicht zugeordnet“.")))}`,
+      ${pad(more(t("Gruppen ordnen nur das Modellmenü im Chat: in dieser Reihenfolge, je Gruppe ein Untermenü mit Hinweistext. Innerhalb einer Gruppe legst du die Reihenfolge per Ziehen fest; noch nie gezogene Modelle stehen dahinter, günstigste zuerst, dann die geeignetsten. Wer ein Modell nutzen darf, steht weiter je Person und Modell; „Wer darf?“ an einer Gruppe setzt das nur für alle ihre Modelle auf einmal. Automatik, Notfall-Reihenfolge und Monatslimits hängen nicht von den Gruppen ab. Neue Modelle stehen zuerst unter „Nicht zugeordnet“.")))}`,
       { desc: t("Klick auf ein Modell zeigt alles dazu. Ziehen verschiebt es in eine andere Gruppe oder an eine andere Stelle."),
         aside: html`<div class="row" style="gap:6px"><button class="btn" @click=${() => this.setMg(addGroup(this.mg(), t("Neue Gruppe")))}>${icon("plus", 16)} ${t("Gruppe")}</button>
           <button class="btn" @click=${this.refresh} ?disabled=${this.loading}>${this.loading ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Liste laden")}</button></div>` })}

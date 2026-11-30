@@ -136,3 +136,18 @@ export function accessState(access: Record<string, string[]>, models: { key: str
   const n = models.filter(m => allowed(access, m.key, uid, m.external)).length;
   return !models.length || n === 0 ? "none" : n === models.length ? "all" : "some";
 }
+
+/** Oberster Abschnitt im Modellmenü: die meistgenutzten Modelle der Person (`top` vom Server, meistgenutztes zuerst),
+ *  höchstens `n`, nur solche, die sie gerade wählen kann. Fehlen welche (neue Person), füllen `fill` (aktives Modell,
+ *  Standard, Empfehlung) auf. */
+export function favorites(models: any[], top: string[] | undefined, fill: (string | undefined | null)[], n = 4,
+  usable: (m: any) => boolean = () => true): any[] {
+  const byId = new Map(models.map(m => [m.id, m]));
+  const out: any[] = [];
+  for (const id of [...(top || []), ...fill]) {
+    const m = id ? byId.get(id) : null;
+    if (m && usable(m) && !out.includes(m)) out.push(m);
+    if (out.length >= n) break;
+  }
+  return out;
+}

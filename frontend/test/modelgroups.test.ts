@@ -1,7 +1,7 @@
 // Modellgruppen (modelgroups.ts): Menü-Abschnitte im Chat, Admin-Sicht, Verschieben, Gruppen-Freigabe.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accessState, addGroup, adminView, allowed, catalog, groupAccess, menuSections, moveGroup, moveModel, patchGroup, placeModel,
+import { accessState, addGroup, adminView, allowed, catalog, favorites, groupAccess, menuSections, moveGroup, moveModel, patchGroup, placeModel,
   removeGroup, setAccess, type Groups } from "../src/modelgroups";
 
 const groups = [{ id: "a", name: "GWDG lokal" }, { id: "b", name: "Extern", hint: "Keine sensiblen Daten.", collapsed: true }, { id: "c", name: "Leer" }];
@@ -113,4 +113,12 @@ test("Modellmenü folgt der Reihenfolge des Admins (rank), Rest nach Preis", () 
   const ms = [{ id: "a", group: "g", blended: 0, rank: 1 }, { id: "b", group: "g", blended: 0, rank: 0 }, { id: "c", group: "g", blended: 0 }];
   const { sections } = menuSections(ms, [{ id: "g", name: "G" }], "", "chat", "Weitere");
   assert.deepEqual(sections[0].models.map(m => m.id), ["b", "a", "c"]);
+});
+
+test("Modellmenü oben: meistgenutzte zuerst, nur wählbare, höchstens vier, sonst aufgefüllt (D4)", () => {
+  const ms = ["a", "b", "c", "d", "e", "x"].map(id => ({ id, locked: id === "x", billed: id === "x" }));
+  const ok = (m: any) => !(m.billed && m.locked);
+  assert.deepEqual(favorites(ms, ["e", "x", "a", "b", "c", "d"], ["a"], 4, ok).map(m => m.id), ["e", "a", "b", "c"]);
+  assert.deepEqual(favorites(ms, [], ["b", undefined, "b", "zz", "c"], 4, ok).map(m => m.id), ["b", "c"]);
+  assert.deepEqual(favorites(ms, undefined, []), []);
 });

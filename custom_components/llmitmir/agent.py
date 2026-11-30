@@ -39,6 +39,7 @@ from . import ctxstats as CS
 from . import models as MS
 from . import modelswitch as MW
 from . import modelgroups as MG
+from . import modeluse as MU
 from . import permissionnotify as PN
 from . import pricing as PR
 from . import retention as RT
@@ -123,6 +124,7 @@ class Run:
     compacted: bool = False       # dieser Lauf hat einen zu langen Chat schon zusammengefasst (ADR 0017, höchstens einmal)
     queue_due: list = field(default_factory=list)  # eingeschleuste Einträge, die das Modell in diesem Schritt einordnet
     end_after_tools: bool = False  # nach den Werkzeugen dieses Schritts enden (Rückfrage einer Teilaufgabe)
+    counted: bool = False         # schon als Nutzung des Modells gezählt (modeluse.py, einmal je Lauf)
 
 
 # Werkzeuge, die im selben Schritt parallel laufen (alle anderen nacheinander)
@@ -615,9 +617,15 @@ class Manager:
             x["rank"] = MG.rank(mg, x["id"])
         return out
 
+    def model_top(self, user_id: str, models: list[dict]) -> list[str]:
+        """Die meistgenutzten Modelle der Person, die sie jetzt nutzen darf (oberster Abschnitt im Modellmenü)."""
+        st = self.users.get(user_id)
+        return MU.top(st.meta, [x["id"] for x in models]) if st else []
+
     def emit_models(self) -> None:
         for uid in list(self.subscribers):
-            self.emit(uid, {"type": "models", "models": self.models_for_user(uid), "model_groups": self.groups_view(),
+            models = self.models_for_user(uid)
+            self.emit(uid, {"type": "models", "models": models, "model_groups": self.groups_view(), "model_top": self.model_top(uid, models),
                             "defaults": self.defaults_view(uid),
                             "models_updated": self._models_at, "external": self.external_view(uid)})
 
@@ -2136,6 +2144,9 @@ class Manager:
                 usage = acc.usage or {}
                 self.record_usage(st, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0),
                                   task=task is not None, key="" if ext else key, separate=separate, external=ext)
+                if task is None and not run.counted and not is_sub:  # meistgenutzte Modelle im Menü (modeluse.py)
+                    run.counted = True
+                    MU.count(st.meta, chat.get("model") or "")
                 if RTK.is_role_task(task):  # Pflichtaufgabe: eigens ausgewiesen (und für ihr Tagesbudget)
                     RTK.count(task, 1, int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0))
                 cu = chat["usage"]

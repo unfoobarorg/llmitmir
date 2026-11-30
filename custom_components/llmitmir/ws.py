@@ -296,8 +296,9 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "boards": await m.boards.view(user) if m.boards else None,
         "inbox": IB.prune(st.meta.get("inbox"), now(), IB.minutes(st.meta["settings"])),
         "chats": sorted(st.meta["chats"].values(), key=lambda c: c.get("updated") or 0, reverse=True),
-        "models": _models_for_users(m, user.id),
+        "models": (models := _models_for_users(m, user.id)),
         "model_groups": m.groups_view(),
+        "model_top": m.model_top(user.id, models),  # meistgenutzte Modelle der Person (modeluse.py)
         "defaults": m.defaults_view(user.id),
         "external": m.external_view(user.id),
         "tool_groups": GROUPS,

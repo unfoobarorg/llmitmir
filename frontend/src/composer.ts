@@ -12,7 +12,7 @@ import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from ".
 import { confirmSwitch } from "./switchdialog";
 import { tooSmall } from "./modelswitch";
 import "./envpick";
-import { menuSections, type Section } from "./modelgroups";
+import { favorites, menuSections, type Section } from "./modelgroups";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
 const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen", "Entziffert Genuschel", "Setzt Satzzeichen",
@@ -74,7 +74,6 @@ export class Composer extends LitElement {
   @property({ type: Boolean }) autoPaused = false;
   @state() private text = "";
   /** Im Modellmenü aufgeklappte Gruppen, die der Admin eingeklappt starten lässt. */
-  @state() private openGroups = new Set<string>();
   @state() private files: File[] = [];
   @state() private rec: VoiceRecorder | null = null;
   @state() private recStart = 0;
@@ -137,6 +136,12 @@ export class Composer extends LitElement {
     .meter:hover { background: var(--lm-hover); }
     .stats { padding: 4px 6px 2px; font-size: 13px; display: grid; gap: 8px; width: min(330px, calc(100vw - 40px)); box-sizing: border-box; text-align: left; }
     .stats .mh { padding: 6px 4px 0; }
+    /* Modellmenü: schmal, scrollt nur ohne Platz; Zeilen kompakt; Trennlinien eingerückt */
+    .mmenu { --menu-min-w: 220px; --menu-max-w: 272px; --menu-max-h: calc(100dvh - 24px); --sub-min-w: 220px; --sub-max-w: 272px; }
+    .mi.mm { padding: 6px 8px; gap: 8px; font-size: 13.5px; border-radius: 8px; }
+    .mi.mm .sub { font-size: 11.5px; line-height: 1.35; margin-top: 1px; }
+    .mi.mm .badge { font-size: 10.5px; padding: 0 5px; }
+    .msep.ind { margin: 4px 12px; }
     .stats .lims { padding: 0 4px; gap: 12px; }
     .stats .hint { padding: 0 4px; }
     /* genaue Zahlen: Zeitraum links, Anfragen und Tokens rechts untereinander statt wild umbrochen */
@@ -381,9 +386,10 @@ export class Composer extends LitElement {
     const role = this.modelRole;
     const def = d?.defaults?.[role];
     const rec = d?.defaults?.auto?.[role];
-    // Gruppen des Admins (modelgroups.ts): oben das aktive Modell, darunter die Gruppen; ohne Gruppe unter „Weitere“
+    // Oben die meistgenutzten Modelle der Person (modeluse.py), darunter die Gruppen des Admins als Zeilen mit Untermenü
+    // (modelgroups.ts, lm-submenu); Modelle ohne Gruppe unter „Weitere“
     const groups = d?.model_groups || [];
-    const { active, sections } = menuSections(this.models, groups, this.model, role, groups.length ? t("Weitere") : t("Modelle"));
+    const { sections } = menuSections(this.models, groups, "", role, groups.length ? t("Weitere") : t("Modelle"));
     // interne Daten im Verlauf: kein externes Modell mehr (das aktuelle bleibt sichtbar, falls der Chat noch darauf steht)
     const sealed = (m: any) => !!this.lockText && m.external && m.id !== this.model;
     // Modellwechsel (modelswitch.ts, Q10): Modelle, in die der bisherige Verlauf nicht passt, nur markieren
@@ -391,12 +397,12 @@ export class Composer extends LitElement {
     const small = (m: any) => m.id !== this.model && tooSmall(used, Number(m.context) || 0);
     const row = (m: any) => { const l = load(m); const off = sealed(m) || (m.billed && (m.locked || !m.usable));
       const why = sealed(m) ? t("Gesperrt: interne Daten im Chat") : tb(m.why);
-      return html`<button class="mi ${m.id === this.model ? "sel" : ""}" ?data-close=${!off} ?disabled=${off} style=${off ? "opacity:.55;cursor:default" : ""}
+      return html`<button class="mi mm ${m.id === this.model ? "sel" : ""}" ?data-close=${!off} ?disabled=${off} style=${off ? "opacity:.55;cursor:default" : ""}
         title=${off ? why : ""} @click=${() => { if (!off) this.pickModel(m.id); }}>
-        <div class="grow"><div class="row">${sealed(m) ? icon("lock", 14) : m.billed ? icon(off ? "lock" : "euro", 14) : m.external ? icon("external", 14) : loadDot(m)}<span class="ellipsis">${m.name}</span>${m.id === def ? html`<span class="badge">${t("Standard")}</span>` : nothing}
+        <div class="grow"><div class="row">${sealed(m) ? icon("lock", 14) : m.billed ? icon(off ? "lock" : "euro", 14) : m.external ? html`<span title=${t("Läuft bei einem kommerziellen Anbieter – keine sensiblen Daten eingeben")}>${icon("external", 14)}</span>` : html`<span title=${dotTip}>${loadDot(m)}</span>`}<span class="ellipsis">${m.name}</span>${m.id === def ? html`<span class="badge">${t("Standard")}</span>` : nothing}
           ${m.id === rec && m.id !== def ? html`<span class="badge" style="color:var(--lm-accent)">${t("Empfohlen")}</span>` : nothing}
           ${m.new ? html`<span class="badge" style="color:var(--lm-accent)">${t("neu")}</span>` : nothing}
-          ${m.billed && m.locked ? html`<span class="badge">${t("nur im Notfall")}</span>` : nothing}
+          ${m.billed && m.locked ? html`<span class="badge" title=${t("Erst wählbar, wenn die Anbieter davor gerade nicht nutzbar sind")}>${t("nur im Notfall")}</span>` : nothing}
           ${m.status === "unavailable" ? html`<span class="badge" style="color:var(--lm-err)">${t("nicht verfügbar")}</span>` : nothing}
           ${small(m) ? html`<span class="badge" style="color:var(--lm-warn)" title=${t("Der bisherige Verlauf passt nicht ganz hinein – beim Wechsel schlägt LLMitMir passende Modelle vor oder fasst zusammen.")}>${t("zu klein für diesen Chat")}</span>` : nothing}</div>
           <div class="sub">${m.billed ? html`${m.provider_name} · ~${fmtEur(stepCost(m.price), 3)} ${t("je Modellaufruf")}${off && why ? html` · ${why}` : nothing}`
@@ -405,31 +411,24 @@ export class Composer extends LitElement {
     const anyExt = this.models.some(m => m.external);
     const lockNote = this.lockText && anyExt
       ? html`<div class="hint" style="padding:2px 10px 6px;display:flex;gap:6px">${icon("lock", 14)}<span>${this.lockText}</span></div>` : nothing;
-    const note = (x: any) => html`<div class="hint" style="padding:2px 10px 6px">${x}</div>`;
-    // Sicherheitshinweise kommen automatisch, egal wie der Admin gruppiert – sein Hinweistext steht zusätzlich darüber
-    const autoNotes = (ms: any[]) => {
-      const outside = ms.some(m => m.external && !m.billed); const paid = ms.filter(m => m.billed);
-      return html`${outside ? note(t("Der Hauptanbieter leitet diese Modelle an kommerzielle Anbieter weiter – keine sensiblen Daten eingeben. Zugänge gibt es dort nur, wenn du sie für externe Modelle freigegeben hast.")) : nothing}
-        ${paid.length ? note(html`${t("{p} deines Monatsbudgets verbraucht.", { p: fmtPct(ext().limit_eur ? (ext().month_eur || 0) / ext().limit_eur : 0) })}${showAbsolute() ? ` (${t("{a} von {b}", { a: fmtEur(ext().month_eur || 0), b: fmtEur(ext().limit_eur || 0) })})` : ""} ${t("Externe Modelle laufen bei einem anderen Anbieter – keine sensiblen Daten eingeben.")} ${paid.some(m => m.locked) ? t("„Nur im Notfall“ heißt: erst wählbar, wenn die Anbieter davor gerade nicht nutzbar sind.") : ""}`) : nothing}`;
-    };
-    const section = (sec: Section) => {
-      const key = sec.id || "";
-      const closed = sec.collapsed && !this.openGroups.has(key);
-      const head = sec.collapsed
-        ? html`<button class="mi mgh" aria-expanded=${!closed} @click=${(e: Event) => { e.stopPropagation(); const o = new Set(this.openGroups); closed ? o.add(key) : o.delete(key); this.openGroups = o; }}>
-            <span class="grow mh" style="padding:0">${sec.name}</span><span class="hint">${sec.models.length}</span>${icon(closed ? "right" : "down", 16)}</button>`
-        : html`<div class="mh">${sec.name}</div>`;
-      return html`<div class="msep"></div>${head}${closed ? nothing : html`${sec.hint ? note(sec.hint) : nothing}${sec.models.map(row)}${autoNotes(sec.models)}`}`;
-    };
-    return html`${active ? html`<div class="mh">${t("Modell")}</div>${row(active)}${autoNotes([active])}` : nothing}
-      ${lockNote !== nothing ? html`<div class="msep"></div>${lockNote}` : nothing}
-      ${sections.map(section)}
-      <div class="msep"></div>
-      <button class="mi" @click=${() => { this.noThinking = !this.noThinking;
+    const note = (x: any) => html`<div class="hint" style="padding:2px 8px 6px;text-align:left">${x}</div>`;
+    // Ein kurzer Sicherheitshinweis je Untermenü mit externen Modellen; Budget und Verbrauch stehen im Verbrauchsmenü
+    const autoNotes = (ms: any[]) => ms.some(m => m.external) ? note(t("Extern: keine sensiblen Daten eingeben")) : nothing;
+    const dotTip = t("Auslastung beim Anbieter: grün frei, gelb etwas, rot stark");
+    const pickable = (m: any) => !sealed(m) && !(m.billed && (m.locked || !m.usable));
+    const favs = favorites(this.models, d?.model_top, [this.model, def, rec], 4, pickable);
+    // Eine Gruppe als Zeile: rechts ›, das Untermenü (rechts daneben, sonst links) zeigt ihre Modelle wie bisher
+    const group = (sec: Section) => html`<lm-submenu>
+        <button slot="trigger" class="mi mm">${sec.id ? icon("mdi:folder-outline", 16) : icon("dots", 16)}<span class="grow ellipsis">${sec.name}</span>
+          ${sec.models.some(m => m.id === this.model) ? icon("check", 16) : nothing}<span class="hint">${sec.models.length}</span>${icon("right", 16)}</button>
+        ${sec.hint ? note(sec.hint) : nothing}${sec.models.map(row)}${autoNotes(sec.models)}</lm-submenu>`;
+    return html`${favs.length ? html`${favs.map(row)}` : nothing}
+      ${lockNote !== nothing ? html`<div class="msep ind"></div>${lockNote}` : nothing}
+      ${sections.length ? html`<div class="msep ind"></div>${sections.map(group)}` : nothing}
+      <div class="msep ind"></div>
+      <button class="mi mm" title=${t("Ohne Denkphase – das erste Wort zählt. Gut für kurze Fragen, schwächer bei schwierigen.")} @click=${() => { this.noThinking = !this.noThinking;
         this.dispatchEvent(new CustomEvent("nothinking", { detail: this.noThinking })); this.requestUpdate(); }}>
-        ${icon("gauge", 18)}<span class="grow">${t("Schnell antworten")}</span>${this.noThinking ? icon("check", 18) : nothing}</button>
-      <div class="hint" style="padding:2px 10px 6px">${t("Ohne Denkphase – das erste Wort zählt. Gut für kurze Fragen, schwächer bei schwierigen.")}</div>
-      <div class="msep"></div><div class="hint" style="padding:4px 10px 6px">${t("Der Punkt zeigt die aktuelle Auslastung beim Anbieter (grün frei, gelb etwas, rot stark). „Standard“ wählt automatisch das passendste Modell, das gerade nicht überlastet ist.")}</div>`;
+        ${icon("gauge", 16)}<span class="grow">${t("Schnell antworten")}</span>${this.noThinking ? icon("check", 16) : nothing}</button>`;
   }
 
   /** The main provider is down: say so and point to the emergency models that are unlocked now (expert view). */
@@ -508,7 +507,7 @@ export class Composer extends LitElement {
           ${ctx ? html`<lm-ring .value=${ctx.frac} label=${t("Kontext")}></lm-ring>` : nothing}<lm-ring .value=${qf} label=${t("Nutzungslimits")}></lm-ring></button>
           ${this.usageMenu()}</lm-menu>
         ${this.automode ? this.autoMenu() : nothing}
-        <lm-menu direction="up" align="right"><button slot="trigger" class="model" title=${t("Modell")}>${(this.modelInfo as any).billed ? icon("euro", 14) : (this.modelInfo as any).external ? icon("external", 14) : loadDot(this.modelInfo, 7)}<span class="ellipsis">${this.modelInfo.name || t("Modell wählen")}</span>${icon("down", 16)}</button>${this.modelMenu()}</lm-menu>`}
+        <lm-menu class="mmenu" direction="up" align="right"><button slot="trigger" class="model" title=${t("Modell")}>${(this.modelInfo as any).billed ? icon("euro", 14) : (this.modelInfo as any).external ? icon("external", 14) : loadDot(this.modelInfo, 7)}<span class="ellipsis">${this.modelInfo.name || t("Modell wählen")}</span>${icon("down", 16)}</button>${this.modelMenu()}</lm-menu>`}
         ${!busy && !this.rec && (this.transcribing || (!this.text.trim() && !this.files.length)) ? html`<button class="send" title=${t("Spracheingabe")} style="background:var(--lm-hover);color:var(--lm-text)"
             @click=${this.toggleRec} ?disabled=${this.transcribing}>${icon("mic")}</button>`
           : !this.rec ? (busy && !this.canQueue
