@@ -108,6 +108,7 @@ export class Composer extends LitElement {
     .send[disabled] { opacity: .35; cursor: default; }
     .send.stop { background: var(--lm-text); color: var(--lm-bg); }
     .send.mic { background: var(--lm-hover); color: var(--lm-text); }
+    .envmain { flex: 0 1 auto; min-width: 44px; }   /* Ordner-Chip schrumpft zuerst, Modell und Mikrofon bleiben sichtbar */
     .xchip { display: inline-flex; align-items: center; gap: 4px; max-width: 160px; border: 1px dashed var(--lm-line); border-radius: 999px;
       padding: 2px 4px 2px 9px; font-size: 12.5px; color: var(--lm-muted); flex: none; }
     .xchip button { border: 0; background: none; color: inherit; cursor: pointer; display: grid; padding: 1px; border-radius: 50%; }
@@ -511,7 +512,7 @@ export class Composer extends LitElement {
       <div class="bar">
         <input class="pick" type="file" multiple hidden @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}>
         ${this.plusMenu()}
-        ${this.mode === "code" && !this.simple ? html`<lm-env-pick .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed || (busy && !!this.envChat)}
+        ${this.mode === "code" && !this.simple ? html`<lm-env-pick class="envmain" .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed || (busy && !!this.envChat)}
           @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>
           ${this.envExtra.map(x => html`<span class="xchip" title=${`${x.name}${x.recht === "lesen" && x.quelle === "freigabe" ? ` · ${t("nur lesen")}` : ""}`}>
             ${icon(x.art === "gitlab" ? "gitlab" : "cloud", 13)}<span class="ellipsis hide-s">${x.name}</span>

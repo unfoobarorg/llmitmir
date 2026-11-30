@@ -31,7 +31,8 @@ export class EnvPick extends LitElement {
   @state() private filter = "";
 
   static styles = [base, css`
-    .chip { display: inline-flex; align-items: center; gap: 5px; max-width: 240px; border: 1px solid var(--lm-line); border-radius: 999px;
+    :host { display: block; min-width: 0; }   /* schrumpft im Eingabefeld mit, der Chip kürzt mit „…“ */
+    .chip { display: inline-flex; align-items: center; gap: 5px; max-width: min(240px, 100%); box-sizing: border-box; border: 1px solid var(--lm-line); border-radius: 999px;
       padding: 3px 10px; font-size: 13px; background: transparent; color: var(--lm-muted); cursor: pointer; }
     .chip:hover:not([disabled]) { background: var(--lm-hover); color: var(--lm-text); }
     .chip[disabled] { opacity: .6; cursor: default; }
