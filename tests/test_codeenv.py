@@ -465,3 +465,87 @@ def test_nextcloud_header_case_and_missing_etag():
     ctx.chat["code_seen"]["Projekte/a.md"] = ""
     assert "Konflikt LLMitMir" in _run(CODE.code_write(ctx, {"pfad": "a.md", "inhalt": "neu"}))["pfad"]
     assert not [c for c in s.calls if c[0] == "PUT" and c[1].endswith("Projekte/a.md")]
+
+
+# ------------------------------------------------------------------ GitLab-Zugänge vom Typ „GitLab“ (Rückmeldung G1–G3)
+GL_TYPE = {"id": "g3", "name": "Gitlab Personal", "type": "gitlab",
+           "fields": {"url": "https://gitlab.arbeit.example.org/", "token": "t0k3n"},   # secret-scan:ignore
+           "check": {"ok": True, "scopes": ["read_api", "read_repository", "write_repository"]}}
+GL_API = {"id": "g4", "name": "Arbeit Schreiben", "type": "gitlab",
+          "fields": {"url": "https://gitlab.arbeit.example.org", "token": "t0k3n"},   # secret-scan:ignore
+          "check": {"ok": True, "scopes": ["api"]}}
+
+
+def test_gitlab_type_credentials_grouped_by_server():
+    assert CE.is_gitlab_cred(GL_TYPE) and CE.is_gitlab_cred(GL_API)
+    CE.clean_env({"art": "gitlab", "zugang": "g3", "projekt": "ich/x"}, {"g3": GL_TYPE})   # kein Fehler mehr
+    assert CE.gitlab_server(GL_TYPE) == "gitlab.arbeit.example.org" and CE.gitlab_server(GL) == "git.example.org"
+    opts = CE.env_options({c["id"]: c for c in (GL, GL_PREFIX, GL_TYPE, GL_API)})
+    zs = next(o for o in opts if o["art"] == "gitlab")["zugaenge"]
+    # nach Server sortiert, darin nach Name
+    assert [(z["server"], z["name"]) for z in zs] == [
+        ("git.example.org", "GitLab privat"), ("git.example.org", "GL2"),
+        ("gitlab.arbeit.example.org", "Arbeit Schreiben"), ("gitlab.arbeit.example.org", "Gitlab Personal")]
+    # read/write_repository reicht für die API nicht: nur lesen, mit Grund
+    pers = next(z for z in zs if z["id"] == "g3")
+    assert pers["nur_lesen"] is True and "api" in pers["hinweis"]
+    assert next(z for z in zs if z["id"] == "g4")["nur_lesen"] is False
+    # ungeprüft (keine Rechte bekannt): nicht vorab gesperrt
+    assert not CE.gitlab_write_missing(GL) and CE.gitlab_write_missing(GL_TYPE) and not CE.gitlab_write_missing(GL_API)
+    hint = CE.env_options({})[1]["grund"]
+    assert "Typ „GitLab“" in hint and "Bearer" not in hint
+
+
+def test_gitlab_without_api_scope_refuses_writes_early():
+    creds = {**CREDS, "g3": GL_TYPE}
+    env = {"art": "gitlab", "zugang": "g3", "projekt": "ich/notizen", "ordner": "", "branch": "main"}
+    s = _Session([("HEAD", "text.txt", _Resp(404))])
+    ctx = _Ctx(env, s)
+    ctx.creds = ctx.store.meta["credentials"] = creds
+    for fn, args in ((CODE.code_write, {"pfad": "text.txt", "inhalt": "Witz"}),
+                     (CODE.code_edit, {"pfad": "a.md", "alt": "x", "neu": "y"}),
+                     (CODE.code_move, {"von": "a.md", "nach": "b.md"}),
+                     (CODE.code_delete, {"pfad": "a.md"})):
+        res = _run(fn(ctx, args))
+        assert isinstance(res, str) and "„api“" in res and "write_repository" in res
+    assert s.calls == [] and _run(CODE.flush(ctx)) is None   # nichts gesammelt, kein Commit
+    with pytest.raises(CODE.CodeError, match="api"):
+        _run(CODE.ui_write(s, GL_TYPE, env, "text.txt", "Witz", None, 50))
+
+
+def test_gitlab_commit_403_names_missing_scope():
+    body = json.dumps({"error": "insufficient_scope", "scope": "api"}).encode()
+    s = _Session([("POST", "/repository/commits", _Resp(403, body)), ("HEAD", "neu.md", _Resp(404))])
+    ctx = _Ctx(GENV, s)   # Rechte unbekannt: Schreiben wird gesammelt, der Commit scheitert
+    assert _run(CODE.code_write(ctx, {"pfad": "neu.md", "inhalt": "x"}))["ok"]
+    res = _run(CODE.flush(ctx))
+    assert "HTTP 403" in res["fehler"] and "„api“" in res["fehler"]
+
+
+def test_new_project_and_nextcloud_folder():
+    made = []
+
+    def create(kw):
+        made.append(kw["json"])
+        return _Resp(201, json.dumps({"path_with_namespace": "ich/neu", "name_with_namespace": "Ich / neu",
+                                      "default_branch": "main"}).encode())
+
+    s = _Session([("POST", "/api/v4/projects", create)])
+    assert _run(CODE.new_project(s, GL_API, "neu")) == {"pfad": "ich/neu", "name": "Ich / neu", "branch": "main"}
+    assert made == [{"name": "neu", "visibility": "private", "initialize_with_readme": True}]
+    assert s.calls[0][1] == "https://gitlab.arbeit.example.org/api/v4/projects"
+    with pytest.raises(CODE.CodeError, match="api"):   # ohne „api“ gar nicht erst fragen
+        _run(CODE.new_project(s, GL_TYPE, "neu"))
+    taken = _Session([("POST", "/projects", _Resp(400, b'{"message":{"name":["has already been taken"]}}'))])
+    with pytest.raises(CODE.CodeError, match="schon"):
+        _run(CODE.new_project(taken, GL_API, "neu"))
+    for bad in ("", "a/b", "..", "x" * 101):
+        with pytest.raises(CODE.CodeError):
+            _run(CODE.new_project(s, GL_API, bad))
+    # Nextcloud: MKCOL im gewählten Ordner
+    nc = _Session([("MKCOL", "/docs/Neu", _Resp(201)), ("MKCOL", "/docs/Alt", _Resp(405))])
+    assert _run(CODE.mkdir(nc, NC, "docs", "Neu")) == {"ordner": "docs/Neu"}
+    with pytest.raises(CODE.CodeError, match="schon"):
+        _run(CODE.mkdir(nc, NC, "docs", "Alt"))
+    with pytest.raises(CODE.CodeError):
+        _run(CODE.mkdir(nc, NC, "docs", "../x"))
