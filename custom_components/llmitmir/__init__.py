@@ -275,6 +275,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Matrix: Verbindungen schließen, entsperrte Schlüssel aus dem Arbeitsspeicher werfen
         await manager.matrix.lock_all(manager.session)
         await _flush_all(manager)
+        # Exchange: die eigenen Verbindungen je Konto schließen und den gelernten Takt sichern
+        from . import ews as _ews
+
+        await _ews.close_sessions()
+        await manager.ews.async_save()
         # die eigene Client-Session (ohne Cookie-Speicher) gehört zu diesem Eintrag – sonst bliebe sie bis zum
         # Herunterfahren offen, bei jedem Neuladen eine mehr
         await manager.session.close()

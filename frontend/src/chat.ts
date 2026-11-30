@@ -594,6 +594,8 @@ export class ChatView extends LitElement {
         ${!isSimple() && m.name === "web_search" && stepSummary(m.name, m.content) ? html`<span class="via" title=${stepTitle(m.content)}>${icon("search", 12)} ${stepSummary(m.name, m.content)}</span>` : nothing}
         ${m.connector ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: m.connector })}>${icon("share", 12)} ${m.connector}</span>` : nothing}
         ${m.automode ? html`<span class="via" title=${t("Automatisch erlaubt")}${m.automode.grund ? `: ${m.automode.grund}` : ""}>${icon("mdi:lightning-bolt-outline", 12)} ${t("Auto")}</span>` : nothing}
+        ${st === "running" && m.note ? html`<span class="via">${icon("clock", 12)} ${tb(m.note)}</span>` : nothing}
+        ${!isSimple() && m.ews ? html`<span class="via" title=${t("Exchange: {n} Anfragen, {s} s gewartet", { n: m.ews.aufrufe, s: m.ews.wartezeit || 0 })}>${icon("mdi:email-outline", 12)} ${m.ews.aufrufe}${m.ews.wartezeit ? html` · ${icon("clock", 12)} ${m.ews.wartezeit} s` : nothing}</span>` : nothing}
         <span class="arg ellipsis">${argText ? `· ${String(argText).slice(0, 80)}` : ""}</span>
         <span class="st">${st === "running" ? html`<span class="spin"></span>` : st === "ok" ? html`<span class="ok">${icon("check", 16)}</span>`
           : st === "denied" ? html`<span class="den">${icon("lock", 16)}</span>` : html`<span class="err">${icon("alert", 16)}</span>`}

@@ -98,14 +98,17 @@ async def _mails_imap(acc: dict, since: str, limit: int) -> list[str]:
 async def _mails_ews(ctx, cred: dict, since: str, limit: int) -> list[str]:
     folder = await EW._folder_id(ctx, cred, "gesendet")
     _out, rows = await EW._find_fresh(ctx, cred, folder, {"von": since}, limit)
+    # Je 10 Mails ein Aufruf, und nur der neue Teil – also genau das, was die Person selbst geschrieben hat
     texts = []
-    for r in rows[:limit]:
+    uids = [r["uid"] for r in rows[:limit] if r.get("uid")]
+    for i in range(0, len(uids), 10):
         try:
-            texts.append((await EW.read_message(ctx, cred, {"uid": r["uid"], "ordner": "gesendet"}))["text"])
+            got = await EW._texts(ctx, cred, uids[i:i + 10])
         except EW.MailEwsBusy:
             break  # Exchange bremst: mit den schon gelesenen Mails weiterarbeiten
         except Exception:  # noqa: BLE001
             continue
+        texts += [str(r.get("text") or "") for r in got if not r.get("fehler") and r.get("text")]
     return texts
 
 

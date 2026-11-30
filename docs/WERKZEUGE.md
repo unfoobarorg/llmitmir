@@ -8,7 +8,7 @@
 | Home Assistant | `ha_states`, `ha_history`, `ha_service`*, `ha_ws` (Websocket-Befehle, lesend frei, sonst*) – mit den Rechten der Person |
 | Nextcloud / WebDAV | `dav_list`, `dav_read`, `dav_write`*, `dav_request` (PROPFIND/REPORT frei, sonst*), `caldav_events`, `caldav_entry` (Termin über UID lesen; ändern/löschen*), `caldav_changes` (nur Änderungen seit dem letzten Abruf) |
 | Exchange (EWS) | `ews_events`, `ews_contacts`, `ews_save`* |
-| E-Mail (Exchange über EWS, sonst IMAP/SMTP) | `mail_folders`, `mail_list`, `mail_read` (markiert nichts als gelesen), `mail_send`*, `mail_change`* (gelesen/markiert, verschieben, in den Papierkorb) |
+| E-Mail (Exchange über EWS, sonst IMAP/SMTP) | `mail_folders`, `mail_list`, `mail_read` (markiert nichts als gelesen; Exchange: mehrere auf einmal, nur der neue Teil, `verlauf` = ganzer Mailverlauf), `mail_send`*, `mail_change`* (gelesen/markiert, verschieben, in den Papierkorb) |
 | Matrix (Element, auch verschlüsselte Räume) | `matrix_rooms`, `matrix_read` (setzt keine Lesebestätigung; mit `seit`/`bis`/`tage` ein ganzer Zeitraum in einem Aufruf), `matrix_search` (auch im Zeitraum), `matrix_send`* (Text und Dateien aus dem Arbeitsbereich) – nur freigegebene Räume, nur entsperrt (nach jedem Neustart gesperrt) |
 | HTTP | `http_request` (GET frei, sonst*; Zugänge nur an ihre Server, sonst Rückfrage) |
 | Dateien | `file_list`, `file_read` (Textebene oder Bildmodell), `file_write` |

@@ -4,6 +4,23 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
+- **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
+  Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe) in einem Aufruf. Kann ein Server das
+  nicht, gilt der alte Weg (Betreff), ebenfalls in einem Aufruf.
+- **`mail_read` liest bis zu 20 Mails auf einmal** (`uids`), standardmäßig nur den neuen Teil jeder Mail ohne zitierte
+  Vorgeschichte (höchstens 8.000 Zeichen); `vollstaendig: true` liefert alles. **`verlauf: true`** holt den ganzen
+  Mailverlauf über alle Ordner, auch Gesendetes, in einem Aufruf.
+- **Takt je Konto**: eine Exchange-Anfrage nach der anderen; LLMitMir lernt aus jeder Bremse, wie viel der Server
+  verträgt, bleibt 30 % darunter und tastet sich langsam wieder hoch. Gelerntes und „gesperrt bis“ überdauern einen
+  Neustart (nur Zahlen und Zeiten). Eigene Verbindung je Konto, damit nicht jede Anfrage neu angemeldet werden muss.
+- **Zwischenspeicher nur im Arbeitsspeicher**, je Person und Konto: Ordnerliste und gelesene Mails 15 Minuten,
+  Suchen 2 Minuten. Senden, Verschieben oder Markieren leert ihn.
+- **Expertenansicht**: Jeder Werkzeugschritt zeigt, wie viele Exchange-Anfragen er gebraucht und wie lange er gewartet
+  hat; während des Wartens steht „Exchange bremst – warte 12 s“ in der Karte.
+- Anleitung für das Modell: erst den Verlauf lesen, mehrere Mails auf einmal, wenige gezielte Suchen. Das Stilprofil
+  liest gesendete Mails ebenfalls zu zehnt und nur den selbst geschriebenen Teil. ADR 0018.
+
 ### Exchange: weniger Anfragen, Drosselung wird abgewartet
 - **Mailsuche ohne Probe-Anfragen**: Die Feld-Schreibweise des Servers wurde vor jeder Suche neu geprüft (11 zusätzliche
   Anfragen je `mail_list`, 3 je `ews_contacts`). Jetzt nur noch, wenn nichts gemerkt ist oder der Server die gemerkte
