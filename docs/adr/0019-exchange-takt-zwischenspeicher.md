@@ -4,7 +4,7 @@ datum: 2026-11-30
 entscheidung: Projektinhaber
 ---
 
-# 0018: Exchange schneller und sparsamer – Takt je Konto, Zwischenspeicher im Arbeitsspeicher, keine harte Grenze
+# 0019: Exchange schneller und sparsamer – Takt je Konto, Zwischenspeicher im Arbeitsspeicher, keine harte Grenze
 
 ## Ausgangslage
 
@@ -84,8 +84,8 @@ Option 2.
 ## Folgen
 
 - Messung am 30.11.2026 im lokalen Home Assistant mit dem GWDG-Exchange (deepseek-v4.1-flash): Testaufgabe 53 → 40 s,
-  Nachfrage „Hat Frank geantwortet?“ 143 → 6–10 s, Exchange-Anfragen je Aufgabe von geschätzt ~450 auf 20–40, keine
-  Bremse; Qualität gleich oder besser. Kleines Modell ohne Reasoning (qwen3-30b-a3b-instruct): sparsam, sucht aber zu
+  Nachfrage, ob eine bestimmte Person geantwortet hat: 143 → 6–10 s, Exchange-Anfragen je Aufgabe von geschätzt ~450
+  auf 20–40, keine Bremse; Qualität gleich oder besser. Kleines Modell ohne Reasoning (qwen3-30b-a3b-instruct): sparsam, sucht aber zu
   eng und lief einmal in eine Schleife (der Zwischenspeicher fing über 100 Wiederholungen ab).
 - `MaximumBodySize` liest der GWDG-Exchange als Bytes, nicht als KB (Doku): angegeben werden deshalb Bytes.
 - Kommen von der GWDG die echten Drosselungswerte, können sie als Startwert des Budgets dienen.

@@ -20,7 +20,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Expertenansicht**: Jeder Werkzeugschritt zeigt, wie viele Exchange-Anfragen er gebraucht und wie lange er gewartet
   hat; während des Wartens steht „Exchange bremst – warte 12 s“ in der Karte.
 - Anleitung für das Modell: erst den Verlauf lesen, mehrere Mails auf einmal, wenige gezielte Suchen. Das Stilprofil
-  liest gesendete Mails ebenfalls zu zehnt und nur den selbst geschriebenen Teil. ADR 0018.
+  liest gesendete Mails ebenfalls zu zehnt und nur den selbst geschriebenen Teil. ADR 0019.
 
 ### Exchange: weniger Anfragen, Drosselung wird abgewartet
 - **Mailsuche ohne Probe-Anfragen**: Die Feld-Schreibweise des Servers wurde vor jeder Suche neu geprüft (11 zusätzliche

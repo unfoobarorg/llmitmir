@@ -87,7 +87,7 @@ async def folders(ctx, cred: dict, baum: bool = False, tiefe: int | None = None)
 
 
 def _cache(ctx, cred: dict) -> EC.Cache:
-    """Zwischenspeicher dieser Person für dieses Konto (nur im Arbeitsspeicher, ADR-0018)."""
+    """Zwischenspeicher dieser Person für dieses Konto (nur im Arbeitsspeicher, ADR-0019)."""
     return EC.for_account(str(getattr(ctx, "user_id", "") or ""), _server_key(cred))
 
 
@@ -438,7 +438,7 @@ async def _thread(ctx, cred: dict, conversation_ids: list[str]) -> list[dict]:
 
 async def read_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
     """mail_read über Exchange: eine oder mehrere Mails, kurz (nur der neue Teil) oder vollständig, auf Wunsch mit
-    dem ganzen Verlauf – so wenige Aufrufe wie möglich (ADR-0018)."""
+    dem ganzen Verlauf – so wenige Aufrufe wie möglich (ADR-0019)."""
     uids = uids[:E.BATCH * 2]
     if a.get("vollstaendig") or a.get("anhaenge_speichern"):
         msgs = [await read_message(ctx, cred, dict(a, uid=uid)) for uid in uids]

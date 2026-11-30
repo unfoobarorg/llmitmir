@@ -1,4 +1,4 @@
-"""Zwischenspeicher für Exchange, nur im Arbeitsspeicher (ADR-0018).
+"""Zwischenspeicher für Exchange, nur im Arbeitsspeicher (ADR-0019).
 
 Je Person und Konto, mit Ablaufzeit: Ordnerliste, gelesene Mails, Suchergebnisse. Nichts davon landet auf der
 Platte; ein Neustart leert alles. Schreibt ein Werkzeug (verschieben, markieren, senden), wird der Speicher des

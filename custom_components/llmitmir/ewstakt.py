@@ -2,7 +2,7 @@
 
 Exchange drosselt je Konto über die **verbrauchte Serverzeit** (ein Budget, das sich mit der Zeit wieder auflädt),
 nicht über die Zahl der Anfragen. Die Werte nennt Microsoft nicht, und ein Client kann sie nicht abfragen. Deshalb
-lernt LLMitMir sie selbst (ADR-0018):
+lernt LLMitMir sie selbst (ADR-0019):
 
 - Jede Anfrage wird mit ihrer Dauer (Antwortzeit als Näherung der Serverzeit) im Fenster der letzten ``WINDOW``
   Sekunden gemerkt.

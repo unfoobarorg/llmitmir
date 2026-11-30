@@ -1,4 +1,4 @@
-"""Exchange schneller und sparsamer (ADR-0018): Takt je Konto, Zwischenspeicher, Volltextsuche, Sammel-Lesen, Verlauf.
+"""Exchange schneller und sparsamer (ADR-0019): Takt je Konto, Zwischenspeicher, Volltextsuche, Sammel-Lesen, Verlauf.
 
 Alles ohne Home Assistant und ohne Server: Die SOAP-Aufrufe werden durch Ersatzfunktionen beantwortet, die zählen,
 wie oft gefragt wird – darum geht es hier.

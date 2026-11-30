@@ -165,7 +165,7 @@ class EwsStore:
 
         data = await self._store.async_load() or {}
         self.data = {"fields": dict(data.get("fields") or {})}
-        # Takt je Konto (ADR-0018): gelerntes Budget und „gesperrt bis“, nur Zahlen und Zeiten
+        # Takt je Konto (ADR-0019): gelerntes Budget und „gesperrt bis“, nur Zahlen und Zeiten
         ewstakt.load_all(data.get("takt"))
         ewstakt.set_on_change(self.schedule_save)
 
