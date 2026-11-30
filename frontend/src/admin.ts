@@ -1015,7 +1015,8 @@ export class AdminPage extends StoreElement {
         ${row(t("Gleichzeitige Kachel-Läufe"), t("Eigene Warteschlange neben den geplanten Aufgaben. Mehr gleichzeitige Läufe teilen sich die Limits des Anbieters."),
           html`<select style="min-width:80px" @change=${(e: any) => this.set("dashboards", { ...a.dashboards, tile_parallel: Number(e.target.value) })}>
             ${[1, 2, 3].map(n => html`<option value=${n} ?selected=${(a.dashboards?.tile_parallel || 1) === n}>${n}</option>`)}</select>`)}`)}
-      ${this.searchIndexGroup()}`;
+      ${this.searchIndexGroup()}
+      ${this.backgroundsGroup()}`;
   }
 
   /** Nachricht schreiben und Schreibstil lernen (ADR 0015): zwei Schalter, beide standardmäßig an. */
@@ -1040,6 +1041,15 @@ export class AdminPage extends StoreElement {
       ${row(t("Belegung"), t("Wer {m} Minuten nicht gesucht hat, fällt von selbst heraus. „Jetzt aufräumen“ kürzt sofort auf die gespeicherte Höchstzahl – die am längsten nicht Suchenden zuerst.", { m: si.idle_minutes ?? 30 }),
         html`<div class="row" style="gap:10px;flex-wrap:wrap"><span class="hint">${t("Chats im Index: {n} · Personen: {p} · etwa {mb} MB", { n: si.chats ?? 0, p: si.people ?? 0, mb })}</span>
           <button class="btn" @click=${() => this.trimIndex()}>${icon("trash", 16)} ${t("Jetzt aufräumen")}</button></div>`)}`);
+  }
+  /** Eigene Hintergrundbilder: Höchstzahl je Person (backgrounds.py, ADR 0011). 0 = ausgeschaltet; vorhandene Bilder bleiben. */
+  private backgroundsGroup() {
+    const bg = this.a.backgrounds || {};
+    return group(t("Hintergrundbilder"), html`
+      ${row(t("Eigene Bilder: höchstens so viele je Person"),
+        t("Personen können eigene Bilder als Hintergrund für Chats, Projekte und Sektionen hochladen (privat, höchstens 2 MB, auf 1024 Pixel verkleinert, ohne Ortsangaben). 0 = ausgeschaltet. Vorhandene Bilder bleiben, nur Neues geht dann nicht mehr."),
+        html`<input class="short" type="number" min="0" max="100" step="1" .value=${String(bg.limit ?? 20)}
+          @input=${(e: any) => this.set("backgrounds", { limit: Number(e.target.value) })}>`)}`);
   }
   private async trimIndex() {
     if (!(await this.saved())) return;  // erst die eingestellte Höchstzahl speichern, dann darauf kürzen

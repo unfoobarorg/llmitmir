@@ -511,3 +511,64 @@ async def test_sections_group_projects_and_chats_and_belong_to_one_person(
     assert next(p for p in boot["projects"] if p["id"] == proj["id"]).get("section_id") in ("", None)
     assert not any(c.get("section_id") for c in boot["chats"])
     assert len(boot["chats"]) == 3
+
+
+async def test_backgrounds_patterns_emoji_and_own_images_stay_private(
+        hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user, hass_read_only_access_token):
+    """Hintergründe: Muster brauchen eine Farbe, eigene Bilder werden geprüft, sind privat und Löschen räumt auf."""
+    import base64
+    import io
+
+    from PIL import Image
+
+    admin = await hass_ws_client(hass)
+    await _allow(admin, hass_admin_user.id, hass_read_only_user.id)
+    proj = await _ok(admin, "project/save", project={"name": "Haus"})
+    chat = await _ok(admin, "chat/create", kind="chat")
+    sec = await _ok(admin, "section/save", section={"name": "Arbeit"})
+    # Muster ohne Farbe geht nicht; mit Farbe setzt es die Farbmarke gleich mit
+    pat = {"kind": "pattern", "pattern": "dots"}
+    assert not (await _ws(admin, "background/set", kind="project", item_id=proj["id"], bg=pat))["success"]
+    res = await _ok(admin, "background/set", kind="project", item_id=proj["id"], bg=pat, color="green")
+    assert res["bg"] == pat and res["color"] == "green"
+    # Emoji auf Chat und Sektion, Unsinn wird abgelehnt
+    emo = {"kind": "emoji", "emoji": "🌿"}
+    assert (await _ok(admin, "background/set", kind="chat", item_id=chat["id"], bg=emo))["bg"] == emo
+    assert (await _ok(admin, "background/set", kind="section", item_id=sec["id"], bg=emo))["bg"] == emo
+    for bad in ({"kind": "emoji", "emoji": "abc"}, {"kind": "pattern", "pattern": "../x"}, {"kind": "url", "url": "http://x"},
+                {"kind": "image", "image": "0123456789ab"}):
+        assert not (await _ws(admin, "background/set", kind="chat", item_id=chat["id"], bg=bad, color="red"))["success"]
+    # eigenes Bild: Quatsch und SVG werden abgelehnt, ein echtes Bild wird verkleinert abgelegt
+    for junk in (base64.b64encode(b"<svg><script>alert(1)</script></svg>").decode(), "###", ""):
+        assert not (await _ws(admin, "background/add", name="x", data=junk))["success"]
+    buf = io.BytesIO()
+    Image.new("RGB", (2000, 1000), (20, 120, 220)).save(buf, "PNG")
+    img = await _ok(admin, "background/add", name="  Himmel ", data=base64.b64encode(buf.getvalue()).decode())
+    assert img["name"] == "Himmel" and (img["w"], img["h"]) == (1024, 512)
+    boot = await _ok(admin, "bootstrap")
+    assert [i["id"] for i in boot["backgrounds"]["images"]] == [img["id"]] and boot["backgrounds"]["limit"] == 20
+    ib = {"kind": "image", "image": img["id"]}
+    for kind, iid in (("project", proj["id"]), ("chat", chat["id"]), ("section", sec["id"])):
+        assert (await _ok(admin, "background/set", kind=kind, item_id=iid, bg=ib))["bg"] == ib
+    # die Datei steht in der Ablage der Person (WebP), eine andere Person hat weder Bild noch Zugriff darauf
+    st = await llmitmir["manager"].user_store(hass_admin_user.id)
+    assert Image.open(io.BytesIO(await st.async_read_file("background", "img", f"{img['id']}.webp"))).format == "WEBP"
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await _ok(other, "bootstrap"))["backgrounds"]["images"] == []
+    other_chat = await _ok(other, "chat/create", kind="chat")
+    assert not (await _ws(other, "background/set", kind="chat", item_id=other_chat["id"], bg=ib))["success"]
+    assert not (await _ws(other, "background/delete", image_id=img["id"]))["success"]
+    # Löschen: Datei weg, überall kein Hintergrund mehr, andere Hintergründe bleiben
+    await _ok(admin, "background/set", kind="section", item_id=sec["id"], bg=emo)
+    await _ok(admin, "background/delete", image_id=img["id"])
+    boot = await _ok(admin, "bootstrap")
+    assert boot["backgrounds"]["images"] == []
+    assert next(p for p in boot["projects"] if p["id"] == proj["id"])["bg"] is None
+    assert next(c for c in boot["chats"] if c["id"] == chat["id"])["bg"] is None
+    assert next(s for s in boot["sections"] if s["id"] == sec["id"])["bg"] == emo
+    with pytest.raises(FileNotFoundError):
+        await st.async_read_file("background", "img", f"{img['id']}.webp")
+    # Admin: Höchstzahl 0 schaltet eigene Bilder aus
+    view = await _ok(admin, "admin/save", config={"backgrounds": {"limit": 0}})
+    assert view["backgrounds"]["limit"] == 0
+    assert not (await _ws(admin, "background/add", name="x", data=base64.b64encode(buf.getvalue()).decode()))["success"]

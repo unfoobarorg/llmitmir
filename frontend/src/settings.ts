@@ -16,6 +16,7 @@ import { taskUsageCard, taskUsageCss } from "./taskusage";
 import { ensureConsent, externalCss, externalExplanation, fmtEur } from "./external";
 import { automodeSettingsGroup } from "./automodeui";
 import "./secretfield";
+import "./bgimageslist";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 import { orgGroup } from "./roletask";
@@ -232,12 +233,24 @@ export class SettingsPage extends StoreElement {
           t("Vorlieben, Schreibstil, Zusammenhänge – fließt in jeden Chat, jede Code-Session und jede geplante Aufgabe ein."),
           html`<textarea rows="6" placeholder=${t("z. B.: Ich arbeite in der IT, antworte kurz und auf Deutsch, duze mich.")} .value=${this.memory}
             @input=${(e: any) => this.set("memory", e.target.value)}></textarea>`, { stack: true }))}
+      ${this.bgGroup()}
       ${group(t("Bedienung"), html`
         ${switchRow(t("Mit Enter senden"), t("Umschalt+Enter macht eine neue Zeile. Auf Touch-Geräten ist Enter immer ein Zeilenumbruch."),
           s.send_on_enter !== false, (on) => this.set("send_on_enter", on))}
         ${simple ? nothing : switchRow(t("Gedanken der Modelle anzeigen"), t("Zeigt, wie das Modell überlegt, bevor es antwortet (eingeklappt)."),
-          s.show_reasoning !== false, (on) => this.set("show_reasoning", on))}`)}
+          s.show_reasoning !== false, (on) => this.set("show_reasoning", on))}
+        ${simple ? nothing : switchRow(t("Vor einem Modellwechsel auf viele Tokens hinweisen"),
+          t("Wechselst du mitten im Chat auf ein kostenloses Modell, sagt LLMitMir, wie viel Verlauf es mitliest. Bei kostenpflichtigen Modellen und wenn der Chat zu lang ist, fragt LLMitMir immer."),
+          !s.switch_quiet, (on) => this.set("switch_quiet", !on))}`)}
       ${orgGroup()}`;
+  }
+
+  /** Eigene Hintergrundbilder verwalten (Expertenansicht; erscheint, wenn der Admin sie erlaubt oder schon welche da sind). */
+  private bgGroup() {
+    const b = store.data?.backgrounds;
+    if (isSimple() || !b || !(b.limit > 0 || (b.images || []).length)) return nothing;
+    return group(t("Hintergrundbilder"), pad(html`<lm-bg-images></lm-bg-images>`),
+      { desc: t("Eigene Bilder für die Hintergründe von Chats, Projekten und Sektionen (in der Seitenleiste: Menü → Hintergrund …).") });
   }
 
   private vorgabe(role: "chat" | "agent" | "sub") {

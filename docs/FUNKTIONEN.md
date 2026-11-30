@@ -168,6 +168,11 @@
   lassen sich nach oben und unten verschieben und merken sich, ob sie auf- oder zugeklappt sind (auf allen Geräten). Einsortiert
   wird per Ziehen mit der Maus, über das Menü *In Sektion verschieben* (Chats und Projekte) oder auf dem Handy durch langes
   Halten. Chats in einem Projekt stehen mit ihrem Projekt in dessen Sektion. Löschst du eine Sektion, bleibt ihr Inhalt erhalten.
+- **Hintergründe** (Expertenansicht): Im Menü eines Chats, Projekts oder einer Sektion öffnet *Hintergrund …* einen Dialog mit
+  Mustern in den zwölf Farben, Emoji und eigenen Bildern. Der Hintergrund liegt hinter der Zeile in der Seitenleiste und auf
+  der Projektkarte; der Text bleibt in Hell und Dunkel lesbar. Ein Muster setzt die Farbmarke des Eintrags mit. Eigene Bilder
+  (JPEG, PNG, WebP bis 2 MB) werden auf dem Server geprüft, verkleinert und ohne Ortsangaben gespeichert; nur du siehst sie,
+  bis zu 20; verwalten (hochladen, löschen) kannst du sie im Hintergrund-Dialog und unter *Einstellungen → Allgemein → Hintergrundbilder*. Der Admin stellt die Höchstzahl unter *Weitere Dienste → Hintergrundbilder* ein (0 = aus).
 - **Chat-Titel aus dem Inhalt**: Beim Absenden steht zunächst der Anfang der Nachricht in der Seitenleiste. Ist die erste
   Antwort fertig, schreibt ein sparsames Modell (Rolle „Teilaufgabe“, ohne Denkphase, im Hintergrund) einen kurzen Titel
   aus dem Verlauf – 2 bis 5 Wörter, das konkrete Thema wie eine Überschrift („Kündigung Fitnessstudio“ statt „Kannst du
@@ -367,6 +372,20 @@
   als zu lang ab, liest LLMitMir die echte Grenze aus der Fehlermeldung (vLLM, SGLang, OpenAI), merkt sie sich 30 Tage
   (auch unter einem Admin-Wert), kürzt und fragt bis zu dreimal je Lauf neu (`ctxlimit.py`). Nennt der Server keine Zahl,
   kürzt LLMitMir bei jedem Versuch stärker.
+- **Modell mitten im Chat wechseln** (Expertenansicht): Das neue Modell bekommt den ganzen bisherigen Verlauf. Vor dem
+  Wechsel prüft das Panel (`chat/switch_check`): Bei viel Verlauf (ab 20.000 Tokens) oder einem kostenpflichtigen Modell
+  kommt ein Hinweis mit der Token-Zahl und den Kosten je Modellaufruf, bei kostenlosen Modellen abschaltbar
+  („Nicht mehr nachfragen“, je Person). Ebenso, wenn das neue Modell keine Bilder sieht oder keine Werkzeuge kann.
+  Passt der Verlauf nicht in den Kontext des neuen Modells, schlägt das Popup bis zu drei passende Modelle vor oder
+  fasst auf Wunsch zusammen: Das **Ausgangsmodell** fasst die älteren Nachrichten zusammen, die letzte Runde bleibt
+  wörtlich, im Chat bleibt alles sichtbar (aufklappbare Zeile „Verlauf für … zusammengefasst“). Die Zusammenfassung gilt
+  nur, solange der ganze Verlauf nicht passt – zurück auf ein großes Modell heißt wieder voller Verlauf. Sie entsteht aus
+  der Sicht des strengeren Modells: Ist eines der beiden extern, fehlt, was externe Modelle nicht sehen dürfen
+  (`modelswitch.py`, ADR 0010). Automatische Wechsel (Überlast, einfache Ansicht) nehmen lieber ein Modell, das den
+  Verlauf fasst; sonst fasst LLMitMir ebenso zusammen. Wächst ein Chat ohne Wechsel, wird wie bisher gekürzt. Die
+  Kontextanzeige rechnet sofort mit der Größe des gewählten Modells. Teilaufgaben haben eigenes Modell und eigenen
+  Verlauf: Sie fassen nur ihren Verlauf zusammen, ihr Auftrag bleibt wörtlich. Im Hauptchat bleiben Meldungen von
+  Teilaufgaben direkt vor der letzten Nachricht der Person wörtlich (etwa eine Rückfrage, auf die sie antwortet).
 - **Abgelehnte Parameter je Modell**: Lehnt ein Modell einen Parameter ab (etwa `temperature` bei GPT-Modellen mit
   Denkphase, HTTP 400 „Unsupported value“), liest LLMitMir aus der Fehlermeldung, welcher gemeint ist, fragt sofort ohne
   ihn noch einmal und lässt ihn für dieses Modell 30 Tage weg (`params.py`; `max_tokens` zieht zu
@@ -422,7 +441,9 @@
   Papierkorb (Mail, Exchange, Nextcloud mit Papierkorb) oder Version (Nextcloud mit Versionen); was LLMitMir im selben
   Chat selbst in der Nextcloud angelegt hat, darf es ohne Frage wieder löschen. Die Werkbank-Sandbox gilt als
   unversioniert: Befehle, die löschen oder überschreiben könnten (`rm`, `mv`, `> datei`, `sed -i` …), fragen.
-  Die Werkzeuge von LLMitMir Code (`code_write`, `code_edit`, `code_move`, `code_delete`) fragen vorerst immer.
+  Die Werkzeuge von LLMitMir Code richten sich nach der Umgebung: im GitLab-Ordner gilt jede Änderung als versioniert
+  (sie wird ein Commit, Gelöschtes bleibt in der Historie), im Nextcloud-Ordner wie bei `dav_write` nach Versionen und
+  Papierkorb (Verschieben überschreibt nie); ohne bekannte Umgebung fragen sie.
   Am Schritt steht ein kleines *Auto* mit der Begründung des Wächters; fragt Auto doch, sagt die Karte warum.
   **Notbremse:** Nach 3 Rückfragen in Folge oder 20 in einem Chat pausiert Auto, bis man es wieder wählt. Teilaufgaben
   folgen ihrem Hauptchat (auch im Hintergrund und auf zwei Ebenen); geplante Aufgaben und die einfache Ansicht kennen den Modus nicht. Im Zugriffsprotokoll steht
@@ -684,10 +705,16 @@
   *Session Rail*, zeigt aufklappbar: den **Kontext nach Art** (Systemprompt, Vorgaben des Admins, Skill-Verzeichnis,
   persönliche Hinweise, Projekt, Zugänge, Werkzeuge je Gruppe, Verlauf, Werkzeugergebnisse, geladene Skills, Anhänge),
   absteigend, mit freiem Platz, der Grenze, ab der gekürzt wird, und was bei der letzten Anfrage gekürzt wurde; die
-  **geladenen Skills** (vom Admin immer aktiv / in diesem Chat geladen, gekürzt oder herausgefallen); bei Coworks
+  **geladenen Skills** (vom Admin immer aktiv / in diesem Chat geladen, gekürzt oder herausgefallen); bei Code-Sessions
   *Fortschritt* und *Dateien* (früher die feste rechte Spalte); *Info*. Gemessen wird bei jeder Modellanfrage, hochgerechnet
   auf die Tokens, die der Anbieter meldet – nur Mengen, keine Inhalte (`ctxparts.py`). Nach einem Modellwechsel rechnet
-  die Anzeige mit der Größe des neuen Modells. Weitere Reiter (Code, Artifacts) hängen sich an denselben Rahmen.
+  die Anzeige mit der Größe des neuen Modells. Artifacts hängen sich später an denselben Rahmen.
+  - **Code-Sessions** haben drei Reiter mehr: *Umgebung* (Art, Zugang, Projekt, Branch, Ordner, Link nach GitLab, letzter
+    Commit; Ordner wechseln), *Dateien* (Dateibrowser des GitLab- oder Nextcloud-Ordners, im Arbeitsbereich die Dateien
+    des Chats) und *Editor* (Textdatei bis 2 MB ändern; *Committen* bzw. *Speichern*, auch mit Strg+S). Gespeichert wird
+    nur auf den Stand, der geöffnet wurde: Hat sich die Datei inzwischen geändert, bietet der Editor *Neu laden* oder
+    *Überschreiben* an. Bei GitLab wird jedes Speichern ein eigener Commit „Bearbeitet in LLMitMir: …“. Am Schritt eines
+    Code-Werkzeugs im Chat öffnet ein Stift die Datei im Editor. Läufe von Aufgaben mit Ordner zeigen die Reiter ebenfalls.
 - **Nutzungslimits in Prozent** (wie in der Claude-Desktop-App): Das Menü am Ring neben dem Eingabefeld und
   *Einstellungen → Verbrauch* zeigen je Limit einen Balken mit „23 % verbraucht“ und wann es zurücksetzt – *Diese Stunde*
   und *Heute* (das, was zuerst ausgeht: persönliches Tageskontingent oder die Rate-Limits des Schlüssels aus den

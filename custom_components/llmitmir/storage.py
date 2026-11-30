@@ -93,6 +93,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
                "ddg_fallback": True, "engines": {}},
     # Suchindex der globalen Suche im Arbeitsspeicher (search.py): höchstens so viele Chats, alle Personen zusammen
     "search_index": {"limit": 5000},
+    # Eigene Hintergrundbilder (backgrounds.py): höchstens so viele je Person, 0 = ausgeschaltet
+    "backgrounds": {"limit": 20},
     # Eigene Stimme des Roboters (speech.py, Microsoft-Edge-Vorlesedienst): ausgeschaltet nimmt das Panel die
     # Sprachausgabe von Home Assistant oder des Browsers – dann geht kein Antworttext an Microsoft
     "speech": {"enabled": True},
@@ -222,7 +224,7 @@ class UserStore:
 
         meta = await self.hass.async_add_executor_job(_load)
         meta.setdefault("settings", {})
-        for key in ("projects", "skills", "credentials", "tasks", "chats", "usage", "import_tokens", "dashboards", "tiles", "sections"):
+        for key in ("projects", "skills", "credentials", "tasks", "chats", "usage", "import_tokens", "dashboards", "tiles", "sections", "backgrounds"):
             meta.setdefault(key, {})
         meta.setdefault("memory", "")
         # Benachrichtigungen auf der Startseite (inbox.py) – eine Liste, kein Verzeichnis
@@ -315,7 +317,7 @@ class UserStore:
     def chat_summary(self, chat: dict) -> dict:
         return {k: chat.get(k) for k in ("id", "kind", "title", "project_id", "task_id", "model", "model_auto", "created",
                                         "updated", "pinned", "status", "usage", "tools", "last_seen", "voice",
-                                        "no_thinking", "tile_id", "connector_setup", "task_setup", "color", "section_id",
+                                        "no_thinking", "tile_id", "connector_setup", "task_setup", "color", "section_id", "bg",
                                         "env")} | SC.summary_fields(chat) | {
             "messages": len(chat.get("messages") or []), "queued": len(chat.get("queued") or []),
             "automode": AM.summary(chat),  # Auto-Modus des Chats (automode.py)
@@ -389,7 +391,7 @@ class UserStore:
 
     # ---------------------------------------------------------------- files
     def file_dir(self, scope: str, owner: str) -> str:
-        if scope not in ("chat", "project", "skill", "import"):
+        if scope not in ("chat", "project", "skill", "import", "background"):
             raise ValueError("invalid scope")
         return os.path.join(self.base, "files", scope, _check_id(owner))
 

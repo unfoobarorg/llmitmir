@@ -14,9 +14,19 @@ import "./connectors";
 import { stepAsk, stepReached, stepBannerCss } from "./stepbanner";
 import "./splitview";    // Seitenbereich rechts (Split-Screen)
 import "./sessionrail";  // erster Reiter: Session Rail
+import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
 import { chatContext, mailContext } from "./messagelogic";
-import { isCodeKind } from "./codemode";
+import { hasFolder, isCodeKind } from "./codemode";
+import { openSide } from "./splitview";
+
+/** Datei eines Code-Werkzeugs (lesen, schreiben, ändern, verschieben), die sich im Editor öffnen lässt – sonst "". */
+function codeFile(m: any, chat: any): string {
+  if (!chat || !hasFolder(chat.env) || m.status !== "ok" || isSimple()) return "";
+  const a = m.args || {};
+  if (m.name === "code_move") return String(a.nach || "");
+  return ["code_read", "code_write", "code_edit"].includes(m.name) ? String(a.pfad || "") : "";
+}
 
 /** Frage nach mehr Modellaufrufen (Werkzeug „more_steps“). */
 const isStepAsk = (p: any) => p.tool === "more_steps" || !!p.steps;
@@ -323,6 +333,11 @@ export class ChatView extends LitElement {
     .queued .zw { justify-self: end; margin: 0; }
     .subres details summary { cursor: pointer; color: var(--lm-muted); font-size: 13px; }
     .subres .md { margin-top: 6px; max-height: 360px; overflow-y: auto; }
+    .sumrow { border: 1px dashed var(--lm-line); border-radius: 12px; padding: 6px 12px; font-size: 13px; color: var(--lm-muted); }
+    .sumrow summary { cursor: pointer; display: flex; gap: 6px; align-items: center; list-style: none; }
+    .sumrow summary::-webkit-details-marker { display: none; }
+    .sumrow .md { margin-top: 6px; max-height: 360px; overflow-y: auto; color: var(--lm-text); }
+    .sumrow .hint { margin-top: 6px; }
     .att.left { justify-content: flex-start; margin: 0; }
     .subctl { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--lm-muted); padding: 0 4px; }
     .pfrom { font-size: 12.5px; color: var(--lm-muted); display: flex; align-items: center; gap: 5px; }
@@ -499,6 +514,15 @@ export class ChatView extends LitElement {
     </div>`;
   }
 
+  /** Modellwechsel: Der ältere Verlauf wurde für ein Modell mit kleinerem Kontext zusammengefasst (modelswitch.py).
+   *  Die Originalnachrichten stehen weiter darüber; die Zusammenfassung lässt sich aufklappen. */
+  private summaryRow(m: any) {
+    return html`<details class="sumrow"><summary>${icon("sparkle", 15)}
+      <span class="grow">${t("Verlauf für {b} zusammengefasst", { b: modelName(m.for) })}${m.covered ? ` · ${t("{n} Nachrichten", { n: m.covered })}` : ""} · ${t("von {a}", { a: modelName(m.by) })}</span></summary>
+      <div class="md">${md(m.content || "")}</div>
+      <div class="hint">${t("Diese Zusammenfassung bekommt {b} statt der älteren Nachrichten, solange der ganze Verlauf nicht passt.", { b: modelName(m.for) })}</div></details>`;
+  }
+
   /** Karte für eine Teilaufgabe, die der Hauptchat gestartet hat (statt einer Werkzeugzeile). */
   private subCard(m: any) {
     const chat = this.chat;
@@ -568,6 +592,8 @@ export class ChatView extends LitElement {
         <span class="st">${st === "running" ? html`<span class="spin"></span>` : st === "ok" ? html`<span class="ok">${icon("check", 16)}</span>`
           : st === "denied" ? html`<span class="den">${icon("lock", 16)}</span>` : html`<span class="err">${icon("alert", 16)}</span>`}
           ${m.ms ? (m.ms > 1000 ? fmtSec(m.ms / 1000) : m.ms + " ms") : ""}${icon(open ? "down" : "right", 16)}</span>
+        ${codeFile(m, this.chat) ? html`<button class="iconbtn reply" title=${t("Im Editor öffnen")} aria-label=${t("Im Editor öffnen")}
+          @click=${(e: Event) => { e.stopPropagation(); openSide("editor", { pfad: codeFile(m, this.chat) }, this); }}>${icon("edit", 16)}</button>` : nothing}
         ${reply ? html`<button class="iconbtn reply" title=${t("Antworten")} aria-label=${t("Antworten")}
           @click=${(e: Event) => { e.stopPropagation(); openMessage(reply); }}>${icon("compose", 16)}</button>` : nothing}</div>
         ${prev.length ? html`<div class="prev">${prev.map(l => html`<div>${l}</div>`)}</div>` : nothing}</div>
@@ -590,6 +616,7 @@ export class ChatView extends LitElement {
         i++; continue;
       }
       if (m.role === "sub_result") { out.push(html`${this.subResult(m)}${this.zwischenLine(m)}`); i++; continue; }
+      if (m.role === "summary") { out.push(this.summaryRow(m)); i++; continue; }
       if (m.role === "tool") {
         const group: any[] = [];
         // Einordnen eines Zwischenprompts zeigt schon die graue Zeile darunter – kein eigener Schritt
@@ -655,7 +682,8 @@ export class ChatView extends LitElement {
     if (run.status === "tool") text = (tb(d.label) || t("Werkzeug")) + " …";
     if (run.status === "tool" && String(d.tool || "").startsWith("unterchat_")) text = t("Wartet auf Teilaufgaben …");
     if (run.status === "retry") text = t("Modell ausgelastet – neuer Versuch in {s} s (Versuch {n})", { s: d.seconds, n: d.attempt });
-    if (run.status === "quota_wait") text = t("Limit des Schlüssels erreicht – geht in {d} weiter", { d: fmtDuration(d.seconds) });
+    if (run.status === "summarizing") text = t("Fasst den bisherigen Verlauf für {b} zusammen …", { b: modelName(d.target) });
+    if (run.status === "quota_wait") text =t("Limit des Schlüssels erreicht – geht in {d} weiter", { d: fmtDuration(d.seconds) });
     if (run.status === "thinking" && d.switched_from) text = isBilled(chat.model) && d.auto
       ? t("Hauptanbieter nicht nutzbar – weiter mit {m} (kostenpflichtig) – denkt nach …", { m: modelName(chat.model) })
       : t(d.auto ? "Automatisch gewechselt von {a} zu {b} – denkt nach …" : "Gewechselt von {a} zu {b} – denkt nach …",
@@ -863,6 +891,8 @@ export class ChatView extends LitElement {
       const asst = [...tn.rest].reverse().filter((m: any) => m.role === "assistant");
       const isAnswer = (m: any) => m && (m.content || m.error) && !m.tool_calls?.length;
       const ans = live ? (isAnswer(asst[0]) && !heldBack(asst[0]) ? asst[0] : null) : asst.find(isAnswer) || asst.find((m: any) => m.content);
+      // Modellwechsel (Q9): nur eine kurze Zeile, die Zusammenfassung selbst bleibt in der Expertenansicht
+      if (tn.rest.some((m: any) => m.role === "summary")) out.push(html`<div class="sys">${icon("sparkle", 15)} ${t("Bisheriger Verlauf zusammengefasst")}</div>`);
       if (ans) out.push(this.aiBubble(ans, live, isLast && !run));
     });
     return out;
@@ -1017,7 +1047,7 @@ export class ChatView extends LitElement {
       <div class="foot">
         ${this.stick ? nothing : html`<div class="jump"><button class="btn" @click=${() => this.jumpDown()}>${icon("arrowDown", 16)} ${t("Nach unten")}</button></div>`}
         ${this.stepBanner(chat, run)}
-        <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "code"} .model=${chat.model}
+        <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .chatId=${chat.id} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "code"} .model=${chat.model}
           .env=${chat.env || null} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
           .draftKey=${chat.id}
           .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .lockText=${chatLock(chat)}

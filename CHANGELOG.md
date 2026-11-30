@@ -30,6 +30,55 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   dasselbe Gerät ohne Schlüssel, das Backend lehnt sie ab) und Trennen (meldet das Gerät ab).
 - Neue Abhängigkeit `matrix-nio[e2e]` 0.26 (mit `vodozemac`).
 
+### Modell mitten im Chat wechseln: Hinweis, Vorschläge, Zusammenfassung
+- **Hinweis vor dem Wechsel** (Expertenansicht): Wählt man im Chat ein anderes Modell, prüft LLMitMir den Verlauf. Bei
+  viel Verlauf (ab 20.000 Tokens) oder einem kostenpflichtigen Modell erscheint ein Popup mit der Token-Zahl und den
+  Kosten je Modellaufruf. Bei kostenlosen Modellen lässt es sich mit *Nicht mehr nachfragen* abschalten (je Person;
+  wieder einschalten unter *Einstellungen → Allgemein → Bedienung*). Das Popup sagt auch, wenn das neue Modell keine
+  Bilder sieht oder keine Werkzeuge kann. Bei externen Modellen ist der bisherige Hinweis darin enthalten, es kommt nur
+  ein Popup.
+- **Zu klein für den Chat:** Passt der Verlauf nicht in den Kontext des neuen Modells, schlägt das Popup bis zu drei
+  Modelle vor, die ihn fassen. Oder *Trotzdem – Verlauf zusammenfassen*: Das bisherige Modell fasst die älteren
+  Nachrichten zusammen, die letzte Runde bleibt wörtlich, im Chat bleibt alles sichtbar (aufklappbare Zeile). Wechselt
+  man zurück auf ein großes Modell, bekommt es wieder den ganzen Verlauf. Ist das neue oder das alte Modell extern,
+  fehlt in der Zusammenfassung, was externe Modelle nicht sehen dürfen (ADR 0010). Schon im Modellmenü steht bei
+  solchen Modellen *zu klein für diesen Chat*.
+- **Automatische Wechsel** (Überlast, einfache Ansicht) nehmen lieber ein Modell, das den Verlauf fasst; sonst fasst
+  LLMitMir ebenso zusammen. Die einfache Ansicht zeigt nur die Zeile *Bisheriger Verlauf zusammengefasst*.
+- **Teilaufgaben** fassen nur ihren eigenen Verlauf zusammen; ihr Auftrag bleibt wörtlich. Meldungen von Teilaufgaben
+  direkt vor der letzten Nachricht der Person (etwa eine Rückfrage) bleiben ebenfalls wörtlich.
+- Eine Nachricht, die man während einer laufenden Antwort mit einem anderen Modell schickt, behält dieses Modell, wenn
+  sie drankommt (vorher ging die Wahl verloren).
+- Technik: neues Modul `modelswitch.py`, WebSocket-Befehl `chat/switch_check`, Nachrichtenart `summary`, Laufstatus
+  `summarizing`, Einstellung `switch_quiet`, `ctxlimit.source` (woher die Kontextgröße stammt). In der Session Rail
+  steht eine genutzte Zusammenfassung als eigene Art *Zusammenfassung* (`modelswitch.measure_parts`).
+
+### Hintergründe für Chats, Projekte und Sektionen (nur Expertenansicht)
+- **Hintergründe** machen die Seitenleiste persönlicher: Das Menü eines Chats, Projekts oder einer Sektion hat jetzt
+  *Hintergrund …*. Im Dialog wählst du ein **Muster** (Einfarbig, Punkte, Streifen, Karo, Raster, Wellen, Zickzack,
+  Farbverlauf) in einer der **zwölf Farben**, ein **Emoji** (24 Vorschläge oder ein eigenes) oder ein **eigenes Bild**.
+  Er erscheint hinter der Zeile in der Seitenleiste (mit runden Ecken) und auf der Projektkarte, nicht im Chatfenster.
+- **Farbe:** Ein Muster nutzt die Farbmarke des Eintrags; wer es wählt, setzt damit auch die Farbmarke (Punkt, Filter
+  `/farbe` und Sortierung der Suche bleiben stimmig).
+- **Lesbar in Hell und Dunkel:** Der Text behält seine Farbe, die Muster liegen schwach darunter, Emoji und Bilder unter
+  einer Deckschicht. Ein Test prüft für alle zwölf Farben in Hell und Dunkel, dass der Text mindestens 4,5 : 1 Kontrast
+  behält, auch bei vollem Muster. Bei „mehr Kontrast“ im System entfallen die Hintergründe.
+- **Eigene Bilder** (ADR 0011): JPEG, PNG oder WebP bis 2 MB, der Server prüft sie, verkleinert auf 1024 Pixel und
+  kodiert neu – **Ortsangaben und andere Metadaten fallen weg**. Sie sind privat (nur du siehst sie), höchstens 20 je Person;
+  der Admin stellt die Höchstzahl ein (*Admin → Weitere Dienste → Hintergrundbilder*, 0 = aus). Hochladen und Löschen im Hintergrund-Dialog und unter *Einstellungen → Allgemein → Hintergrundbilder*.
+- Technik: neues HA-freies Modul `backgrounds.py`; WebSocket `background/set`, `background/add`, `background/delete`;
+  Feld `bg` an Chat, Projekt und Sektion; Bilder unter `files/background/img/`; `frontend/src/backgrounds.ts` (Logik,
+  Kontrast), `bgstyle.ts`, `bgimages.ts`, `bgimageslist.ts`, `bgpicker.ts`. Die einfache Ansicht zeigt noch keine Hintergründe.
+
+### LLMitMir Code im Split-Screen (Paket 15d)
+- **Drei Reiter für Code-Sessions** im Seitenbereich: *Umgebung* (wo gearbeitet wird, Link nach GitLab, letzter Commit,
+  Ordner wechseln), *Dateien* (Dateibrowser des Ordners) und *Editor* (Textdateien ändern und speichern – bei GitLab ein
+  eigener Commit, bei Nextcloud mit ETag-Prüfung; hat sich die Datei geändert, *Neu laden* oder *Überschreiben*).
+- **Aus dem Chat in den Editor:** Am Schritt von `code_read`, `code_write`, `code_edit` und `code_move` öffnet ein Stift
+  die Datei.
+- **Auto-Modus für Code:** Im GitLab-Ordner gelten Code-Werkzeuge als versioniert, im Nextcloud-Ordner je nach Versionen
+  und Papierkorb; vorher fragten sie im Auto-Modus immer.
+
 ### Zugänge: Menü ⋯ in jeder Kachel
 - **Drei Punkte ganz rechts in jeder Kachel** der Zugangsliste (beide Ansichten) öffnen ein kleines Menü: *Umbenennen*
   (direkt in der Kachel), *Duplizieren* und *Löschen*. Ein Klick auf die Kachel öffnet wie bisher den ganzen Zugang.
@@ -79,6 +128,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   die Liste den neuen Stand): grün und kurz, wenn alles stimmt; gelb, wenn der Zugang bald abläuft; rot mit Grund und nächstem Schritt, wenn er
   nicht funktioniert (z. B. fehlendes Recht, abgelehnter Token, Adresse falsch). Es liegt über allen Popups, schließt mit „Schließen“,
   Escape oder Klick daneben. „Alle prüfen“ bleibt bei der Liste, damit nicht mehrere Fenster aufgehen.
+  Solange die Prüfung läuft, steht dort „Bitte kurz warten“; das Fenster geht nie von selbst zu, auch nicht durch einen Rest-Klick oder eine Taste von vorher.
 
 ### Websuche mit Recherchestufen
 - **Drei Stufen:** `web_search` kennt jetzt die Tiefe *schnell* (1–2 Suchmaschinen), *normal* (2–3, Standard) und *gründlich*

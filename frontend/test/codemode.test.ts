@@ -1,7 +1,7 @@
 // Schalter Chat | Code und Anzeige der Umgebung (LLMitMir Code) ohne Browser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { envLabel, inMode, isCodeKind, toggleCode } from "../src/codemode";
+import { envLabel, hasFolder, inMode, isCodeKind, parentPath, toggleCode } from "../src/codemode";
 
 test("Chats stehen unter Chat, Code-Sessions (auch frühere Coworks) unter Code, Aufgabenläufe in keinem", () => {
   assert.ok(isCodeKind("code") && isCodeKind("cowork") && !isCodeKind("chat"));
@@ -26,4 +26,12 @@ test("Admin → Code: nur Abweichungen bleiben gespeichert", () => {
   assert.deepEqual(c.users.u1, { off: true, arts_off: ["gitlab"] });
   c = toggleCode(toggleCode(c, "u1", "code", true), "u1", "gitlab", true);
   assert.deepEqual(c.users, {});
+});
+
+test("Seitenbereich: Ordner erkennen und eine Ebene höher", () => {
+  assert.ok(hasFolder({ art: "gitlab", zugang: "g1" }) && hasFolder({ art: "nextcloud", zugang: "n1" }));
+  assert.ok(!hasFolder({ art: "arbeitsbereich" }) && !hasFolder({ art: "gitlab" }) && !hasFolder(null));
+  assert.equal(parentPath("a/b/c"), "a/b");
+  assert.equal(parentPath("a"), "");
+  assert.equal(parentPath(""), "");
 });
