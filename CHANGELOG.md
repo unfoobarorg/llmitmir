@@ -373,6 +373,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Gilt für Spracheingabe, Sprachgespräch und Tonaufnahmen als Anhang.
 
 ### Behoben
+- **Popups: Die linke Leiste scrollt nicht mehr mit.** In *Einstellungen* und *Admin* scrollte die ganze Seite und die
+  Leiste klebte nur – sie wanderte mit dem Titel nach oben und scrollte mit, sobald sie höher als das Fenster war. Jetzt
+  stehen Titel und Leiste, Leiste und Inhalt scrollen getrennt (auch auf dem Handy: Titel und Reiterleiste bleiben oben),
+  und ein neuer Bereich beginnt oben. Im Modell-Popup des Admins bleibt der Kopf stehen. Rückfragen und das Prüf-Popup
+  scrollen bei sehr langem Text in sich. Auf der Seite „Kein Zugriff“ ist der eingebettete Admin wieder bis unten erreichbar.
 - **Spracherkennung brach bei Last mit „HTTP 429“ ab.** SAIA begrenzt die Abschriften auf 10 je 10 Sekunden *pro
   Konto* (nicht pro Schlüssel); laufen mehrere Instanzen oder Personen auf demselben Konto, half die eigene Drosselung
   nicht. Die Spracherkennung wartet ein kurzes Limit jetzt ab (bis 15 Sekunden) und versucht es neu, Serverfehler

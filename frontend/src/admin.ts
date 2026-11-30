@@ -111,7 +111,9 @@ export class AdminPage extends StoreElement {
     .mgr .nm { flex: 1 1 150px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .mgempty { padding: 4px 12px 10px; }
     .mpop { display: grid; gap: 12px; padding: 16px 18px; overflow: auto; }
-    .mpop .mph { display: flex; align-items: center; gap: 8px; }
+    /* Kopf bleibt stehen, wenn das Modell-Popup scrollt (unter dem X des Popups, das liegt darüber) */
+    .mpop .mph { display: flex; align-items: center; gap: 8px; position: sticky; top: -16px; z-index: 1; margin: -16px -18px 0;
+      padding: 16px 18px 8px; background: var(--popup-bg, var(--lm-raise)); }
     .mpop .srow { padding: 6px 0; }
     .mpop .mph h3 { margin: 0; flex: 1; font-size: 17px; padding-right: 40px; }
     .mpop .acc { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 14px; }

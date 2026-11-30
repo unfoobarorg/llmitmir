@@ -28,7 +28,7 @@ export class CheckResult extends StoreElement {
     dialog.mbox { padding: 0; border: 0; background: transparent; color: var(--lm-text); overflow: visible; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); }
     dialog.mbox[open] { animation: fadeIn .15s; }
     dialog.mbox::backdrop { background: rgba(0,0,0,.35); }
-    .box { box-sizing: border-box; background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(440px, calc(100vw - 32px));
+    .box { max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box; background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(440px, calc(100vw - 32px));
       box-shadow: 0 20px 60px rgba(0,0,0,.3); border-top: 5px solid var(--lm-line); }
     .box.ok { border-top-color: var(--lm-ok); } .box.warn { border-top-color: var(--lm-warn); } .box.err { border-top-color: var(--lm-err); }
     .head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
