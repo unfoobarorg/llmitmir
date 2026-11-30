@@ -6,6 +6,7 @@ import { store, navigate, isSimple, permHere } from "./api";
 import { stepSummary, stepTitle } from "./websearch";
 import { t, tb, lang, dateLocale } from "./i18n";
 import { modelById, modelName } from "./modelpick";
+import { subPath } from "./subpath";
 import { offerCard, isBilled, isExternal, externalCss, chatLock, ext } from "./external";
 import { openFileViewer } from "./viewer";
 import { IMAGE_NAME, attachmentThumbs, toolThumbs, type Thumb } from "./thumbs";  // Miniaturen verarbeiteter Bilder
@@ -352,7 +353,9 @@ export class ChatView extends LitElement {
     .sumrow .hint { margin-top: 6px; }
     .att.left { justify-content: flex-start; margin: 0; }
     .subctl { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--lm-muted); padding: 0 4px; }
-    .pfrom { font-size: 12.5px; color: var(--lm-muted); display: flex; align-items: center; gap: 5px; }
+    .pfrom { font-size: 12.5px; color: var(--lm-muted); display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+    .sublink { color: var(--lm-accent); text-decoration: none; font-weight: inherit; }
+    .sublink:hover, .sublink:focus-visible { text-decoration: underline; }
     .subcard { display: grid; gap: 6px; padding: 10px 12px; font-size: 13.5px; border-left: 3px solid var(--lm-accent); }
     .subcard + .step, .step + .subcard, .subcard + .subcard, .detail + .subcard { border-top: 1px solid var(--lm-line); }
     .subcard.fertig { border-left-color: var(--lm-ok); } .subcard.grenze, .subcard.platz, .subcard.dich { border-left-color: var(--lm-warn); }
@@ -513,12 +516,20 @@ export class ChatView extends LitElement {
       <b>${label}</b>${z.satz ? html`<span>${tb(z.satz)}</span>` : nothing}</div>`;
   }
 
+  /** Rücklink auf eine Teilaufgabe: ihr Name (aktueller Titel, sonst der gemeldete), ein Klick öffnet sie. */
+  private subLink(id: string | undefined, title: string | undefined) {
+    const name = (id && (store.data?.chats || []).find((c: any) => c.id === id)?.title) || title || t("Teilaufgabe");
+    if (!id) return html`›${name}‹`;
+    return html`<a class="sublink" href="#" title=${t("Teilaufgabe öffnen")}
+      @click=${(e: Event) => { e.preventDefault(); e.stopPropagation(); navigate(`/chat/${id}`); }}>›${name}‹</a>`;
+  }
+
   /** Rückmeldung einer Teilaufgabe im Hauptchat (Ergebnis, Rückfrage oder Nachtrag nach eigener Arbeit darin). */
   private subResult(m: any) {
     const bad = m.status === "fehler" || m.status === "abgebrochen", limit = m.status === "grenze";
     const head = m.rueckfrage ? t("Rückfrage aus Teilaufgabe") : m.nachtrag ? t("Nachtrag aus Teilaufgabe") : t("Ergebnis aus Teilaufgabe");
     return html`<div class="subres ${bad ? "bad" : limit ? "limit" : ""}">
-      <div class="row">${icon("subtask", 16)}<b class="grow ellipsis">${head} ›${m.title}‹</b>
+      <div class="row">${icon("subtask", 16)}<b class="grow ellipsis">${head} ${this.subLink(m.sub_id, m.title)}</b>
         <button class="btn ghost tiny" @click=${() => navigate(`/chat/${m.sub_id}`)}>${t("Öffnen")}</button></div>
       <details><summary>${t("Zusammenfassung")}</summary><div class="md">${md(m.summary || "")}</div>
         ${m.reason ? html`<div class="hint">${t("Grund")}: ${tb(m.reason)}</div>` : nothing}</details>
@@ -696,7 +707,7 @@ export class ChatView extends LitElement {
     if (!items.length) return nothing;
     const simple = isSimple();
     return html`<div class="queued">${items.map((q: any, i: number) => html`<div class="qrow">
-      ${q.role === "sub_result" ? html`<div class="zw danach">${icon("subtask", 15)}<b>${q.rueckfrage ? t("Rückfrage aus Teilaufgabe") : t("Meldung aus Teilaufgabe")}</b><span>›${q.title}‹</span></div>`
+      ${q.role === "sub_result" ? html`<div class="zw danach">${icon("subtask", 15)}<b>${q.rueckfrage ? t("Rückfrage aus Teilaufgabe") : t("Meldung aus Teilaufgabe")}</b><span>${this.subLink(q.sub_id, q.title)}</span></div>`
         : simple ? html`<div class="bubble me">${q.content && q.content !== "(siehe Anhang)" ? html`<div class="btxt">${q.content}</div>` : nothing}</div>`
         : html`<div class="user">${q.content}</div>`}
       <div class="qmeta">${icon("clock", 14)}<span>${i === 0 ? t("Kommt als Nächstes dran") : t("Wartet · {n}.", { n: i + 1 })}</span>
@@ -719,7 +730,7 @@ export class ChatView extends LitElement {
     if (run.status === "streaming" && lastMsg?.streaming && lastMsg?.content) return nothing;
     if (run.status === "waiting_permission") return nothing;
     if (run.status === "waiting_sub_permission") return html`<div class="running"><span class="den">${icon("clock", 18)}</span>
-      <span>${t("Teilaufgabe ›{t}‹ wartet auf dich", { t: run.detail?.sub_title || "" })}</span></div>`;
+      <span>${t("Teilaufgabe")} ${this.subLink(run.detail?.sub_id, run.detail?.sub_title)} ${t("wartet auf dich")}</span></div>`;
     const d = run.detail || {};
     let text = t(STATUS_TEXT[run.status] || "Arbeitet …");
     if (run.status === "tool") text = (tb(d.label) || t("Werkzeug")) + " …";
@@ -793,10 +804,9 @@ export class ChatView extends LitElement {
   private permFrom(p: any) {
     if (!p.root_chat_id || p.chat_id === this.chatId) return nothing;
     // zweite Ebene: „aus ›B‹ › ›C‹“ (im Chat B nur noch ›C‹)
-    const path: string[] = p.sub_path?.length ? p.sub_path : [p.sub_title || t("Teilaufgabe")];
-    const from = (p.chain || []).indexOf(this.chatId);
-    const shown = from > 0 ? path.slice(from) : path;
-    return html`<div class="pfrom">${icon("subtask", 15)} ${t("aus Teilaufgabe")} <a href="#" @click=${(e: Event) => { e.preventDefault(); navigate(`/chat/${p.chat_id}`); }}>${shown.map(x => `›${x}‹`).join(" › ")}</a></div>`;
+    // jeder Name führt zu seiner eigenen Teilaufgabe: B zu B, C zu C (subpath.ts)
+    return html`<div class="pfrom">${icon("subtask", 15)} ${t("aus Teilaufgabe")} ${subPath(p, this.chatId, t("Teilaufgabe")).map(([name, id], i) =>
+      html`${i ? " › " : ""}${this.subLink(id, name)}`)}</div>`;
   }
 
   /** Formular des Einrichtungs-Chats (Werkzeug konnektor_verbinden): Anmeldedaten gehen direkt an LLMitMir, nie ans Modell. */
@@ -1011,36 +1021,37 @@ export class ChatView extends LitElement {
   private simplePerms() {
     const answer = (p: any, decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision });
     return this.myPerms().map(p => {
-      if (p.connector_form) return html`<div class="bubble ai ask">${this.connectorFormCard(p)}</div>`;
+      const from = this.permFrom(p);   // aus welcher Teilaufgabe (Name mit Rücklink)
+      if (p.connector_form) return html`<div class="bubble ai ask">${from}${this.connectorFormCard(p)}</div>`;
       if (p.change) {
         const del = p.change.aktion === "loeschen";
         const ask = CHANGE_ASK[p.change.aktion] || "Soll ich {what} {name} ändern?";
-        return html`<div class="bubble ai ask">
+        return html`<div class="bubble ai ask">${from}
           <div>${t(ask, { what: t(CHANGE_WHAT[p.change.art] || p.change.art), name: `„${p.change.name}“` })}</div>
           ${p.change.hinweis ? html`<div class="hint">${icon("alert", 15)} ${tb(p.change.hinweis)}</div>` : nothing}
           <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary>${changeView(p.change)}</details>
           <div class="brow"><button class="btn primary ${del ? "danger" : ""}" @click=${() => answer(p, "once")}>${icon("check", 16)} ${del ? t("Ja, löschen") : t("Ja, übernehmen")}</button>
             <button class="btn" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
       }
-      if (p.cred) return html`<div class="bubble ai ask">
+      if (p.cred) return html`<div class="bubble ai ask">${from}
         <div>${t("Darf ich dafür deinen Zugang {name} verwenden?", { name: `„${p.cred}“` })}</div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary><div class="hint" style="margin-bottom:6px">${tb(p.label)}</div><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja, diesmal")}</button>
           <button class="btn" @click=${() => answer(p, "always")}>${t("Ja, in diesem Chat immer")}</button>
           <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
-      if (p.host) return html`<div class="bubble ai ask">
+      if (p.host) return html`<div class="bubble ai ask">${from}
         <div>${t("Darf ich deine Zugangsdaten {name} an {host} schicken?", { name: (p.creds || []).map((n: string) => `„${n}“`).join(", "), host: p.host })}</div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja, diesmal")}</button>
           <button class="btn" @click=${() => answer(p, "always")}>${t("Diesem Server immer")}</button>
           <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
-      if (p.group) return html`<div class="bubble ai ask">
+      if (p.group) return html`<div class="bubble ai ask">${from}
         <div>${t("Darf ich dafür {g} benutzen?", { g: GROUP_PLAIN[p.group] ? t(GROUP_PLAIN[p.group]) : tb(p.group_label) })}</div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Was genau?")}</summary><div class="hint" style="margin-bottom:6px">${tb(p.label)}</div><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja")}</button>
           <button class="btn" @click=${() => answer(p, "always")}>${t("Ja, in diesem Chat immer")}</button>
           <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
-      return html`<div class="bubble ai ask">
+      return html`<div class="bubble ai ask">${from}
         <div>${t("Darf ich das tun?")} <b>${tb(p.label)}</b></div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja, diesmal")}</button>

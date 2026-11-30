@@ -58,6 +58,12 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` …) laufen ohne Wächter. Löschen,
   Überschreiben, Git-Push, Skripte und Netz bleiben wie bisher.
 
+### Karten aus Teilaufgaben zeigen, woher sie kommen
+- Ergebnisse, Rückfragen, Meldungen in der Warteschlange und Freigaben aus einer Teilaufgabe nennen im Hauptchat
+  den Namen der Teilaufgabe. Ein Klick auf den Namen öffnet sie. Bei zwei Ebenen führt jeder Name zu seiner eigenen
+  Teilaufgabe (›Reise‹ › ›Preise‹).
+- Neu auch in der einfachen Ansicht bei Freigaben und in der Zeile „Teilaufgabe … wartet auf dich“.
+
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
   Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.
