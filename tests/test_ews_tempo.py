@@ -333,6 +333,32 @@ def test_mail_list_falls_back_when_the_server_has_no_fulltext(monkeypatch):
     assert not any("<m:QueryString>" in b for b in bodies), "gemerkt: dieser Server kann kein AQS"
 
 
+def test_mail_list_fulltext_per_folder_when_the_server_cannot_do_many(monkeypatch):
+    """GWDG: „Shared folder search cannot be performed on multiple folders“ – dann Volltext je Ordner für die
+    wichtigsten, Betreff für den Rest; einmal gemerkt, ohne erneuten Fehlversuch."""
+    def answer(body):
+        if "<m:QueryString>" in body and body.count("<t:FolderId") > 1:
+            raise EW.MailEwsError("Volltextsuche fehlgeschlagen: Shared folder search cannot be performed on "
+                                  "multiple folders.")
+        return _answer(body)
+
+    bodies = _fake(monkeypatch, answer)
+    monkeypatch.setattr(EW, "SPREAD", 1)
+    ctx = _ctx()
+    out = asyncio.run(EW.list_messages(ctx, CRED, {"suche": "Haushalt"}))
+    finds = [b for b in bodies if "<m:FindItem" in b]
+    # 1 Fehlversuch über alle, dann Posteingang mit Volltext, Gesendete (Rest) über den Betreff
+    assert len(finds) == 3 and "<m:QueryString>" in finds[1] and finds[1].count("<t:FolderId") == 1
+    assert "<m:Restriction>" in finds[2] and "<m:QueryString>" not in finds[2]
+    assert "Volltext in den 1 wichtigsten" in out["volltext"] and out["gezeigt"] == 2
+    assert ctx.manager.ews.fields("https://x/EWS/Exchange.asmx|u|aqs") == {"aqs": "einzeln"}
+    EC.reset()
+    bodies.clear()
+    asyncio.run(EW.list_messages(ctx, CRED, {"suche": "Haushalt"}))
+    finds = [b for b in bodies if "<m:FindItem" in b]
+    assert len(finds) == 2, "kein erneuter Fehlversuch über alle Ordner"
+
+
 def test_mail_read_batch_cache_and_thread(monkeypatch):
     bodies = _fake(monkeypatch, _answer)
     ctx = _ctx()

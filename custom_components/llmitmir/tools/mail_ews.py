@@ -195,17 +195,76 @@ async def list_messages(ctx, cred: dict, a: dict) -> dict:
     return result
 
 
-def _aqs_ok(ctx, cred: dict) -> bool:
-    """Hat dieser Server die Volltextsuche (AQS) schon einmal abgelehnt? Dann gleich den alten Weg nehmen."""
+def _aqs_mode(ctx, cred: dict) -> str:
+    """Was dieser Server bei der Volltextsuche (AQS) kann: "" = noch nichts bekannt (alles probieren),
+    "einzeln" = nur je Ordner, "nein" = gar nicht."""
     store = getattr(ctx.manager, "ews", None)
-    return not (store and store.fields(f"{_server_key(cred)}|aqs").get("aqs") == "nein")
+    return str(store.fields(f"{_server_key(cred)}|aqs").get("aqs") or "") if store else ""
 
 
-async def _no_aqs(ctx, cred: dict) -> None:
+def _aqs_ok(ctx, cred: dict) -> bool:
+    """Hat dieser Server die Volltextsuche (AQS) schon einmal ganz abgelehnt? Dann gleich den alten Weg nehmen."""
+    return _aqs_mode(ctx, cred) != "nein"
+
+
+async def _no_aqs(ctx, cred: dict, mode: str = "nein") -> None:
     store = getattr(ctx.manager, "ews", None)
     if store:
-        store.remember(f"{_server_key(cred)}|aqs", {"aqs": "nein"})
+        store.remember(f"{_server_key(cred)}|aqs", {"aqs": mode})
         await store.async_save()
+
+
+SPREAD = 8   # so viele Ordner bekommen je eine Volltextsuche, wenn der Server nur einzeln kann
+INBOX_NAMES = {"posteingang", "inbox"}
+SENT_NAMES = {"gesendete elemente", "gesendete objekte", "sent items", "gesendet", "sent"}
+
+
+async def _search_spread(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl: int, ordner: str, query: str,
+                         want: int, fields: dict) -> dict:
+    """Volltext nur je Ordner (GWDG): Posteingang, Gesendete und die größten Ordner einzeln mit AQS, alle übrigen
+    in einem Aufruf über den Betreff. So bleiben es höchstens SPREAD + 1 Anfragen – alle über den Suchindex bzw.
+    eine einzige Betreffsuche, kein Durchkämmen Ordner für Ordner."""
+    info = {f.get("id"): f for f in await _folder_list(ctx, cred)}
+
+    def rank(fid: str) -> tuple:
+        f = info.get(fid) or {}
+        name = str(f.get("name") or "").casefold()
+        return (0 if name in INBOX_NAMES else 1 if name in SENT_NAMES else 2, -int(f.get("anzahl") or 0))
+
+    ordered = sorted(folder_ids, key=rank)
+    full, rest = ordered[:SPREAD], ordered[SPREAD:]
+    rows: list[dict] = []
+    total = 0
+    for fid in full:
+        out = _check(await call(ctx, cred, E.find_messages(fid, max_entries=want, fields=fields, query=query)),
+                     "Volltextsuche")
+        found = E.parse_messages(out.get("raw") or "")
+        for r in found:
+            r.setdefault("ordner_id", fid)
+        rows += found
+        total += max(int(out.get("total") or 0), len(found))
+    note = f"Volltext in den {len(full)} wichtigsten Ordnern (Posteingang, Gesendete, die größten)"
+    if rest and str(a.get("suche") or "").strip():
+        args = (a.get("suche"), a.get("von"), a.get("bis"), bool(a.get("ungelesen")), want)
+        out = _check(await call(ctx, cred, E.find_messages(rest, *args, fields=fields)), "Nachrichten lesen")
+        found = E.parse_messages(out.get("raw") or "")
+        rows += found
+        total += max(int(out.get("total") or 0), len(found))
+        note += f", in den übrigen {len(rest)} nur im Betreff"
+    elif rest:
+        note += f"; die übrigen {len(rest)} Ordner nicht (nur Absender gesucht)"
+    seen: set = set()
+    rows = [r for r in rows if not (r.get("uid") in seen or seen.add(r.get("uid")))]
+    await _folder_names(ctx, cred, rows, folder_ids)
+    filtered = any(a.get(k) for k in ("von", "bis", "ungelesen"))
+    rows = _local_filter(rows, a) if filtered else rows
+    rows.sort(key=lambda r: str(r.get("datum") or ""), reverse=True)
+    total = len(rows) if filtered else max(total, len(rows))
+    result = {"ordner": ordner, "suche": query, "treffer": total, "gezeigt": len(rows[:anzahl]),
+              "nachrichten": rows[:anzahl], "volltext": note}
+    if total > len(rows[:anzahl]):
+        result["hinweis"] = "Mehr Treffer als gezeigt – mit Zeitraum (von/bis) oder genaueren Wörtern eingrenzen."
+    return result
 
 
 def _local_filter(rows: list[dict], a: dict) -> list[dict]:
@@ -234,6 +293,8 @@ async def _search_in(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl: in
     fields = await _mail_fields(ctx, cred)
     out = None
     why = "auf diesem Server abgeschaltet"
+    if len(folder_ids) > 1 and _aqs_mode(ctx, cred) == "einzeln":
+        return await _search_spread(ctx, cred, folder_ids, a, anzahl, ordner, query, want, fields)
     if _aqs_ok(ctx, cred):
         try:
             out = _check(await call(ctx, cred, E.find_messages(folder_ids, max_entries=want, fields=fields,
@@ -243,6 +304,11 @@ async def _search_in(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl: in
         except MailEwsError as e:
             # Kein AQS (älterer Server, Suchdienst aus). Gemerkt wird das nur bei einer eindeutigen Ablehnung.
             why = str(e)[:300]
+            if len(folder_ids) > 1 and "multiple folders" in why.casefold():
+                # GWDG-Exchange: „Shared folder search cannot be performed on multiple folders“ – Volltext geht
+                # nur je Ordner. Merken und ab jetzt gleich so suchen.
+                await _no_aqs(ctx, cred, "einzeln")
+                return await _search_spread(ctx, cred, folder_ids, a, anzahl, ordner, query, want, fields)
             _LOGGER.warning("Exchange-Volltextsuche nicht möglich, Rückfall auf Betreff: %s", why)
             if E.field_error(why) or "query" in why.casefold():
                 await _no_aqs(ctx, cred)
@@ -403,6 +469,9 @@ async def read_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
         each = max(600, min(4000, TOTAL_MAX // max(1, len(others) + len(shaped))))
         result["verlauf"] = [_shape(r, each) for r in others]
         result["verlauf_anzahl"] = len(thread)
+        if any(v.get("gekuerzt") for v in result["verlauf"]):
+            result["verlauf_hinweis"] = ("Gekürzte Mails im Verlauf mit mail_read und ihren uids nachlesen (mehrere "
+                                         "auf einmal, nur der neue Teil, bis 8.000 Zeichen) – nicht mit vollstaendig.")
     return result
 
 
