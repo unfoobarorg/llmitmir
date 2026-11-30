@@ -299,8 +299,11 @@ Z = {"type": "string", "description": "Name des Zugangs (E-Mail- oder Exchange-Z
 O = {"type": "string", "description": "Ordner: voller Pfad aus mail_folders (z. B. „Microsoft 365/MPG“), "
                                       "ein eindeutiger Ordnername oder eine Ordner-ID; Standard INBOX"}
 OID = {"type": "string", "description": "Ordner-ID aus mail_folders – stabile Adresse, unabhängig vom Namen"}
+# Für mail_list: Kleine Modelle setzen sonst immer einen Ordner und suchen damit nur dort (Messung 30.11.2026)
+OL = {"type": "string", "description": "nur angeben, wenn die Mail sicher in diesem Ordner liegt. Bei einer Suche "
+                                       "(suche/absender) weglassen – dann werden alle Mailordner durchsucht"}
 register(Tool("mail_folders", "mail",
-              "Listet die Ordner eines E-Mail-Postfachs mit vollem Pfad, Trennzeichen, ID und Zählern – auch verschachtelte.",
+              "Listet die Ordner eines E-Mail-Postfachs mit vollem Pfad, Trennzeichen, ID und Zählern – auch verschachtelte. Vor einer Suche nicht nötig – mail_list sucht ohne Ordnerangabe überall.",
               obj({"zugang": Z, "baum": {"type": "boolean", "description": "zusätzlich eingerückte Baumansicht"},
                    "tiefe": {"type": "integer", "description": "nur Ordner bis zu dieser Tiefe (0 = oberste Ebene)"}},
                   ["zugang"]),
@@ -310,7 +313,7 @@ register(Tool("mail_list", "mail",
               "ein Ordner (Standard Posteingang). Exchange mit suche oder absender und ohne ordner: Volltextsuche über "
               "alle Mailordner in einem Aufruf. Wenige gezielte Suchen statt vieler; meldet Exchange „bremst“, nicht "
               "erneut versuchen.",
-              obj({"zugang": Z, "ordner": O, "ordner_id": OID,
+              obj({"zugang": Z, "ordner": OL, "ordner_id": OID,
                    "alle_ordner": {"type": "boolean", "description": "alle Ordner durchsuchen, Treffer mit Ordnerpfad "
                                    "(Exchange: mit suche/absender ohnehin der Standard)"},
                    "suche": {"type": "string", "description": "Wörter in Betreff, Text oder Anhängen (alle müssen "
