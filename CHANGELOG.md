@@ -102,6 +102,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   die Liste den neuen Stand): grün und kurz, wenn alles stimmt; gelb, wenn der Zugang bald abläuft; rot mit Grund und nächstem Schritt, wenn er
   nicht funktioniert (z. B. fehlendes Recht, abgelehnter Token, Adresse falsch). Es liegt über allen Popups, schließt mit „Schließen“,
   Escape oder Klick daneben. „Alle prüfen“ bleibt bei der Liste, damit nicht mehrere Fenster aufgehen.
+  Solange die Prüfung läuft, steht dort „Bitte kurz warten“; das Fenster geht nie von selbst zu, auch nicht durch einen Rest-Klick oder eine Taste von vorher.
 
 ### Websuche mit Recherchestufen
 - **Drei Stufen:** `web_search` kennt jetzt die Tiefe *schnell* (1–2 Suchmaschinen), *normal* (2–3, Standard) und *gründlich*
