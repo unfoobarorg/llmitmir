@@ -4,6 +4,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Antworten in der Sprache der Frage
+- Mit englischer Oberfläche antworteten kleine Modelle (z. B. DeepSeek V4.1 Flash) auf deutsche Fragen oft auf
+  Englisch. Jetzt steht gleich nach der Einleitung des Systemprompts: Antworte immer in der Sprache der letzten
+  Nachricht der Person, mit Beispiel. Das gilt auch für Code-Sessions, Teilaufgaben (Sprache des Auftrags, auch im
+  Ergebnis) und nach einem Modellwechsel.
+- Die Sprache der Oberfläche gilt nur, wo es keine Nachricht gibt, auf die geantwortet wird: Chat-Titel, Berichte
+  geplanter Aufgaben und Benachrichtigungen.
+
 ### „Erstelle einen Unterchat“ wird verstanden
 - Teilaufgabe, Unterchat und Subagent (englisch subtask, subchat, sub-agent) gelten als dasselbe. Bittet die Person
   darum, startet das Modell eine Teilaufgabe, statt nachzufragen, was gemeint ist. Ebenso versteht es „Routine“ oder

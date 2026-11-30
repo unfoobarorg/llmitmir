@@ -3677,6 +3677,12 @@ def test_older_chats_count_as_automatic_only_with_the_old_title():
     assert not chattitle.is_auto(setup)
 
 
+def test_title_request_follows_the_interface_language():
+    chat = _tchat(("Wie binde ich das Thermostat ein?", "So geht es …"))
+    assert "auf Englisch (der Sprache der Oberfläche" in chattitle.request(chat, "Englisch")[0]["content"]
+    assert "in der Sprache des Gesprächs" in chattitle.request(chat)[0]["content"]
+
+
 def test_title_request_shows_start_and_end_of_long_chats():
     pairs = [(f"Frage {i} " + "x" * 600, f"Antwort {i} " + "y" * 600) for i in range(20)]
     msgs = chattitle.request(_tchat(*pairs))

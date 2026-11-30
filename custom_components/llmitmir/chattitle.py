@@ -117,12 +117,18 @@ def _transcript(chat: dict) -> str:
     return "\n".join(head + ["[…]"] + tail)
 
 
-def request(chat: dict) -> list[dict]:
-    """Bitte an ein sparsames Modell, einen kurzen, aussagekräftigen Titel für den Chat zu schreiben."""
+def request(chat: dict, lang_name: str | None = None) -> list[dict]:
+    """Bitte an ein sparsames Modell, einen kurzen, aussagekräftigen Titel für den Chat zu schreiben.
+
+    ``lang_name`` ist die Sprache der Oberfläche (i18n.PROMPT_NAMES): Titel stehen in der Seitenleiste und folgen ihr,
+    auch wenn das Gespräch eine andere Sprache hat. Ohne Angabe die Sprache des Gesprächs.
+    """
+    where = (f"auf {lang_name} (der Sprache der Oberfläche, auch wenn das Gespräch eine andere Sprache hat)"
+             if lang_name else "in der Sprache des Gesprächs")
     return [{"role": "system", "content": (
         "Du benennst Chats für eine Seitenleiste. Lies den Verlauf und schreib einen Titel, an dem man später sofort "
         "erkennt, worum es ging: das konkrete Thema oder Ergebnis, nicht die Form der Frage.\n"
-        f"Regeln: 2 bis 5 Wörter, höchstens {MAX_CHARS} Zeichen, in der Sprache des Gesprächs. Substantivisch wie eine "
+        f"Regeln: 2 bis 5 Wörter, höchstens {MAX_CHARS} Zeichen, {where}. Substantivisch wie eine "
         "Überschrift (z. B. „Heizungsautomation Wohnzimmer“, „Kündigung Fitnessstudio“, „Python: CSV nach Excel“, "
         "„Urlaubsplanung Südtirol Juli“). Eigennamen, Geräte, Orte und Fachbegriffe aus dem Gespräch übernehmen. "
         "Keine Floskeln wie „Frage zu“, „Hilfe bei“, „Gespräch über“, keine Anführungszeichen, kein Punkt am Ende, "

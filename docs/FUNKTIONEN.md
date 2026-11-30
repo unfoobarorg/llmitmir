@@ -12,8 +12,10 @@
   oder „Automatisch“ (folgt der Sprache ihres Profils in Home Assistant; eine Sprache, die LLMitMir nicht kennt, wird
   Englisch). Nach dem Speichern lädt die Seite einmal neu. Die Wahl gilt für die ganze Oberfläche samt Datum und Zahlen,
   für Fehlermeldungen und Hinweise des Servers, Push-Nachrichten (Freigaben, Ergebnisse geplanter Aufgaben) und die
-  Stimme im Sprachgespräch; die Modelle antworten in dieser Sprache, solange die Person nicht selbst in einer
-  anderen schreibt. **Sprache beim Sprechen** ist eine eigene Einstellung daneben, unabhängig von der Oberfläche:
+  Stimme im Sprachgespräch, außerdem für Chat-Titel und Berichte geplanter Aufgaben. Im Chat antworten die Modelle
+  dagegen immer in der Sprache der letzten Nachricht der Person: Eine deutsche Frage bekommt eine deutsche Antwort,
+  auch bei englischer Oberfläche (`i18n.answer_language_prompt`). Das gilt auch für Code-Sessions, Teilaufgaben (in der
+  Sprache des Auftrags) und nach einem Modellwechsel. **Sprache beim Sprechen** ist eine eigene Einstellung daneben, unabhängig von der Oberfläche:
   „Automatisch erkennen“ (Standard; die Spracherkennung hört selbst, welche Sprache gesprochen wird) oder eine feste
   Sprache (Deutsch, English, Français, Español, Italiano, Nederlands, Polski, Türkçe). Sie gilt für die Spracheingabe,
   das Gespräch mit dem Roboter und Tonaufnahmen als Anhang. Die Anleitung zur Werkbank gibt es auf Englisch in [WERKBANK.en.md](WERKBANK.en.md). Inhalte, die
