@@ -83,6 +83,18 @@ def reorder(sections: dict[str, dict], ids: list[str]) -> list[dict]:
     return ordered(sections)
 
 
+def order_projects(projects: dict[str, dict], ids: list[str]) -> list[str]:
+    """Reihenfolge der Projekte in der Seitenleiste von Hand setzen (Ziehen). Ein Projekt ohne ``order`` steht hinter allen
+    mit; ``ids`` bekommen die Plätze 1, 2, 3 …, Unbekanntes und Doppeltes fällt weg. Gibt die gesetzten IDs zurück."""
+    seen: list[str] = []
+    for i in ids:
+        if i in projects and i not in seen:
+            seen.append(i)
+    for n, pid in enumerate(seen, 1):
+        projects[pid]["order"] = n
+    return seen
+
+
 def valid(sections: dict[str, dict], sid: Any) -> str:
     """Eine vorhandene Sektions-ID oder ``""`` (keine Sektion)."""
     s = str(sid or "")

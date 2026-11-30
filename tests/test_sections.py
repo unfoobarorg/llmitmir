@@ -104,3 +104,10 @@ def test_release_makes_projects_and_chats_loose_but_keeps_them():
     assert list(secs) == ["b"]                   # B bleibt
     assert projects["p1"]["section_id"] == "" and projects["p2"]["section_id"] == "b"
     assert set(projects) == {"p1", "p2", "p3"}   # nichts wird gelöscht
+
+
+def test_projects_get_a_manual_order_unknown_ids_fall_away():
+    projects = {"p1": {}, "p2": {}, "p3": {"order": 9}}
+    assert SEC.order_projects(projects, ["p2", "x", "p1", "p2"]) == ["p2", "p1"]
+    assert projects["p2"]["order"] == 1 and projects["p1"]["order"] == 2
+    assert projects["p3"]["order"] == 9      # nicht genannt: bleibt

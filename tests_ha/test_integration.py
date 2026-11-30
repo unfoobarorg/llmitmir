@@ -526,18 +526,19 @@ async def test_backgrounds_patterns_emoji_and_own_images_stay_private(
     proj = await _ok(admin, "project/save", project={"name": "Haus"})
     chat = await _ok(admin, "chat/create", kind="chat")
     sec = await _ok(admin, "section/save", section={"name": "Arbeit"})
-    # Muster ohne Farbe geht nicht; mit Farbe setzt es die Farbmarke gleich mit
+    # Muster ohne eigene Farbe braucht eine Farbmarke am Eintrag; mit eigener Farbe ändert es die Farbmarke nicht
     pat = {"kind": "pattern", "pattern": "dots"}
     assert not (await _ws(admin, "background/set", kind="project", item_id=proj["id"], bg=pat))["success"]
-    res = await _ok(admin, "background/set", kind="project", item_id=proj["id"], bg=pat, color="green")
-    assert res["bg"] == pat and res["color"] == "green"
+    pat = {"kind": "pattern", "pattern": "dots", "color": "green"}
+    res = await _ok(admin, "background/set", kind="project", item_id=proj["id"], bg=pat)
+    assert res["bg"] == pat and not res.get("color")
     # Emoji auf Chat und Sektion, Unsinn wird abgelehnt
     emo = {"kind": "emoji", "emoji": "🌿"}
     assert (await _ok(admin, "background/set", kind="chat", item_id=chat["id"], bg=emo))["bg"] == emo
     assert (await _ok(admin, "background/set", kind="section", item_id=sec["id"], bg=emo))["bg"] == emo
     for bad in ({"kind": "emoji", "emoji": "abc"}, {"kind": "pattern", "pattern": "../x"}, {"kind": "url", "url": "http://x"},
                 {"kind": "image", "image": "0123456789ab"}):
-        assert not (await _ws(admin, "background/set", kind="chat", item_id=chat["id"], bg=bad, color="red"))["success"]
+        assert not (await _ws(admin, "background/set", kind="chat", item_id=chat["id"], bg=bad))["success"]
     # eigenes Bild: Quatsch und SVG werden abgelehnt, ein echtes Bild wird verkleinert abgelegt
     for junk in (base64.b64encode(b"<svg><script>alert(1)</script></svg>").decode(), "###", ""):
         assert not (await _ws(admin, "background/add", name="x", data=junk))["success"]

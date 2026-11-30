@@ -5,7 +5,7 @@ import { isColor } from "./colors";
 export const PATTERNS = ["solid", "dots", "stripes", "checks", "grid", "waves", "zigzag", "gradient"] as const;
 export type Pattern = typeof PATTERNS[number];
 
-export type Bg = { kind: "pattern"; pattern: Pattern } | { kind: "emoji"; emoji: string } | { kind: "image"; image: string };
+export type Bg = { kind: "pattern"; pattern: Pattern; color?: string } | { kind: "emoji"; emoji: string } | { kind: "image"; image: string };
 
 /** Vorschläge für Emoji-Hintergründe (frei wählbar ist jedes Emoji). */
 export const EMOJIS = ["🌿", "🌸", "🌊", "☀️", "🌙", "⭐", "🔥", "❄️", "🍀", "🍂", "🐾", "🦋", "🏠", "🚗", "✈️", "🎵",
@@ -52,8 +52,8 @@ export function bgAttrs(item: any, imageUrl: (id: string) => string = () => ""):
   const none = { cls: "", style: "" };
   if (!bg || typeof bg !== "object") return none;
   if (bg.kind === "pattern" && isBgPattern(bg.pattern)) {
-    // Muster nutzen die Farbmarke; ohne Farbe grau
-    const c = isColor(item.color) ? item.color : "gray";
+    // Muster haben eine eigene Farbe; ältere ohne: die Farbmarke des Eintrags, sonst grau
+    const c = isColor(bg.color) ? bg.color : isColor(item.color) ? item.color : "gray";
     return { cls: `bg bg-${bg.pattern}`, style: `--bgc:color-mix(in srgb, var(--lm-c-${c}) var(--lm-bg-a), transparent)` };
   }
   if (bg.kind === "emoji" && typeof bg.emoji === "string" && bg.emoji) {

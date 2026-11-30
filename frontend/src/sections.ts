@@ -18,10 +18,23 @@ export interface Grouping {
   recent: any[];
 }
 
-/** Zuletzt aktive Projekte zuerst: nach dem neuesten Chat darin, sonst nach der Änderung des Projekts. */
+/**
+ * Reihenfolge der Projekte: erst die von Hand geordneten (Feld `order`, per Ziehen gesetzt), dahinter alle ohne `order`
+ * nach Aktivität (neuester Chat darin, sonst Änderung des Projekts).
+ */
 export function byActivity(projects: any[], chats: any[]): any[] {
   const last = (p: any) => chats.find(c => c.project_id === p.id && listed(c))?.updated || p.updated || 0;
-  return [...projects].sort((a, b) => last(b) - last(a));
+  const ord = (p: any) => (Number.isFinite(p.order) && p.order > 0 ? p.order : Infinity);
+  return [...projects].sort((a, b) => (ord(a) === ord(b) ? last(b) - last(a) : ord(a) < ord(b) ? -1 : 1));
+}
+
+/** Neue Reihenfolge einer Liste (IDs), wenn `id` auf den Platz von `target` gezogen wird (wie „verschieben“: der Platz zählt). */
+export function moveTo(ids: string[], id: string, target: string): string[] {
+  const from = ids.indexOf(id), to = ids.indexOf(target);
+  if (from < 0 || to < 0 || from === to) return ids;
+  const out = ids.filter(x => x !== id);
+  out.splice(to, 0, id);
+  return out;
 }
 
 /**
@@ -46,7 +59,7 @@ export function group(chats: any[], projects: any[], sections: Section[], enable
 }
 
 /** Ziehen: Was darf auf welches Ziel? Ziele sind `"none"` (ohne Projekt), eine Projekt-ID, `"sec:<id>"` oder `"sec:none"`. */
-export type DragKind = "chat" | "project";
+export type DragKind = "chat" | "project" | "section";
 
 export const secTarget = (id: string) => `sec:${id}`;
 export const isSecTarget = (t: string | null | undefined): t is string => !!t && t.startsWith("sec:");
@@ -61,7 +74,10 @@ export const secOf = (t: string) => (t === "sec:none" ? "" : t.slice(4));
  */
 export function dropRule(kind: DragKind, chat: any, target: string | null): "ok" | "blocked" | "no" {
   if (!target) return "no";
-  if (kind === "project") return isSecTarget(target) ? "ok" : "no";
+  // Sektionen tauschen nur den Platz mit einer anderen Sektion
+  if (kind === "section") return isSecTarget(target) && target !== "sec:none" ? "ok" : "no";
+  // Projekte gehen in eine Sektion oder auf ein anderes Projekt (dessen Platz einnehmen)
+  if (kind === "project") return isSecTarget(target) || target !== "none" ? "ok" : "no";
   if (isSecTarget(target)) return chat?.project_id ? "blocked" : "ok";
   return "ok";
 }
@@ -69,6 +85,8 @@ export function dropRule(kind: DragKind, chat: any, target: string | null): "ok"
 export const sectionCss = css`
   .sec { display: flex; align-items: center; gap: 2px; padding: 2px 4px 2px 0; border-radius: 9px; font-size: 13.5px; cursor: pointer; }
   .sec:hover { background: var(--lm-hover); }
+  .sec { touch-action: pan-y; }
+  .sec.drag { opacity: .45; }
   .sec .chev { width: 26px; height: 26px; flex: none; }
   .sec .nm { display: flex; align-items: center; gap: 6px; padding: 5px 0; font-weight: 550; min-width: 0; flex: 1; }
   .sec .cnt { font-size: 11px; color: var(--lm-faint); padding: 0 4px; flex: none; }

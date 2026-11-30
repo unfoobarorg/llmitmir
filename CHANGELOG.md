@@ -12,7 +12,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Behoben:** Die Untermenüs „In Projekt verschieben“ und „In Sektion verschieben“ stehen nicht mehr kurz beide
   übereinander (ein Untermenü schließt das andere sofort, das Schließen dauert kürzer).
 - **Der Knopf „Gespräch“ oben rechts im Chat entfällt**: Er doppelte den Eintrag im ⋯-Menü, der jetzt einfach „Gespräch“ heißt (vorher „Im Gespräch sprechen“).
-- Technik: `frontend/src/sidebarwidth.ts` (Breite), `modeWaiting()` in `codemode.ts` (Punkt am Schalter).
+- **Hintergrund-Wähler**: Wechselt man oben die Farbe, bleibt die gewählte Art (z. B. Verlauf); eine andere Art gilt erst nach Klick darauf.
+- **Ein Muster hat seine eigene Farbe** (`bg.color`) und setzt die Farbmarke des Eintrags nicht mehr mit. Ältere Muster ohne eigene Farbe nutzen weiter die Farbmarke.
+- **Farbe im Menü** auch für Projekte (setzen und entfernen); Chats, Projekte und Sektionen haben dieselbe Reihenfolge der Einträge
+  (Anheften · Umbenennen · Farbe · Hintergrund · Verschieben · Löschen). „Hintergrund“ ohne Punkte, „In Projekt“ und „In Sektion verschieben“ haben verschiedene Symbole.
+- **„Gespräch“ steht nicht mehr im ⋯-Menü der Seitenleiste**, nur noch im ⋯-Menü oben rechts im Chat.
+- **Projekte und Sektionen per Ziehen ordnen** (nicht mehr nach zuletzt benutzt): Sektion auf eine andere Sektion ziehen, Projekt auf ein anderes Projekt oder in eine Sektion.
+  „Sektion nach oben/unten“ im Menü gibt es nur noch auf Geräten ohne Maus (dort mit „Projekt nach oben/unten“).
+- Technik: `frontend/src/sidebarwidth.ts` (Breite), `modeWaiting()` in `codemode.ts` (Punkt am Schalter), WebSocket `project/order`,
+  Feld `order` am Projekt, `bg.color` am Muster.
 
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im

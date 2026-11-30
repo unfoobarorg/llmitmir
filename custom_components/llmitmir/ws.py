@@ -962,6 +962,15 @@ async def ws_section_move(hass, conn, msg, m, user, st):
     return {"sections": SEC.ordered(st.meta["sections"])}
 
 
+@command(_t("project/order") | {vol.Required("ids"): [str]})
+async def ws_project_order(hass, conn, msg, m, user, st):
+    """Reihenfolge der Projekte in der Seitenleiste setzen (Ziehen; ``ids`` = die Projekte einer Gruppe in neuer Folge)."""
+    ids = SEC.order_projects(st.meta["projects"], msg["ids"])
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "projects"})
+    return {"ids": ids}
+
+
 @command(_t("section/delete") | {vol.Required("section_id"): str})
 async def ws_section_delete(hass, conn, msg, m, user, st):
     """Sektion löschen. Projekte und Chats darin bleiben erhalten und werden lose."""
@@ -1016,20 +1025,17 @@ def _bg_limit(m) -> int:
 
 
 @command(_t("background/set") | {vol.Required("kind"): vol.In(["project", "chat", "section"]), vol.Required("item_id"): str,
-                                 vol.Optional("bg"): vol.Any(dict, None), vol.Optional("color"): vol.Any(str, None)})
+                                 vol.Optional("bg"): vol.Any(dict, None)})
 async def ws_background_set(hass, conn, msg, m, user, st):
-    """Hintergrund eines Projekts, Chats oder einer Sektion setzen (``bg`` leer = keiner). Ein Muster nutzt die Farbmarke
-    des Eintrags; mit ``color`` wird sie gleich mitgesetzt, damit Punkt, Filter und Hintergrund dieselbe Farbe zeigen."""
+    """Hintergrund eines Projekts, Chats oder einer Sektion setzen (``bg`` leer = keiner). Ein Muster hat seine eigene Farbe
+    (``bg.color``) und ändert die Farbmarke des Eintrags nicht; ohne eigene Farbe braucht der Eintrag eine Farbmarke."""
     bg = BG.clean(msg.get("bg"))
     BG.check_image_known(bg, st.meta["backgrounds"])
     if bg and bg["kind"] == "image" and not _bg_limit(m):
         raise ValueError("Eigene Bilder sind ausgeschaltet")
-    color = CO.clean(msg["color"]) if "color" in msg else None
 
     def apply(item: dict) -> None:
-        if color is not None:
-            item["color"] = color
-        if bg and bg["kind"] == "pattern" and not CO.clean(item.get("color")):
+        if bg and bg["kind"] == "pattern" and not bg.get("color") and not CO.clean(item.get("color")):
             raise ValueError("Ein Muster braucht eine Farbe")
         item["bg"] = bg
 
