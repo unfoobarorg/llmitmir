@@ -475,13 +475,21 @@ async def ws_chat_branch(hass, conn, msg, m, user, st):
 @command(_t("chat/create") | {vol.Optional("kind", default=KIND_CHAT): vol.In([KIND_CHAT, KIND_CODE, KIND_COWORK]),
                                vol.Optional("project_id"): vol.Any(str, None), vol.Optional("model"): vol.Any(str, None),
                                vol.Optional("tools"): vol.Any([str], None), vol.Optional("voice", default=False): bool,
-                               vol.Optional("env"): vol.Any(dict, None)})
+                               vol.Optional("env"): vol.Any(dict, None), vol.Optional("env_extra"): vol.Any([dict], None)})
 async def ws_chat_create(hass, conn, msg, m, user, st):
     env = None
     if msg["kind"] in (KIND_CODE, KIND_COWORK):
         env = _code_env_check(m, user.id, st, msg.get("env") or _project_env(st, msg.get("project_id")))
+    extra: list[dict] = []
+    for x in (msg.get("env_extra") or []) if env is not None else []:
+        _code_extra_add(m, user.id, st, env, extra, x)
     chat = await m.create_chat(user.id, msg["kind"], msg.get("project_id"), msg.get("model"), tools=msg.get("tools"),
                                voice=msg["voice"], env=env)
+    if extra:
+        chat["env_extra"] = extra
+        for x in extra:
+            P.grant(chat, x["zugang"])  # selbst hinzugefügt = für diese Session erlaubt
+        await st.async_save_chat(chat, keep_updated=True)
     return st.chat_summary(chat)
 
 
@@ -591,6 +599,51 @@ async def ws_code_file_put(hass, conn, msg, m, user, st):
         return _NO_RESULT
     except CODE.CodeError as e:
         raise ValueError(str(e)) from e
+
+
+def _code_extra_add(m, user_id: str, st, main: dict, extra: list[dict], env: Any) -> dict:
+    """Weiteren Ordner aufnehmen – mit denselben Prüfungen wie der Hauptordner (Admin-Regeln, Zugang, Art)."""
+    rules = CE.rules(m.config.data, user_id)
+    if rules["off"]:
+        raise PermissionError("Code ist für dich ausgeschaltet – bitte den Admin fragen.")
+    creds = _code_creds(m, st)
+    art = (env or {}).get("art") if isinstance(env, dict) else None
+    if art in rules["arts_off"]:
+        raise PermissionError(f"{CE.LABELS[art]} ist für dich gesperrt – bitte den Admin fragen.")
+    return CE.add_extra(main, extra, env, creds, CE.SOURCE_PERSON, CE.RIGHT_WRITE, (env or {}).get("name"))
+
+
+@command(_t("chat/env_extra") | {vol.Required("chat_id"): str, vol.Optional("add"): vol.Any(dict, None),
+                                 vol.Optional("remove"): vol.Any(str, None)})
+async def ws_chat_env_extra(hass, conn, msg, m, user, st):
+    """Weitere Ordner einer Code-Session (ADR 0018): hinzufügen (gleichwertig mit dem Hauptordner) oder entfernen –
+    auch per Rückfrage freigegebene. Teilaufgaben übernehmen die Liste des Hauptchats."""
+    chat = await st.async_get_chat(msg["chat_id"])
+    if not chat or not CE.is_code_kind(chat.get("kind")):
+        raise ValueError("Nur Code-Sessions haben Ordner")
+    if SC.is_sub(chat):
+        raise ValueError("Eine Teilaufgabe arbeitet in den Ordnern ihres Hauptchats")
+    if m.active_run(chat["id"]):
+        raise ValueError("Während eine Antwort läuft, lassen sich die Ordner nicht ändern")
+    extra = [dict(x) for x in CE.extras_of(chat)]
+    if msg.get("add"):
+        item = _code_extra_add(m, user.id, st, CE.env_of(chat), extra, msg["add"])
+        P.grant(chat, item["zugang"])
+    if msg.get("remove"):
+        gone = next((x for x in extra if x.get("name") == msg["remove"]), None)
+        if gone is None:
+            raise ValueError("Diesen Ordner gibt es hier nicht")
+        extra.remove(gone)
+        (chat.get("code_seen_extra") or {}).pop(CE.backend_key(gone), None)
+    chat["env_extra"] = extra
+    await st.async_save_chat(chat, keep_updated=True)
+    for sub_id in SC.descendants(st.meta["chats"], chat["id"]):
+        sub = await st.async_get_chat(sub_id)
+        if sub is not None:
+            sub["env_extra"] = [dict(x) for x in extra]
+            await st.async_save_chat(sub, keep_updated=True)
+    m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+    return {"env_extra": extra}
 
 
 @command(_t("chat/env") | {vol.Required("chat_id"): str, vol.Required("env"): vol.Any(dict, None)})

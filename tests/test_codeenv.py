@@ -465,3 +465,105 @@ def test_nextcloud_header_case_and_missing_etag():
     ctx.chat["code_seen"]["Projekte/a.md"] = ""
     assert "Konflikt LLMitMir" in _run(CODE.code_write(ctx, {"pfad": "a.md", "inhalt": "neu"}))["pfad"]
     assert not [c for c in s.calls if c[0] == "PUT" and c[1].endswith("Projekte/a.md")]
+
+
+# ------------------------------------------------------------------ mehrere Ordner (ADR 0018)
+def test_extra_folders_model():
+    main = {"art": "gitlab", "zugang": "g1", "projekt": "ich/notizen", "ordner": "llmm", "branch": "main"}
+    extra: list = []
+    a = CE.add_extra(main, extra, {"art": "nextcloud", "zugang": "n1", "ordner": "Projekte/Doku"}, CREDS)
+    assert a["name"] == "Doku" and a["recht"] == "schreiben" and a["quelle"] == "person" and CE.can_write(a)
+    b = CE.add_extra(main, extra, {"art": "nextcloud", "zugang": "n1", "ordner": "Archiv/Doku"}, CREDS)
+    assert b["name"] == "Doku-2"
+    # derselbe Ordner nicht doppelt, der Hauptordner nicht als weiterer
+    assert CE.add_extra(main, extra, {"art": "nextcloud", "zugang": "n1", "ordner": "Projekte/Doku/"}, CREDS) is a
+    with pytest.raises(ValueError, match="Hauptordner"):
+        CE.add_extra(main, extra, dict(main), CREDS)
+    with pytest.raises(ValueError):
+        CE.add_extra(main, extra, {"art": "arbeitsbereich"}, CREDS)
+    with pytest.raises(ValueError):   # Art passt nicht zum Zugang
+        CE.add_extra(main, extra, {"art": "gitlab", "zugang": "n1", "projekt": "x/y"}, CREDS)
+    # per Rückfrage freigegeben: nur lesen, bis „schreiben“ erlaubt wird
+    g = CE.add_extra(main, extra, {"art": "gitlab", "zugang": "g2", "projekt": "ich/anderes"}, CREDS, CE.SOURCE_GRANT, CE.RIGHT_READ)
+    assert not CE.can_write(g)
+    CE.add_extra(main, extra, {"art": "gitlab", "zugang": "g2", "projekt": "ich/anderes"}, CREDS, CE.SOURCE_GRANT, CE.RIGHT_WRITE)
+    assert CE.can_write(g)
+    for i in range(2):
+        CE.add_extra(main, extra, {"art": "nextcloud", "zugang": "n1", "ordner": f"f{i}"}, CREDS)
+    with pytest.raises(ValueError, match="Höchstens"):
+        CE.add_extra(main, extra, {"art": "nextcloud", "zugang": "n1", "ordner": "zuviel"}, CREDS)
+    # Auswahl je Werkzeugaufruf
+    assert CE.pick_folder(main, extra, "") is main and CE.pick_folder(main, extra, "Doku-2") is b
+    with pytest.raises(ValueError, match="code_ordner_anfragen"):
+        CE.pick_folder(main, extra, "gibtsnicht")
+    # gespeicherte Liste prüfen, Teilaufgaben erben
+    assert [x["name"] for x in CE.clean_extras(extra, CREDS)] == [x["name"] for x in extra]
+    assert CE.extras_of({}, {"env_extra": extra}) == extra and CE.extras_of({"env_extra": []}, {"env_extra": extra}) == []
+
+
+def test_folder_guard_limits_dav_and_http_to_the_folders():
+    folders = [{"art": "nextcloud", "zugang": "n1", "ordner": "Projekte/Doku"},
+               {"art": "gitlab", "zugang": "g1", "projekt": "ich/notizen", "ordner": "", "branch": ""}]
+    ok = (("dav_list", {"pfad": "Projekte/Doku"}), ("dav_read", {"pfad": "Projekte/Doku/a.md"}),
+          ("dav_request", {"pfad": "files/u/Projekte/Doku/x.md", "methode": "GET"}),
+          ("dav_request", {"pfad": "calendars/u/personal/", "methode": "PROPFIND"}))   # Kalender: kein Ordner
+    for tool, a in ok:
+        assert CE.folder_guard(tool, a, "n1", folders) is None, (tool, a)
+    for tool, a in (("dav_list", {"pfad": ""}), ("dav_read", {"pfad": "Privat/geheim.txt"}),
+                    ("dav_write", {"pfad": "Projekte/Dokumente/x"}), ("dav_read", {"pfad": "Projekte/Doku/../../x"}),
+                    ("dav_request", {"pfad": "https://cloud.example.org/remote.php/dav/files/u/Privat/x", "methode": "GET"})):
+        assert CE.folder_guard(tool, a, "n1", folders), (tool, a)
+    # GitLab-Token eines Ordners: nur dessen Projekt
+    assert CE.folder_guard("http_request", {"url": "https://git.example.org/api/v4/projects/ich%2Fnotizen/issues"}, "g1", folders) is None
+    assert "code_ordner_anfragen" in CE.folder_guard("http_request", {"url": "https://git.example.org/api/v4/projects/ich%2Fnotizen-alt"}, "g1", folders)
+    assert CE.folder_guard("http_request", {"url": "https://git.example.org/api/v4/projects"}, "g1", folders)
+    # Zugänge ohne Ordner und andere Werkzeuge: wie bisher
+    assert CE.folder_guard("dav_read", {"pfad": "Privat/x"}, "b1", folders) is None
+    assert CE.folder_guard("web_fetch", {"url": "https://example.org"}, "n1", folders) is None
+
+
+def test_tools_work_in_extra_folder_and_commit_per_project():
+    commits = []
+
+    def commit(kw):
+        commits.append(kw["json"])
+        return _Resp(201, json.dumps({"short_id": f"c{len(commits)}"}).encode())
+
+    s = _Session([("POST", "/repository/commits", commit),
+                  ("HEAD", "/repository/files/", _Resp(404))])
+    other = {"art": "gitlab", "zugang": "g2", "projekt": "ich/anderes", "ordner": "doku", "branch": "main",
+             "name": "anderes", "recht": "schreiben", "quelle": "person"}
+    ctx = _Ctx(GENV, s)
+    ctx.code_extra = [other]
+    assert _run(CODE.code_write(ctx, {"pfad": "a.md", "inhalt": "A"}))["ok"]
+    assert _run(CODE.code_write(ctx, {"ordner": "anderes", "pfad": "b.md", "inhalt": "B"}))["ok"]
+    assert "Keinen weiteren Ordner" in _run(CODE.code_write(ctx, {"ordner": "x", "pfad": "c.md", "inhalt": "C"}))
+    res = _run(CODE.flush(ctx))
+    assert len(commits) == 2 and res["ok"] and len(res["weitere"]) == 1
+    paths = sorted(a["file_path"] for c in commits for a in c["actions"])
+    assert paths == ["doku/b.md", "llmm/a.md"]
+    urls = {u for _m, u, _kw in s.calls if _m == "POST"}
+    assert any("ich%2Fnotizen" in u for u in urls) and any("ich%2Fanderes" in u for u in urls)
+    # der zweite Ordner nutzt seinen eigenen Zugang (GL2-Token)
+    assert any(kw["headers"]["Authorization"].startswith("Bearer glpat-") for m, u, kw in s.calls if "anderes" in u)
+
+
+def test_request_folder_card_read_then_write():
+    s = _Session([])   # CLAUDE.md des neuen Ordners: nicht erreichbar, egal
+    ctx = _Ctx(GENV, s, answer="once")
+    ctx.chat["env_extra"] = []
+    res = _run(CODE.code_ordner_anfragen(ctx, {"mit_zugang": "GL2", "projekt": "ich/anderes", "pfad": "doku",
+                                               "grund": "Doku nachlesen"}))
+    assert res["ok"] and res["recht"] == "nur lesen" and ctx.manager.asked[0]["tool"] == "code_ordner"
+    assert ctx.chat["env_extra"][0]["projekt"] == "ich/anderes" and "g2" in ctx.chat["cred_ok"]
+    ctx.code_extra = ctx.chat["env_extra"]
+    assert "nur lesen" in _run(CODE.code_write(ctx, {"ordner": res["ordner"], "pfad": "x.md", "inhalt": "x"}))
+    ctx.manager.answer = "always"
+    res2 = _run(CODE.code_ordner_anfragen(ctx, {"mit_zugang": "GL2", "projekt": "ich/anderes", "pfad": "doku",
+                                                "recht": "schreiben", "grund": "Doku ergänzen"}))
+    assert res2["recht"] == "lesen und schreiben" and len(ctx.chat["env_extra"]) == 1
+    ctx.manager.answer = "deny"
+    assert _run(CODE.code_ordner_anfragen(ctx, {"pfad": "woanders", "grund": "x"})).startswith("Abgelehnt")
+    # geplante Aufgaben fragen nie
+    task_ctx = _Ctx(GENV, s, task={"name": "Nacht"})
+    assert "Geplante Aufgaben" in _run(CODE.code_ordner_anfragen(task_ctx, {"pfad": "woanders", "grund": "x"}))
