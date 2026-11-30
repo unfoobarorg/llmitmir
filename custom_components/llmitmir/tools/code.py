@@ -21,6 +21,7 @@ from datetime import datetime
 from typing import Any
 
 import aiohttp
+from multidict import CIMultiDict
 
 from .. import codeenv as CE
 from . import Tool, obj, read_body, register
@@ -99,7 +100,7 @@ class GitLab:
                 body, _cut = await read_body(r, limit) if method != "HEAD" else (b"", False)
                 if 300 <= r.status < 400:
                     raise CodeError(f"GitLab leitet weiter (HTTP {r.status}) – Adresse des Zugangs prüfen.")
-                return r.status, dict(r.headers), body
+                return r.status, CIMultiDict(r.headers), body  # Groß-/Kleinschreibung egal (ETag, Etag, etag)
         except aiohttp.ClientError as e:
             raise CodeError(f"Keine Verbindung zu GitLab ({type(e).__name__}: {e})") from e
 
@@ -178,7 +179,7 @@ class GitLab:
             return None
         if s >= 400:
             raise CodeError(self._err(s, body))
-        return h.get("X-Gitlab-Last-Commit-Id") or h.get("x-gitlab-last-commit-id") or ""
+        return h.get("X-Gitlab-Last-Commit-Id") or ""
 
     async def commit(self, message: str, actions: list[dict]) -> tuple[int, dict | str]:
         branch = await self.branch()
@@ -210,7 +211,7 @@ class Nextcloud:
             async with self.ctx.session.request(method, self.url(full), data=data, auth=self.auth, headers=headers or {},
                                                 timeout=TIMEOUT, allow_redirects=False) as r:
                 body, _cut = await read_body(r, limit) if method not in ("HEAD", "PUT", "DELETE", "MOVE", "MKCOL") else (b"", False)
-                return r.status, dict(r.headers), body
+                return r.status, CIMultiDict(r.headers), body  # Groß-/Kleinschreibung egal (ETag, Etag, etag)
         except aiohttp.ClientError as e:
             raise CodeError(f"Keine Verbindung zur Nextcloud ({type(e).__name__}: {e})") from e
 
@@ -245,7 +246,7 @@ class Nextcloud:
             return None
         if s >= 400:
             raise CodeError(f"Nextcloud HTTP {s} beim Lesen von /{full}")
-        return body, (h.get("ETag") or h.get("etag") or "").strip('"')
+        return body, (h.get("ETag") or "").strip('"')
 
     async def version(self, full: str) -> str | None:
         s, h, _b = await self._req("HEAD", full)
@@ -253,7 +254,7 @@ class Nextcloud:
             return None
         if s >= 400:
             raise CodeError(f"Nextcloud HTTP {s} bei /{full}")
-        return (h.get("ETag") or h.get("etag") or "").strip('"')
+        return (h.get("ETag") or "").strip('"')
 
     async def _mkdirs(self, full: str) -> None:
         parts = full.split("/")[:-1]
@@ -270,7 +271,7 @@ class Nextcloud:
         if s == 409:  # Elternordner fehlt
             await self._mkdirs(full)
             s, h, _b = await self._req("PUT", full, data=data, headers=headers)
-        return s, (h.get("ETag") or h.get("etag") or "").strip('"')
+        return s, (h.get("ETag") or "").strip('"')
 
     async def delete(self, full: str, etag: str | None) -> int:
         s, _h, _b = await self._req("DELETE", full, headers={"If-Match": f'"{etag}"'} if etag else {})
@@ -372,7 +373,7 @@ async def _write_checked(ctx, be, full: str, data: bytes, a: dict, verb: str, se
             return (f"Fehler: /{rel} gibt es schon. Erst mit code_read lesen, dann schreiben – oder code_edit für eine "
                     "gezielte Änderung nutzen.")
         use = current
-        if seen != current:
+        if not current or seen != current:  # ohne Versionskennung lässt sich nichts prüfen: wie ein Konflikt
             choice = await _conflict(ctx, rel)
             if choice == CE.REAPPLY:
                 _seen(ctx).pop(full, None)

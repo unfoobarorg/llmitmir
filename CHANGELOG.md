@@ -66,6 +66,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Technik: neues HA-freies Modul `backgrounds.py`; WebSocket `background/set`, `background/add`, `background/delete`;
   Feld `bg` an Chat, Projekt und Sektion; Bilder unter `files/background/img/`; `frontend/src/backgrounds.ts` (Logik,
   Kontrast), `bgstyle.ts`, `bgimages.ts`, `bgimageslist.ts`, `bgpicker.ts`. Die einfache Ansicht zeigt noch keine Hintergründe.
+- **Behoben (Test im lokalen HA):** Der Hintergrund-Wähler ist im Dunkelmodus lesbar, Nebentext auf Zeilen mit
+  Muster hat genug Kontrast, und ein offenes Menü liegt nicht mehr unter der nächsten Zeile mit Hintergrund.
 
 ### LLMitMir Code im Split-Screen (Paket 15d)
 - **Drei Reiter für Code-Sessions** im Seitenbereich: *Umgebung* (wo gearbeitet wird, Link nach GitLab, letzter Commit,
@@ -75,6 +77,10 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   die Datei.
 - **Auto-Modus für Code:** Im GitLab-Ordner gelten Code-Werkzeuge als versioniert, im Nextcloud-Ordner je nach Versionen
   und Papierkorb; vorher fragten sie im Auto-Modus immer.
+- **Behoben – Nextcloud überschrieb fremde Änderungen:** Das ETag kam als „Etag“ an und wurde nicht gelesen; ohne
+  Kennung galt eine zwischendurch geänderte Datei als unverändert. Header werden jetzt ohne Rücksicht auf Groß- und
+  Kleinschreibung gelesen, und ohne Versionskennung erscheint die Konfliktkarte statt stillem Überschreiben.
+- **Behoben – Englisch:** Der Schalter heißt *Code* statt *code*; die Hinweise der Ordnerwahl sind übersetzt.
 
 ### Zugänge: Menü ⋯ in jeder Kachel
 - **Drei Punkte ganz rechts in jeder Kachel** der Zugangsliste (beide Ansichten) öffnen ein kleines Menü: *Umbenennen*
@@ -150,6 +156,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Admin-Bereich vorher nach, denn dann sehen mehr Anbieter den Suchtext. Engine-Listen speichern beim Verlassen des Feldes.
 - **Anzeige im Chat (Expertenansicht):** Der Schritt „Websuche“ nennt Stufe und Engines („Gründlich · 4 Engines, 1 ausgefallen“,
   Tooltip mit Namen und Gründen). Die einfache Ansicht zeigt nichts davon.
+  Der Name des Schritts bleibt dabei lesbar: Bei schmaler Spalte kürzt sich der Eingabetext zuerst (bisher schrumpfte der
+  Name auf einen Buchstaben, sobald ein Chip daneben stand – auch beim Konnektor-Hinweis).
 
 ### Auto-Modus: handeln ohne zu fragen, Heikles fragt weiter
 - **Moduswahl „Fragen / Auto“** unten neben dem Modell, je Chat oder Cowork (auch beim Start auf der Startseite), nur in der
