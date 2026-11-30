@@ -1,9 +1,10 @@
 // Session Rail: der erste Reiter des Seitenbereichs (splitview.ts). Abschnitte untereinander, aufklappbar:
-// Kontext (Tokens nach Art, absteigend), Geladene Skills, bei Cowork Fortschritt und Dateien, dann Info.
+// Kontext (Tokens nach Gruppe, absteigend, mit Einzelheiten und „Session zusammenfassen“), Geladene Skills,
+// bei Cowork Fortschritt und Dateien, dann Info.
 // Die Zahlen misst der Server bei jeder Modellanfrage (custom_components/llmitmir/ctxparts.py, chat.ctx).
 import { LitElement, css, html, nothing } from "lit";
-import { property } from "lit/decorators.js";
-import { base, icon, fmtNum, fmtTime, safeElement } from "./ui";
+import { property, state } from "lit/decorators.js";
+import { base, icon, fmtNum, fmtTime, safeElement, confirmDialog } from "./ui";
 import { store, navigate } from "./api";
 import { t, tb } from "./i18n";
 import { modelById, modelName } from "./modelpick";
@@ -12,27 +13,40 @@ import { fmtPct } from "./limits";
 import { ctxView, skillGroups, skillRoute, sideKind, type CtxView } from "./splitlogic";
 import { registerSideTab, side } from "./splitview";
 
-/** Name und Farbe je Art (Schlüssel aus ctxparts.KINDS). */
+/** Name und Farbe je Gruppe (Schlüssel aus ctxparts.GROUPS, Rückmeldung C3 vom 30.11.2026). */
 export function kindLabel(kind: string): string {
   const names: Record<string, string> = {
-    system: t("Systemprompt"), admin: t("Vorgaben des Admins"), skills_index: t("Skill-Verzeichnis"),
-    memory: t("Persönliche Hinweise"), project: t("Projekt"), creds: t("Zugänge"), tools: t("Werkzeuge"),
-    history: t("Verlauf"), tool_results: t("Werkzeugergebnisse"), skills: t("Geladene Skills"),
-    files: t("Anhänge und Bilder"), summary: t("Zusammenfassung"),
+    messages: t("Nachrichten"), tool_results: t("Werkzeugergebnisse"), summary: t("Zusammenfassung"),
+    files: t("Anhänge und Bilder"), tools: t("System-Werkzeuge"), mcp: t("MCP-Werkzeuge"), system: t("Systemprompt"),
+    instructions: t("Anweisungen"), skills: t("Skills"), creds: t("Zugänge und Konnektoren"),
   };
   return names[kind] || kind;
 }
 const KIND_COLOR: Record<string, string> = {
-  system: "gray", admin: "red", skills_index: "purple", memory: "pink", project: "orange", creds: "brown",
-  tools: "teal", history: "blue", tool_results: "cyan", skills: "indigo", files: "yellow", summary: "green",
+  messages: "blue", tool_results: "cyan", summary: "green", files: "yellow", tools: "teal", mcp: "purple",
+  system: "gray", instructions: "red", skills: "indigo", creds: "brown",
 };
 const color = (kind: string) => `var(--lm-c-${KIND_COLOR[kind] || "gray"}, var(--lm-muted))`;
+
+/** Name einer Einzelheit (Werkzeuggruppe, MCP-Werkzeug, Anweisung, Skill, Zugänge). */
+function itemLabel(kind: string, it: any): string {
+  if (kind === "tools") return tb(store.data?.tool_groups?.[it.group]?.label) || it.group || "";
+  if (kind === "mcp") return it.connector ? `${it.connector} · ${it.name}` : it.name || "";
+  if (it.part === "admin") return it.name ? t("Vorgabe: {n}", { n: it.name }) : t("Vorgaben des Admins");
+  if (it.part === "memory") return t("Persönliche Hinweise");
+  if (it.part === "project") return it.name ? t("Projekt „{n}“", { n: it.name }) : t("Projekt");
+  if (it.part === "index") return t("Skill-Verzeichnis");
+  if (it.part === "creds") return t("Zugänge");
+  if (it.part === "connectors") return t("Konnektor-Anweisungen");
+  return it.name || "";
+}
 
 @safeElement("lm-session-rail")
 export class SessionRail extends LitElement {
   @property({ attribute: false }) chat: any = null;
   @property({ attribute: false }) target: { value: any; seq: number } | null = null;
   private seenSeq = 0;
+  @state() private compacting = false;
   private _on = () => this.requestUpdate();
 
   static styles = [base, css`
@@ -45,12 +59,14 @@ export class SessionRail extends LitElement {
     .sh:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: -2px; }
     .sh .sum { margin-left: auto; font-weight: 450; font-size: 12px; color: var(--lm-muted); }
     .sh .chev { color: var(--lm-faint); flex: none; }
-    .sb { padding: 0 6px 12px; display: grid; gap: 8px; font-size: 13px; }
+    .sb { padding: 0 6px 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; }
     .bar { position: relative; display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--lm-hover); }
     .bar span { height: 100%; min-width: 2px; }
     .trim { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--lm-text); opacity: .55; }
-    .rows { display: grid; gap: 2px; }
-    .r { display: flex; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 7px; min-height: 26px; }
+    .rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .r { display: flex; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 7px; min-height: 26px; min-width: 0; }
+    .r > .ellipsis { min-width: 0; flex: 0 1 auto; }
+    .r .chip { flex: none; white-space: nowrap; }
     .r .dot { width: 9px; height: 9px; border-radius: 3px; flex: none; }
     .r .n { margin-left: auto; color: var(--lm-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
     .r .p { width: 3.6em; text-align: right; color: var(--lm-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -58,6 +74,10 @@ export class SessionRail extends LitElement {
     button.r:hover, a.r:hover { background: var(--lm-hover); }
     .sub { padding-left: 21px; font-size: 12.5px; color: var(--lm-muted); }
     .free .dot { background: var(--lm-hover); border: 1px solid var(--lm-line); }
+    .buf .dot { background: repeating-linear-gradient(45deg, var(--lm-line) 0 2px, transparent 2px 4px); }
+    .r .cnt { font-size: 11px; color: var(--lm-faint); margin-left: 2px; }
+    .act { display: flex; justify-content: flex-start; padding-top: 2px; }
+    .act .btn { min-height: 32px; font-size: 12.5px; padding: 5px 12px; gap: 6px; }
     .note { font-size: 12px; color: var(--lm-muted); line-height: 1.45; display: flex; gap: 6px; align-items: flex-start; }
     .note.warn { color: var(--lm-warn); }
     .note svg { flex: none; margin-top: 1px; }
@@ -119,35 +139,71 @@ export class SessionRail extends LitElement {
   private context(v: CtxView | null) {
     const chat = this.chat;
     if (!v) return html`<div class="note">${icon("info", 15)}<span>${t("Erscheint nach der ersten Antwort.")}</span></div>`;
-    const toolsOpen = side.sectionOpen("rail:context-tools");
-    const groups = store.data?.tool_groups || {};
-    const tools = Array.isArray(chat.ctx?.tools) ? chat.ctx.tools : [];
     const tr = chat.ctx?.trimmed || {};
     return html`
       <div class="r" style="padding:0 4px;min-height:0"><span>${t("{a} von {b} Tokens", { a: fmtNum(v.used), b: fmtNum(v.max) })}</span>
         <span class="n ellipsis">${modelName(chat.model)}</span></div>
       <div class="bar" role="img" aria-label=${t("{a} von {b} Tokens belegt", { a: fmtNum(v.used), b: fmtNum(v.max) })}>
         ${v.rows.map(r => html`<span style="width:${(r.frac * 100).toFixed(2)}%;background:${color(r.kind)}" title=${kindLabel(r.kind)}></span>`)}
-        <i class="trim" style="left:75%" title=${t("Ab hier kürzt LLMitMir den Verlauf")}></i></div>
+        <i class="trim" style="left:${v.compactAt || 75}%" title=${v.compactAt ? t("Ab hier fasst LLMitMir den älteren Verlauf zusammen") : t("Ab hier kürzt LLMitMir den Verlauf")}></i></div>
       <div class="rows">
-        ${v.rows.map(r => r.kind === "tools" && tools.length ? html`
-          <button class="r" aria-expanded=${toolsOpen ? "true" : "false"} @click=${() => side.setSection("rail:context-tools", !toolsOpen)}>
-            <span class="dot" style="background:${color(r.kind)}"></span><span class="ellipsis">${kindLabel(r.kind)}</span>
-            ${icon(toolsOpen ? "down" : "right", 14)}<span class="n">${fmtNum(r.tokens)}</span><span class="p">${fmtPct(r.frac)}</span></button>
-          ${toolsOpen ? tools.map((g: any) => html`<div class="r sub"><span class="grow ellipsis">${tb(groups[g.group]?.label) || g.group}</span>
-            <span class="n">${fmtNum(g.tokens)}</span><span class="p">${fmtPct(v.max ? g.tokens / v.max : 0)}</span></div>`) : nothing}`
-          : html`<div class="r"><span class="dot" style="background:${color(r.kind)}"></span><span class="ellipsis">${kindLabel(r.kind)}</span>
-            <span class="n">${fmtNum(r.tokens)}</span><span class="p">${fmtPct(r.frac)}</span></div>`)}
-        <div class="r free"><span class="dot"></span><span>${t("Frei")}</span><span class="n">${fmtNum(v.free)}</span>
+        ${v.rows.map(r => this.row(r, v))}
+        <div class="r free"><span class="dot"></span><span>${t("Freier Platz")}</span><span class="n">${fmtNum(v.free)}</span>
           <span class="p">${fmtPct(v.max ? v.free / v.max : 0)}</span></div>
+        ${v.buffer ? html`<div class="r free buf" title=${v.compactAt ? t("Ab hier fasst LLMitMir den älteren Verlauf zusammen") : t("Ab hier kürzt LLMitMir den Verlauf")}>
+          <span class="dot"></span><span>${v.compactAt ? t("Puffer bis zum Zusammenfassen") : t("Puffer bis zum Kürzen")}</span>
+          <span class="n">${fmtNum(v.buffer)}</span><span class="p">${fmtPct(v.max ? v.buffer / v.max : 0)}</span></div>` : nothing}
       </div>
-      <div class="note">${icon("info", 15)}<span>${t("Ab {p} ({n} Tokens) kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.", { p: fmtPct(0.75), n: fmtNum(v.trimAt) })}</span></div>
+      <div class="note">${icon("info", 15)}<span>${v.compactAt
+        ? t("Ab {p} ({n} Tokens) fasst LLMitMir den älteren Verlauf zusammen.", { p: fmtPct(v.compactAt / 100), n: fmtNum(v.limitAt) })
+        : t("Ab {p} ({n} Tokens) kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.", { p: fmtPct(0.75), n: fmtNum(v.trimAt) })}</span></div>
+      ${this.compactButton()}
       ${tr.shortened || tr.dropped ? html`<div class="note warn">${icon("alert", 15)}<span>${t("Bei der letzten Anfrage gekürzt:")}
         ${[tr.shortened ? t("{n} alte Werkzeugergebnisse gekürzt", { n: tr.shortened }) : "",
            tr.dropped ? t("{n} ältere Nachrichten weggelassen", { n: tr.dropped }) : ""].filter(Boolean).join(", ")}</span></div>` : nothing}
       ${v.otherModel ? html`<div class="note">${icon("info", 15)}<span>${t("Gemessen mit {a}, gerechnet mit der Größe von {b}.", { a: modelName(chat.ctx.model), b: modelName(chat.model) })}</span></div>` : nothing}
-      ${v.willTrim ? html`<div class="note warn">${icon("alert", 15)}<span>${t("Wird bei der nächsten Antwort gekürzt.")}</span></div>` : nothing}
+      ${v.willCompact ? html`<div class="note warn">${icon("alert", 15)}<span>${t("Wird bei der nächsten Antwort zusammengefasst.")}</span></div>`
+        : v.willTrim ? html`<div class="note warn">${icon("alert", 15)}<span>${t("Wird bei der nächsten Antwort gekürzt.")}</span></div>` : nothing}
       ${v.estimated ? html`<div class="note">${icon("info", 15)}<span>${t("Geschätzt – der Anbieter hat keine Tokens gemeldet.")}</span></div>` : nothing}`;
+  }
+
+  /** Eine Gruppe; mit Einzelheiten aufklappbar (System- und MCP-Werkzeuge, Anweisungen, Skills, Zugänge – C4). */
+  private row(r: any, v: CtxView) {
+    const items: any[] = r.items || [];
+    const head = (extra: unknown = nothing) => html`<span class="dot" style="background:${color(r.kind)}"></span>
+      <span class="ellipsis">${kindLabel(r.kind)}</span>${extra}<span class="n">${fmtNum(r.tokens)}</span><span class="p">${fmtPct(r.frac)}</span>`;
+    if (!items.length) return html`<div class="r">${head()}</div>`;
+    const key = `rail:context-${r.kind}`, open = side.sectionOpen(key);
+    return html`<button class="r" aria-expanded=${open ? "true" : "false"} @click=${() => side.setSection(key, !open)}>
+        ${head(html`<span class="cnt">${items.length}</span>${icon(open ? "down" : "right", 14)}`)}</button>
+      ${open ? items.map(it => html`<div class="r sub" title=${itemLabel(r.kind, it)}>
+        <span class="grow ellipsis ${it.state === "weg" ? "gone" : ""}">${itemLabel(r.kind, it)}</span>
+        ${it.deferred ? html`<span class="chip" title=${t("Eingeschaltet erst nach deiner Freigabe; die Beschreibung geht trotzdem mit.")}>${t("nach Rückfrage")}</span>` : nothing}
+        ${it.state === "gekuerzt" ? html`<span class="chip warn">${t("gekürzt")}</span>` : nothing}
+        <span class="n">${fmtNum(it.tokens)}</span><span class="p">${fmtPct(v.max ? it.tokens / v.max : 0)}</span></div>`) : nothing}`;
+  }
+
+  /** „Session zusammenfassen“ (C5): fasst den älteren Verlauf jetzt zusammen, die letzte Runde bleibt wörtlich. */
+  private compactButton() {
+    const chat = this.chat;
+    if (!chat || (chat.messages?.length || 0) < 4) return nothing;
+    const busy = this.compacting || !!store.runs[chat.id];
+    return html`<div class="act"><button class="btn" ?disabled=${busy} @click=${() => this.compact()}
+        title=${t("Älteren Verlauf jetzt zusammenfassen; die letzte Runde bleibt wörtlich. Die Nachrichten bleiben sichtbar.")}>
+        ${this.compacting ? html`<span class="spin"></span>` : icon("sparkle", 16)} ${t("Session zusammenfassen")}</button></div>`;
+  }
+
+  private async compact() {
+    const chat = this.chat;
+    if (!chat || this.compacting) return;
+    if (!(await confirmDialog(t("Den älteren Verlauf jetzt zusammenfassen? Das Modell sieht danach statt der älteren Nachrichten die Zusammenfassung; die Nachrichten bleiben im Chat sichtbar."), t("Zusammenfassen")))) return;
+    this.compacting = true;
+    try {
+      const r = await store.api.ws("chat/compact", { chat_id: chat.id });
+      store.notify(r?.summarized ? t("Verlauf zusammengefasst")
+        : r?.reason === "short" ? t("Der Chat ist noch zu kurz zum Zusammenfassen.") : t("Zusammenfassen hat nicht geklappt."));
+    } catch (e: any) { store.notify(tb(String(e?.message || e))); }
+    finally { this.compacting = false; }
   }
 
   // ---------------------------------------------------------------- Skills

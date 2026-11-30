@@ -113,12 +113,12 @@ export class CtxMonitor extends StoreElement {
         <td class="num">${this.share(m.over_high)}</td>
         <td class="num">${this.share(m.cut)}</td>
         <td class="num">${m.runs ? this.share(m.runs_over_high) : "–"}</td>
-        <td class="num">${(m.summaries?.switch || 0) + (m.summaries?.auto || 0) || "–"}</td></tr>`)}
+        <td class="num">${(m.summaries?.switch || 0) + (m.summaries?.auto || 0) + (m.summaries?.manual || 0) || "–"}</td></tr>`)}
     </table></div>`;
   }
 
   private tiles(tot: any, warn: number) {
-    const sum = (tot.summaries?.switch || 0) + (tot.summaries?.auto || 0);
+    const sum = (tot.summaries?.switch || 0) + (tot.summaries?.auto || 0) + (tot.summaries?.manual || 0);
     return html`<div class="tiles">
       ${[[t("Modellaufrufe"), tot.calls.toLocaleString(dateLocale())],
         [t("ab {w} % voll", { w: warn }), pct(tot.over_warn, dateLocale())],
@@ -153,7 +153,7 @@ export class CtxMonitor extends StoreElement {
       <div class="hint">${t("Median {a}, 90 % der Aufrufe unter {b}, höchster Stand {c}. Weggelassene Nachrichten: {d}. Server meldete „zu lang“: {e}-mal. Mit Zusammenfassung statt älterer Nachrichten: {f}.", {
         a: m.median === null ? "–" : bucketLabel(m.median / 10, t("ab")), b: m.p90 === null ? "–" : `${Math.min(100, m.p90 + 10)} %`, c: pct(m.max, dateLocale()),
         d: pct(m.drop, dateLocale()), e: m.retry, f: pct(m.sumu, dateLocale()) })}
-        ${t("Zusammengefasst: {s}× beim Modellwechsel, {a}× bei langen Chats.", { s: m.summaries?.switch || 0, a: m.summaries?.auto || 0 })}</div>
+        ${t("Zusammengefasst: {s}× beim Modellwechsel, {a}× bei langen Chats, {m}× von Hand.", { s: m.summaries?.switch || 0, a: m.summaries?.auto || 0, m: m.summaries?.manual || 0 })}</div>
       ${m.days.length > 1 ? html`<div><h4>${t("Je Tag (Aufrufe, Anteil ab {w} %)", { w: warn })}</h4>
         ${m.days.slice(-31).map((d: any) => html`<div class="dayrow"><span class="hint">${new Date(d.day + "T12:00:00").toLocaleDateString(dateLocale(), { day: "2-digit", month: "2-digit" })}</span>
           <span class="dbar"><span class="b-ok" style="width:${((d.calls - d.over_warn) * 100) / dmax}%"></span><span class="b-warn" style="width:${((d.over_warn - d.over_high) * 100) / dmax}%"></span><span class="b-high" style="width:${(d.over_high * 100) / dmax}%"></span></span>
