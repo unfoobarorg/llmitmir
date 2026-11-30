@@ -1,4 +1,5 @@
 {
+  "Abgebrochen: Das Modell hat {n}-mal denselben Werkzeugaufruf ({name}) gemacht und kam nicht weiter. Versuch es noch einmal, formuliere die Frage genauer oder nimm ein stärkeres Modell.": "Stopped: the model made the same tool call ({name}) {n} times and got nowhere. Try again, phrase the question more precisely or pick a stronger model.",
   "Eingebaut": "Built in",
   "Kommt danach dran": "Comes up afterwards",
   "Aufgabe geändert": "Task changed",
