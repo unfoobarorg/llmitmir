@@ -4,6 +4,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Schnellere Oberfläche
+- **Panel-Skript wird zwischengespeichert und komprimiert**: Die Adresse trägt einen Hash des Inhalts, der Browser behält
+  das Skript deshalb, bis es sich ändert. Beim Start legt LLMitMir eine gzip- (und, wenn vorhanden, Brotli-)Fassung
+  daneben: rund 0,45 MB bzw. 0,32 MB statt 1,4 MB über die Leitung.
+
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
   Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.

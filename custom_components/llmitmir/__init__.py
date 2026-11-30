@@ -12,6 +12,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 
+from . import panelfiles as PF
 from . import skillcheck as SK
 from .agent import Manager
 from .const import DOMAIN, EXT_MODELS_REFRESH, MODEL_POLL_SECONDS, PANEL_ELEMENT, PANEL_ICON, PANEL_TITLE, PANEL_URL, PRESETS, STATIC_URL, VERSION
@@ -63,14 +64,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ws.async_register(hass)
         http.async_register(hass)
         _register_services(hass)
+        # Mit Cache-Headern: die Adresse des Skripts ändert sich mit seinem Inhalt (panelfiles.py)
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)])
+            [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), True)])
         data["registered"] = True
 
+    # Hash des Skripts und vorkomprimierte Fassungen (.gz/.br) – bei jedem Einrichten, das Skript kann sich geändert haben
+    bundle_hash = await hass.async_add_executor_job(PF.prepare, str(Path(__file__).parent / "frontend"))
     panel_args = dict(
         webcomponent_name=PANEL_ELEMENT,
         frontend_url_path=PANEL_URL,
-        module_url=f"{STATIC_URL}/llmitmir-panel.js?v={VERSION}",
+        # v: Version (version.ts vergleicht sie mit dem Server), h: Inhalt (der Browser darf das Skript lange behalten)
+        module_url=f"{STATIC_URL}/llmitmir-panel.js?v={VERSION}" + (f"&h={bundle_hash}" if bundle_hash else ""),
         sidebar_title=PANEL_TITLE,
         sidebar_icon=PANEL_ICON,
         require_admin=False,
