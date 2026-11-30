@@ -52,6 +52,10 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   die Datei.
 - **Auto-Modus für Code:** Im GitLab-Ordner gelten Code-Werkzeuge als versioniert, im Nextcloud-Ordner je nach Versionen
   und Papierkorb; vorher fragten sie im Auto-Modus immer.
+- **Behoben – Nextcloud überschrieb fremde Änderungen:** Das ETag kam als „Etag“ an und wurde nicht gelesen; ohne
+  Kennung galt eine zwischendurch geänderte Datei als unverändert. Header werden jetzt ohne Rücksicht auf Groß- und
+  Kleinschreibung gelesen, und ohne Versionskennung erscheint die Konfliktkarte statt stillem Überschreiben.
+- **Behoben – Englisch:** Der Schalter heißt *Code* statt *code*; die Hinweise der Ordnerwahl sind übersetzt.
 
 ### Zugänge: Menü ⋯ in jeder Kachel
 - **Drei Punkte ganz rechts in jeder Kachel** der Zugangsliste (beide Ansichten) öffnen ein kleines Menü: *Umbenennen*
