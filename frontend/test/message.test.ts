@@ -1,7 +1,7 @@
 // Popup „Nachricht schreiben“: Kontext, Prüfung vor dem Senden, Entwurf im Browser (messagelogic.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chatContext, draftKey, isEmpty, mailContext, prefillTo, problems, readDraft, replySubject, splitAddrs,
+import { chatContext, draftKey, isEmpty, mailContext, pickMatrix, prefillTo, problems, readDraft, replySubject, splitAddrs,
   writeDraft, UNDO_SECONDS } from "../src/messagelogic";
 
 const READ = { name: "mail_read", status: "ok", args: { zugang: "Mail", ordner: "INBOX" },
@@ -50,9 +50,22 @@ test("Entwurf im Browser je Stelle", () => {
   assert.equal(draftKey(mailContext(READ)), "lm-message:mail:42");
   assert.equal(draftKey(chatContext({ id: "c1" }, "t")), "lm-message:chat:c1");
   assert.equal(draftKey(null), "lm-message:frei");
-  const f = { channel: "mail", zugang: "Mail", an: "a@x.de", cc: "", betreff: "B", text: "T", prompt: "P", draft: "D" };
+  const f = { channel: "mail", zugang: "Mail", raum: "", an: "a@x.de", cc: "", betreff: "B", text: "T", prompt: "P", draft: "D" };
   assert.deepEqual(readDraft(writeDraft(f, 1000), 2000), f);
   assert.equal(readDraft(writeDraft(f, 0), 90_000_000), null);
   assert.equal(readDraft("{kaputt"), null);
   assert.ok(isEmpty({ text: " ", prompt: "" }) && !isEmpty({ text: "", prompt: "x" }));
+});
+
+test("Matrix: Raum statt Empfänger, Raum vorbelegen", () => {
+  const f = { channel: "matrix", zugang: "GWDG Matrix", raum: "", an: "", cc: "", betreff: "", text: "Hi" };
+  assert.deepEqual(problems(f), ["raum"]);
+  assert.deepEqual(problems({ ...f, raum: "!a:x", text: " " }), ["text"]);
+  assert.deepEqual(problems({ ...f, raum: "!a:x" }), []);
+  const accs = [{ name: "GWDG Matrix", raeume: [{ id: "!a:x", name: "Team" }, { id: "!b:x", name: "Kim" }], zuletzt: "!b:x" },
+    { name: "Zweit", raeume: [{ id: "!c:x", name: "Einzig" }], zuletzt: "" }];
+  assert.deepEqual(pickMatrix(accs, "", ""), { zugang: "GWDG Matrix", raum: "!b:x" });
+  assert.deepEqual(pickMatrix(accs, "GWDG Matrix", "!a:x"), { zugang: "GWDG Matrix", raum: "!a:x" });
+  assert.deepEqual(pickMatrix(accs, "Zweit", "!weg"), { zugang: "Zweit", raum: "!c:x" });
+  assert.deepEqual(pickMatrix([], "x", "y"), { zugang: "", raum: "" });
 });

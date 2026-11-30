@@ -38,10 +38,12 @@ from . import inbox as IB
 from . import manage as M
 from . import models as MS
 from . import modelgroups as MG
+from . import effort as EF
 from . import notifydevices as ND
 from . import pricing as PR
 from . import retention as RT
 from . import subchats as SC
+from . import usagemodels as UM
 from . import automode as AM
 from . import providers as PV
 from . import sharing as SH
@@ -296,8 +298,9 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "boards": await m.boards.view(user) if m.boards else None,
         "inbox": IB.prune(st.meta.get("inbox"), now(), IB.minutes(st.meta["settings"])),
         "chats": sorted(st.meta["chats"].values(), key=lambda c: c.get("updated") or 0, reverse=True),
-        "models": _models_for_users(m, user.id),
+        "models": (models := _models_for_users(m, user.id)),
         "model_groups": m.groups_view(),
+        "model_top": m.model_top(user.id, models),  # meistgenutzte Modelle der Person (modeluse.py)
         "defaults": m.defaults_view(user.id),
         "external": m.external_view(user.id),
         "tool_groups": GROUPS,
@@ -622,6 +625,7 @@ async def ws_chat_env(hass, conn, msg, m, user, st):
 @command(_t("chat/update") | {vol.Required("chat_id"): str, vol.Optional("title"): str, vol.Optional("pinned"): bool,
                                vol.Optional("project_id"): vol.Any(str, None), vol.Optional("model"): str,
                                vol.Optional("tools"): vol.Any([str], None), vol.Optional("no_thinking"): bool,
+                               vol.Optional("effort"): vol.Any(str, None),
                                vol.Optional("sub_melden"): bool, vol.Optional("color"): vol.Any(str, None)})
 async def ws_chat_update(hass, conn, msg, m, user, st):
     chat = await st.async_get_chat(msg["chat_id"])
@@ -632,6 +636,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     for k in ("title", "pinned", "project_id", "model", "tools", "no_thinking"):
         if k in msg:
             chat[k] = msg[k][:120] if k == "title" else msg[k]
+    if "effort" in msg:
+        chat["effort"] = EF.clean(msg["effort"])  # Effort dieses Chats, "" = Standard des Modells (effort.py)
     if msg.get("project_id"):
         chat["section_id"] = ""  # im Projekt steht der Chat in der Sektion seines Projekts (sections.py)
     if "title" in msg:
@@ -842,6 +848,12 @@ async def ws_chat_switch_model(hass, conn, msg, m, user, st):
     return await m.switch_model(user.id, msg["chat_id"], msg["model"])
 
 
+@command(_t("chat/compact") | {vol.Required("chat_id"): str})
+async def ws_chat_compact(hass, conn, msg, m, user, st):
+    """„Session zusammenfassen“ in der Session Rail: den älteren Verlauf jetzt zusammenfassen (ADR 0017, von Hand)."""
+    return await m.compact_now(user, msg["chat_id"])
+
+
 @command(_t("chat/switch_check") | {vol.Required("chat_id"): str, vol.Required("model"): str})
 async def ws_chat_switch_check(hass, conn, msg, m, user, st):
     """Before a model switch: does the history fit, what can the model not do, which models fit (modelswitch.py)."""
@@ -859,7 +871,7 @@ async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
     return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
 
 
-@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "lots", "wrap", "stop", "deny", "skip", *CE.CONFLICT_ANSWERS])})
+@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "category", "lots", "wrap", "stop", "deny", "skip", *CE.CONFLICT_ANSWERS])})
 async def ws_permission(hass, conn, msg, m, user, st):
     return {"ok": m.answer_permission(user.id, msg["permission_id"], msg["decision"])}
 
@@ -2108,7 +2120,9 @@ def _settings_snapshot(st) -> str:
 @command(_t("usage/history"))
 async def ws_usage_history(hass, conn, msg, m, user, st):
     tk = m.task_key_info(user.id, st)["key"]
-    return {"days": st.meta["usage"], "snapshot": m.usage_snapshot(user.id),
+    # je Modell für die Seite „Nutzung“: nur die eigenen Zähler der Person (usagemodels.py)
+    by_model = UM.ranges(st.meta["usage"], (m.billing.ledger or {}).get(user.id))
+    return {"days": st.meta["usage"], "snapshot": m.usage_snapshot(user.id), "by_model": by_model,
             "task_key_days": m.task_key_usage(tk)["days"] if tk else [],
             "external": {"months": PR.months(m.billing.ledger, user.id, 12), "days": PR.days(m.billing.ledger, user.id),
                          "names": {x["key"]: x["name"] for x in m.ext_models()}}}
@@ -2199,6 +2213,8 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "ext_models": [{k: v for k, v in x.items()} for x in m.ext_models()],
         # Modellgruppen (modelgroups.py): ohne „seen“ – das pflegt nur der Server
         "model_groups": {k: v for k, v in MG.clean(cfg.get(MG.KEY)).items() if k != "seen"},
+        # Effort-Stufen je Modell für den Standard im Modell-Popup (effort.py); leer = Modell kennt keinen Effort
+        "effort_levels": {x["key"]: m.effort_levels(x["key"]) for x in m.group_catalog()},
         "list_prices": PR.KNOWN_USD,
         "model_access": cfg.get("model_access") or {},
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
@@ -2444,6 +2460,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         for k in ("enabled", "defaults", "context", "auto_enable_new"):
             if k in c["models"]:
                 mm[k] = c["models"][k]
+        if "effort" in c["models"]:  # Effort-Standard je Modell (Modell-Popup, effort.py)
+            mm["effort"] = EF.clean_defaults(c["models"]["effort"])
         cfg["models"] = mm
     changed = [k for k in AU.changed_sections(cfg_before, cfg) if k != CR.REVISIONS]
     if changed:
@@ -2693,7 +2711,7 @@ async def ws_admin_revoke(hass, conn, msg, m, user, st):
     counts = {"chats": 0, "tasks": 0, "projects": 0}
     for cid in list(other.meta["chats"]):
         chat = await other.async_get_chat(cid)
-        if chat is not None and AX.revoke(chat, ids, "cred_ok"):
+        if chat is not None and (AX.revoke(chat, ids, "cred_ok") | P.revoke_cats(chat, ids)):
             await other.async_save_chat(chat, keep_updated=True)
             counts["chats"] += 1
     for t in other.meta["tasks"].values():

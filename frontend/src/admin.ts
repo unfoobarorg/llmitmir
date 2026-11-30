@@ -15,7 +15,7 @@ import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, toggle, 
 import "./monitoring";
 import { CTX_DEFAULT } from "./ctxmonitor";
 import { inSecretField } from "./secretfield";
-import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
+import { AutoSave, confirmText, focusInfo, same, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 import { fieldLabel } from "./connectors";
 import { connectorUsers, NEW_AUDIENCE, audienceOf } from "./knusers";
@@ -25,17 +25,25 @@ import { automodeAdminGroup } from "./automodeui";
 import { orgSection, orgUiStart, rolePicker, type OrgHost, type OrgUi } from "./orgadmin";
 import { adminCode } from "./admincode";
 import "./popup";
-import { accessState, addGroup, adminView, allowed, catalog, groupAccess, moveGroup, moveModel, patchGroup, removeGroup, setAccess,
+import { accessState, addGroup, adminView, allowed, catalog, groupAccess, moveGroup, moveModel, patchGroup, placeModel, removeGroup, setAccess,
   type Groups } from "./modelgroups";
 
 /** Geheimnisfeld: zeigt „•••“ für gespeicherte Werte; gespeichert wird erst mit „Übernehmen“ (mit Rückfrage). */
 const secret = (value: string, change: (v: string) => void, placeholder = t("nicht gesetzt"), clearable = false) =>
   html`<lm-secret .value=${value || ""} placeholder=${placeholder} ?clearable=${clearable} @apply=${(e: CustomEvent) => change(e.detail)}></lm-secret>`;
 
+/** Preis eines kostenpflichtigen Modells setzen (€ je Million Tokens, leer = Listenpreis). */
+function withPrice(b: any, key: string, k: string, v: string) {
+  const pr = { ...(b.prices || {}) }; const cur = { ...(pr[key] || {}) };
+  if (v === "") delete cur[k]; else cur[k] = v.replace(",", ".");
+  if (!cur.in && !cur.out) delete pr[key]; else pr[key] = cur;
+  return { ...b, prices: pr };
+}
+
 /** Bereich der Admin-Einstellungen, den ein Feld des Zustands `a` speichert, und sein Wert für admin/save. */
 export function adminSection(k: string, v: any): [string, any] {
   if (k === "notify_overrides") return ["notify_devices", { overrides: v || {} }];
-  if (k === "models") return ["models", { enabled: v.enabled, defaults: v.defaults, context: v.context, auto_enable_new: v.auto_enable_new !== false }];
+  if (k === "models") return ["models", { enabled: v.enabled, defaults: v.defaults, context: v.context, auto_enable_new: v.auto_enable_new !== false, effort: v.effort || {} }];
   // Teilaufgaben und Suchindex: nur die speicherbaren Felder, nicht die Anzeige (code_defaults, ranges, bytes …)
   if (k === "subchats") return ["subchats", { defaults: v?.defaults, users: v?.users, neigung: v?.neigung, small_auto: v?.small_auto, small_below: v?.small_below }];
   if (k === "search") return ["search", searchSection(v)];
@@ -63,6 +71,9 @@ export class AdminPage extends StoreElement {
   @state() private knDrag = -1;             // gerade gezogene Kachel
   /** Modellgruppen: Modell im Popup (Schlüssel), Gruppe im Freigabe-Popup, gezogenes Modell bzw. gezogene Gruppe. */
   @state() private mdlOpen = "";
+  /** Entwurf im Modell-Popup (D2: Speichern-Knopf statt Auto-Save) und ob gerade gespeichert wird. */
+  @state() private mdraft: any = null;
+  @state() private mBusy = false;
   @state() private grpAccess = "";
   @state() private mDrag = "";
   @state() private gDrag = -1;
@@ -106,6 +117,7 @@ export class AdminPage extends StoreElement {
     .mgl { display: grid; padding: 0 6px 6px; }
     .mgr { display: flex; align-items: center; gap: 8px; text-align: left; padding: 7px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; min-width: 0; }
     .mgr:hover { background: var(--lm-hover); }
+    .mgr.before { box-shadow: inset 0 2px 0 var(--lm-accent); }
     .mgr[draggable="true"] { cursor: grab; }
     .mgr.off { opacity: .55; }
     .mgr { flex-wrap: wrap; row-gap: 4px; }
@@ -119,9 +131,13 @@ export class AdminPage extends StoreElement {
     .mpop .mph h3 { margin: 0; flex: 1; font-size: 17px; padding-right: 40px; }
     .mpop .acc { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px 14px; }
     .mpop .acc label { display: flex; align-items: center; gap: 8px; }
+    .mpop .mfoot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; padding-top: 4px; }
     .kfields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 8px; align-items: start; }
     .kfield { border: 1px solid var(--lm-line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 6px; background: var(--lm-bg); }
-    .kfield.off { opacity: .65; }`];
+    .kfield.off { opacity: .65; }
+    .rng { display: flex; align-items: center; gap: 10px; flex-wrap: nowrap; }
+    .ctl .rng input[type=range] { width: 160px; max-width: 40vw; margin: 0; }  /* schlägt .ctl input:not(…) aus setui.ts */
+    .rng .hint { white-space: nowrap; }`];
   private saver = new AutoSave({
     save: (k, v, o) => this.saveKey(k, v, o),
     apply: (k, v) => { this.a = { ...this.a, [k]: v }; },
@@ -418,9 +434,10 @@ export class AdminPage extends StoreElement {
     return group(t("Teilaufgaben"), html`
       ${row(t("Wie gern aufteilen?"), html`${t("Wie deutlich das Modell zum Auslagern in Teilaufgaben angehalten wird und ab welcher Kontextfüllung es den Hinweis „lieber auslagern“ bekommt. Gilt für alle, die „Automatisch“ eingestellt haben.")}
           <b>${steps[lv]}</b>`,
-        html`<input type="range" min="0" max="4" step="1" style="width:180px" .value=${String(lv)} aria-label=${t("Wie gern aufteilen?")}
-          @input=${(e: any) => set({ neigung: Number(e.target.value) })}>
-          <div class="hint row" style="justify-content:space-between;width:180px"><span>${steps[0]}</span><span>${steps[4]}</span></div>`)}
+        // Beschriftung links und rechts neben dem Regler, in einer Zeile (.ctl ist eine umbrechende Flex-Zeile)
+        html`<div class="rng"><span class="hint">${steps[0]}</span><input type="range" min="0" max="4" step="1" .value=${String(lv)}
+          aria-label=${t("Wie gern aufteilen?")} aria-valuetext=${steps[lv]} @input=${(e: any) => set({ neigung: Number(e.target.value) })}>
+          <span class="hint">${steps[4]}</span></div>`)}
       ${switchRow(t("Bei kleinem Kontext eine Stufe höher"), t("Modelle mit kleinem Kontextfenster teilen dann früher auf, damit ihr Kontext klein bleibt. Nur Modelle des Hauptanbieters, nicht externe."),
         s.small_auto !== false, (on) => set({ small_auto: on }))}
       ${s.small_auto !== false ? row(t("Klein heißt unter"), t("Tokens Kontextfenster."), html`<input class="short" type="number" min="1000" step="1000" .value=${String(s.small_below || 32000)}
@@ -436,7 +453,7 @@ export class AdminPage extends StoreElement {
       { desc: t("Expertenansicht: Teilaufgaben laufen im Hintergrund, der Chat ist sofort wieder frei, und Teilaufgaben dürfen selbst einmal weiter aufteilen (höchstens zwei Ebenen).") });
   }
   // ---------------------------------------------------------------- Modellgruppen (modelgroups.ts, modelgroups.py)
-  private mg(): Groups { const g = this.a.model_groups || {}; return { groups: g.groups || [], assign: g.assign || {} }; }
+  private mg(): Groups { const g = this.a.model_groups || {}; return { groups: g.groups || [], assign: g.assign || {}, order: g.order || [] }; }
   private catalog() {
     const live: Record<string, any> = Object.fromEntries((this.a.models_live || []).map((m: any) => [m.id, m]));
     return catalog(this.a.models?.known || [], this.a.ext_models || [], live);
@@ -449,9 +466,14 @@ export class AdminPage extends StoreElement {
   }
   /** Ziehen: ein Modell auf eine Gruppe (oder „Nicht zugeordnet“), eine Gruppe auf eine andere (Reihenfolge). */
   private dropOn(gid: string | null, gi: number) {
-    if (this.mDrag) this.setMg(moveModel(this.mg(), this.mDrag, gid));
+    if (this.mDrag) this.placeDragged(gid, null);
     else if (this.gDrag >= 0 && gi >= 0) this.setMg(moveGroup(this.mg(), this.gDrag, gi), { later: true });
     this.mDrag = ""; this.gDrag = -1;
+  }
+  /** Gezogenes Modell in Gruppe `gid` vor `before` legen (null = ans Ende) – Reihenfolge und Gruppe in einem Schritt. */
+  private placeDragged(gid: string | null, before: string | null) {
+    const key = this.mDrag; this.mDrag = "";
+    if (key) this.setMg(placeModel(this.mg(), this.catalog(), key, gid, before));
   }
   private dropZone(gid: string | null, gi: number) {
     return {
@@ -460,11 +482,15 @@ export class AdminPage extends StoreElement {
       drop: (e: DragEvent) => { e.preventDefault(); (e.currentTarget as HTMLElement).classList.remove("over"); this.dropOn(gid, gi); },
     };
   }
-  private modelRow(m: any) {
+  private modelRow(m: any, gid: string | null) {
     const a = this.a; const off = !m.billed && !(a.models?.enabled || []).includes(m.key);
+    // Ein anderes Modell auf diese Zeile ziehen: es landet davor (D1); auf den freien Platz der Gruppe: ans Ende
+    const over = (e: DragEvent) => { if (this.mDrag && this.mDrag !== m.key) { e.preventDefault(); e.stopPropagation(); (e.currentTarget as HTMLElement).classList.add("before"); } };
     return html`<button class="mgr ${off ? "off" : ""}" draggable="true" title=${t("Klicken für Details, ziehen zum Verschieben")}
       @dragstart=${(e: DragEvent) => { this.mDrag = m.key; e.dataTransfer?.setData("text/plain", m.key); }} @dragend=${() => { this.mDrag = ""; }}
-      @click=${() => { this.mdlOpen = m.key; }}>
+      @dragover=${over} @dragleave=${(e: DragEvent) => (e.currentTarget as HTMLElement).classList.remove("before")}
+      @drop=${(e: DragEvent) => { if (!this.mDrag) return; e.preventDefault(); e.stopPropagation(); (e.currentTarget as HTMLElement).classList.remove("before"); this.placeDragged(gid, m.key); }}
+      @click=${() => { void this.openModel(m.key); }}>
       ${m.billed ? icon("euro", 14) : m.external ? icon("external", 14) : loadDot(m)}<span class="nm">${m.name}</span>
       ${m.new ? html`<span class="chip accent">${t("neu")}</span>` : nothing}
       ${m.billed ? html`<span class="chip">${m.provider_name}</span>` : html`<span class="chip" title=${a.provider?.base_url || ""}>${a.provider?.name || t("Hauptanbieter")}</span>`}
@@ -479,7 +505,7 @@ export class AdminPage extends StoreElement {
     return html`${group(t("Modellgruppen"), html`<div class="mgs">
       ${v.unassigned.length ? html`<div class="mgc una" @dragover=${una.over} @dragleave=${una.leave} @drop=${una.drop}>
         <div class="mgh">${icon("alert", 16)}<b class="grow">${t("Nicht zugeordnet ({n})", { n: v.unassigned.length })}</b><span class="hint">${t("bitte einer Gruppe zuordnen – im Chat stehen sie bis dahin unter „Weitere“")}</span></div>
-        <div class="mgl">${v.unassigned.map(m => this.modelRow(m))}</div></div>` : nothing}
+        <div class="mgl">${v.unassigned.map(m => this.modelRow(m, null))}</div></div>` : nothing}
       ${v.groups.map(({ group: g, models }, gi) => { const dz = z(g.id, gi);
         return html`<div class="mgc ${this.gDrag === gi ? "drag" : ""}" @dragover=${dz.over} @dragleave=${dz.leave} @drop=${dz.drop}>
           <div class="mgh">
@@ -488,47 +514,105 @@ export class AdminPage extends StoreElement {
             <span class="hint">${models.length}</span>
             <span class="mgact">
               <button class="btn ghost" title=${t("Wer darf die Modelle dieser Gruppe nutzen?")} ?disabled=${!models.length} @click=${() => { this.grpAccess = g.id; }}>${icon("user", 16)} ${t("Wer darf?")}</button>
-              <label class="row hint" style="gap:6px" title=${t("Im Modellmenü des Chats eingeklappt")}>${toggle(!!g.collapsed, (on) => this.setMg(patchGroup(this.mg(), g.id, { collapsed: on })), { label: t("Eingeklappt") })}<span class="lbl">${t("eingeklappt")}</span></label>
+              <!-- „eingeklappt“ entfällt: Im Chat öffnet jede Gruppe ein Untermenü (D4) -->
               <button class="iconbtn" title=${t("Nach oben")} ?disabled=${gi === 0} @click=${() => this.setMg(moveGroup(this.mg(), gi, gi - 1), { later: true })}>${icon("up", 16)}</button>
               <button class="iconbtn" title=${t("Gruppe löschen")} @click=${() => this.dropGroup(g.id, g.name)}>${icon("trash", 16)}</button></span></div>
           <div class="mghint"><input placeholder=${t("Hinweis im Modellmenü (optional), z. B. „Für schwierige Aufgaben“")} .value=${g.hint || ""}
             @input=${(e: any) => this.setMg(patchGroup(this.mg(), g.id, { hint: e.target.value }))}></div>
-          ${models.length ? html`<div class="mgl">${models.map(m => this.modelRow(m))}</div>`
+          ${models.length ? html`<div class="mgl">${models.map(m => this.modelRow(m, g.id))}</div>`
             : html`<div class="hint mgempty">${t("Leer – Modelle hierher ziehen. Leere Gruppen erscheinen im Chat nicht.")}</div>`}</div>`; })}
       </div>
-      ${pad(more(t("Gruppen ordnen nur das Modellmenü im Chat: in dieser Reihenfolge, mit Hinweistext, auf Wunsch eingeklappt. Innerhalb einer Gruppe sortiert LLMitMir selbst (günstigste zuerst, dann die geeignetsten). Wer ein Modell nutzen darf, steht weiter je Person und Modell; „Wer darf?“ an einer Gruppe setzt das nur für alle ihre Modelle auf einmal. Automatik, Notfall-Reihenfolge und Monatslimits hängen nicht von den Gruppen ab. Neue Modelle stehen zuerst unter „Nicht zugeordnet“.")))}`,
-      { desc: t("Klick auf ein Modell zeigt alles dazu. Ziehen verschiebt es in eine andere Gruppe."),
+      ${pad(more(t("Gruppen ordnen nur das Modellmenü im Chat: in dieser Reihenfolge, je Gruppe ein Untermenü mit Hinweistext. Innerhalb einer Gruppe legst du die Reihenfolge per Ziehen fest; noch nie gezogene Modelle stehen dahinter, günstigste zuerst, dann die geeignetsten. Wer ein Modell nutzen darf, steht weiter je Person und Modell; „Wer darf?“ an einer Gruppe setzt das nur für alle ihre Modelle auf einmal. Automatik, Notfall-Reihenfolge und Monatslimits hängen nicht von den Gruppen ab. Neue Modelle stehen zuerst unter „Nicht zugeordnet“.")))}`,
+      { desc: t("Klick auf ein Modell zeigt alles dazu. Ziehen verschiebt es in eine andere Gruppe oder an eine andere Stelle."),
         aside: html`<div class="row" style="gap:6px"><button class="btn" @click=${() => this.setMg(addGroup(this.mg(), t("Neue Gruppe")))}>${icon("plus", 16)} ${t("Gruppe")}</button>
           <button class="btn" @click=${this.refresh} ?disabled=${this.loading}>${this.loading ? html`<lm-spark size="16"></lm-spark>` : icon("retry", 16)} ${t("Liste laden")}</button></div>` })}
       ${this.modelPopup(users)}${this.groupAccessPopup(users)}`;
   }
-  /** Alles zu einem Modell an einer Stelle (Q9). Auf dem Handy füllt das Popup den Bildschirm; „Gruppe“ ersetzt dort das Ziehen. */
+  /** Alles zu einem Modell an einer Stelle (Q9). Auf dem Handy füllt das Popup den Bildschirm; „Gruppe“ ersetzt dort das Ziehen.
+   *  Anders als der Rest des Admins speichert das Popup nicht automatisch, sondern mit „Speichern“ (D2): Änderungen stehen
+   *  bis dahin in `mdraft` (Bereiche models, model_groups, billing, model_access). */
   private modelPopup(users: any[]) {
-    const a = this.a; const m = this.mdlOpen ? this.catalog().find(x => x.key === this.mdlOpen) : null;
-    const close = () => { this.mdlOpen = ""; };
-    if (!m) return html`<lm-popup .open=${false} label="" @close=${close}></lm-popup>`;
-    const mg = this.mg(); const everyone = users.map((u: any) => u.id); const acc = a.model_access || {};
+    const d = this.mdraft; const m = this.mdlOpen && d ? this.catalog().find(x => x.key === this.mdlOpen) : null;
+    if (!m) return html`<lm-popup .open=${false} label="" @close=${() => this.closeModel()}></lm-popup>`;
+    const a = { ...this.a, ...d };
+    const mg: Groups = { groups: a.model_groups?.groups || [], assign: a.model_groups?.assign || {}, order: a.model_groups?.order || [] };
+    const everyone = users.map((u: any) => u.id); const acc = a.model_access || {};
     const enabled = new Set<string>(a.models?.enabled || []); const q = m.quality || {}; const l = load(m);
     const b = a.billing || {}; const ov = (b.prices || {})[m.key] || {};
     const origin = m.billed ? m.provider_name : (a.provider?.name || t("Hauptanbieter"));
-    return html`<lm-popup open closable place="center" label=${m.name} width="620px" height="fit-content" @close=${close}><div class="mpop">
+    const set = (k: string, v: any) => { this.mdraft = { ...this.mdraft, [k]: v }; };
+    const dirty = this.modelDirty();
+    return html`<lm-popup open closable place="center" label=${m.name} width="620px" height="fit-content" @close=${() => this.closeModel()}><div class="mpop">
       <div class="mph"><h3>${m.name}</h3></div>
       <div class="hint"><span class="chip">${origin}</span> ${m.key}${m.billed ? ` · ${t("extern, kostenpflichtig")}` : m.external ? ` · ${t("leitet an einen kommerziellen Anbieter weiter")}` : ""}</div>
       ${m.billed ? nothing : switchRow(t("Freigegeben"), t("Ausgeschaltet bietet LLMitMir das Modell niemandem an."), enabled.has(m.key),
-        (on) => { const s2 = new Set(enabled); on ? s2.add(m.key) : s2.delete(m.key); this.set("models", { ...a.models, enabled: [...s2] }); })}
-      ${row(t("Gruppe"), null, html`<select @change=${(e: any) => this.setMg(moveModel(this.mg(), m.key, e.target.value || null))}>
+        (on) => { const s2 = new Set(enabled); on ? s2.add(m.key) : s2.delete(m.key); set("models", { ...a.models, enabled: [...s2] }); })}
+      ${row(t("Gruppe"), null, html`<select @change=${(e: any) => set("model_groups", { ...a.model_groups, ...moveModel(mg, m.key, e.target.value || null) })}>
         <option value="" ?selected=${!mg.assign[m.key]}>${t("Nicht zugeordnet")}</option>
         ${mg.groups.map(g => html`<option value=${g.id} ?selected=${mg.assign[m.key] === g.id}>${g.name}</option>`)}</select>`)}
       ${m.billed ? row(t("Preise"), t("€ je Million Tokens; leer = Listenpreis."), html`<span class="row" style="gap:6px">
-          <input style="width:84px" inputmode="decimal" aria-label=${t("Lesen €/Mio.")} placeholder=${m.price ? decStr(m.price.in) : "?"} .value=${ov.in != null ? decStr(ov.in) : ""} @input=${(e: any) => this.setPrice(m.key, "in", e.target.value)}>
-          <input style="width:84px" inputmode="decimal" aria-label=${t("Schreiben €/Mio.")} placeholder=${m.price ? decStr(m.price.out) : "?"} .value=${ov.out != null ? decStr(ov.out) : ""} @input=${(e: any) => this.setPrice(m.key, "out", e.target.value)}></span>`)
+          <input style="width:84px" inputmode="decimal" aria-label=${t("Lesen €/Mio.")} placeholder=${m.price ? decStr(m.price.in) : "?"} .value=${ov.in != null ? decStr(ov.in) : ""} @input=${(e: any) => set("billing", withPrice(b, m.key, "in", e.target.value))}>
+          <input style="width:84px" inputmode="decimal" aria-label=${t("Schreiben €/Mio.")} placeholder=${m.price ? decStr(m.price.out) : "?"} .value=${ov.out != null ? decStr(ov.out) : ""} @input=${(e: any) => set("billing", withPrice(b, m.key, "out", e.target.value))}></span>`)
         : row(t("Kontext"), a.learned_context?.[m.key] ? t("Server: {n}", { n: Number(a.learned_context[m.key]).toLocaleString(dateLocale()) }) : t("Leer = Angabe des Anbieters."),
           html`<input type="number" style="width:120px" placeholder=${String(a.known_context?.[m.key] || 128000)} .value=${a.models.context?.[m.key] ?? ""}
-            @input=${(e: any) => this.set("models", { ...a.models, context: { ...(a.models.context || {}), [m.key]: e.target.value ? Number(e.target.value) : undefined } })}>`)}
+            @input=${(e: any) => set("models", { ...a.models, context: { ...(a.models.context || {}), [m.key]: e.target.value ? Number(e.target.value) : undefined } })}>`)}
+      ${(a.effort_levels?.[m.key] || []).length ? row(t("Effort (Standard)"), t("Gilt, bis jemand im Chat etwas anderes wählt."),
+        html`<select @change=${(e: any) => set("models", { ...a.models, effort: { ...(a.models.effort || {}), [m.key]: e.target.value || undefined } })}>
+          <option value="" ?selected=${!a.models.effort?.[m.key]}>${m.billed ? t("Wie bisher (Chat mittel, Cowork hoch)") : t("Vom Anbieter")}</option>
+          ${a.effort_levels[m.key].map((v: string) => html`<option value=${v} ?selected=${a.models.effort?.[m.key] === v}>${({ low: t("Niedrig"), medium: t("Mittel"), high: t("Hoch") } as Record<string, string>)[v] || v}</option>`)}</select>`) : nothing}
       <div><div class="sl1">${t("Wer darf es nutzen?")}</div><div class="acc" style="margin-top:6px">${users.map((u: any) => html`<label>${toggle(allowed(acc, m.key, u.id, m.external),
-        (on) => this.set("model_access", setAccess(this.a.model_access || {}, m.key, u.id, on, m.external, everyone)), { label: `${u.name}: ${m.name}` })}${u.name}</label>`)}</div></div>
+        (on) => set("model_access", setAccess(acc, m.key, u.id, on, m.external, everyone)), { label: `${u.name}: ${m.name}` })}${u.name}</label>`)}</div></div>
       <div class="hint">${m.billed ? nothing : html`${t("Eignung")} ${q.chat || "–"} / ${q.agent || "–"} / ${q.vision || "–"} / ${q.sub || "–"} · `}${(m.input || []).join(", ")} → ${(m.output || []).join(", ")}${m.billed ? nothing : html` · ${t("Auslastung")} ${l ? l.text : "–"}`}</div>
+      <div class="mfoot"><span class="hint grow">${dirty ? t("Noch nicht gespeichert") : nothing}</span>
+        <button class="btn" @click=${() => this.closeModel()}>${t("Abbrechen")}</button>
+        <button class="btn primary" ?disabled=${!dirty || this.mBusy} @click=${() => this.saveModel()}>${icon("check", 16)} ${t("Speichern")}</button></div>
     </div></lm-popup>`;
+  }
+  /** Bereiche, die das Modell-Popup bearbeitet. */
+  private static MODEL_KEYS = ["models", "model_groups", "billing", "model_access"];
+  /** Modell-Popup öffnen: erst Ausstehendes speichern, dann einen Entwurf vom gespeicherten Stand anlegen. */
+  private async openModel(key: string) {
+    await this.saver.flush();
+    this.mdraft = Object.fromEntries(AdminPage.MODEL_KEYS.map(k => [k, JSON.parse(JSON.stringify(this.a[k] ?? null))]));
+    this.mdlOpen = key;
+  }
+  private modelDirty(): boolean {
+    const d = this.mdraft; return !!d && AdminPage.MODEL_KEYS.some(k => !same(d[k], this.a[k] ?? null));
+  }
+  /** Ungespeicherte Änderungen im Modell-Popup: das Popup für Einstellungen und Admin fragt vor dem Schließen nach. */
+  get unsavedChanges() { return !!this.mdlOpen && this.modelDirty(); }
+  /** Schließen (X, Escape, Abbrechen, Klick daneben): bei Änderungen erst fragen. */
+  private async closeModel() {
+    if (this.modelDirty() && !(await confirmDialog(t("Ungespeicherte Änderungen verwerfen?"), t("Verwerfen"), t("Weiter bearbeiten")))) return;
+    this.mdlOpen = ""; this.mdraft = null;
+  }
+  /** „Speichern“: alle geänderten Bereiche in einem Aufruf, mit Version je Bereich; Heikles fragt wie sonst nach. */
+  private async saveModel() {
+    const d = this.mdraft; if (!d || this.mBusy) return;
+    const config: Record<string, any> = {}; const base: Record<string, number> = {};
+    for (const k of AdminPage.MODEL_KEYS) {
+      if (same(d[k], this.a[k] ?? null)) continue;
+      const [sec, val] = adminSection(k, d[k]); config[sec] = val; base[sec] = this.a.revisions?.[sec] || 0;
+    }
+    if (!Object.keys(config).length) { this.mdlOpen = ""; this.mdraft = null; return; }
+    this.mBusy = true;
+    try {
+      let view: any;
+      try { view = await store.api.ws("admin/save", { config, base }); }
+      catch (e: any) {
+        if (e?.code !== "confirm") throw e;
+        if (!(await confirmDialog(confirmText(e.message || ""), t("Bestätigen")))) return;
+        view = await store.api.ws("admin/save", { config, base, confirmed: true });
+      }
+      const keep = Object.fromEntries(this.saver.dirtyKeys.map(x => [x, this.a[x]]));
+      this.a = { ...view, ...keep }; this.mdlOpen = ""; this.mdraft = null;
+      store.notify(t("Gespeichert"));
+      window.dispatchEvent(new CustomEvent("llmitmir-admin-saved"));
+      if (store.data) void store.load();
+    } catch (e: any) {
+      store.notify(e?.message || String(e));
+      if (e?.code === "conflict") { this.mdlOpen = ""; this.mdraft = null; void this.load(true); }
+    } finally { this.mBusy = false; }
   }
   /** Freigabe für alle Modelle einer Gruppe auf einmal – gespeichert wird weiter je Person und Modell. */
   private groupAccessPopup(users: any[]) {
@@ -544,12 +628,7 @@ export class AdminPage extends StoreElement {
         return html`<label>${toggle(st === "all", (on) => this.set("model_access", groupAccess(this.a.model_access || {}, models, u.id, on, everyone)), { label: `${u.name}: ${g.name}` })}${u.name}${st === "some" ? html` <span class="hint">(${t("teilweise")})</span>` : nothing}</label>`; })}</div>
     </div></lm-popup>`;
   }
-  private setPrice(key: string, k: string, v: string) {
-    const b = this.a.billing || {}; const pr = { ...(b.prices || {}) }; const cur = { ...(pr[key] || {}) };
-    if (v === "") delete cur[k]; else cur[k] = v.replace(",", ".");
-    if (!cur.in && !cur.out) delete pr[key]; else pr[key] = cur;
-    this.set("billing", { ...b, prices: pr });
-  }
+  private setPrice(key: string, k: string, v: string) { this.set("billing", withPrice(this.a.billing || {}, key, k, v)); }
   updated() {
     centerActiveNav(this.renderRoot);
   }

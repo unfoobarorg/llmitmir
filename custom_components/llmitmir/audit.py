@@ -60,7 +60,7 @@ OUTCOMES = ("ok", "error", "denied")
 
 # Wer hat entschieden: automatisch (nichts zu fragen), dauerhafte Freigabe (Chat, Projekt, Aufgabe),
 # die Person (einmal / immer), der Auto-Modus (automode.py, ADR 0012) oder abgelehnt (Person, Regel)
-DECISIONS = ("auto", "standing", "once", "always", "automode", "denied", "skipped", "rule")
+DECISIONS = ("auto", "standing", "once", "always", "category", "automode", "denied", "skipped", "rule")
 # Auto-Modus je Schreibaufruf: erlaubt oder nachgefragt (dann entscheidet die Person), dazu die Rückholbarkeit
 AUTOMODE_VERDICTS = ("allow", "ask")
 

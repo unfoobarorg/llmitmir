@@ -68,3 +68,33 @@ async def test_deleting_a_group_needs_confirmation(hass, llmitmir, hass_ws_clien
     assert len(m.config.data["model_groups"]["groups"]) == 2
     await _ok(admin, "admin/save", config={"model_groups": cut}, confirmed=True)
     assert [g["name"] for g in m.config.data["model_groups"]["groups"]] == ["GWDG lokal"]
+
+
+async def test_admin_order_reaches_the_model_menu(hass, llmitmir, hass_ws_client):
+    """D1: die gezogene Reihenfolge wird gespeichert und kommt als „rank“ im Modellmenü an."""
+    m = llmitmir["manager"]
+    _with_models(m)
+    m.sync_groups(save=False)
+    admin = await hass_ws_client(hass)
+    mg = (await _ok(admin, "admin/get"))["model_groups"]
+    view = await _ok(admin, "admin/save", config={"model_groups": {**mg, "order": ["llama", "llama", "neu"]}},
+                     base={"model_groups": 0})
+    assert view["model_groups"]["order"] == ["llama", "neu"]
+    boot = await _ok(admin, "bootstrap")
+    assert {x["id"]: x.get("rank") for x in boot["models"]}["llama"] == 0
+
+
+async def test_most_used_models_reach_the_menu(hass, llmitmir, hass_ws_client, hass_admin_user):
+    """D4: die meistgenutzten Modelle kommen als „model_top“ an – nur solche, die die Person nutzen darf."""
+    from custom_components.llmitmir import modeluse as MU
+
+    m = llmitmir["manager"]
+    _with_models(m)
+    st = await m.user_store(hass_admin_user.id)
+    for _ in range(3):
+        MU.count(st.meta, "llama")
+    MU.count(st.meta, "saia-claude")  # extern und nicht freigegeben: erscheint nicht
+    MU.count(st.meta, "gibt-es-nicht")
+    admin = await hass_ws_client(hass)
+    boot = await _ok(admin, "bootstrap")
+    assert boot["model_top"] == ["llama"]

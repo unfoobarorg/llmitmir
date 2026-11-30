@@ -904,6 +904,8 @@ export class CredentialPage extends StoreElement {
   @state() private secretDraft: Record<string, string> = {};
   /** Das nächste erfolgreiche Speichern kam von „Übernehmen“: danach das Prüf-Popup zeigen. */
   private checkAfterSave = false;
+  /** Getipptes Passwort oder Token ohne „Übernehmen“: das Popup fragt vor dem Schließen nach (secretfield.ts). */
+  get unsavedChanges() { return Object.values(this.secretDraft).some(v => !!v); }
   disconnectedCallback() { super.disconnectedCallback(); this.os.dispose(); }
   updated(ch: Map<string, any>) { if (ch.has("credId")) void this.os.switching().then(() => this.reload()); }
   private reload() {

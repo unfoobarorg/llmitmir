@@ -25,6 +25,7 @@ from homeassistant.util.file import write_utf8_file_atomic
 
 from . import automode as AM
 from . import datalock as DL
+from . import usagemodels as UM
 from . import subchats as SC
 from . import policy as P
 from . import codeenv as CE
@@ -349,7 +350,7 @@ class UserStore:
     def chat_summary(self, chat: dict) -> dict:
         return {k: chat.get(k) for k in ("id", "kind", "title", "project_id", "task_id", "model", "model_auto", "created",
                                         "updated", "pinned", "status", "usage", "tools", "last_seen", "voice",
-                                        "no_thinking", "tile_id", "connector_setup", "task_setup", "color", "section_id", "bg",
+                                        "no_thinking", "effort", "tile_id", "connector_setup", "task_setup", "color", "section_id", "bg",
                                         "env")} | SC.summary_fields(chat) | {
             "messages": len(chat.get("messages") or []), "queued": len(chat.get("queued") or []),
             "automode": AM.summary(chat),  # Auto-Modus des Chats (automode.py)
@@ -487,9 +488,10 @@ class UserStore:
 
     # ---------------------------------------------------------------- usage
     def add_usage(self, prompt: int, completion: int, requests: int = 1, task: bool = False,
-                  separate: bool = False, external: bool = False) -> dict:
+                  separate: bool = False, external: bool = False, model: str = "") -> dict:
         """Count usage. ``task``: scheduled task run; ``separate``: on a task key other than the normal key;
-        ``external``: a usage-billed external model (limited in euros, not by the daily quota)."""
+        ``external``: a usage-billed external model (limited in euros, not by the daily quota); ``model``: counted per model too
+        (page "Nutzung", usagemodels.py)."""
         day = date.today().isoformat()
         u = self.meta["usage"].setdefault(day, {"requests": 0, "prompt": 0, "completion": 0})
         prompt, completion = int(prompt or 0), int(completion or 0)
@@ -503,6 +505,8 @@ class UserStore:
         if separate or external:
             u["sep_requests"] = u.get("sep_requests", 0) + requests
             u["sep_tokens"] = u.get("sep_tokens", 0) + prompt + completion
+        if model:
+            UM.add(u, model, prompt, completion, requests, task=task)
         if external:
             u["ext_requests"] = u.get("ext_requests", 0) + requests
             u["ext_tokens"] = u.get("ext_tokens", 0) + prompt + completion

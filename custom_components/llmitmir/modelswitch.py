@@ -34,7 +34,10 @@ IMAGE_EXT = ("png", "jpg", "jpeg", "webp")
 ROLE = "summary"
 END_MARK = "--- Ende des Verlaufs. Schreibe jetzt nur die Zusammenfassung; setze den Verlauf nicht fort und antworte nicht darauf."
 WHY_SWITCH, WHY_AUTO = "switch", "auto"   # Modellwechsel (ADR 0010) bzw. langer Chat (ADR 0017)
-# Bausteine einer Anfrage, die nicht zum Verlauf gehören (ctxparts.KINDS): Systemprompt und Werkzeugbeschreibungen
+WHY_MANUAL = "manual"                     # „Session zusammenfassen“ in der Session Rail (wirkt wie ein langer Chat)
+LENGTH_WHYS = (WHY_AUTO, WHY_MANUAL)
+# Bausteine einer Anfrage, die nicht zum Verlauf gehören: Systemprompt und Werkzeugbeschreibungen. Neue Messungen
+# bringen die Summe selbst mit (ctxparts.snapshot, Feld „overhead“); diese Arten gelten für ältere.
 OVERHEAD_KINDS = ("system", "admin", "skills_index", "memory", "project", "creds", "tools")
 INTERN, EXTERN = "intern", "extern"
 
@@ -233,7 +236,9 @@ def summary_request(view: list[dict], old: str, words: int, model_name: str, why
     """Bitte, den älteren Verlauf zusammenzufassen: für ein neues Modell (Wechsel) oder weil der Chat zu lang wird."""
     situation = (
         f"Ab jetzt antwortet ein anderes Modell ({model_name}) mit kleinerem Kontext; es sieht statt der älteren "
-        "Nachrichten nur deine Zusammenfassung und danach die letzte Runde wörtlich." if why != WHY_AUTO else
+        "Nachrichten nur deine Zusammenfassung und danach die letzte Runde wörtlich." if why not in LENGTH_WHYS else
+        f"Die Person möchte den bisherigen Verlauf zusammenfassen ({model_name}); das Modell sieht künftig statt der "
+        "älteren Nachrichten nur deine Zusammenfassung und danach die letzte Runde wörtlich." if why == WHY_MANUAL else
         f"Der Chat wird zu lang für den Kontext des Modells ({model_name}); es sieht künftig statt der älteren "
         "Nachrichten nur deine Zusammenfassung und danach die neueren Runden wörtlich.")
     system = (
@@ -257,7 +262,7 @@ def summary_message(text: str, upto: str, by: str, for_model: str, external_view
     langer Chat, ``ctx``: Kontextgröße des Modells, für das sie entstand (ab ihr gilt sie bei einem langen Chat immer)."""
     return {"id": mid, "role": ROLE, "content": text.strip(), "created": created, "upto": upto, "by": by,
             "for": for_model, "view": EXTERN if external_view else INTERN, "covered": int(covered),
-            "why": WHY_AUTO if why == WHY_AUTO else WHY_SWITCH, "ctx": int(ctx_size or 0)}
+            "why": why if why in LENGTH_WHYS else WHY_SWITCH, "ctx": int(ctx_size or 0)}
 
 
 def system_block(text: str) -> str:
@@ -291,13 +296,15 @@ def use_summary(summary: dict, ctx_size: int, tokens: int, budget_tokens: int) -
     Kontext nicht größer ist als der, für den sie entstand – sonst würde sie gleich wieder fällig."""
     if int(tokens or 0) > int(budget_tokens or 0):
         return True
-    return summary.get("why") == WHY_AUTO and 0 < int(ctx_size or 0) <= int(summary.get("ctx") or 0)
+    return summary.get("why") in LENGTH_WHYS and 0 < int(ctx_size or 0) <= int(summary.get("ctx") or 0)
 
 
 def overhead(snapshot: Any) -> int:
     """Tokens für Systemprompt und Werkzeuge beim letzten Aufruf (aus der Session Rail, ``ctxparts.snapshot``)."""
     if not isinstance(snapshot, dict):
         return 0
+    if isinstance(snapshot.get("overhead"), int):
+        return int(snapshot["overhead"])
     return sum(int(p.get("tokens") or 0) for p in snapshot.get("parts") or [] if p.get("kind") in OVERHEAD_KINDS)
 
 
