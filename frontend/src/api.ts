@@ -111,7 +111,10 @@ export interface RunState { run_id: string; status: string; detail: any; started
   /** Modellaufrufe dieses Laufs: {used, limit} */
   steps?: { used: number; limit: number } }
 
-/** Global reactive store; components re-render on "change". */
+/** Ereignis des Stores für neue Textstücke einer laufenden Antwort (statt "change"). */
+export const DELTA = "delta";
+
+/** Global reactive store; components re-render on "change" (Textstücke: DELTA). */
 export class Store extends EventTarget {
   api!: Api;
   data: any = null;
@@ -271,7 +274,10 @@ export class Store extends EventTarget {
           m.content = (m.content || "") + (e.content || "");
           m.reasoning = (m.reasoning || "") + (e.reasoning || "");
         }
-        break;
+        // Textstücke wecken nur, wer den laufenden Text zeigt (Chat, Gespräch) – nicht Seitenleiste und Seiten,
+        // die sonst rund zwölfmal je Sekunde komplett neu zeichneten
+        this.dispatchEvent(new Event(DELTA));
+        return;
       }
       case "run":
         if (["done", "error", "stopped"].includes(e.status)) {

@@ -913,6 +913,10 @@ export class LLMitMirPanel extends LitElement {
       </lm-menu></div>`;
   }
 
+  /** So viele Einträge zeigt „Zuletzt“, bis man „Alle anzeigen“ wählt. */
+  private static readonly RECENT_MAX = 50;
+  @state() private recentAll = false;
+
   private recents() {
     const d = store.data; if (!d) return nothing;
     if (this.selecting) {
@@ -925,7 +929,13 @@ export class LLMitMirPanel extends LitElement {
     const rest = group(this.modeChats(), d.projects || [], this.sections, this.sectionsOn).recent;    const row = (c: any) => this.treeRows(c, cur);
     const zone = this.drag && this.drag.kind === "chat" ? html`<div class="rc dropzone ${this.drag.over === "none" ? "drop" : ""}" data-drop="none">
       ${icon("chat", 15)}<span class="grow ellipsis">${t("Ohne Projekt")}</span></div>` : nothing;
-    return html`<div class="rh">${t("Zuletzt")}</div>${zone}${rest.length ? rest.map(row) : html`<div class="hint" style="padding:4px 10px">${this.mode === "code" ? t("Keine Code-Sessions") : t("Keine Chats")}</div>`}`;
+    // Lange Listen: erst die neuesten RECENT_MAX zeichnen (die Leiste zeichnet bei jeder Änderung neu), der offene Chat
+    // bleibt immer sichtbar; „Alle anzeigen“ klappt den Rest auf
+    const shown = this.recentAll || rest.length <= LLMitMirPanel.RECENT_MAX ? rest
+      : rest.filter((c: any, i: number) => i < LLMitMirPanel.RECENT_MAX || c.id === cur);
+    const more = rest.length - shown.length;
+    return html`<div class="rh">${t("Zuletzt")}</div>${zone}${rest.length ? shown.map(row) : html`<div class="hint" style="padding:4px 10px">${this.mode === "code" ? t("Keine Code-Sessions") : t("Keine Chats")}</div>`}
+      ${more > 0 ? html`<div class="rc more-all" @click=${() => { this.recentAll = true; }}>${t("Alle anzeigen")} (${rest.length})</div>` : nothing}`;
   }
 
   private sidebar() {

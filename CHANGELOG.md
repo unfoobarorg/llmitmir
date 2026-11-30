@@ -10,6 +10,9 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   daneben: rund 0,45 MB bzw. 0,32 MB statt 1,4 MB über die Leitung.
 - **Keine doppelten Abrufe**: Mehrere Änderungen kurz hintereinander laden die Oberfläche nicht mehr mehrfach
   gleichzeitig neu, sondern höchstens einmal danach; derselbe Chat wird nicht zweimal gleichzeitig geholt.
+- **Seitenleiste ruhiger beim Schreiben**: Neue Textstücke einer Antwort zeichnen nur noch den Chat (und das Gespräch)
+  neu, nicht mehr die ganze Seitenleiste rund zwölfmal je Sekunde. „Zuletzt“ zeigt erst die 50 neuesten Einträge
+  (der offene Chat immer), „Alle anzeigen“ klappt den Rest auf.
 
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im

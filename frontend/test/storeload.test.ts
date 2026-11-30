@@ -1,7 +1,7 @@
 // Neuladen ohne Doppelaufrufe (api.ts, Store.load / Store.loadChat).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Api, Store } from "../src/api";
+import { Api, DELTA, Store } from "../src/api";
 
 function storeCounting() {
   const calls: string[] = [];
@@ -33,4 +33,20 @@ test("derselbe Chat wird nicht doppelt gleichzeitig geholt", async () => {
   assert.equal(calls.filter(c => c === "llmitmir/chat/get").length, 1);
   await s.loadChat("c1", true);
   assert.equal(calls.filter(c => c === "llmitmir/chat/get").length, 2);
+});
+
+test("Textstücke wecken nur DELTA-Hörer, nicht die ganze Oberfläche", async () => {
+  const { s } = storeCounting();
+  await s.load();
+  s.chats.set("c1", { id: "c1", messages: [{ id: "m1", role: "assistant", content: "" }] });
+  let change = 0, delta = 0;
+  s.addEventListener("change", () => change++);
+  s.addEventListener(DELTA, () => delta++);
+  s.handle({ type: "delta", chat_id: "c1", message_id: "m1", seq: 1, content: "Hal" });
+  s.handle({ type: "delta", chat_id: "c1", message_id: "m1", seq: 2, content: "lo" });
+  assert.equal(s.chats.get("c1").messages[0].content, "Hallo");
+  assert.equal(delta, 2);
+  assert.equal(change, 0);
+  s.handle({ type: "run", chat_id: "c1", status: "done" });
+  assert.equal(change, 1);   // alles andere wie bisher
 });
