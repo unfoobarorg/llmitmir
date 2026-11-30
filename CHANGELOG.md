@@ -4,6 +4,17 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Mehrere Ordner je Code-Session, weitere Ordner nur nach Freigabe (ADR 0018)
+- **Weitere Ordner:** „+“ → *Weiteren Ordner hinzufügen* gibt einer Code-Session bis zu fünf weitere GitLab- oder
+  Nextcloud-Ordner, auch schon vor dem Start. Sie sind gleichwertig mit dem Hauptordner und stehen als Chips neben dem
+  Ordner-Chip (dort entfernen). Die Code-Werkzeuge wählen sie mit `ordner`; bei GitLab gibt es einen Commit je Projekt
+  und Antwort.
+- **Rückfrage für andere Ordner:** Neues Werkzeug `code_ordner_anfragen`. Die Person entscheidet per Karte: *Lesen
+  erlauben*, *Lesen und schreiben* oder *Ablehnen* – immer, auch im Auto-Modus. Geplante Aufgaben fragen nie.
+- **Ordnergrenze auch für Nextcloud und HTTP:** In einer Code-Session mit Ordner bleiben `dav_*` und `http_request` mit
+  dem Zugang eines Ordners in den Ordnern der Session (GitLab: in deren Projekten). Bisher reichte die Freigabe des
+  Zugangs für alles, was der Token darf.
+
 ### Eingabefeld: „+“-Menü und Mikrofon während einer Antwort
 - **„+“ statt Büroklammer** links unten: *Dateien oder Fotos hinzufügen*. In Code steht dort zusätzlich *Ordner wählen
   oder anlegen* (dieselbe Ordnerwahl wie der Chip), im Chat das Untermenü *Werkzeuge im Chat* (die Werkzeuggruppen
