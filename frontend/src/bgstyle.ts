@@ -1,6 +1,6 @@
 // Stile für Hintergründe in der Seitenleiste und auf Karten (Logik und Zahlen: backgrounds.ts).
 import { css, unsafeCSS } from "lit";
-import { ALPHA, scrimCss } from "./backgrounds";
+import { ALPHA, MUTED_MIX, scrimCss } from "./backgrounds";
 
 /** Deckkraft der Musterfarbe und Deckschicht – hell und dunkel (Token wie colorTokens; die Werte stammen aus backgrounds.ts). */
 export const bgTokens = css`
@@ -12,7 +12,11 @@ export const bgTokens = css`
  * Farbe; Muster liegen schwach darunter (`--bgc`), Emoji und Bilder (`.bgm`) unter einer Deckschicht (`--lm-scrim`).
  */
 export const bgCss = css`
-  .bg { position: relative; isolation: isolate; margin-block: 1px; }
+  .bg { position: relative; isolation: isolate; margin-block: 1px;
+    --lm-muted: color-mix(in srgb, var(--lm-text) ${unsafeCSS(`${Math.round(MUTED_MIX * 100)}%`)}, var(--lm-panel)); --lm-faint: var(--lm-muted); }
+  .bgm { --lm-muted: var(--lm-text); --lm-faint: var(--lm-text); }
+  /* „isolation“ macht jede Zeile zur eigenen Stapelebene: Ein offenes Menü darin läge sonst unter der nächsten Zeile mit Hintergrund */
+  .bg:focus-within, .bg:has([open]) { z-index: 3; }
   .bg::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; }
   .bg-solid::before { background: var(--bgc); }
   .bg-dots::before { background: radial-gradient(var(--bgc) 1.6px, transparent 1.8px) 0 0 / 10px 10px; }

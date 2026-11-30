@@ -17,6 +17,8 @@ stages: [lint, test, release]
 default:
   tags: [ha-integrations-test]
   interruptible: true
+  # Zeitlimit statt der Stunde des Runners: lint, Unit-Tests und Frontend brauchen unter einer Minute.
+  timeout: 15m
 
 # Eine Pipeline je Änderung: im Merge Request die MR-Pipeline, sonst die des Branches (auch dev und main).
 workflow:
@@ -97,6 +99,8 @@ unit:
   stage: test
   extends: .pip-cache
   image: python:${PY}
+  # Normal 2–4 min (Stand 30.11.2026). Ein hängender Test bricht so nach 20 statt 60 Minuten ab.
+  timeout: 20m
   script:
     - >-
       if [ "$HA_HARNESS" != "requirements" ]; then pip install -q "pytest-homeassistant-custom-component==$HA_HARNESS";

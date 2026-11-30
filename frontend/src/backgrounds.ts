@@ -26,6 +26,13 @@ export const SCRIM = { light: { rgb: [255, 255, 255], a: 0.6 }, dark: { rgb: [0,
 
 export const MIN_CONTRAST = 4.5;
 
+/**
+ * Nebentext (`--lm-muted`, `--lm-faint`) ist auf Mustern zu blass (Kontrast bis unter 3 : 1). In Zeilen mit Muster
+ * mischt er deshalb zu diesem Anteil Textfarbe und Kartengrund (1 = ganz Textfarbe); auf Emoji und Bildern nimmt er die
+ * Textfarbe selbst. Der Test prüft beides gegen die ungünstigsten Gründe.
+ */
+export const MUTED_MIX = 0.88;
+
 const rgba = (s: { rgb: number[]; a: number }) => `rgba(${s.rgb.join(",")},${s.a})`;
 export const scrimCss = { light: rgba(SCRIM.light), dark: rgba(SCRIM.dark) };
 
