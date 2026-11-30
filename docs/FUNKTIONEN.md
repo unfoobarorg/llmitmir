@@ -23,7 +23,7 @@
   hinter „Mehr dazu“. Jeder Bereich hat eine eigene Adresse (`/llmitmir/settings/<bereich>`, `/llmitmir/admin/<bereich>`),
   auf schmalen Bildschirmen wird die Liste zur waagerechten Leiste. Persönlich: *Allgemein* (Sprache, Ansicht, persönliche Hinweise,
   Bedienung), *Modelle* (Standardmodelle, externe Modelle), *Funktionen* (Teilaufgaben, Werkbank), *Benachrichtigungen*,
-  *Datenschutz & Freigaben* (Lebensdauer, Freigaben, erlaubte Server), *Verbrauch*, *API-Schlüssel* (nur wenn der Admin
+  *Datenschutz & Freigaben* (Lebensdauer, Freigaben, erlaubte Server), *Nutzung*, *API-Schlüssel* (nur wenn der Admin
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
   *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche), *Monitoring* und
@@ -149,8 +149,14 @@
   *Annehmen + Versenden* sendet nach 10 Sekunden, in denen *Rückgängig* das Senden abbricht. Es gelten dieselben Rechte wie
   beim Werkzeug `mail_send`; das Zugriffsprotokoll nennt Zugang und Ergebnis, nie den Inhalt. Bezug zum Chat steht als
   Text in der Mail (abschaltbar), nie als Link. Zuletzt benutzte Empfänger werden vorgeschlagen.
+  **Kanal Matrix (Element):** Mit einem Matrix-Zugang wählt man Konto und Raum statt Empfänger und Betreff. Gesendet wird
+  über das persönliche Konto, nur in Räume, die am Zugang freigegeben sind (auch bestehende Direktnachrichten), neue
+  Direktnachrichten legt LLMitMir nicht an. Ist der Zugang nach einem Neustart gesperrt, entsperrt man ihn direkt im Popup
+  mit dem Entsperr-Kennwort; der Entwurf bleibt. Es gelten die Regeln von `matrix_send` („nur lesen“ sperrt), das
+  Zugriffsprotokoll nennt Zugang und Raum, nie den Text. Der zuletzt genutzte Raum ist vorgewählt.
 - **Schreibstil lernen**: Im Chat „Lerne meinen Schreibstil“ sagen. Das Modell sammelt mit `style_collect` eigene Texte –
-  gesendete Mails (bis 300 je Zugang aus 12 Monaten, nur der eigene Text), Dateien, Nextcloud-Ordner, eingefügte Texte –,
+  gesendete Mails (bis 300 je Zugang aus 12 Monaten, nur der eigene Text), eigene Matrix-Nachrichten aus freigegebenen
+  Räumen (bis 500, nur entsperrt; ältere verschlüsselte nur mit Schlüsselsicherung), Dateien, Nextcloud-Ordner, eingefügte Texte –,
   nennt Menge und geschätzten Aufwand und wertet nach Zustimmung mit `style_analyze` in Stufen je Textart aus (förmlich,
   kollegial, Chat, Dokumentation). Drei Probetexte zeigen das Ergebnis; danach speichert `style_profile_save` nach
   Bestätigung den Skill „Mein Schreibstil“ (nur interne Modelle, unter *Skills* einsehbar, änderbar, löschbar). Die
@@ -342,7 +348,10 @@
     Code*; beide speichern automatisch. Im Chat legt `task_save` den Ordner mit `ordner` fest.
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
-  statt die Aufgabe abzulehnen.
+  statt die Aufgabe abzulehnen. Ein **Zugang fragt einmal je Art der Nutzung** („Darf ich mit „Exchange“: Kontakte
+  suchen?“ → *Für diesen Chat erlauben*): danach nicht bei jeder Suche wieder, im Chat und seinen Teilaufgaben, nicht
+  dauerhaft. Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben … sind getrennte Arten, Konnektor- und
+  MCP-Werkzeuge zählen je Werkzeug; *Zugang ganz erlauben* gilt für alles. Schreibende Aktionen fragen trotzdem einzeln.
 - **Kennt sich selbst**: Wie LLMitMir funktioniert und wie man Home Assistant gezielt abfragt, steht fest im Systemprompt
   und in `llmitmir_info` – das Modell sucht dafür nie im Web.
 - **Skills, Aufgaben und Zugänge im Chat verwalten**: Das Modell legt sie an, ändert oder löscht sie; jede Änderung
@@ -457,6 +466,10 @@
   Papierkorb (Mail, Exchange, Nextcloud mit Papierkorb) oder Version (Nextcloud mit Versionen); was LLMitMir im selben
   Chat selbst in der Nextcloud angelegt hat, darf es ohne Frage wieder löschen. Die Werkbank-Sandbox gilt als
   unversioniert: Befehle, die löschen oder überschreiben könnten (`rm`, `mv`, `> datei`, `sed -i` …), fragen.
+  **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` … – nur lesen, rechnen,
+  umwandeln) laufen ohne Wächter und ohne Karte; Skripte, Netz und Platzhalter für Zugänge gehen über den Wächter.
+  Zugänge fragen wie überall einmal je Art der Nutzung. Werkzeuggruppen, die im Chat nicht eingeschaltet sind, fragen
+  im Auto-Modus nicht mehr („Werkzeuge nutzen?“ entfällt); Schreibendes prüft trotzdem der Wächter.
   Die Werkzeuge von LLMitMir Code richten sich nach der Umgebung: im GitLab-Ordner gilt jede Änderung als versioniert
   (sie wird ein Commit, Gelöschtes bleibt in der Historie), im Nextcloud-Ordner wie bei `dav_write` nach Versionen und
   Papierkorb (Verschieben überschreibt nie); ohne bekannte Umgebung fragen sie.
@@ -715,12 +728,23 @@
     und sagt verständlich, wenn *read_api* (oder *api*) fehlt, ein Token zurückgezogen oder abgelaufen ist. Die Adresse der
     GitLab-Instanz ist frei (Feld *URL*, auch mit Unterpfad); der Token geht nur an diese Adresse, Weiterleitungen folgt die
     Prüfung nicht, jede Anfrage hat eine Zeitgrenze von 20 Sekunden.
+- **Miniaturen verarbeiteter Bilder**: Hängt die Person ein Foto oder einen Screenshot an, steht rechts neben ihrer
+  Nachricht eine kleine Miniatur (statt des Datei-Knopfs). Liest ein Werkzeug ein Bild (Datei lesen, Nextcloud,
+  Code-Ordner, Webseite …), stehen die Miniaturen rechts neben der Antwort dieses Schritts (in der einfachen Ansicht
+  neben der Antwortblase). Ein Klick zeigt das Bild groß mit dem Hinweis, wo es verarbeitet wurde. Liegt es im
+  Arbeitsbereich oder Projekt, öffnet sich das Original; sonst eine kleine Vorschau (höchstens 480 px), die der
+  Werkzeugschritt beim Lesen festgehalten hat (`imagethumbs.py`). Geladen wird nie eine fremde Adresse, und die
+  Vorschau geht nie an ein Modell.
 - **Split-Screen mit Session Rail** (Expertenansicht): Das Icon oben rechts im Chat (oder **Strg+.**, am Mac ⌘.) öffnet
   rechts einen Seitenbereich; die Breite lässt sich mit der Maus oder den Pfeiltasten am Griff ändern, ein Doppelklick
   setzt sie zurück. Auf dem Handy und in schmalen Fenstern liegt er als Vollbild über dem Chat. Der erste Reiter, die
-  *Session Rail*, zeigt aufklappbar: den **Kontext nach Art** (Systemprompt, Vorgaben des Admins, Skill-Verzeichnis,
-  persönliche Hinweise, Projekt, Zugänge, Werkzeuge je Gruppe, Verlauf, Werkzeugergebnisse, geladene Skills, Anhänge),
-  absteigend, mit freiem Platz, der Grenze, ab der gekürzt wird, und was bei der letzten Anfrage gekürzt wurde; die
+  *Session Rail*, zeigt aufklappbar: den **Kontext nach Gruppe**, absteigend – *Nachrichten*, *Werkzeugergebnisse*,
+  *Zusammenfassung*, *Anhänge und Bilder*, *System-Werkzeuge* (je Gruppe, „nach Rückfrage“ markiert), *MCP-Werkzeuge*
+  (einzeln mit Konnektor), *Systemprompt*, *Anweisungen* (Vorgaben des Admins je Skill, persönliche Hinweise, Projekt),
+  *Skills* (Verzeichnis und geladene), *Zugänge und Konnektoren*; Gruppen mit Einzelheiten lassen sich aufklappen. Dazu
+  *Freier Platz* bis zur Schwelle, ab der zusammengefasst wird (sonst gekürzt), der *Puffer* darüber, was bei der letzten
+  Anfrage gekürzt wurde, und der Knopf **Session zusammenfassen**: Er fasst den älteren Verlauf sofort zusammen
+  (wie bei einem langen Chat, ADR 0017), die letzte Runde bleibt wörtlich, die Nachrichten bleiben sichtbar; die
   **geladenen Skills** (vom Admin immer aktiv / in diesem Chat geladen, gekürzt oder herausgefallen); bei Code-Sessions
   *Fortschritt* und *Dateien* (früher die feste rechte Spalte); *Info*. Gemessen wird bei jeder Modellanfrage, hochgerechnet
   auf die Tokens, die der Anbieter meldet – nur Mengen, keine Inhalte (`ctxparts.py`). Nach einem Modellwechsel rechnet
@@ -732,12 +756,17 @@
     *Überschreiben* an. Bei GitLab wird jedes Speichern ein eigener Commit „Bearbeitet in LLMitMir: …“. Am Schritt eines
     Code-Werkzeugs im Chat öffnet ein Stift die Datei im Editor. Läufe von Aufgaben mit Ordner zeigen die Reiter ebenfalls.
 - **Nutzungslimits in Prozent** (wie in der Claude-Desktop-App): Das Menü am Ring neben dem Eingabefeld und
-  *Einstellungen → Verbrauch* zeigen je Limit einen Balken mit „23 % verbraucht“ und wann es zurücksetzt – *Diese Stunde*
+  *Einstellungen → Nutzung* zeigen je Limit einen Balken mit „23 % verbraucht“ und wann es zurücksetzt – *Diese Stunde*
   und *Heute* (das, was zuerst ausgeht: persönliches Tageskontingent oder die Rate-Limits des Schlüssels aus den
   `x-ratelimit-*`-Headern), *Externe Modelle · diesen Monat* und, während eine Antwort läuft, die *Modellaufrufe dieser
   Antwort*; dazu die Kontextfüllung des Chats. Ab 80 % erscheint über dem Eingabefeld ein Hinweis (auch in der einfachen
   Ansicht). Genaue Zahlen (Anfragen, Tokens, Euro, diese Woche und diesen Monat) gibt es auf Wunsch mit dem Schalter
-  *Einstellungen → Verbrauch → Genaue Zahlen anzeigen*.
+  *Einstellungen → Nutzung → Genaue Zahlen anzeigen*. In der Expertenansicht zeigt ein Hover über *Diese Stunde* und
+  *Heute* sie auch ohne den Schalter („120 von 1.000 Anfragen“). Oben rechts im Popup führt *Alle anzeigen ›* zur Seite
+  *Nutzung*.
+- **Nutzung je Modell** (*Einstellungen → Nutzung → Nach Modell*): Anteil, Anfragen, Tokens und Kosten je Modell, nach
+  Modellgruppen oder einzeln, für heute, 7, 30 oder 90 Tage. Dazu Kontextgröße und Anteil am Tageskontingent. Nur die
+  eigenen Werte der Person, gezählt je Tag und Modell ohne Inhalte (`usagemodels.py`).
 - **Limit der Modellaufrufe je Antwort**: Ein Chat hat 30 (einfache Ansicht 40), eine Code-Session 60, eine Teilaufgabe 40.
   Kurz vor dem Limit erscheint über dem Eingabefeld eine gelbe Meldung mit *Weitermachen* (100 weitere), *Zum Ende kommen*
   (noch 15, das Modell fasst dann zusammen) und *Stopp* (noch 2: der Bericht) – die Zahlen sieht die Person nicht. Ohne

@@ -14,10 +14,19 @@ const IMAGE_EXT = /\.(png|jpe?g|webp|gif|bmp|avif|svg|heic|heif|tiff?)$/i;
 const PDF_EXT = /\.pdf$/i;
 const DOC_EXT = /\.(docx|xlsx)$/i;
 
-/** Öffnet den Betrachter für eine Datei aus Chat, Projekt oder Skill. */
-export function openFileViewer(scope: string, owner: string, name: string) {
+/** Öffnet den Betrachter für eine Datei aus Chat, Projekt oder Skill. `caption`: wo die Datei verarbeitet wurde. */
+export function openFileViewer(scope: string, owner: string, name: string, caption = "") {
   const el = document.createElement("lm-viewer") as Viewer;
-  el.scope = scope; el.owner = owner; el.name = name;
+  el.scope = scope; el.owner = owner; el.name = name; el.caption = caption;
+  el.dark = !!store.data?.__dark;
+  document.body.appendChild(el);
+}
+
+/** Großansicht einer Vorschau, die im Chat steckt (data:-Bild aus einem Werkzeugschritt, thumbs.ts). */
+export function openImagePreview(src: string, name: string, caption = "") {
+  if (!src.startsWith("data:image/") || !/^data:image.(jpeg|png|webp|gif);base64,/.test(src)) return;  // nie eine fremde Adresse laden
+  const el = document.createElement("lm-viewer") as Viewer;
+  el.src = src; el.name = name; el.caption = caption;
   el.dark = !!store.data?.__dark;
   document.body.appendChild(el);
 }
@@ -27,6 +36,10 @@ export class Viewer extends LitElement {
   @property() scope = "chat";
   @property() owner = "";
   @property() name = "";
+  /** Wo die Datei verarbeitet wurde (Miniaturen im Chat). */
+  @property() caption = "";
+  /** Fertiges Bild (data:-Vorschau aus dem Chat) statt einer Datei. */
+  @property() src = "";
   @property({ type: Boolean, reflect: true }) dark = false;
   @state() private kind: "loading" | "image" | "pdf" | "text" | "audio" | "video" | "doc" | "other" | "error" = "loading";
   @state() private url = "";
@@ -44,6 +57,9 @@ export class Viewer extends LitElement {
       padding-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); animation: fadeIn .15s; }
     header { display: flex; align-items: center; gap: 6px; padding: 8px 10px; color: #fff; min-height: 52px; }
     header .name { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    header .titles { flex: 1; min-width: 0; display: grid; }
+    header .cap { font-size: 12px; opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .note { color: #fff; font-size: 12px; opacity: .75; text-align: center; padding: 0 12px 10px; }
     header button { display: inline-grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 10px;
       background: rgba(255, 255, 255, .12); color: #fff; cursor: pointer; flex: none; }
     header button:hover { background: rgba(255, 255, 255, .22); }
@@ -81,6 +97,11 @@ export class Viewer extends LitElement {
   }
 
   private async load() {
+    if (this.src) {  // Vorschau aus dem Chat: nichts nachladen
+      this.url = this.src;
+      this.kind = "image";
+      return;
+    }
     try {
       const { blob, type } = await store.api.fileBlob(this.scope, this.owner, this.name);
       const isPdf = type === "application/pdf" || PDF_EXT.test(this.name);
@@ -150,7 +171,8 @@ export class Viewer extends LitElement {
     const k = this.kind;
     return html`<div class="back" @click=${(e: Event) => e.target === e.currentTarget && this.close()}>
       <header>
-        ${icon("file", 18)}<span class="name">${this.name}</span>
+        ${icon("file", 18)}${this.caption ? html`<span class="titles"><span class="name">${this.name}</span><span class="cap">${this.caption}</span></span>`
+          : html`<span class="name">${this.name}</span>`}
         ${k !== "loading" && k !== "error" ? html`<button title=${t("Herunterladen")} @click=${() => this.download()}>${icon("download", 20)}</button>` : nothing}
         <button title=${t("Schließen")} @click=${() => this.close()}>${icon("close", 20)}</button>
       </header>
@@ -168,6 +190,8 @@ export class Viewer extends LitElement {
         ${k === "video" ? html`<video controls src=${this.url}></video>` : nothing}
         ${k === "other" ? html`<div class="msg">${icon("file", 28)}<span>${t("Diese Art von Datei kann der Betrachter nicht anzeigen.")}</span>
           <button class="btn" @click=${() => this.download()}>${icon("download", 16)} ${t("Herunterladen")}</button></div>` : nothing}
-      </div></div>`;
+      </div>
+      ${this.src && k === "image" ? html`<div class="note">${t("Vorschau des Bildes, das an dieser Stelle gelesen wurde. Das Original liegt dort, woher das Werkzeug es geholt hat.")}</div>` : nothing}
+      </div>`;
   }
 }

@@ -43,6 +43,7 @@ from . import notifydevices as ND
 from . import pricing as PR
 from . import retention as RT
 from . import subchats as SC
+from . import usagemodels as UM
 from . import automode as AM
 from . import providers as PV
 from . import sharing as SH
@@ -847,6 +848,12 @@ async def ws_chat_switch_model(hass, conn, msg, m, user, st):
     return await m.switch_model(user.id, msg["chat_id"], msg["model"])
 
 
+@command(_t("chat/compact") | {vol.Required("chat_id"): str})
+async def ws_chat_compact(hass, conn, msg, m, user, st):
+    """„Session zusammenfassen“ in der Session Rail: den älteren Verlauf jetzt zusammenfassen (ADR 0017, von Hand)."""
+    return await m.compact_now(user, msg["chat_id"])
+
+
 @command(_t("chat/switch_check") | {vol.Required("chat_id"): str, vol.Required("model"): str})
 async def ws_chat_switch_check(hass, conn, msg, m, user, st):
     """Before a model switch: does the history fit, what can the model not do, which models fit (modelswitch.py)."""
@@ -864,7 +871,7 @@ async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
     return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
 
 
-@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "lots", "wrap", "stop", "deny", "skip", *CE.CONFLICT_ANSWERS])})
+@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "category", "lots", "wrap", "stop", "deny", "skip", *CE.CONFLICT_ANSWERS])})
 async def ws_permission(hass, conn, msg, m, user, st):
     return {"ok": m.answer_permission(user.id, msg["permission_id"], msg["decision"])}
 
@@ -2113,7 +2120,9 @@ def _settings_snapshot(st) -> str:
 @command(_t("usage/history"))
 async def ws_usage_history(hass, conn, msg, m, user, st):
     tk = m.task_key_info(user.id, st)["key"]
-    return {"days": st.meta["usage"], "snapshot": m.usage_snapshot(user.id),
+    # je Modell für die Seite „Nutzung“: nur die eigenen Zähler der Person (usagemodels.py)
+    by_model = UM.ranges(st.meta["usage"], (m.billing.ledger or {}).get(user.id))
+    return {"days": st.meta["usage"], "snapshot": m.usage_snapshot(user.id), "by_model": by_model,
             "task_key_days": m.task_key_usage(tk)["days"] if tk else [],
             "external": {"months": PR.months(m.billing.ledger, user.id, 12), "days": PR.days(m.billing.ledger, user.id),
                          "names": {x["key"]: x["name"] for x in m.ext_models()}}}
@@ -2702,7 +2711,7 @@ async def ws_admin_revoke(hass, conn, msg, m, user, st):
     counts = {"chats": 0, "tasks": 0, "projects": 0}
     for cid in list(other.meta["chats"]):
         chat = await other.async_get_chat(cid)
-        if chat is not None and AX.revoke(chat, ids, "cred_ok"):
+        if chat is not None and (AX.revoke(chat, ids, "cred_ok") | P.revoke_cats(chat, ids)):
             await other.async_save_chat(chat, keep_updated=True)
             counts["chats"] += 1
     for t in other.meta["tasks"].values():

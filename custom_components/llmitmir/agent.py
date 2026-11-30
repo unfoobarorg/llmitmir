@@ -35,6 +35,7 @@ from . import dashboards as DB
 from . import credentials as C
 from . import ctxlimit as CL
 from . import ctxparts as CP
+from . import imagethumbs as IT
 from . import ctxstats as CS
 from . import models as MS
 from . import modelswitch as MW
@@ -799,7 +800,7 @@ class Manager:
         Zusammenfassung entstand. ``source`` fasst zusammen, wenn es nutzbar ist (beim langen Chat das Modell selbst)."""
         msgs = chat["messages"]
         size = self.context_size(target)
-        tail = MW.tail_start(msgs, size)
+        tail = MW.tail_start(msgs, 0 if why == MW.WHY_MANUAL else size)  # von Hand: nur die letzte Runde bleibt wörtlich
         keep = MW.head(msgs, SC.is_sub(chat))  # Auftrag einer Teilaufgabe bleibt wörtlich
         if tail is None or tail <= keep:
             return False
@@ -829,6 +830,34 @@ class Manager:
         _LOGGER.info("Run %s: summarized %d messages with %s for %s", run.id, tail, by, target)
         self.note_ctx_summary(chat, ctx.task, target, why)  # Monitoring: wie oft zusammengefasst wurde
         return True
+
+    async def compact_now(self, user, chat_id: str) -> dict:
+        """„Session zusammenfassen“ (Session Rail): den älteren Verlauf jetzt zusammenfassen, wie bei einem langen Chat
+        (ADR 0017), nur von Hand und mit der letzten Runde wörtlich. Nicht während einer laufenden Antwort."""
+        st = await self.user_store(user.id)
+        chat = await st.async_get_chat(chat_id)
+        if not chat:
+            raise ValueError("Chat nicht gefunden")
+        if self.active_run(chat_id):
+            raise ValueError("Gerade läuft eine Antwort – fasse danach zusammen.")
+        msgs = chat.get("messages") or []
+        model = chat.get("model") or ""
+        tail = MW.tail_start(msgs, 0)
+        if tail is None or tail <= MW.head(msgs, SC.is_sub(chat)):
+            return {"summarized": False, "reason": "short"}
+        run = Run(id=new_id("r"), user_id=user.id, chat_id=chat_id, kind=chat["kind"], parent_id=chat.get("parent_id"))
+        self.runs[run.id] = run
+        self._runs_changed()
+        ok = False
+        try:
+            ctx = ToolContext(self, user, st, chat, run, None)
+            ok = await self.summarize(run, ctx, st, chat, model, model, why=MW.WHY_MANUAL)
+        finally:
+            self.runs.pop(run.id, None)
+            self._runs_changed()
+            self.emit(user.id, {"type": "run", "chat_id": chat_id, "run_id": run.id, "status": "done"})
+        await self._start_queued(user, st, chat)  # währenddessen geschriebene Nachricht kommt jetzt dran
+        return {"summarized": ok, "reason": "" if ok else "failed"}
 
     def _check_chat_external(self, user_id: str, st: UserStore, chat: dict, model: str) -> None:
         if not self.is_external(model):
@@ -1182,8 +1211,8 @@ class Manager:
         return info["key"], info["separate"]
 
     def record_usage(self, st: UserStore, prompt: int, completion: int, *, task: bool, key: str,
-                     separate: bool, external: bool = False) -> None:
-        st.add_usage(prompt, completion, task=task, separate=separate, external=external)
+                     separate: bool, external: bool = False, model: str = "") -> None:
+        st.add_usage(prompt, completion, task=task, separate=separate, external=external, model=model)
         if task and key and not external:
             TK.add_day(self.config.data.setdefault("task_usage", {}), TK.fingerprint(key), prompt, completion,
                        keep_days=TASK_USAGE_DAYS)
@@ -2164,7 +2193,8 @@ class Manager:
                                         "seq": dseq, "content": pend_c, "reasoning": pend_r})
                 usage = acc.usage or {}
                 self.record_usage(st, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0),
-                                  task=task is not None, key="" if ext else key, separate=separate, external=ext)
+                                  task=task is not None, key="" if ext else key, separate=separate, external=ext,
+                                  model=chat["model"])
                 if task is None and not run.counted and not is_sub:  # meistgenutzte Modelle im Menü (modeluse.py)
                     run.counted = True
                     MU.count(st.meta, chat.get("model") or "")
@@ -2178,8 +2208,10 @@ class Manager:
                 cu["context_max"] = self.context_size(chat["model"])
                 cu["context_model"] = chat["model"]  # für welches Modell context_max gilt (Anzeige nach einem Wechsel)
                 if ctx.ctx_measure is not None:
+                    cm = self.ctx_monitor()
                     chat["ctx"] = CP.snapshot(ctx.ctx_measure, int(usage.get("prompt_tokens") or 0),
-                                               int(usage.get("completion_tokens") or 0), chat["model"], now(), ctx.skill_ref)
+                                               int(usage.get("completion_tokens") or 0), chat["model"], now(), ctx.skill_ref,
+                                               compact_at=cm["compact_at"] if cm["compact"] else None)
                 self.note_ctx_call(run, chat, task, ctx, usage)  # Monitoring: nur Zahlen je Modell (ctxstats.py)
                 content = re.sub(r"<think>(.*?)</think>", "", acc.content, flags=re.S).strip()
                 think = acc.reasoning or "".join(re.findall(r"<think>(.*?)</think>", acc.content, flags=re.S))
@@ -2884,7 +2916,7 @@ class Manager:
                 acc.feed(chunk)
             u = acc.usage or {}
             self.record_usage(st, u.get("prompt_tokens", 0), u.get("completion_tokens", 0), task=task, key="",
-                              separate=False, external=True)
+                              separate=False, external=True, model=model)
             return acc.content.strip()
         key, separate = self.run_key(user_id, st, task)
         self.check_quota(user_id, separate)
@@ -2896,7 +2928,7 @@ class Manager:
             acc.feed(chunk)
         u = acc.usage or {}
         self.record_usage(st, u.get("prompt_tokens", 0), u.get("completion_tokens", 0), task=task, key=key,
-                          separate=separate)
+                          separate=separate, model=model)
         self.emit(user_id, {"type": "usage", "usage": self.usage_snapshot(user_id)})
         return re.sub(r"<think>.*?</think>", "", acc.content, flags=re.S).strip()
 
@@ -3044,6 +3076,11 @@ class Manager:
         if decision in ("lots", "wrap", "stop") and item[2].get("tool") != "more_steps":
             # "Weitermachen", "Zum Ende kommen" und "Stopp" gibt es nur für das Limit der Modellaufrufe
             decision = "once" if decision == "lots" else "deny"
+        if decision == "category" and not item[2].get("cred_cat"):
+            decision = "once"  # „für diese Art erlauben“ gibt es nur an der Zugangskarte im Auto-Modus
+        if decision == "category":
+            item[1].set_result(decision)
+            return True
         item[1].set_result(decision if decision in ("once", "always", "lots", "wrap", "stop", "deny", "skip") else "deny")
         return True
 
@@ -3078,6 +3115,7 @@ class ToolContext:
         self.tile_record: dict | None = None
         self._secrets = C.secret_values(store.meta["credentials"])
         self._img: dict[str, str] = {}
+        self.images_seen: list[dict] = []  # Miniaturen des laufenden Werkzeugaufrufs (imagethumbs.py)
         # Kontext der letzten Anfrage in Zeichen, nach Art (ctxparts.py, Session Rail)
         self._prompt_sizes: dict[str, int] = {}
         self.ctx_measure: dict | None = None
@@ -3500,7 +3538,7 @@ class ToolContext:
             visible = {k: c for k, c in self.creds.items() if self.allowed_creds is None or k in self.allowed_creds}
             conn = CN.prompt_section(visible, self.manager.config.data)
             if conn:
-                add("creds", conn)
+                add("connectors", conn)
         if self.external and not ext:
             parts.append(
                 "## Externes Modell\nDu läufst gerade als externes Modell bei "
@@ -3595,9 +3633,14 @@ class ToolContext:
         for t in REGISTRY.values():
             if t.group in g:
                 by.setdefault(t.group, []).append(t.spec())
-        if "mcp" in g:
-            by.setdefault("mcp", []).extend(x[0].spec() for x in self.mcp_tools().values())
         return CP.tool_chars(by)
+
+    def mcp_sizes(self) -> list[dict]:
+        """MCP-Werkzeuge der Anfrage einzeln (Name, Konnektor, Zeichen) – für die Session Rail (Rückmeldung C4)."""
+        if "mcp" not in self.groups() | self.askable_groups():
+            return []
+        return [{"name": (x[3] or {}).get("name") or name, "connector": (x[2] or {}).get("name") or "",
+                 "chars": len(json.dumps(x[0].spec(), ensure_ascii=False))} for name, x in self.mcp_tools().items()]
 
     def _measure(self, sent: list[dict], trim: dict) -> None:
         """Kontext dieser Anfrage nach Art merken (ctxparts.py); ein Fehler darf die Anfrage nie aufhalten."""
@@ -3606,7 +3649,8 @@ class ToolContext:
             always = [{"name": s["name"], "id": s.get("id"), "chars": len(chunk)}
                       for s, chunk in rules] if self._prompt_sizes.get("admin") else []
             self.ctx_measure = CP.measure(sent, self._prompt_sizes, self.tool_sizes(), self.chat.get("messages") or [],
-                                          always, trim)
+                                          always, trim, mcp=self.mcp_sizes(), deferred=sorted(self.askable_groups()),
+                                          project=(self.project or {}).get("name") or "")
         except Exception:  # noqa: BLE001 - die Anzeige ist Beiwerk
             _LOGGER.debug("Kontext nicht aufgeschlüsselt", exc_info=True)
             self.ctx_measure = None
@@ -3784,7 +3828,11 @@ class ToolContext:
         self._decision = "auto"
         self._ext_block = ""
         self._auto_info = {}
+        self.images_seen = []  # Bilder, die dieser Aufruf gelesen hat (Miniaturen, imagethumbs.py)
         msg = await self._execute(call)
+        if self.images_seen and msg.get("status") == "ok":
+            msg["images"] = IT.clean(self.images_seen)  # nur fürs Panel, geht nie an ein Modell
+        self.images_seen = []
         if self._ext_block and msg.get("status") == "ok":
             msg["ext_block"] = self._ext_block  # beim Wechsel auf ein externes Modell aus dem Verlauf entfernen
         allc = self.store.meta["credentials"]
@@ -3874,6 +3922,9 @@ class ToolContext:
                 # im Sprachgespraech schon einmal erlaubt: nicht wieder fragen, sonst stockt das Gespraech
                 self._grant_group(tool.group)
                 self._decided("standing")
+            elif self._auto_chat() is not None:
+                # Auto-Modus: keine Karte „Werkzeuge nutzen?“ – Lesendes läuft, Schreibendes prüft der Auto-Modus unten
+                self._decided("automode")
             else:
                 decision = await self.manager.ask_permission(self.run, {
                     "tool": name, "label": msg["label"], "icon": tool.icon, "args": msg["args"],
@@ -3890,7 +3941,7 @@ class ToolContext:
                         self.store.schedule_save(0.5)
                         self.manager.emit(self.user_id, {"type": "meta", "section": "projects"})
                 VO.remember_group(self.chat, tool.group)
-            asked = True
+            asked = self._decision != "automode"
         if tool.preview is not None:
             if self.task is not None:
                 msg.update(content="Abgelehnt: Skills, Zugänge und geplante Aufgaben ändert ein unbeaufsichtigter Lauf "
@@ -4008,6 +4059,11 @@ class ToolContext:
         caps = await self._nc_caps(args) if name in AM.NEEDS_CAPS or code_art == CE.ART_NEXTCLOUD else None
         verdict, why, rv = AM.precheck(name, args, caps=caps, made=AM.created(chat), mcp_auto=mcp_auto,
                                        code_art=code_art)
+        if verdict == AM.SURE:  # harmlos (z. B. Werkbank-Befehl, der nur liest oder umwandelt): ohne Wächter
+            AM.note_allow(chat)
+            self._auto_info = {"auto": AM.ALLOW, "rv": rv}
+            msg["automode"] = {"grund": why, "rv": rv}
+            return True
         if verdict == AM.ALLOW:
             key = AM.cache_key(name, msg["args"])
             if key not in self._auto_cache:
@@ -4091,6 +4147,13 @@ class ToolContext:
                 return msg
         return None
 
+    async def _cat_chat(self) -> dict | None:
+        """Der Chat, an dem erlaubte Arten der Nutzung eines Zugangs hängen: bei Teilaufgaben der Hauptchat."""
+        if not SC.is_sub(self.chat):
+            return self.chat
+        rid = SC.root_id(self.chat)
+        return self.store.cached_chat(rid) or await self.store.async_get_chat(rid)
+
     async def _approve_creds(self, msg: dict, tool, args: dict) -> dict | None:
         """Zugänge brauchen eine Freigabe je Agent (policy.py): einmal, für diesen Chat/dieses Cowork oder nicht.
 
@@ -4112,6 +4175,14 @@ class ToolContext:
                 if self._decision == "auto":
                     self._decided("standing")
                 continue
+            # einmal je Art der Nutzung fragen (Kontakte suchen, Mails lesen …), nicht bei jedem Aufruf – gemerkt am
+            # Hauptchat, gilt für seine Teilaufgaben (mit und ohne Auto-Modus, nur für diesen Chat)
+            cat_chat = await self._cat_chat() if verdict == P.ASK else None
+            cat = P.category(tool.name, args, msg.get("label") or "") if cat_chat is not None else None
+            if cat and P.cat_allowed(cat_chat, c["id"], cat[0]):
+                if self._decision == "auto":
+                    self._decided("standing")
+                continue
             if verdict == P.DENY:
                 if self.task is not None:
                     text = (f"Abgelehnt: Der Zugang „{c['name']}“ ist für diese geplante Aufgabe nicht erlaubt. Ein "
@@ -4127,7 +4198,8 @@ class ToolContext:
             decision = await self.manager.ask_permission(self.run, {
                 "tool": tool.name, "label": msg["label"], "icon": "mdi:key-outline", "args": msg["args"],
                 "cred": c["name"], "cred_id": c["id"], "cred_scope": c.get("scope") or "",
-                "connector": msg.get("connector") or ""})
+                "connector": msg.get("connector") or "",
+                **({"cred_cat": cat[0], "cred_cat_label": cat[1]} if cat else {})})
             self._decided(decision)
             model = self.chat.get("model") or ""
             self.manager.audit.record(AU.EV_CRED, self.agent, self.run.id, tool=tool.name, group=tool.group,
@@ -4140,6 +4212,10 @@ class ToolContext:
                            f"Abgelehnt: Die Person möchte den Zugang „{c['name']}“ hier nicht verwenden. Ohne ihn "
                            "weiterarbeiten und im Ergebnis nennen, was dadurch fehlt.", status="denied")
                 return msg
+            if decision == "category" and cat and cat_chat is not None:
+                # diese Art der Nutzung gilt im ganzen Chat samt Teilaufgaben (am Hauptchat gemerkt)
+                if P.grant_cat(cat_chat, c["id"], cat[0]) and cat_chat is not self.chat:
+                    await self.store.async_save_chat(cat_chat, keep_updated=True)
             if decision == "always":
                 # gilt für den ganzen Chat bzw. das Cowork – bei einer Teilaufgabe für ihren Hauptchat
                 target = self.root_chat if self.root_chat is not None else self.chat

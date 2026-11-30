@@ -8,7 +8,7 @@ export const AGENT_KINDS: Record<string, { label: string; icon: string }> = {
 export const MODEL_CLASSES: Record<string, string> = { main: "Hauptanbieter", external: "extern (Hauptanbieter)", billed: "extern, kostenpflichtig" };
 export const OUTCOMES: Record<string, string> = { ok: "ausgeführt", error: "Fehler", denied: "abgelehnt" };
 export const DECISIONS: Record<string, string> = {
-  auto: "ohne Rückfrage", standing: "dauerhaft erlaubt", once: "einmal erlaubt", always: "immer erlaubt", automode: "vom Auto-Modus erlaubt",
+  auto: "ohne Rückfrage", standing: "dauerhaft erlaubt", once: "einmal erlaubt", always: "immer erlaubt", category: "für diese Art erlaubt", automode: "vom Auto-Modus erlaubt",
   denied: "von der Person abgelehnt", skipped: "übersprungen", rule: "durch Regel gesperrt",
 };
 
