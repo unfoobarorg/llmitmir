@@ -145,8 +145,14 @@
   *Annehmen + Versenden* sendet nach 10 Sekunden, in denen *Rückgängig* das Senden abbricht. Es gelten dieselben Rechte wie
   beim Werkzeug `mail_send`; das Zugriffsprotokoll nennt Zugang und Ergebnis, nie den Inhalt. Bezug zum Chat steht als
   Text in der Mail (abschaltbar), nie als Link. Zuletzt benutzte Empfänger werden vorgeschlagen.
+  **Kanal Matrix (Element):** Mit einem Matrix-Zugang wählt man Konto und Raum statt Empfänger und Betreff. Gesendet wird
+  über das persönliche Konto, nur in Räume, die am Zugang freigegeben sind (auch bestehende Direktnachrichten), neue
+  Direktnachrichten legt LLMitMir nicht an. Ist der Zugang nach einem Neustart gesperrt, entsperrt man ihn direkt im Popup
+  mit dem Entsperr-Kennwort; der Entwurf bleibt. Es gelten die Regeln von `matrix_send` („nur lesen“ sperrt), das
+  Zugriffsprotokoll nennt Zugang und Raum, nie den Text. Der zuletzt genutzte Raum ist vorgewählt.
 - **Schreibstil lernen**: Im Chat „Lerne meinen Schreibstil“ sagen. Das Modell sammelt mit `style_collect` eigene Texte –
-  gesendete Mails (bis 300 je Zugang aus 12 Monaten, nur der eigene Text), Dateien, Nextcloud-Ordner, eingefügte Texte –,
+  gesendete Mails (bis 300 je Zugang aus 12 Monaten, nur der eigene Text), eigene Matrix-Nachrichten aus freigegebenen
+  Räumen (bis 500, nur entsperrt; ältere verschlüsselte nur mit Schlüsselsicherung), Dateien, Nextcloud-Ordner, eingefügte Texte –,
   nennt Menge und geschätzten Aufwand und wertet nach Zustimmung mit `style_analyze` in Stufen je Textart aus (förmlich,
   kollegial, Chat, Dokumentation). Drei Probetexte zeigen das Ergebnis; danach speichert `style_profile_save` nach
   Bestätigung den Skill „Mein Schreibstil“ (nur interne Modelle, unter *Skills* einsehbar, änderbar, löschbar). Die

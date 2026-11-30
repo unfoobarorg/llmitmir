@@ -3499,5 +3499,14 @@
   "Wird ein Chat zu lang, fasst das Modell des Chats den älteren Verlauf zusammen, statt ihn später still wegzulassen. Die Nachrichten bleiben im Chat sichtbar. Der Aufruf zählt zum Kontingent der Person; bei einem kostenpflichtigen Modell kostet er Geld.": "When a chat gets too long, the chat’s model summarises the older history instead of silently dropping it later. The messages stay visible in the chat. The call counts towards the person’s quota; with a paid model it costs money.",
   "Zusammenfassen ab": "Summarise from",
   "Füllung des Kontexts, ab der LLMitMir zusammenfasst. Über 75 % kürzt LLMitMir ohnehin, und Antwort und Werkzeugergebnisse brauchen Platz.": "Context fill level at which LLMitMir summarises. Above 75 % LLMitMir shortens anyway, and the answer and tool results need room.",
-  "Claude Code, Codex und Roo Code fassen erst bei 90–100 % zusammen – mit großen Kontextfenstern. Kleine lokale Modelle werden nach Messungen (NoLiMa, RULER) schon deutlich früher schlechter, und das Zusammenfassen braucht selbst Platz. 70 % ist deshalb die Vorgabe; wer möglichst nie im Bereich „wird dümmer“ arbeiten will, stellt die Schwelle darauf.": "Claude Code, Codex and Roo Code only summarise at 90–100 % – with large context windows. According to measurements (NoLiMa, RULER), small local models get worse much earlier, and summarising needs room itself. So 70 % is the default; if you never want to work in the “gets dumber” range, set the threshold to it."
+  "Claude Code, Codex und Roo Code fassen erst bei 90–100 % zusammen – mit großen Kontextfenstern. Kleine lokale Modelle werden nach Messungen (NoLiMa, RULER) schon deutlich früher schlechter, und das Zusammenfassen braucht selbst Platz. 70 % ist deshalb die Vorgabe; wer möglichst nie im Bereich „wird dümmer“ arbeiten will, stellt die Schwelle darauf.": "Claude Code, Codex and Roo Code only summarise at 90–100 % – with large context windows. According to measurements (NoLiMa, RULER), small local models get worse much earlier, and summarising needs room itself. So 70 % is the default; if you never want to work in the “gets dumber” range, set the threshold to it.",
+  "Bitte einen Raum wählen.": "Please choose a room.",
+  "Matrix ist gesperrt – erst entsperren.": "Matrix is locked – unlock it first.",
+  "Gesendet in {raum}": "Sent to {raum}",
+  "Raum": "Room",
+  "Noch kein Raum freigegeben. Räume wählst du unter „Plugins → Zugänge“ am Matrix-Zugang.": "No room released yet. Choose rooms under “Plugins → Credentials” on the Matrix credential.",
+  "Matrix ist gesperrt (nach einem Neustart). Mit deinem Entsperr-Kennwort entsperren – der Entwurf bleibt.": "Matrix is locked (after a restart). Unlock it with your unlock password – the draft stays.",
+  "Entsperren …": "Unlocking …",
+  "Diesen Matrix-Zugang gibt es nicht.": "This Matrix credential does not exist.",
+  "Dieser Raum ist für LLMitMir nicht freigegeben – Räume wählst du unter „Plugins → Zugänge“.": "This room is not released for LLMitMir – choose rooms under “Plugins → Credentials”."
 }
