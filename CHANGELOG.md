@@ -4,6 +4,19 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Admin → Modelle und Auto-Save: Rückmeldungen vom 30.11.2026
+- **Modelle in der Gruppe sortieren:** Ein Modell auf ein anderes gezogen landet davor, auf den freien Platz der Gruppe am
+  Ende. Die Reihenfolge gilt auch im Modellmenü des Chats; noch nie gezogene Modelle stehen dahinter nach Preis und Eignung.
+- **Modell-Popup mit „Speichern“:** Freigabe, Gruppe, Kontextgröße, Preise und „Wer darf es nutzen?“ speichern erst mit dem
+  Knopf, nicht mehr automatisch. Schließen mit ungespeicherten Änderungen fragt nach. Der Rest des Admins bleibt bei Auto-Save.
+- **Regler „Wie gern aufteilen?“:** „kaum“ und „sehr oft“ stehen links und rechts neben dem Regler, statt verrutscht
+  daneben zu stehen.
+- **„Gespeichert · …“ blieb stehen:** Wurde ein Popup geschlossen, während gerade gespeichert wurde (z. B. nach „Übernehmen“
+  eines neuen Passworts), verschwand die Leiste nicht mehr. Außerdem blendet das Ende eines Speichervorgangs nicht mehr die
+  Leiste eines anderen Bereichs aus.
+- **Getipptes Passwort ging still verloren:** Ein auf der Seite eines Zugangs getipptes, nicht übernommenes Passwort oder Token
+  löst beim Schließen der Einstellungen jetzt die Rückfrage „Ungespeicherte Änderungen verwerfen?“ aus.
+
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
   Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.

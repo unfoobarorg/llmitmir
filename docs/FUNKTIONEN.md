@@ -59,7 +59,8 @@
 - **Einstellungen und Admin als Popup**: Beide öffnen sich wie in der Claude-Desktop-App als Fenster über dem Chat (in jeder
   Ansicht). Die Seite dahinter bleibt stehen. Schließen über das X oben rechts, mit Escape, mit einem Klick daneben oder mit der
   Zurück-Taste im Browser bzw. in der Home-Assistant-App; ein Wechsel der Bereiche ist kein eigener Schritt im Verlauf. Auto-Save
-  speichert beim Schließen mit; nur ein getippter, nicht übernommener Schlüssel bzw. ein Passwort führt zur Rückfrage
+  speichert beim Schließen mit; nur ein getippter, nicht übernommener Schlüssel bzw. ein Passwort (auch auf der Seite eines
+  Zugangs) oder ungespeicherte Änderungen im Modell-Popup führen zur Rückfrage
   „Ungespeicherte Änderungen verwerfen?“ (Escape im Feld verwirft erst die Eingabe). „Gespeichert · Rückgängig“ erscheint im Popup. Am Desktop ist das Fenster
   mittig und gleich hoch, auf dem Handy füllt es den Bildschirm. Die Adressen bleiben: Ein Link auf
   `/llmitmir/settings/<bereich>` oder `/llmitmir/admin/<bereich>` öffnet das Popup über einem neuen Chat. Rückfragen
@@ -94,10 +95,13 @@
   (bei SAIA „GWDG lokal“) und „Extern“ (weitergeleitete und kostenpflichtige Modelle). Neue Modelle stehen zuerst oben unter
   **„Nicht zugeordnet“**, der Menüpunkt *Modelle* zeigt dann ein „!“. Gruppen lassen sich anlegen („+ Gruppe“), umbenennen (direkt
   im Titel), per Ziehen oder Pfeil umsortieren, mit Hinweistext versehen, im Chat eingeklappt starten lassen und löschen (mit
-  Rückfrage; die Modelle wandern nach „Nicht zugeordnet“). Modelle zieht man zwischen den Gruppen hin und her; innerhalb einer
-  Gruppe sortiert LLMitMir selbst (günstigste zuerst, dann die geeignetsten). Ein Klick auf ein Modell öffnet ein **Popup** mit
-  allem dazu: freigegeben an/aus, Gruppe (ersetzt auf dem Handy das Ziehen), Kontextgröße oder Preise, wer es nutzen darf, dazu
-  Anbieter, Kennung, Eignung, Fähigkeiten und Auslastung. „Wer darf?“ an einer Gruppe schaltet alle ihre Modelle für eine Person
+  Rückfrage; die Modelle wandern nach „Nicht zugeordnet“). Modelle zieht man zwischen den Gruppen hin und her und innerhalb einer
+  Gruppe an die gewünschte Stelle (auf ein Modell gezogen landet es davor); diese Reihenfolge gilt auch im Modellmenü des Chats
+  (`order` in `model_groups`). Noch nie gezogene Modelle stehen dahinter, günstigste zuerst, dann die geeignetsten. Ein Klick
+  auf ein Modell öffnet ein **Popup** mit allem dazu: freigegeben an/aus, Gruppe (ersetzt auf dem Handy das Ziehen),
+  Kontextgröße oder Preise, wer es nutzen darf, dazu Anbieter, Kennung, Eignung, Fähigkeiten und Auslastung. Anders als der Rest
+  des Admins speichert das Popup **nicht automatisch**, sondern mit „Speichern“ (alle geänderten Bereiche in einem Aufruf, mit
+  Version je Bereich); „Abbrechen“, X oder Escape fragen bei Änderungen nach. „Wer darf?“ an einer Gruppe schaltet alle ihre Modelle für eine Person
   auf einmal – gespeichert wird weiter je Person und Modell. **Gruppen ändern keine Rechte:** Freigaben, Automatik,
   Notfall-Reihenfolge und Limits hängen nicht davon ab; das Monatslimit gilt weiter je Person über alle kostenpflichtigen
   Modelle. Zuordnungen von Modellen, die seit 90 Tagen nicht mehr angeboten werden, entfallen. Die einfache Ansicht zeigt keine
