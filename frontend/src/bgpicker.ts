@@ -5,9 +5,9 @@ import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, safeElement } from "./ui";
 import { store } from "./api";
 import { t } from "./i18n";
-import { COLORS, colorCss, colorDot, colorLabel, colorTokens, isColor } from "./colors";
+import { COLORS, colorCss, colorDot, colorLabel, isColor } from "./colors";
 import { EMOJIS, PATTERNS, bgAttrs, type Pattern } from "./backgrounds";
-import { bgCss, bgTokens } from "./bgstyle";
+import { bgCss } from "./bgstyle";
 import { imageUrl } from "./bgimages";
 import "./bgimageslist";
 
@@ -27,7 +27,9 @@ export class BgPicker extends StoreElement {
   @state() private busy = false;
   @state() private error = "";
 
-  static styles = [base, colorTokens, bgTokens, colorCss, bgCss, css`
+  // Keine eigenen Farb-/Hintergrund-Token: Sie kommen vom Panel (main.ts). Der Wähler hat kein `dark`-Attribut und würde
+  // im dunklen Modus sonst die hellen Werte setzen (weiße Deckschicht unter hellem Text).
+  static styles = [base, colorCss, bgCss, css`
     :host { display: flex; flex-direction: column; min-height: 0; flex: 1; }
     header { display: flex; align-items: center; gap: 8px; padding: 14px 16px 6px; }
     header b { font-size: 15px; }
@@ -37,7 +39,7 @@ export class BgPicker extends StoreElement {
     .tabs button.on { background: var(--lm-accent-soft); color: var(--lm-accent); border-color: transparent; }
     .body { flex: 1; overflow-y: auto; padding: 4px 16px 12px; min-height: 0; }
     .colors { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-    .colors button { width: 28px; height: 28px; border-radius: 50%; padding: 0; display: grid; place-items: center; }
+    .colors button { width: 32px; height: 32px; min-width: 32px; min-height: 32px; border-radius: 50%; padding: 0; display: grid; place-items: center; }   /* .btn hat min-height 36px: sonst Ovale */
     .colors button.on { outline: 2px solid var(--lm-text); outline-offset: 2px; }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
     .sw { height: 56px; border-radius: 9px; border: 1px solid var(--lm-line); background: var(--lm-side); padding: 0; position: relative;
