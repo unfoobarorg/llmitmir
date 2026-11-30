@@ -135,7 +135,20 @@ export class Store extends EventTarget {
   /** Auf dem Server läuft inzwischen eine andere Version als in diesem Fenster (version.ts): diese Version. */
   newVersion = "";
   private firstVersion = "";
-  async load() {
+  private loading: Promise<void> | null = null;
+  private loadAgain = false;
+  /** Alles neu laden (Bootstrap). Läuft schon ein Neuladen, kommt kein zweites gleichzeitig dazu: Das laufende
+   *  wird danach genau einmal wiederholt (es könnte den neuen Stand verpasst haben), und alle Aufrufer warten auf
+   *  das Ende. Vorher lösten mehrere „meta“-Ereignisse kurz hintereinander je einen vollen Bootstrap aus. */
+  load(): Promise<void> {
+    if (this.loading) { this.loadAgain = true; return this.loading; }
+    this.loading = (async () => {
+      try { do { this.loadAgain = false; await this.loadOnce(); } while (this.loadAgain); }
+      finally { this.loading = null; }
+    })();
+    return this.loading;
+  }
+  private async loadOnce() {
     this.data = await this.api.ws("bootstrap");
     // Der Hell/Dunkel-Zustand gehört nicht zum Bootstrap, aber Dialoge (confirmDialog u. a.) lesen ihn hier: nach jedem Neuladen
     // neu setzen, sonst erscheinen sie im Dunkelmodus hell (sonst käme er nur mit einer Änderung von `hass` zurück).
@@ -172,13 +185,23 @@ export class Store extends EventTarget {
     for (const k of want) this.tileData.set(k, r.records?.[k] ?? null);
     this.changed();
   }
-  async loadChat(id: string, force = false) {
-    if (!force && this.chats.has(id)) return this.chats.get(id);
-    const r = await this.api.ws("chat/get", { chat_id: id });
-    this.chats.set(id, r.chat);
-    this.chatFiles.set(id, r.files);
-    this.changed();
-    return r.chat;
+  private chatLoads = new Map<string, Promise<any>>();
+  /** Einen Chat holen. Derselbe Chat wird nicht zweimal gleichzeitig angefragt (Öffnen, Seitenbereich, Karte …). */
+  loadChat(id: string, force = false): Promise<any> {
+    if (!force && this.chats.has(id)) return Promise.resolve(this.chats.get(id));
+    const running = this.chatLoads.get(id);
+    if (running) return running;
+    const p = (async () => {
+      try {
+        const r = await this.api.ws("chat/get", { chat_id: id });
+        this.chats.set(id, r.chat);
+        this.chatFiles.set(id, r.files);
+        this.changed();
+        return r.chat;
+      } finally { this.chatLoads.delete(id); }
+    })();
+    this.chatLoads.set(id, p);
+    return p;
   }
   handle(e: any) {
     const d = this.data;
