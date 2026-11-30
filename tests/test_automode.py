@@ -237,10 +237,24 @@ def test_every_write_tool_without_preview_has_a_reversibility_rule():
     assert AM.KNOWN_TOOLS <= set(tools.REGISTRY), "automode.KNOWN_TOOLS nennt unbekannte Werkzeuge"
 
 
-def test_code_tools_always_ask_in_auto_mode_for_now():
-    # bis es eine Regel je Umgebung gibt (GitLab, Nextcloud, Arbeitsbereich)
-    for name in ("code_write", "code_edit", "code_move", "code_delete"):
+def test_code_tools_by_environment():
+    names = ("code_write", "code_edit", "code_move", "code_delete")
+    # ohne bekannte Umgebung: fragen
+    for name in names:
         assert AM.reversibility(name, {"pfad": "a.txt"}) not in AM.RECOVERABLE
+    # GitLab: alles über die Historie zurückholbar
+    for name in names:
+        assert AM.reversibility(name, {"pfad": "a.txt"}, code_art="gitlab") == AM.RV_VERSION
+    # Nextcloud: nach Versionen und Papierkorb
+    full = {"undelete": True, "versioning": True}
+    assert AM.reversibility("code_write", {}, caps=full, code_art="nextcloud") == AM.RV_VERSION
+    assert AM.reversibility("code_delete", {}, caps=full, code_art="nextcloud") == AM.RV_TRASH
+    assert AM.reversibility("code_move", {}, code_art="nextcloud") == AM.RV_SAFE
+    assert AM.reversibility("code_delete", {}, caps={"undelete": False}, code_art="nextcloud") == AM.RV_LOST
+    assert AM.reversibility("code_edit", {}, caps=None, code_art="nextcloud") not in AM.RECOVERABLE
+    assert AM.precheck("code_delete", {}, caps={"undelete": False}, code_art="nextcloud")[0] == AM.ASK
+    assert AM.precheck("code_write", {}, code_art="gitlab")[0] == AM.ALLOW
+    assert AM.reversibility("code_write", {}, code_art="arbeitsbereich") not in AM.RECOVERABLE
 
 
 # ------------------------------------------------------------------ Schutz lockern (Auto-Save, Rückfrage)

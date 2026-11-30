@@ -3679,8 +3679,10 @@ class ToolContext:
             return False
         name = tool.name
         mcp_auto = bool((self.mcp_tools().get(name) or (None, None, None, {}))[3].get("auto")) if name.startswith("mcp_") else False
-        caps = await self._nc_caps(args) if name in AM.NEEDS_CAPS else None
-        verdict, why, rv = AM.precheck(name, args, caps=caps, made=AM.created(chat), mcp_auto=mcp_auto)
+        code_art = self.code_env.get("art") if name in AM.CODE_TOOLS else None
+        caps = await self._nc_caps(args) if name in AM.NEEDS_CAPS or code_art == CE.ART_NEXTCLOUD else None
+        verdict, why, rv = AM.precheck(name, args, caps=caps, made=AM.created(chat), mcp_auto=mcp_auto,
+                                       code_art=code_art)
         if verdict == AM.ALLOW:
             key = AM.cache_key(name, msg["args"])
             if key not in self._auto_cache:
