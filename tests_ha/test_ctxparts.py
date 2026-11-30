@@ -59,7 +59,7 @@ async def test_answer_stores_context_by_kind_with_trimming_and_skills(hass, llmi
     assert ctx["model"] == MODEL and ctx["estimated"] is False
     assert sum(p["tokens"] for p in ctx["parts"]) == 5000 + 7
     kinds = {p["kind"] for p in ctx["parts"]}
-    assert {"system", "memory", "history", "tools"} <= kinds
+    assert {"system", "instructions", "messages", "tools"} <= kinds
     toks = [p["tokens"] for p in ctx["parts"]]
     assert toks == sorted(toks, reverse=True)
     assert ctx["trimmed"]["dropped"] > 0                                   # der lange Verlauf wurde gekürzt

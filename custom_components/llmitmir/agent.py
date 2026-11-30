@@ -772,7 +772,7 @@ class Manager:
         Zusammenfassung entstand. ``source`` fasst zusammen, wenn es nutzbar ist (beim langen Chat das Modell selbst)."""
         msgs = chat["messages"]
         size = self.context_size(target)
-        tail = MW.tail_start(msgs, size)
+        tail = MW.tail_start(msgs, 0 if why == MW.WHY_MANUAL else size)  # von Hand: nur die letzte Runde bleibt wörtlich
         keep = MW.head(msgs, SC.is_sub(chat))  # Auftrag einer Teilaufgabe bleibt wörtlich
         if tail is None or tail <= keep:
             return False
@@ -802,6 +802,34 @@ class Manager:
         _LOGGER.info("Run %s: summarized %d messages with %s for %s", run.id, tail, by, target)
         self.note_ctx_summary(chat, ctx.task, target, why)  # Monitoring: wie oft zusammengefasst wurde
         return True
+
+    async def compact_now(self, user, chat_id: str) -> dict:
+        """„Session zusammenfassen“ (Session Rail): den älteren Verlauf jetzt zusammenfassen, wie bei einem langen Chat
+        (ADR 0017), nur von Hand und mit der letzten Runde wörtlich. Nicht während einer laufenden Antwort."""
+        st = await self.user_store(user.id)
+        chat = await st.async_get_chat(chat_id)
+        if not chat:
+            raise ValueError("Chat nicht gefunden")
+        if self.active_run(chat_id):
+            raise ValueError("Gerade läuft eine Antwort – fasse danach zusammen.")
+        msgs = chat.get("messages") or []
+        model = chat.get("model") or ""
+        tail = MW.tail_start(msgs, 0)
+        if tail is None or tail <= MW.head(msgs, SC.is_sub(chat)):
+            return {"summarized": False, "reason": "short"}
+        run = Run(id=new_id("r"), user_id=user.id, chat_id=chat_id, kind=chat["kind"], parent_id=chat.get("parent_id"))
+        self.runs[run.id] = run
+        self._runs_changed()
+        ok = False
+        try:
+            ctx = ToolContext(self, user, st, chat, run, None)
+            ok = await self.summarize(run, ctx, st, chat, model, model, why=MW.WHY_MANUAL)
+        finally:
+            self.runs.pop(run.id, None)
+            self._runs_changed()
+            self.emit(user.id, {"type": "run", "chat_id": chat_id, "run_id": run.id, "status": "done"})
+        await self._start_queued(user, st, chat)  # währenddessen geschriebene Nachricht kommt jetzt dran
+        return {"summarized": ok, "reason": "" if ok else "failed"}
 
     def _check_chat_external(self, user_id: str, st: UserStore, chat: dict, model: str) -> None:
         if not self.is_external(model):
@@ -2145,8 +2173,10 @@ class Manager:
                 cu["context_max"] = self.context_size(chat["model"])
                 cu["context_model"] = chat["model"]  # für welches Modell context_max gilt (Anzeige nach einem Wechsel)
                 if ctx.ctx_measure is not None:
+                    cm = self.ctx_monitor()
                     chat["ctx"] = CP.snapshot(ctx.ctx_measure, int(usage.get("prompt_tokens") or 0),
-                                               int(usage.get("completion_tokens") or 0), chat["model"], now(), ctx.skill_ref)
+                                               int(usage.get("completion_tokens") or 0), chat["model"], now(), ctx.skill_ref,
+                                               compact_at=cm["compact_at"] if cm["compact"] else None)
                 self.note_ctx_call(run, chat, task, ctx, usage)  # Monitoring: nur Zahlen je Modell (ctxstats.py)
                 content = re.sub(r"<think>(.*?)</think>", "", acc.content, flags=re.S).strip()
                 think = acc.reasoning or "".join(re.findall(r"<think>(.*?)</think>", acc.content, flags=re.S))
@@ -3467,7 +3497,7 @@ class ToolContext:
             visible = {k: c for k, c in self.creds.items() if self.allowed_creds is None or k in self.allowed_creds}
             conn = CN.prompt_section(visible, self.manager.config.data)
             if conn:
-                add("creds", conn)
+                add("connectors", conn)
         if self.external and not ext:
             parts.append(
                 "## Externes Modell\nDu läufst gerade als externes Modell bei "
@@ -3562,9 +3592,14 @@ class ToolContext:
         for t in REGISTRY.values():
             if t.group in g:
                 by.setdefault(t.group, []).append(t.spec())
-        if "mcp" in g:
-            by.setdefault("mcp", []).extend(x[0].spec() for x in self.mcp_tools().values())
         return CP.tool_chars(by)
+
+    def mcp_sizes(self) -> list[dict]:
+        """MCP-Werkzeuge der Anfrage einzeln (Name, Konnektor, Zeichen) – für die Session Rail (Rückmeldung C4)."""
+        if "mcp" not in self.groups() | self.askable_groups():
+            return []
+        return [{"name": (x[3] or {}).get("name") or name, "connector": (x[2] or {}).get("name") or "",
+                 "chars": len(json.dumps(x[0].spec(), ensure_ascii=False))} for name, x in self.mcp_tools().items()]
 
     def _measure(self, sent: list[dict], trim: dict) -> None:
         """Kontext dieser Anfrage nach Art merken (ctxparts.py); ein Fehler darf die Anfrage nie aufhalten."""
@@ -3573,7 +3608,8 @@ class ToolContext:
             always = [{"name": s["name"], "id": s.get("id"), "chars": len(chunk)}
                       for s, chunk in rules] if self._prompt_sizes.get("admin") else []
             self.ctx_measure = CP.measure(sent, self._prompt_sizes, self.tool_sizes(), self.chat.get("messages") or [],
-                                          always, trim)
+                                          always, trim, mcp=self.mcp_sizes(), deferred=sorted(self.askable_groups()),
+                                          project=(self.project or {}).get("name") or "")
         except Exception:  # noqa: BLE001 - die Anzeige ist Beiwerk
             _LOGGER.debug("Kontext nicht aufgeschlüsselt", exc_info=True)
             self.ctx_measure = None
