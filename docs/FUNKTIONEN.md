@@ -375,10 +375,10 @@
   Hinweistext des Admins steht darüber; das Monatsbudget zeigt das Verbrauchsmenü. „Schnell antworten“ erklärt sich als Tooltip.
   **Effort** (`effort.py`): Direkt unter den meistgenutzten Modellen steht „Effort“ mit Untermenü (Standard des Modells,
   niedrig, mittel, hoch), nur wenn das gewählte Modell ihn kennt – Claude ab 4.6 (`output_config.effort`, nicht Haiku 4.5)
-  und GPT-OSS beim Hauptanbieter (`reasoning_effort`; die GWDG dokumentiert ihn für SAIA nicht, lehnt der Server ihn ab,
+  sowie GPT-OSS, GPT-5 und o1/o3/o4 beim Hauptanbieter (`reasoning_effort`; SAIA leitet GPT-5 und o3 an OpenAI weiter, die GWDG dokumentiert ihn für SAIA nicht, lehnt der Server ihn ab,
   lernt `params.py` das je Modell und der Eintrag verschwindet). Qwen3 und andere kennen nur Denken an/aus („Schnell
   antworten“). Die Wahl gilt je Chat; sonst gilt der Standard des Admins im Modell-Popup, bei Claude sonst wie bisher Chat
-  mittel, Cowork und Aufgaben hoch (`EFFORT_*` in `const.py`); bei GPT-OSS ohne Wahl schickt LLMitMir nichts. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
+  mittel, Cowork und Aufgaben hoch (`EFFORT_*` in `const.py`); bei den OpenAI-Modellen ohne Wahl schickt LLMitMir nichts. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
   schlägt der Chat ein freies, ähnlich gutes vor – der Wechsel geht mitten im Lauf und macht beim aktuellen Schritt
   weiter. Geplante Aufgaben mit Standardmodell wechseln nach drei Minuten ohne Antwort selbst. „Stopp“ greift auch,
   während ein Modell hängt.

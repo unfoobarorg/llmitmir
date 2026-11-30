@@ -34,7 +34,7 @@ async def test_effort_levels_chat_choice_and_admin_default(hass, llmitmir, hass_
     # Standard je Modell im Admin (Modell-Popup)
     view = await _ok(admin, "admin/get")
     assert view["effort_levels"]["openai-gpt-oss-120b"] == ["low", "medium", "high"]
-    models = {k: view["models"][k] for k in ("enabled", "defaults", "context")}
+    models = {k: view["models"][k] for k in ("enabled", "defaults", "context") if k in view["models"]}
     view = await _ok(admin, "admin/save", config={"models": {**models, "effort": {"openai-gpt-oss-120b": "low", "qwen3-235b": ""}}},
                      base={"models": view["revisions"].get("models", 0)})
     assert m.config.data["models"]["effort"] == {"openai-gpt-oss-120b": "low"}

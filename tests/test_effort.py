@@ -12,6 +12,10 @@ def test_levels_only_where_effort_works():
     assert EF.levels("claude-haiku-4-5", claude=True, legacy=True) == []
     assert EF.levels("openai-gpt-oss-120b", claude=False) == ["low", "medium", "high"]
     assert EF.levels("qwen3-235b-a22b", claude=False) == []  # nur Denken an/aus („Schnell antworten“)
+    for mid in ("openai-gpt5", "openai-gpt5.1", "openai-gpt5-mini", "openai-o3", "openai-o3-mini", "o4-mini"):
+        assert EF.levels(mid, claude=False) == ["low", "medium", "high"], mid
+    for mid in ("openai-gpt4o", "openai-gpt41-mini", "mistral-large-4", "glm-5.3", "solo3x"):
+        assert EF.levels(mid, claude=False) == [], mid
     # der Server hat reasoning_effort abgelehnt (params.py): kein Effort mehr anbieten
     assert EF.levels("openai-gpt-oss-120b", claude=False, dropped={"reasoning_effort"}) == []
 
