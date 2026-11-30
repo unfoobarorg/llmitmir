@@ -39,6 +39,7 @@ def _data():
     CS.record_summary(d, "2026-11-30", "saia/llama", CS.LOCAL, "chat", "switch")
     CS.record_summary(d, "2026-11-30", "saia/llama", CS.LOCAL, "chat", "auto")
     CS.record_summary(d, "2026-11-30", "saia/llama", CS.LOCAL, "chat", "quatsch")  # zählt als auto
+    CS.record_summary(d, "2026-11-30", "saia/llama", CS.LOCAL, "chat", "manual")   # „Session zusammenfassen“: eigene Zahl
     return d
 
 
@@ -48,7 +49,7 @@ def test_zaehlen_nur_zahlen():
     assert e["n"] == 7 and sum(e["b"]) == 7 and e["b"][10] == 1
     assert e["cut"] == 2 and e["drop"] == 1
     assert e["runs"] == 2 and e["rcut"] == 1 and e["rb"][10] == 1 and e["rb"][4] == 1
-    assert e["summ"] == {"switch": 1, "auto": 2}
+    assert e["summ"] == {"switch": 1, "auto": 2, "manual": 1}
     # Keine Inhalte, keine Personen: nur Tag, Modell, Art und Zahlen
     flat = json.dumps(d)
     for k in ("user", "chat_id", "content", "name"):
@@ -67,7 +68,7 @@ def test_auswertung_je_modell():
     assert m["over_high"] == 25.0 and m["over_full"] == 12.5
     assert m["cut"] == 25.0 and m["drop"] == 12.5 and m["sumu"] == 12.5
     assert m["runs"] == 2 and m["runs_over_high"] == 50.0 and m["runs_cut"] == 50.0
-    assert m["summaries"] == {"switch": 1, "auto": 2}
+    assert m["summaries"] == {"switch": 1, "auto": 2, "manual": 1}
     assert set(m["kinds"]) == {"chat", "sub"} and m["kinds"]["sub"]["calls"] == 1
     assert [x["day"] for x in m["days"]] == ["2026-11-29", "2026-11-30"]
     assert m["median"] == 50 and m["max"] == 105

@@ -8,6 +8,7 @@ Gespeichert unter ``model_groups`` in der Admin-Konfiguration::
 
     {"groups": [{"id", "name", "hint", "collapsed"}],   # Reihenfolge = Reihenfolge im Menü
      "assign": {Modellschlüssel: Gruppen-ID},            # Schlüssel wie in model_access (providers.model_key)
+     "order":  [Modellschlüssel, …],                     # vom Admin gezogene Reihenfolge (innerhalb der Gruppen)
      "seen":   {Modellschlüssel: Zeitpunkt}}             # zuletzt angeboten – für das Aufräumen nach 90 Tagen
 """
 
@@ -23,6 +24,7 @@ SEEN_STEP = 86400.0       # „zuletzt angeboten“ höchstens einmal am Tag for
 NAME_MAX = 60
 HINT_MAX = 300
 MAX_GROUPS = 30
+ORDER_MAX = 500           # so viele Modelle merkt sich die Reihenfolge höchstens
 EXTERN = "Extern"
 LOCAL = "{name} lokal"
 
@@ -56,6 +58,11 @@ def clean(v: Any, old: dict | None = None) -> dict:
         groups.append({"id": gid, "name": name, "hint": str(g.get("hint") or "").strip()[:HINT_MAX],
                        "collapsed": bool(g.get("collapsed"))})
     assign = {str(k): str(gid) for k, gid in (v.get("assign") or {}).items() if k and str(gid) in ids}
+    order: list[str] = []
+    for k in v.get("order") or []:
+        k = str(k or "")[:200]
+        if k and k not in order and len(order) < ORDER_MAX:
+            order.append(k)
     seen_src = (old or {}).get("seen") if old is not None else v.get("seen")
     seen = {}
     for k, ts in (seen_src or {}).items():
@@ -63,7 +70,7 @@ def clean(v: Any, old: dict | None = None) -> dict:
             seen[str(k)] = float(ts)
         except (TypeError, ValueError):
             continue
-    return {"groups": groups, "assign": assign, "seen": seen}
+    return {"groups": groups, "assign": assign, "order": order, "seen": seen}
 
 
 def catalog(main_known: list[dict], ext_models: list[dict]) -> list[dict]:
@@ -112,6 +119,8 @@ def touch(mg: dict, cat: list[dict], now: float) -> bool:
         elif now - float(seen[k]) > FORGET_DAYS * 86400:
             del assign[k]
             seen.pop(k, None)
+            if k in (mg.get("order") or []):
+                mg["order"] = [x for x in mg["order"] if x != k]
             changed = True
     for k in list(seen):  # weder angeboten noch zugeordnet: nichts zu merken
         if k not in offered and k not in assign:
@@ -125,6 +134,12 @@ def group_of(mg: dict | None, key: str) -> str | None:
     mg = mg or {}
     gid = (mg.get("assign") or {}).get(key)
     return gid if gid and any(g.get("id") == gid for g in mg.get("groups") or []) else None
+
+
+def rank(mg: dict | None, key: str) -> int | None:
+    """Platz eines Modells in der Reihenfolge des Admins (None = nicht gezogen: dahinter nach Preis und Eignung)."""
+    order = (mg or {}).get("order") or []
+    return order.index(key) if key in order else None
 
 
 def unassigned(mg: dict | None, keys) -> list[str]:

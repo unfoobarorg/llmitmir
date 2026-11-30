@@ -1,7 +1,7 @@
 // Modellgruppen (modelgroups.ts): Menü-Abschnitte im Chat, Admin-Sicht, Verschieben, Gruppen-Freigabe.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { accessState, addGroup, adminView, allowed, catalog, groupAccess, menuSections, moveGroup, moveModel, patchGroup,
+import { accessState, addGroup, adminView, allowed, catalog, favorites, groupAccess, menuSections, moveGroup, moveModel, patchGroup, placeModel,
   removeGroup, setAccess, type Groups } from "../src/modelgroups";
 
 const groups = [{ id: "a", name: "GWDG lokal" }, { id: "b", name: "Extern", hint: "Keine sensiblen Daten.", collapsed: true }, { id: "c", name: "Leer" }];
@@ -93,4 +93,32 @@ test("Gruppen-Freigabe schreibt nur model_access je Modell", () => {
   acc = groupAccess(acc, ms, "u2", false, everyone);
   assert.deepEqual(acc, { "foundry:sonnet": ["u1"], llama: ["u1"] });
   assert.equal(accessState(acc, ms, "u2"), "none");
+});
+
+test("Ziehen innerhalb einer Gruppe: Reihenfolge des Admins vor Preis und Eignung (D1)", () => {
+  const c = catalog([{ id: "llama" }, { id: "qwen" }, { id: "mistral" }], []);
+  const g: Groups = { groups: [{ id: "a", name: "A" }], assign: { llama: "a", qwen: "a", mistral: "a" } };
+  const before = adminView(g, c).groups[0].models.map(m => m.key);
+  let x = placeModel(g, c, before[2], "a", before[0]);  // das letzte nach vorn
+  assert.deepEqual(adminView(x, c).groups[0].models.map(m => m.key), [before[2], before[0], before[1]]);
+  x = placeModel(x, c, before[2], "a", null);           // wieder ans Ende
+  assert.deepEqual(adminView(x, c).groups[0].models.map(m => m.key), [before[0], before[1], before[2]]);
+  x = placeModel(x, c, "qwen", null, null);              // nach „Nicht zugeordnet“
+  assert.equal(x.assign.qwen, undefined);
+  assert.deepEqual(adminView(x, c).unassigned.map(m => m.key), ["qwen"]);
+  assert.deepEqual(removeGroup(x, "a").order, x.order, "Löschen einer Gruppe behält die Reihenfolge");
+});
+
+test("Modellmenü folgt der Reihenfolge des Admins (rank), Rest nach Preis", () => {
+  const ms = [{ id: "a", group: "g", blended: 0, rank: 1 }, { id: "b", group: "g", blended: 0, rank: 0 }, { id: "c", group: "g", blended: 0 }];
+  const { sections } = menuSections(ms, [{ id: "g", name: "G" }], "", "chat", "Weitere");
+  assert.deepEqual(sections[0].models.map(m => m.id), ["b", "a", "c"]);
+});
+
+test("Modellmenü oben: meistgenutzte zuerst, nur wählbare, höchstens vier, sonst aufgefüllt (D4)", () => {
+  const ms = ["a", "b", "c", "d", "e", "x"].map(id => ({ id, locked: id === "x", billed: id === "x" }));
+  const ok = (m: any) => !(m.billed && m.locked);
+  assert.deepEqual(favorites(ms, ["e", "x", "a", "b", "c", "d"], ["a"], 4, ok).map(m => m.id), ["e", "a", "b", "c"]);
+  assert.deepEqual(favorites(ms, [], ["b", undefined, "b", "zz", "c"], 4, ok).map(m => m.id), ["b", "c"]);
+  assert.deepEqual(favorites(ms, undefined, []), []);
 });

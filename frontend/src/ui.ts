@@ -424,7 +424,7 @@ export class Menu extends LitElement {
   openAt(x: number, y: number) { this.anchor = { x, y }; this.open = true; }
   static styles = [base, css`
     :host { position: relative; display: inline-block; }
-    .pop { position: fixed; left: 0; top: 0; visibility: hidden; z-index: 30; min-width: min(240px, calc(100vw - 16px)); max-width: min(360px, calc(100vw - 16px)); max-height: min(60vh, 520px); overflow-y: auto;
+    .pop { position: fixed; left: 0; top: 0; visibility: hidden; z-index: 30; min-width: min(var(--menu-min-w, 240px), calc(100vw - 16px)); max-width: min(var(--menu-max-w, 360px), calc(100vw - 16px)); max-height: var(--menu-max-h, min(60vh, 520px)); overflow-y: auto;
       background: var(--lm-raise); border: 1px solid var(--lm-line); border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.16);
       padding: 6px; animation: pop .16s ease backwards; }   /* nicht "both": ein nachwirkendes transform finge position: fixed (Untermenüs) ein */
     @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
@@ -534,8 +534,8 @@ export class Submenu extends LitElement {
   @property({ type: Boolean, reflect: true }) open = false;
   static styles = [base, css`
     :host { display: block; }
-    .fly { position: fixed; left: 0; top: 0; z-index: 40; visibility: hidden; box-sizing: border-box; min-width: min(220px, calc(100vw - 16px));
-      max-width: min(340px, calc(100vw - 16px)); overflow-y: auto; background: var(--lm-raise); border: 1px solid var(--lm-line);
+    .fly { position: fixed; left: 0; top: 0; z-index: 40; visibility: hidden; box-sizing: border-box; min-width: min(var(--sub-min-w, 220px), calc(100vw - 16px));
+      max-width: min(var(--sub-max-w, 340px), calc(100vw - 16px)); overflow-y: auto; background: var(--lm-raise); border: 1px solid var(--lm-line);
       border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.16); padding: 6px; animation: fly .12s ease both; }
     @keyframes fly { from { opacity: 0; } }
     @media (prefers-reduced-motion: reduce) { .fly { animation: none; } }
@@ -617,7 +617,8 @@ export class Submenu extends LitElement {
     fly.style.visibility = "visible";
     if (tries < 8) setTimeout(() => {
       const r = fly.getBoundingClientRect();
-      if (Math.abs(r.left - x) > 1.5 || Math.abs(r.top - y) > 1.5) this.place(tries + 1);
+      // auch dann neu, wenn beim Messen ein Vorfahr noch verschoben war (Einblenden): danach stünde es sonst daneben
+      if (Math.abs(r.left - x) > 1.5 || Math.abs(r.top - y) > 1.5 || o.left !== 0 || o.top !== 0) this.place(tries + 1);
     }, 60);
   }
   render() {

@@ -88,7 +88,10 @@ Im Einzelnen:
 
 ## Offene Fragen
 
-- Matrix als Kanal und Quelle (Paket 18): eigene Ergänzung, sobald die Matrix-Anbindung steht.
+- Matrix als Kanal und Quelle (Paket 19b, 30.11.2026, ergänzt solange „vorgeschlagen“): gleiche Regeln wie bei Mail –
+  das Modell sendet nie, der Klick ist die Freigabe, sonst gelten die Regeln von `matrix_send` (ADR 0014). Gesendet wird
+  nur in freigegebene Räume; ein gesperrter Zugang sendet nichts, das Popup bietet das Entsperren an. Als Quelle zählen
+  nur eigene Nachrichten aus freigegebenen Räumen, nur entsperrt.
 - Hinweis (keine Rechtsberatung): Bei dienstlichem Einsatz kann das Lernen aus dienstlichen Mails Datenschutz und
   Personalrat berühren – vor dem Einsatz in einer Organisation klären; dafür gibt es den Admin-Schalter.
 

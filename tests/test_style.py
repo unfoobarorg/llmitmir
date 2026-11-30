@@ -134,3 +134,17 @@ def test_strong_change_and_observations():
 
 def test_learning_is_on_by_default():
     assert SP.learn_enabled({}) and SP.learn_enabled({"style_learn": True}) and not SP.learn_enabled({"style_learn": False})
+
+
+def test_own_matrix_texts_and_short_chat_messages():
+    me, other = "@jo:example.org", "@kim:example.org"
+    evs = [{"type": "m.room.message", "sender": me, "content": {"msgtype": "m.text", "body": "Passt, bin dabei!"}},
+           {"type": "m.room.message", "sender": other, "content": {"msgtype": "m.text", "body": "Fremder Text"}},
+           {"type": "m.room.message", "sender": me, "content": {"msgtype": "m.text", "body": "> <@kim> Frage?\n\nJa, mach ich."}},
+           {"type": "m.room.message", "sender": me, "content": {"msgtype": "m.text", "body": "* korrigiert",
+                                                                 "m.relates_to": {"rel_type": "m.replace"}}},
+           {"type": "m.room.message", "sender": me, "content": {"msgtype": "m.image", "body": "bild.png"}},
+           {"type": "m.room.encrypted", "sender": me, "content": {}}]
+    assert SP.own_matrix_texts(evs, me) == ["Passt, bin dabei!", "Ja, mach ich."]
+    out = SP.prepare([{"text": "Passt, bin dabei!", "quelle": "matrix"}, {"text": "ok", "quelle": "matrix"}])
+    assert [s["art"] for s in out] == [SP.CHAT]  # kurze Chatnachricht zählt, „ok“ nicht

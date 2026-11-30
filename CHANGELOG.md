@@ -31,6 +31,103 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Rechtsklick** auf Chats, Projekte und Sektionen öffnet das ⋯-Menü an der Mauszeigerstelle (Umschalt+Rechtsklick: Menü des Browsers).
 - Technik: `frontend/src/sidebarwidth.ts` (Breite), `status.ts` (Punkte), `modeWaiting()` und `itemMode()` in `codemode.ts`,
   WebSocket `project/order` und `mode/set`, Felder `order` und `mode` am Projekt, `mode` an der Sektion, `bg.color` am Muster.
+### „Erstelle einen Unterchat“ wird verstanden
+- Teilaufgabe, Unterchat und Subagent (englisch subtask, subchat, sub-agent) gelten als dasselbe. Bittet die Person
+  darum, startet das Modell eine Teilaufgabe, statt nachzufragen, was gemeint ist. Ebenso versteht es „Routine“ oder
+  „scheduled task“ für eine geplante Aufgabe und „Zugangsdaten“, „Konto“ oder „credential“ für einen Zugang.
+
+### Session Rail: Kontext neu gegliedert, Einzelheiten, „Session zusammenfassen“
+- **Neue Gliederung des Kontexts:** *Nachrichten* (statt „Verlauf“), *Werkzeugergebnisse*, *Zusammenfassung*, *Anhänge
+  und Bilder*, *System-Werkzeuge*, *MCP-Werkzeuge*, *Systemprompt*, *Anweisungen* (Vorgaben des Admins, persönliche
+  Hinweise, Projekt), *Skills* (Verzeichnis und geladene), *Zugänge und Konnektoren*. Unten *Freier Platz* (bis zur
+  Schwelle fürs Zusammenfassen) und *Puffer bis zum Zusammenfassen* (bzw. bis zum Kürzen, wenn es aus ist).
+- **Aufklappbar:** welche Werkzeuggruppen (erst nach Rückfrage eingeschaltete sind markiert), welche MCP-Werkzeuge welches
+  Konnektors, welche Vorgaben des Admins, Hinweise und Projektanweisungen und welche Skills genau im Kontext stehen.
+- **Knopf „Session zusammenfassen“:** fasst den älteren Verlauf sofort zusammen (gleicher Weg wie bei langen Chats,
+  ADR 0017), die letzte Runde bleibt wörtlich; die Zeile im Chat heißt „Verlauf auf Wunsch zusammengefasst“.
+- Behoben: Die Zeile „Frei“ hieß in der englischen Oberfläche „On“ (jetzt *Freier Platz* / *Free space*).
+- Technik: WS `chat/compact` (`Manager.compact_now`, nicht während einer laufenden Antwort), Zusammenfassung mit
+  `why: "manual"` (gilt wie „auto“), `ctxparts.snapshot` liefert Gruppen mit `items`, `overhead` und `compact_at`;
+  ältere Messungen werden weiter angezeigt.
+
+### Nutzung je Modell, „Alle anzeigen ›“ und genaue Zahlen per Hover
+- **Einstellungen → Nutzung** (vorher „Verbrauch“): neuer Abschnitt *Nach Modell*. Er zeigt Anteil, Anfragen, Tokens und
+  Kosten je Modell, gegliedert nach den Modellgruppen des Admins oder für jedes Modell einzeln. Zeitraum: heute, 7, 30 oder
+  90 Tage. Dazu je Modell die Kontextgröße, bei *Heute* der Anteil am Tageskontingent, Anfragen aus Aufgaben und ob es
+  extern bzw. kostenpflichtig ist. Ohne *Genaue Zahlen anzeigen* stehen dort Anteile, die Zahlen kommen per Hover.
+- Ab dieser Version zählt LLMitMir je Person, Tag und Modell, nur Zahlen. Die Zähler bleiben 120 Tage wie die übrigen
+  Tageszähler. Ältere Anfragen erscheinen als „keinem Modell zugeordnet“. Die Kosten kommen aus der bestehenden
+  Abrechnung externer Modelle.
+- **Kontext-Popup am Eingabefeld**: Oben rechts öffnet *Alle anzeigen ›* die Seite *Einstellungen → Nutzung* (wie in der
+  Claude-App). Der Verweis unten entfällt.
+- **Expertenansicht**: Bei *Diese Stunde* und *Heute* zeigt ein Hover, wie viele Anfragen von wie vielen verbraucht sind
+  (Schlüssel und Tageskontingent). Das gilt im Popup, auf der Seite *Nutzung* und am Ring neben dem Eingabefeld.
+
+### Miniaturen verarbeiteter Bilder im Chat
+- **Neben dem Prompt:** Angehängte Fotos und Screenshots stehen als kleine Miniatur rechts neben der Nachricht.
+- **Neben der Antwort:** Bilder, die ein Werkzeug in diesem Schritt gelesen hat (Datei lesen, Nextcloud, Code-Ordner,
+  Webseite …), stehen als Miniaturen rechts neben der Antwort – auch in der einfachen Ansicht.
+- **Klick:** Großansicht mit „Mit deiner Nachricht geschickt“ bzw. „Gelesen bei „Schritt“ · Uhrzeit“; liegt das Bild im
+  Arbeitsbereich oder Projekt, das Original, sonst eine kleine Vorschau.
+- Datenschutz: Die Vorschau (höchstens 480 px, JPEG) entsteht aus dem Bild, das das Werkzeug ohnehin gelesen hat, liegt
+  nur im Chat der Person und geht nie an ein Modell; fremde Adressen lädt das Panel nicht (nur `data:`-Bilder).
+- Technik: neues HA-freies Modul `imagethumbs.py`, Feld `images` am Werkzeugschritt; `thumbs.ts`, `thumblogic.ts`.
+
+### Zugänge einmal je Art, Auto-Modus ohne Gruppenkarte, harmlose Werkbank-Befehle ohne Rückfrage
+- **Zugänge, Konnektoren, Plugins (mit und ohne Auto-Modus):** Die Zugangskarte fragt einmal je Art der Nutzung („Darf
+  ich mit „Exchange“: Kontakte suchen?“). *Für diesen Chat erlauben* gilt für diese Art im ganzen Chat samt
+  Teilaufgaben, nicht dauerhaft; Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben usw. sind getrennt,
+  Konnektor- und MCP-Werkzeuge je Werkzeug. *Zugang ganz erlauben* bleibt. Schreibende Aktionen fragen außerhalb des
+  Auto-Modus weiter einzeln. Neue Antwort `category` an `permission/answer`, Protokoll „für diese Art erlaubt“;
+  *Freigaben entziehen* im Admin nimmt auch diese zurück.
+- **Keine Gruppenkarte mehr im Auto-Modus:** Werkzeuge, die im Chat nicht eingeschaltet sind, laufen ohne „Werkzeuge
+  nutzen?“; Schreibendes prüft weiter der Auto-Modus.
+- **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` …) laufen ohne Wächter. Löschen,
+  Überschreiben, Git-Push, Skripte und Netz bleiben wie bisher.
+
+### Karten aus Teilaufgaben zeigen, woher sie kommen
+- Ergebnisse, Rückfragen, Meldungen in der Warteschlange und Freigaben aus einer Teilaufgabe nennen im Hauptchat
+  den Namen der Teilaufgabe. Ein Klick auf den Namen öffnet sie. Bei zwei Ebenen führt jeder Name zu seiner eigenen
+  Teilaufgabe (›Reise‹ › ›Preise‹).
+- Neu auch in der einfachen Ansicht bei Freigaben und in der Zeile „Teilaufgabe … wartet auf dich“.
+
+### Modellmenü im Chat: meistgenutzte Modelle oben, Gruppen als Untermenü
+- **Oben die vier meistgenutzten Modelle** der Person (Chats und Coworks, jüngere Nutzung zählt mehr), nur solche, die sie
+  gerade wählen kann. Neue Personen sehen aktives Modell, Standard und Empfehlung.
+- **Gruppen als Zeilen mit ›:** Überfahren, Tippen oder Pfeil rechts öffnet rechts daneben (ohne Platz links) ein Untermenü
+  mit den Modellen der Gruppe. Abschnitte trennen eingerückte Linien.
+- **Schlanker:** schmaler, kompaktere Zeilen, kein Scrollen, solange Platz ist. Monatsbudget und lange Erklärungen sind
+  raus (Budget steht im Verbrauchsmenü), Erklärungen zu Auslastung, „Nur im Notfall“ und „Schnell antworten“ als Tooltip.
+- Admin: Der Schalter „eingeklappt“ an einer Gruppe entfällt, im Chat hat jede Gruppe ihr Untermenü.
+- **Effort je Chat:** Unter den meistgenutzten Modellen steht „Effort“ mit Untermenü (Standard des Modells, niedrig,
+  mittel, hoch) – nur bei Modellen, die ihn kennen: Claude ab 4.6 sowie GPT-OSS, GPT-5 und o3 beim Hauptanbieter (`reasoning_effort`).
+  Lehnt der Server den Parameter ab, lernt LLMitMir das je Modell und bietet ihn dort nicht mehr an. Den Standard je Modell
+  setzt der Admin im Modell-Popup; bei Claude bleiben ohne Wahl Chat mittel, Cowork und Aufgaben hoch.
+
+### Admin → Modelle und Auto-Save: Rückmeldungen vom 30.11.2026
+- **Modelle in der Gruppe sortieren:** Ein Modell auf ein anderes gezogen landet davor, auf den freien Platz der Gruppe am
+  Ende. Die Reihenfolge gilt auch im Modellmenü des Chats; noch nie gezogene Modelle stehen dahinter nach Preis und Eignung.
+- **Modell-Popup mit „Speichern“:** Freigabe, Gruppe, Kontextgröße, Preise und „Wer darf es nutzen?“ speichern erst mit dem
+  Knopf, nicht mehr automatisch. Schließen mit ungespeicherten Änderungen fragt nach. Der Rest des Admins bleibt bei Auto-Save.
+- **Regler „Wie gern aufteilen?“:** „kaum“ und „sehr oft“ stehen links und rechts neben dem Regler, statt verrutscht
+  daneben zu stehen.
+- **„Gespeichert · …“ blieb stehen:** Wurde ein Popup geschlossen, während gerade gespeichert wurde (z. B. nach „Übernehmen“
+  eines neuen Passworts), verschwand die Leiste nicht mehr. Außerdem blendet das Ende eines Speichervorgangs nicht mehr die
+  Leiste eines anderen Bereichs aus.
+- **Getipptes Passwort ging still verloren:** Ein auf der Seite eines Zugangs getipptes, nicht übernommenes Passwort oder Token
+  löst beim Schließen der Einstellungen jetzt die Rückfrage „Ungespeicherte Änderungen verwerfen?“ aus.
+
+### Nachricht schreiben: Matrix als Kanal, Matrix-Nachrichten für den Schreibstil
+- **Kanal Matrix (Element)** im Popup *Nachricht schreiben* (Expertenansicht): Konto und Raum statt Empfänger und Betreff,
+  nur freigegebene Räume (auch bestehende Direktnachrichten, keine neuen), der zuletzt genutzte Raum ist vorgewählt.
+  Gesendet wird nach 10 Sekunden mit *Rückgängig* über das persönliche Konto – im Zugriffsprotokoll mit Zugang und Raum,
+  nie mit Text.
+- **Gesperrt nach einem Neustart:** Das Popup zeigt „Matrix ist gesperrt“ mit Feld für das Entsperr-Kennwort; der Entwurf
+  bleibt. Wird der Zugang erst beim Senden gesperrt gemeldet, geht nichts raus und das Entsperren erscheint.
+- **Schreibstil aus Matrix:** `style_collect` mit `quelle=matrix` sammelt eigene Nachrichten aus freigegebenen Räumen (bis
+  500, Zeitraum in Monaten, nur entsperrt); kurze Chatnachrichten zählen mit.
+- Technik: `messages.matrix_accounts`, `check_room`, `remember_room`; `message/options` liefert `matrix`, `message/send`
+  mit `channel=matrix` und `raum`; `styleprofile.own_matrix_texts`. ADR 0015 ergänzt.
 
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
