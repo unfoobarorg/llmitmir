@@ -842,6 +842,12 @@ async def ws_chat_switch_model(hass, conn, msg, m, user, st):
     return await m.switch_model(user.id, msg["chat_id"], msg["model"])
 
 
+@command(_t("chat/compact") | {vol.Required("chat_id"): str})
+async def ws_chat_compact(hass, conn, msg, m, user, st):
+    """„Session zusammenfassen“ in der Session Rail: den älteren Verlauf jetzt zusammenfassen (ADR 0017, von Hand)."""
+    return await m.compact_now(user, msg["chat_id"])
+
+
 @command(_t("chat/switch_check") | {vol.Required("chat_id"): str, vol.Required("model"): str})
 async def ws_chat_switch_check(hass, conn, msg, m, user, st):
     """Before a model switch: does the history fit, what can the model not do, which models fit (modelswitch.py)."""

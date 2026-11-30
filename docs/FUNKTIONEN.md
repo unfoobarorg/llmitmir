@@ -703,9 +703,13 @@
 - **Split-Screen mit Session Rail** (Expertenansicht): Das Icon oben rechts im Chat (oder **Strg+.**, am Mac ⌘.) öffnet
   rechts einen Seitenbereich; die Breite lässt sich mit der Maus oder den Pfeiltasten am Griff ändern, ein Doppelklick
   setzt sie zurück. Auf dem Handy und in schmalen Fenstern liegt er als Vollbild über dem Chat. Der erste Reiter, die
-  *Session Rail*, zeigt aufklappbar: den **Kontext nach Art** (Systemprompt, Vorgaben des Admins, Skill-Verzeichnis,
-  persönliche Hinweise, Projekt, Zugänge, Werkzeuge je Gruppe, Verlauf, Werkzeugergebnisse, geladene Skills, Anhänge),
-  absteigend, mit freiem Platz, der Grenze, ab der gekürzt wird, und was bei der letzten Anfrage gekürzt wurde; die
+  *Session Rail*, zeigt aufklappbar: den **Kontext nach Gruppe**, absteigend – *Nachrichten*, *Werkzeugergebnisse*,
+  *Zusammenfassung*, *Anhänge und Bilder*, *System-Werkzeuge* (je Gruppe, „nach Rückfrage“ markiert), *MCP-Werkzeuge*
+  (einzeln mit Konnektor), *Systemprompt*, *Anweisungen* (Vorgaben des Admins je Skill, persönliche Hinweise, Projekt),
+  *Skills* (Verzeichnis und geladene), *Zugänge und Konnektoren*; Gruppen mit Einzelheiten lassen sich aufklappen. Dazu
+  *Freier Platz* bis zur Schwelle, ab der zusammengefasst wird (sonst gekürzt), der *Puffer* darüber, was bei der letzten
+  Anfrage gekürzt wurde, und der Knopf **Session zusammenfassen**: Er fasst den älteren Verlauf sofort zusammen
+  (wie bei einem langen Chat, ADR 0017), die letzte Runde bleibt wörtlich, die Nachrichten bleiben sichtbar; die
   **geladenen Skills** (vom Admin immer aktiv / in diesem Chat geladen, gekürzt oder herausgefallen); bei Code-Sessions
   *Fortschritt* und *Dateien* (früher die feste rechte Spalte); *Info*. Gemessen wird bei jeder Modellanfrage, hochgerechnet
   auf die Tokens, die der Anbieter meldet – nur Mengen, keine Inhalte (`ctxparts.py`). Nach einem Modellwechsel rechnet

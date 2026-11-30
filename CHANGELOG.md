@@ -9,6 +9,20 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   darum, startet das Modell eine Teilaufgabe, statt nachzufragen, was gemeint ist. Ebenso versteht es „Routine“ oder
   „scheduled task“ für eine geplante Aufgabe und „Zugangsdaten“, „Konto“ oder „credential“ für einen Zugang.
 
+### Session Rail: Kontext neu gegliedert, Einzelheiten, „Session zusammenfassen“
+- **Neue Gliederung des Kontexts:** *Nachrichten* (statt „Verlauf“), *Werkzeugergebnisse*, *Zusammenfassung*, *Anhänge
+  und Bilder*, *System-Werkzeuge*, *MCP-Werkzeuge*, *Systemprompt*, *Anweisungen* (Vorgaben des Admins, persönliche
+  Hinweise, Projekt), *Skills* (Verzeichnis und geladene), *Zugänge und Konnektoren*. Unten *Freier Platz* (bis zur
+  Schwelle fürs Zusammenfassen) und *Puffer bis zum Zusammenfassen* (bzw. bis zum Kürzen, wenn es aus ist).
+- **Aufklappbar:** welche Werkzeuggruppen (erst nach Rückfrage eingeschaltete sind markiert), welche MCP-Werkzeuge welches
+  Konnektors, welche Vorgaben des Admins, Hinweise und Projektanweisungen und welche Skills genau im Kontext stehen.
+- **Knopf „Session zusammenfassen“:** fasst den älteren Verlauf sofort zusammen (gleicher Weg wie bei langen Chats,
+  ADR 0017), die letzte Runde bleibt wörtlich; die Zeile im Chat heißt „Verlauf auf Wunsch zusammengefasst“.
+- Behoben: Die Zeile „Frei“ hieß in der englischen Oberfläche „On“ (jetzt *Freier Platz* / *Free space*).
+- Technik: WS `chat/compact` (`Manager.compact_now`, nicht während einer laufenden Antwort), Zusammenfassung mit
+  `why: "manual"` (gilt wie „auto“), `ctxparts.snapshot` liefert Gruppen mit `items`, `overhead` und `compact_at`;
+  ältere Messungen werden weiter angezeigt.
+
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
   Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.
