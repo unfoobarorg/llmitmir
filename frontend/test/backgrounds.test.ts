@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ALPHA, EMOJIS, MIN_CONTRAST, PATTERNS, SCRIM, bgAttrs, contrast, emojiTile, hex, mix } from "../src/backgrounds";
+import { ALPHA, EMOJIS, MIN_CONTRAST, MUTED_MIX, PATTERNS, SCRIM, bgAttrs, contrast, emojiTile, hex, mix } from "../src/backgrounds";
 import { COLORS } from "../src/colors";
 
 // Farbwerte direkt aus den Quellen lesen, damit der Test mit ihnen mitgeht (kein zweites Exemplar der Zahlen)
@@ -81,4 +81,32 @@ test("Bild: erst wenn es geladen ist, sonst kein Hintergrund", () => {
   const a = bgAttrs(item, id => (id === "0123456789ab" ? "blob:x/1" : ""));
   assert.equal(a.cls, "bg bgm");
   assert.equal(a.style, '--bgi:url("blob:x/1");--bgs:cover');
+});
+
+test("der Hintergrund-Wähler erbt Farb- und Deckschicht-Token vom Panel (kein dark-Attribut, würde sonst hell setzen)", () => {
+  const picker = src("bgpicker.ts");
+  const start = picker.indexOf("static styles");
+  const styles = picker.slice(start, picker.indexOf("`", start));
+  assert.ok(!/colorTokens|bgTokens/.test(styles), "bgpicker.ts darf colorTokens/bgTokens nicht einbinden");
+});
+
+for (const mode of ["light", "dark"] as const) {
+  test(`Nebentext bleibt auf Mustern lesbar, auf Seitenleiste, Karte und Hebung, in allen zwölf Farben (${mode})`, () => {
+    const m = MODES[mode], text = tok(m.ui, "lm-text");
+    const muted = mix(text, tok(m.ui, "lm-panel"), MUTED_MIX);   // wie --lm-muted in bgstyle.ts (.bg)
+    for (const ground of ["lm-side", "lm-panel", "lm-raise"]) for (const c of COLORS) {
+      const worst = mix(tok(m.colors, `lm-c-${c}`), tok(m.ui, ground), m.a);
+      const ratio = contrast(muted, worst);
+      assert.ok(ratio >= MIN_CONTRAST, `${c} auf ${ground} (${mode}): ${ratio.toFixed(2)} : 1`);
+    }
+  });
+}
+
+test("Nebentext auf Emoji und Bildern ist die Textfarbe selbst (bgstyle.ts)", () => {
+  const css = src("bgstyle.ts");
+  assert.match(css, /\.bgm \{ --lm-muted: var\(--lm-text\); --lm-faint: var\(--lm-text\); \}/);
+});
+
+test("eine Zeile mit offenem Menü liegt über den Nachbarzeilen (isolation macht jede Zeile zur eigenen Stapelebene)", () => {
+  assert.match(src("bgstyle.ts"), /\.bg:focus-within, \.bg:has\(\[open\]\) \{ z-index: \d+; \}/);
 });
