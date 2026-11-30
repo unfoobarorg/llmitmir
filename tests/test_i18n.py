@@ -21,7 +21,7 @@ GERMAN = re.compile(r"[äöüÄÖÜß„“]|\b(und|oder|nicht|der|die|das|ist|m
                     r"dein|deine|sich|zu|im|am|bei|nach|gibt|braucht|fehlt|lesen|schreiben|speichern|ansehen|Zugang|Kachel|keinen|"
                     r"unbekannt|gefunden|ohne|Nachricht|Projekt)\b")
 # Meldungen dieser Module sieht die Person (Websocket-Fehler, Fehler im Chat, Hinweise auf den Seiten)
-RAISE_MODULES = ["ws.py", "sections.py", "boards.py", "access.py", "connectors.py", "credentials.py", "cron.py", "policy.py", "manage.py",
+RAISE_MODULES = ["ws.py", "sections.py", "backgrounds.py", "boards.py", "access.py", "connectors.py", "credentials.py", "cron.py", "policy.py", "manage.py",
                  "skillcheck.py", "idm.py", "retention.py", "inbox.py", "views.py", "auditexport.py", "datarules.py", "agent.py",
                  "dashboards.py", "audit.py", "i18n.py", "mcp.py", "http.py", "speech.py", "claude_client.py", "provider.py",
                  "org.py", "roletasks.py", "messages.py", "ws_messages.py"]

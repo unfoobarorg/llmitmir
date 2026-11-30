@@ -26,6 +26,10 @@ import { isSearchShortcut } from "./searchquery";
 import { COLORS, colorCss, colorDot, colorLabel, colorTokens } from "./colors";
 import { projectOpen, toggleProject as foldProject } from "./fold";
 import { group, dropRule, secTarget, isSecTarget, secOf, sectionCss, type DragKind } from "./sections";
+import { bgAttrs } from "./backgrounds";
+import { bgCss, bgTokens } from "./bgstyle";
+import { imageUrl } from "./bgimages";
+import "./bgpicker";
 
 const LS = "llmitmir.sidebar";
 
@@ -70,7 +74,7 @@ export class LLMitMirPanel extends LitElement {
   private openSearch(open = true) { this.searchOpen = open; if (open) this.drawer = false; }
   private _onAdmin = async () => { if (!this.access?.allowed) { this.inited = false; this.access = null; await this.init(); } };
 
-  static styles = [tokens, colorTokens, base, colorCss, sectionCss, menuItemStyles, css`
+  static styles = [tokens, colorTokens, bgTokens, base, colorCss, sectionCss, bgCss, menuItemStyles, css`
     /* Der Bildschirmrand (Statusleiste, Notch, Home-Indikator) gehört dem Panel: Home Assistant
        polstert eigene Panels seit 2026.8 nicht mehr, wenn sie ihn selbst freihalten
        (handle_safe_area). Sonst wäre die Seite höher als der Bildschirm und die oberste Zeile
@@ -545,6 +549,22 @@ export class LLMitMirPanel extends LitElement {
     store.api.ws("section/move", { section_id: s.id, step }).catch((e: any) => store.notify(String(e?.message || e)));
   }
 
+  // ---------------------------------------------------------------- Hintergründe (backgrounds.ts, bgpicker.ts)
+  /** Hintergründe gibt es zuerst nur in der Expertenansicht. */
+  private get bgOn(): boolean { return !isSimple(); }
+  @state() private bgPick: { kind: "chat" | "project" | "section"; id: string } | null = null;
+  private bgOf(item: any): { cls: string; style: string } { return this.bgOn ? bgAttrs(item, imageUrl) : { cls: "", style: "" }; }
+  /** Menüeintrag „Hintergrund …“: öffnet die Auswahl für Chat, Projekt oder Sektion. */
+  private bgEntry(kind: "chat" | "project" | "section", item: any) {
+    if (!this.bgOn) return nothing;
+    return html`<button class="mi" data-close @click=${() => { this.bgPick = { kind, id: item.id }; }}>${icon("mdi:image-outline", 18)} <span class="grow">${t("Hintergrund …")}</span></button>`;
+  }
+  /** Der Eintrag, dem die Auswahl gerade einen Hintergrund gibt – immer frisch aus dem Store (der Server meldet Änderungen zurück). */
+  private bgItem(): any {
+    const p = this.bgPick; const d = store.data; if (!p || !d) return null;
+    return (p.kind === "chat" ? d.chats : p.kind === "project" ? d.projects : d.sections || []).find((x: any) => x.id === p.id) || null;
+  }
+
   /** Untermenü „In Sektion verschieben“ für ein Projekt oder einen Chat ohne Projekt. */
   private sectionPicker(kind: "project" | "chat", item: any) {
     if (!this.sectionsOn || !this.sections.length) return nothing;
@@ -560,6 +580,7 @@ export class LLMitMirPanel extends LitElement {
   private sectionMenu(s: any, i: number, n: number) {
     return html`<lm-menu class="more" direction="down" align="right" @click=${(e: Event) => e.stopPropagation()}>
       <button slot="trigger" class="iconbtn" title=${t("Sektion")}>${icon("dots", 16)}</button>
+      ${this.bgEntry("section", s)}
       <button class="mi" data-close @click=${() => this.startSectionRename(s.id)}>${icon("edit", 18)} ${t("Umbenennen")}</button>
       <lm-submenu>
         <button slot="trigger" class="mi">${icon("mdi:palette-outline", 18)} <span class="grow">${t("Farbe")}</span>${colorDot(s.color, 10)}${icon("right", 16)}</button>
@@ -711,15 +732,17 @@ export class LLMitMirPanel extends LitElement {
     const open = projectOpen(p.id, { opened: this.openProjects, closed: this.closedProjects }, curProj);
     const sortable = this.sectionsOn && this.sections.length > 0;
     const list = chatsOf;
-    return html`<div class="pj ${p.id === curProj && this.path[0] === "project" ? "on" : ""} ${this.drag?.over === p.id ? "drop" : ""} ${this.drag?.kind === "project" && this.drag.chatId === p.id ? "drag" : ""}"
+    const bg = this.bgOf(p);
+    return html`<div class="pj ${p.id === curProj && this.path[0] === "project" ? "on" : ""} ${this.drag?.over === p.id ? "drop" : ""} ${this.drag?.kind === "project" && this.drag.chatId === p.id ? "drag" : ""} ${bg.cls}" style=${bg.style}
         data-drop=${p.id} title=${t("Chat hierher ziehen")}
         @pointerdown=${(e: PointerEvent) => sortable && this.dragStart(e, p, "project")}>
         <button class="iconbtn chev" @click=${(e: Event) => { e.stopPropagation(); this.toggleProject(p.id); }} title=${open ? t("Zuklappen") : t("Aufklappen")}>${icon(open ? "down" : "right", 16)}</button>
         <span class="grow ellipsis" @click=${() => this.openProject(p.id)}>${icon("project", 16)} ${p.name} ${colorDot(p.color, 8)}</span>
         ${list.some((c: any) => store.runs[c.id]) ? html`<lm-spark size="13"></lm-spark>` : nothing}
-        ${sortable ? html`<lm-menu class="more" direction="down" align="right" @click=${(e: Event) => e.stopPropagation()}>
+        ${this.sectionsOn ? html`<lm-menu class="more" direction="down" align="right" @click=${(e: Event) => e.stopPropagation()}>
           <button slot="trigger" class="iconbtn" title=${t("Projekt")}>${icon("dots", 16)}</button>
           ${this.sectionPicker("project", p)}
+          ${this.bgEntry("project", p)}
         </lm-menu>` : nothing}</div>
       ${open ? html`<div class="pjc ${this.drag?.over === p.id ? "drop" : ""}" data-drop=${p.id}>${list.slice(0, 8).map((c: any) => this.treeRows(c, cur))}
         ${list.length > 8 ? html`<div class="rc more-all" @click=${() => navigate(`/project/${p.id}`)}>${t("Alle anzeigen")} (${list.length})</div>` : nothing}
@@ -765,7 +788,8 @@ export class LLMitMirPanel extends LitElement {
       ${g.sections.map(({ section: s, projects, chats }, i) => {
         const open = s.open !== false, target = secTarget(s.id), drop = this.drag?.over === target;
         const renaming = this.renamingSection === s.id;
-        return html`<div class="sec ${drop ? "drop" : ""}" data-drop=${target} @click=${() => !renaming && this.toggleSection(s)}>
+        const bg = this.bgOf(s);
+        return html`<div class="sec ${drop ? "drop" : ""} ${bg.cls}" style=${bg.style} data-drop=${target} @click=${() => !renaming && this.toggleSection(s)}>
             <button class="iconbtn chev" @click=${(e: Event) => { e.stopPropagation(); this.toggleSection(s); }} title=${open ? t("Zuklappen") : t("Aufklappen")}>${icon(open ? "down" : "right", 16)}</button>
             ${renaming ? html`<input class="rn rns" .value=${s.name} maxlength="60" aria-label=${t("Umbenennen")}
                 @click=${(e: Event) => e.stopPropagation()}
@@ -855,7 +879,8 @@ export class LLMitMirPanel extends LitElement {
     const sub = !!c.parent_id;
     const waiting = this.waitsForMe(c.id);
     const renaming = this.renaming === c.id;
-    return html`<div class="rc ${c.id === cur ? "on" : ""} ${sub ? "sub" : ""} ${this.drag?.chatId === c.id ? "drag" : ""}"
+    const bg = this.bgOf(c);
+    return html`<div class="rc ${c.id === cur ? "on" : ""} ${sub ? "sub" : ""} ${this.drag?.chatId === c.id ? "drag" : ""} ${bg.cls}" style=${bg.style}
         @click=${() => !renaming && this.openChat(c.id)} @pointerdown=${(e: PointerEvent) => !sub && !renaming && this.dragStart(e, c)}>
       ${sub ? html`<span class="muted" title=${t("Teilaufgabe")}>${icon("subtask", 15)}</span>`
         : store.runs[c.id] ? html`<lm-spark size="14"></lm-spark>` : nothing}
@@ -875,6 +900,7 @@ export class LLMitMirPanel extends LitElement {
         ${c.kind !== "task_run" ? html`<button class="mi" data-close @click=${() => navigate(`/voice/${c.id}`)}>${icon("voice", 18)} ${t("Im Gespräch sprechen")}</button>` : nothing}
         <button class="mi" data-close @click=${() => this.startRename(c)}>${icon("edit", 18)} ${t("Umbenennen")}</button>
         ${this.colorMenu(c)}
+        ${sub ? nothing : this.bgEntry("chat", c)}
         ${projects.length && !sub ? html`<lm-submenu>
           <button slot="trigger" class="mi">${icon("project", 18)} <span class="grow">${t("In Projekt verschieben")}</span>${icon("right", 16)}</button>
           ${c.project_id ? html`<button class="mi" data-close @click=${() => this.moveChat(c.id, null)}>${icon("close", 18)} ${t("Aus Projekt entfernen")}</button><div class="msep"></div>` : nothing}
@@ -994,6 +1020,8 @@ export class LLMitMirPanel extends LitElement {
       ${this.small && this.drawer ? html`<div class="backdrop" @click=${() => (this.drawer = false)}></div>` : nothing}
       <main>${this.view()}${store.data.version ? html`<div class="ver">v${store.data.version}</div>` : nothing}</main></div>
       ${this.moveSheet ? this.moveSheetView() : nothing}${this.secSheet ? this.secSheetView() : nothing}
+      ${this.bgPick && this.bgItem() ? html`<lm-popup open label=${t("Hintergrund")} width="520px" @close=${() => { this.bgPick = null; }}>
+        <lm-bg-picker .kind=${this.bgPick.kind} .item=${this.bgItem()}></lm-bg-picker></lm-popup>` : nothing}
       ${this.popupView()}
       <lm-popup .open=${this.searchOpen} label=${t("Suchen")} width="720px" height="560px" @close=${() => { this.searchOpen = false; }}>
         <lm-search .open=${this.searchOpen}></lm-search>${this.searchOpen ? this.toastView() : nothing}</lm-popup>

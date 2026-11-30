@@ -168,6 +168,11 @@
   lassen sich nach oben und unten verschieben und merken sich, ob sie auf- oder zugeklappt sind (auf allen Geräten). Einsortiert
   wird per Ziehen mit der Maus, über das Menü *In Sektion verschieben* (Chats und Projekte) oder auf dem Handy durch langes
   Halten. Chats in einem Projekt stehen mit ihrem Projekt in dessen Sektion. Löschst du eine Sektion, bleibt ihr Inhalt erhalten.
+- **Hintergründe** (Expertenansicht): Im Menü eines Chats, Projekts oder einer Sektion öffnet *Hintergrund …* einen Dialog mit
+  Mustern in den zwölf Farben, Emoji und eigenen Bildern. Der Hintergrund liegt hinter der Zeile in der Seitenleiste und auf
+  der Projektkarte; der Text bleibt in Hell und Dunkel lesbar. Ein Muster setzt die Farbmarke des Eintrags mit. Eigene Bilder
+  (JPEG, PNG, WebP bis 2 MB) werden auf dem Server geprüft, verkleinert und ohne Ortsangaben gespeichert; nur du siehst sie,
+  bis zu 20; verwalten (hochladen, löschen) kannst du sie im Hintergrund-Dialog und unter *Einstellungen → Allgemein → Hintergrundbilder*. Der Admin stellt die Höchstzahl unter *Weitere Dienste → Hintergrundbilder* ein (0 = aus).
 - **Chat-Titel aus dem Inhalt**: Beim Absenden steht zunächst der Anfang der Nachricht in der Seitenleiste. Ist die erste
   Antwort fertig, schreibt ein sparsames Modell (Rolle „Teilaufgabe“, ohne Denkphase, im Hintergrund) einen kurzen Titel
   aus dem Verlauf – 2 bis 5 Wörter, das konkrete Thema wie eine Überschrift („Kündigung Fitnessstudio“ statt „Kannst du

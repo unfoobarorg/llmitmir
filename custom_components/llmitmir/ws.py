@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import functools
 import secrets
 import time
@@ -25,6 +27,7 @@ from . import idm as IDM
 from . import dashboards as DB
 from . import colors as CO
 from . import sections as SEC
+from . import backgrounds as BG
 from . import codeenv as CE
 from . import search as SE
 from . import credcheck as CK
@@ -268,6 +271,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "memory": st.meta.get("memory", ""),
         "projects": [dict(p, retention_days=RT.project_days(p)) for p in st.meta["projects"].values()],
         "sections": SEC.ordered(st.meta["sections"]),
+        "backgrounds": {"images": BG.listing(st.meta["backgrounds"]), "limit": _bg_limit(m)},
         "skills": list(st.meta["skills"].values()),
         "credentials": [mask_credential(c, C.secret_fields(c)) for c in st.meta["credentials"].values()],
         "credential_types": {k: {"label": v["label"], "fields": v["fields"], "secret": sorted(v["secret"]), "hint": v.get("hint", ""),
@@ -941,6 +945,94 @@ async def ws_section_assign(hass, conn, msg, m, user, st):
     await st.async_save_chat(chat, keep_updated=True)  # Einsortieren macht einen Chat nicht „neu“
     m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
     return st.chat_summary(chat)
+
+
+# ---------------------------------------------------------------- Hintergründe (backgrounds.py)
+def _bg_limit(m) -> int:
+    """Höchstzahl eigener Bilder je Person (Admin, 0 = aus)."""
+    return BG.clean_limit((m.config.data.get("backgrounds") or {}).get("limit", BG.MAX_IMAGES))
+
+
+@command(_t("background/set") | {vol.Required("kind"): vol.In(["project", "chat", "section"]), vol.Required("item_id"): str,
+                                 vol.Optional("bg"): vol.Any(dict, None), vol.Optional("color"): vol.Any(str, None)})
+async def ws_background_set(hass, conn, msg, m, user, st):
+    """Hintergrund eines Projekts, Chats oder einer Sektion setzen (``bg`` leer = keiner). Ein Muster nutzt die Farbmarke
+    des Eintrags; mit ``color`` wird sie gleich mitgesetzt, damit Punkt, Filter und Hintergrund dieselbe Farbe zeigen."""
+    bg = BG.clean(msg.get("bg"))
+    BG.check_image_known(bg, st.meta["backgrounds"])
+    if bg and bg["kind"] == "image" and not _bg_limit(m):
+        raise ValueError("Eigene Bilder sind ausgeschaltet")
+    color = CO.clean(msg["color"]) if "color" in msg else None
+
+    def apply(item: dict) -> None:
+        if color is not None:
+            item["color"] = color
+        if bg and bg["kind"] == "pattern" and not CO.clean(item.get("color")):
+            raise ValueError("Ein Muster braucht eine Farbe")
+        item["bg"] = bg
+
+    kind = msg["kind"]
+    if kind == "chat":
+        chat = await st.async_get_chat(msg["item_id"])
+        if not chat:
+            raise ValueError("Chat nicht gefunden")
+        if SC.is_sub(chat):
+            raise ValueError("Eine Teilaufgabe steht bei ihrem Hauptchat – nur der Hauptchat bekommt einen Hintergrund")
+        apply(chat)
+        await st.async_save_chat(chat, keep_updated=True)
+        m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+        return st.chat_summary(chat)
+    item = (st.meta["projects"] if kind == "project" else st.meta["sections"]).get(msg["item_id"])
+    if not item:
+        raise ValueError("Projekt nicht gefunden" if kind == "project" else "Sektion nicht gefunden")
+    apply(item)
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "projects" if kind == "project" else "sections"})
+    return item
+
+
+@command(_t("background/add") | {vol.Required("name"): str, vol.Required("data"): str})
+async def ws_background_add(hass, conn, msg, m, user, st):
+    """Eigenes Bild hochladen (base64). Der Server prüft es und kodiert es neu (backgrounds.normalize_image)."""
+    limit = _bg_limit(m)
+    images = st.meta["backgrounds"]
+    if limit <= 0:
+        raise ValueError("Eigene Bilder sind ausgeschaltet")
+    if len(images) >= limit:
+        raise ValueError(f"Du hast schon {len(images)} Bilder – lösche zuerst eines")
+    if len(msg["data"]) > BG.UPLOAD_MAX * 4 // 3 + 16:
+        raise ValueError("Das Bild ist größer als 2 MB")
+    try:
+        raw = base64.b64decode(msg["data"], validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError("Das Bild lässt sich nicht lesen") from None
+    data, w, h = await hass.async_add_executor_job(BG.normalize_image, raw)
+    iid = new_id()
+    await st.async_write_file("background", "img", BG.image_path(iid), data)
+    entry = BG.add_image(images, iid, msg["name"], w, h, len(data), now(), limit)
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "backgrounds"})
+    return entry
+
+
+@command(_t("background/delete") | {vol.Required("image_id"): str})
+async def ws_background_delete(hass, conn, msg, m, user, st):
+    """Eigenes Bild löschen. Wo es als Hintergrund dient, fällt der Hintergrund weg."""
+    iid = msg["image_id"]
+    if iid not in st.meta["backgrounds"]:
+        raise ValueError("Bild nicht gefunden")
+    st.meta["backgrounds"].pop(iid)
+    BG.drop_refs(iid, st.meta["projects"], st.meta["sections"])
+    for cid, c in list(st.meta["chats"].items()):
+        if (c.get("bg") or {}).get("image") == iid:
+            chat = await st.async_get_chat(cid)
+            if chat:
+                chat["bg"] = None
+                await st.async_save_chat(chat, keep_updated=True)
+    await st.async_delete_file("background", "img", BG.image_path(iid))
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "all"})
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- skills
@@ -1806,6 +1898,7 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "automode": AM.clean_cfg(cfg.get("automode")),
         "search": WSR.view(cfg.get("search")),
         "search_index": _search_index(m).stats(),
+        "backgrounds": {"limit": _bg_limit(m)},
         "speech": {"enabled": SP.enabled(cfg), "installed": SP.available()},
         "messages": MSG.clean_config(cfg.get("messages")),
         "werkbank": {"url": (cfg.get("werkbank") or {}).get("url", ""), "token": MASK if (cfg.get("werkbank") or {}).get("token") else ""},
@@ -2057,6 +2150,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     if "search_index" in c:
         # Höchstzahl des Suchindex; kleiner gestellt wird erst beim nächsten Suchen oder mit „Jetzt aufräumen“ gekürzt
         cfg["search_index"] = {"limit": SE.clean_limit((c["search_index"] or {}).get("limit"))}
+    if "backgrounds" in c:
+        # Höchstzahl eigener Hintergrundbilder je Person (0 = ausgeschaltet); vorhandene Bilder bleiben
+        cfg["backgrounds"] = {"limit": BG.clean_limit((c["backgrounds"] or {}).get("limit"))}
     if "models" in c:
         mm = dict(cfg.get("models") or {})
         for k in ("enabled", "defaults", "context", "auto_enable_new"):
