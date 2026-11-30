@@ -105,7 +105,7 @@ export class MatrixConnect extends StoreElement {
   private async setup() {
     const bad = passphraseProblem(this.pass, this.pass2);
     if (bad) { this.error = bad; return; }
-    if (!this.recovery.trim()) { this.error = t("Bitte den Sicherheitsschlüssel eingeben."); return; }
+    if (!this.recovery.trim()) { this.error = t("Bitte den Wiederherstellungsschlüssel eingeben."); return; }
     this.busy = true; this.error = "";
     try {
       const r = await store.api.ws("matrix/setup", { flow_id: this.flow.flow_id, passphrase: this.pass, recovery_key: this.recovery });
@@ -130,7 +130,7 @@ export class MatrixConnect extends StoreElement {
   private stepper() {
     const order = ["start", "setup", "rooms"];
     const cur = Math.max(0, order.indexOf(this.phase === "code" ? "start" : this.phase));
-    const steps = [t("Anmelden"), t("Sicherheitsschlüssel"), t("Räume")];
+    const steps = [t("Anmelden"), t("Schlüssel"), t("Räume")];
     return html`<div class="steps">${steps.map((s, i) => html`<span class=${i === cur ? "on" : i < cur ? "done" : ""}><span class="n">${i < cur ? icon("check", 12) : String(i + 1)}</span> ${s}</span>${i < steps.length - 1 ? html`<span>›</span>` : nothing}`)}</div>`;
   }
 
@@ -155,10 +155,10 @@ export class MatrixConnect extends StoreElement {
     }
     if (this.phase === "setup") return html`
       <div class="msg ok">${icon("check", 18)}<div>${t("Angemeldet als {user}.", { user: this.flow?.user_id || "?" })}</div></div>
-      <label class="f"><span>${t("Sicherheitsschlüssel aus Element")}</span>
+      <label class="f"><span>${t("Wiederherstellungsschlüssel aus Element")}</span>
         <input type="password" autocomplete="off" spellcheck="false" .value=${this.recovery} @input=${(e: any) => (this.recovery = e.target.value)}
           placeholder="EsTc 1234 …">
-        <span class="hint">${t("Steht in Element unter Einstellungen → Sicherheit → Sicherung (48 Zeichen in Vierergruppen). Eine Sicherheitsphrase geht auch. LLMitMir braucht ihn nur jetzt: Damit bestätigt es sein Gerät und übernimmt die Schlüssel älterer Nachrichten. Gespeichert wird er nicht.")}</span></label>
+        <span class="hint">${t("Steht in Element unter Einstellungen → Verschlüsselung (Encryption) als Wiederherstellungsschlüssel (Recovery key, 48 Zeichen in Vierergruppen). Hast du ihn nicht mehr: dort „Wiederherstellungsschlüssel ändern“ wählen – Element zeigt einen neuen, den du sicher ablegst. Eine Sicherheitsphrase geht auch. LLMitMir braucht ihn nur jetzt: Damit bestätigt es sein Gerät und übernimmt die Schlüssel älterer Nachrichten. Gespeichert wird er nicht.")}</span></label>
       <div class="two"><label class="f"><span>${t("Entsperr-Kennwort")}</span>
           <input type="password" autocomplete="new-password" .value=${this.pass} @input=${(e: any) => (this.pass = e.target.value)}></label>
         <label class="f"><span>${t("Kennwort wiederholen")}</span>

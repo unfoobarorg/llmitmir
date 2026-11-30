@@ -1308,6 +1308,12 @@ async def ws_matrix_setup(hass, conn, msg, m, user, st):
     if flow["status"] != "confirmed" or not flow.get("tokens"):
         raise ValueError("Die Anmeldung ist noch nicht bestätigt (oder abgelaufen).")
     MV.check_passphrase(msg["passphrase"])
+    from . import matrix_auth as MA
+
+    if MA.needs_refresh(flow["tokens"]):
+        # der Access-Token der Anmeldung gilt nur Minuten – wer erst den Wiederherstellungsschlüssel suchen musste, kommt
+        # sonst mit einem abgelaufenen Token hier an (Test mit echtem Server, 30.11.2026)
+        flow["tokens"] = await MA.refresh(m.session, flow["meta"], flow["client_id"], flow["tokens"])
     k = _connector(m, flow["connector_id"], user.id)
     creds = st.meta["credentials"]
     existing = creds.get(flow.get("credential_id") or "")
