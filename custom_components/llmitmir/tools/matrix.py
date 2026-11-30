@@ -210,7 +210,30 @@ async def matrix_search(ctx, a: dict):
     return {"suche": a.get("suche"), "treffer": _public(hits[:MX.SEARCH_HITS]), "hinweis": hint}
 
 
-MAX_ATTACH = 25_000_000  # wie bei mail_send
+UPLOAD_FALLBACK = 50_000_000   # wenn der Server keine Grenze nennt
+UPLOAD_CAP = 200_000_000       # mehr lädt LLMitMir nie in den Speicher, egal was der Server erlaubt
+_LIMITS: dict[str, int] = {}
+
+
+async def upload_limit(ctx, client) -> int:
+    """Größte Datei, die der Server annimmt (m.upload.size, z. B. 52 MB bei der GWDG) – gedeckelt, je Server gemerkt."""
+    base = client.homeserver
+    if base not in _LIMITS:
+        api = MX.Api(ctx.session, base, client.access_token)
+        size = 0
+        for path in ("/_matrix/client/v1/media/config", "/_matrix/media/v3/config"):
+            try:
+                size = int((await api.get(path)).get("m.upload.size") or 0)
+            except (MX.MatrixError, OSError, asyncio.TimeoutError, TypeError, ValueError):
+                continue
+            if size:
+                break
+        _LIMITS[base] = min(size or UPLOAD_FALLBACK, UPLOAD_CAP)
+    return _LIMITS[base]
+
+
+def _mb(n: int) -> str:
+    return f"{n / 1_000_000:.0f} MB"
 
 
 async def _upload(ctx, client, room, name: str) -> dict:
@@ -222,8 +245,9 @@ async def _upload(ctx, client, room, name: str) -> dict:
 
     fname = str(name).rsplit("/", 1)[-1]
     data = await ctx.store.async_read_file("chat", ctx.files_id, str(name))
-    if len(data) > MAX_ATTACH:
-        raise MX.MatrixError(f"„{fname}“ ist größer als 25 MB.")
+    limit = await upload_limit(ctx, client)
+    if len(data) > limit:
+        raise MX.MatrixError(f"„{fname}“ ist {_mb(len(data))} groß – der Matrix-Server nimmt höchstens {_mb(limit)} je Datei an.")
     mime = mimetypes.guess_type(fname)[0] or "application/octet-stream"
     resp, keys = await client.upload(io.BytesIO(data), content_type=mime if not room.encrypted else "application/octet-stream",
                                      filename=fname, encrypt=bool(room.encrypted), filesize=len(data))
@@ -298,8 +322,9 @@ register(Tool("matrix_search", "matrix",
                                                               f"{MX.SEARCH_DEFAULT}, höchstens {MX.READ_MAX}"}},
                   ["zugang", "suche"]), _safe(matrix_search), label="Matrix durchsuchen", icon="mdi:text-search"))
 register(Tool("matrix_send", "matrix",
-              "Sendet eine Nachricht und/oder Dateien (Bilder, PDFs … aus dem Arbeitsbereich, höchstens 10, je 25 MB) in "
-              "einen freigegebenen Matrix-Raum – im Namen der Person, in verschlüsselten Räumen verschlüsselt. Optional als "
+              "Sendet eine Nachricht und/oder Dateien (Bilder, PDFs … aus dem Arbeitsbereich, höchstens 10) in "
+              "einen freigegebenen Matrix-Raum – im Namen der Person, in verschlüsselten Räumen verschlüsselt. Die Größe je Datei "
+              "bestimmt der Server (bei vielen 50 MB). Optional als "
               "Antwort auf eine Nachricht (id aus matrix_read).",
               obj({"zugang": Z, "raum": R, "text": {"type": "string"},
                    "anhaenge": {"type": "array", "items": {"type": "string"}, "description": "Dateien aus dem Arbeitsbereich"},

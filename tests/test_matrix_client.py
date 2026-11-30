@@ -463,6 +463,8 @@ def test_send_attachment_encrypted_and_plain():
     cred = {**_cred(), "rooms": [{"id": "!a:example.org", "name": "Team"}, {"id": "!b:example.org", "name": "Privat"}]}
 
     class _Up(_Client):
+        homeserver, access_token = "https://matrix.example.org", "x"
+
         async def upload(self, data, content_type="", filename=None, encrypt=False, filesize=None):
             from nio import UploadResponse
 
@@ -472,6 +474,7 @@ def test_send_attachment_encrypted_and_plain():
 
     client = _Up(_rooms())
     ctx = _Ctx(cred, client)
+    T._LIMITS["https://matrix.example.org"] = 52_000_000  # wie bei der GWDG (sonst fragt es den Server)
 
     async def read_file(scope, owner, name):
         return b"\x89PNG-nicht-echt"
@@ -508,3 +511,23 @@ def test_dropped_flow_signs_the_device_out(monkeypatch):
     assert revoked == ["R1"] and "f1" not in hub.flows
     asyncio.run(hub.lock_all(object()))
     assert revoked == ["R1"] and hub.flows == {}  # ohne Tokens: nichts abzumelden
+
+
+def test_upload_limit_comes_from_the_server(monkeypatch):
+    class _C:
+        homeserver, access_token = "https://limits.example.org", "x"
+
+    async def get(self, path, ok404=False):
+        return {"m.upload.size": 52428800} if path.endswith("/v1/media/config") else {}
+
+    monkeypatch.setattr(MX.Api, "get", get)
+    T._LIMITS.clear()
+    ctx = type("X", (), {"session": None})()
+    assert asyncio.run(T.upload_limit(ctx, _C())) == 52428800
+
+    async def nothing(self, path, ok404=False):
+        raise MX.MatrixError("HTTP 404")
+
+    monkeypatch.setattr(MX.Api, "get", nothing)
+    T._LIMITS.clear()
+    assert asyncio.run(T.upload_limit(ctx, _C())) == T.UPLOAD_FALLBACK
