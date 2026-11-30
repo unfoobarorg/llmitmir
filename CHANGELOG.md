@@ -23,6 +23,19 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   `why: "manual"` (gilt wie „auto“), `ctxparts.snapshot` liefert Gruppen mit `items`, `overhead` und `compact_at`;
   ältere Messungen werden weiter angezeigt.
 
+### Nutzung je Modell, „Alle anzeigen ›“ und genaue Zahlen per Hover
+- **Einstellungen → Nutzung** (vorher „Verbrauch“): neuer Abschnitt *Nach Modell*. Er zeigt Anteil, Anfragen, Tokens und
+  Kosten je Modell, gegliedert nach den Modellgruppen des Admins oder für jedes Modell einzeln. Zeitraum: heute, 7, 30 oder
+  90 Tage. Dazu je Modell die Kontextgröße, bei *Heute* der Anteil am Tageskontingent, Anfragen aus Aufgaben und ob es
+  extern bzw. kostenpflichtig ist. Ohne *Genaue Zahlen anzeigen* stehen dort Anteile, die Zahlen kommen per Hover.
+- Ab dieser Version zählt LLMitMir je Person, Tag und Modell, nur Zahlen. Die Zähler bleiben 120 Tage wie die übrigen
+  Tageszähler. Ältere Anfragen erscheinen als „keinem Modell zugeordnet“. Die Kosten kommen aus der bestehenden
+  Abrechnung externer Modelle.
+- **Kontext-Popup am Eingabefeld**: Oben rechts öffnet *Alle anzeigen ›* die Seite *Einstellungen → Nutzung* (wie in der
+  Claude-App). Der Verweis unten entfällt.
+- **Expertenansicht**: Bei *Diese Stunde* und *Heute* zeigt ein Hover, wie viele Anfragen von wie vielen verbraucht sind
+  (Schlüssel und Tageskontingent). Das gilt im Popup, auf der Seite *Nutzung* und am Ring neben dem Eingabefeld.
+
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
   Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.

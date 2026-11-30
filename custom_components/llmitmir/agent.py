@@ -1183,8 +1183,8 @@ class Manager:
         return info["key"], info["separate"]
 
     def record_usage(self, st: UserStore, prompt: int, completion: int, *, task: bool, key: str,
-                     separate: bool, external: bool = False) -> None:
-        st.add_usage(prompt, completion, task=task, separate=separate, external=external)
+                     separate: bool, external: bool = False, model: str = "") -> None:
+        st.add_usage(prompt, completion, task=task, separate=separate, external=external, model=model)
         if task and key and not external:
             TK.add_day(self.config.data.setdefault("task_usage", {}), TK.fingerprint(key), prompt, completion,
                        keep_days=TASK_USAGE_DAYS)
@@ -2162,7 +2162,8 @@ class Manager:
                                         "seq": dseq, "content": pend_c, "reasoning": pend_r})
                 usage = acc.usage or {}
                 self.record_usage(st, usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0),
-                                  task=task is not None, key="" if ext else key, separate=separate, external=ext)
+                                  task=task is not None, key="" if ext else key, separate=separate, external=ext,
+                                  model=chat["model"])
                 if RTK.is_role_task(task):  # Pflichtaufgabe: eigens ausgewiesen (und für ihr Tagesbudget)
                     RTK.count(task, 1, int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0))
                 cu = chat["usage"]
@@ -2881,7 +2882,7 @@ class Manager:
                 acc.feed(chunk)
             u = acc.usage or {}
             self.record_usage(st, u.get("prompt_tokens", 0), u.get("completion_tokens", 0), task=task, key="",
-                              separate=False, external=True)
+                              separate=False, external=True, model=model)
             return acc.content.strip()
         key, separate = self.run_key(user_id, st, task)
         self.check_quota(user_id, separate)
@@ -2893,7 +2894,7 @@ class Manager:
             acc.feed(chunk)
         u = acc.usage or {}
         self.record_usage(st, u.get("prompt_tokens", 0), u.get("completion_tokens", 0), task=task, key=key,
-                          separate=separate)
+                          separate=separate, model=model)
         self.emit(user_id, {"type": "usage", "usage": self.usage_snapshot(user_id)})
         return re.sub(r"<think>.*?</think>", "", acc.content, flags=re.S).strip()
 
