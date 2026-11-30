@@ -141,7 +141,7 @@ export class EnvPick extends LitElement {
     const ph = this.step === "projekt" ? t("Name des neuen Projekts") : t("Name des neuen Ordners");
     return html`<div class="add"><input placeholder=${ph} .value=${this.newName} maxlength="100"
         @input=${(e: any) => { this.newName = e.target.value; }}
-        @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") this.create(); if (e.key === "Escape") this.openAdd(false); }} />
+        @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") this.create(); if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.openAdd(false); } }} />
       <button class="btn primary" ?disabled=${!this.newName.trim() || this.loading} @click=${this.create}>${t("Anlegen")}</button>
       <button class="iconbtn" title=${t("Abbrechen")} @click=${() => this.openAdd(false)}>${icon("close", 16)}</button></div>`;
   }
