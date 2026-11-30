@@ -6,7 +6,8 @@ Effort gibt es nur dort, wo er wirkt:
   ihn nicht (``claude_client.LEGACY``).
 * **Denkende OpenAI-Modelle beim Hauptanbieter** (OpenAI-kompatibel, ``reasoning_effort``): GPT-OSS, GPT-5 und
   o1/o3/o4 – SAIA leitet GPT-5 und o3 an OpenAI weiter, das den Parameter dokumentiert. Die GWDG dokumentiert ihn für
-  SAIA selbst nicht. Lehnt der Server ihn ab, lernt ``params.py`` das je Modell, und der Eintrag verschwindet
+  SAIA selbst nicht; im Test (30.11.2026, GPT-5 nano über SAIA) nahm SAIA ihn an und er wirkte: dieselbe Frage brauchte
+  bei „low“ 394, bei „high“ 1482 Antwort-Tokens. Lehnt der Server ihn ab, lernt ``params.py`` das je Modell, und der Eintrag verschwindet
   (``dropped``). GPT-4o und GPT-4.1 denken nicht und bekommen keinen Effort.
 * Andere Modelle (Qwen3, Llama, Mistral …) kennen nur „Denken an/aus“ – das ist „Schnell antworten“, kein Effort.
 
