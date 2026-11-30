@@ -32,6 +32,7 @@ export const extraCss = css`
   .bars div:hover { opacity: 1; }
   /* Nutzung je Modell: Name | Balken | Anteil bzw. Zahlen, darunter klein Kontext, Kontingent, extern */
   .um-f { display: flex; flex-wrap: wrap; gap: 8px; }
+  .um-f select { width: auto; flex: 0 1 auto; min-width: 150px; max-width: 100%; }
   .um { display: grid; gap: 10px; }
   .um-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n v" "b b" "s s"; gap: 3px 12px; align-items: center; }
   .um-n { grid-area: n; min-width: 0; }

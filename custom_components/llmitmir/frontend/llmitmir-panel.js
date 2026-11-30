@@ -537,7 +537,7 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
           @env=${V=>{this.env=V.detail,this.dispatchEvent(new CustomEvent("env",{detail:V.detail}))}}></lm-env-pick>`:d}
         ${this.showProject?o`<lm-menu direction="up"><button slot="trigger" class="model" title=${i("Projekte")}>${c("project",16)}<span class="ellipsis hide-s">${t?.name||i("Projekt")}</span></button>${this.projectMenu()}</lm-menu>`:d}
         <span class="grow"></span>
-        ${this.simple?d:o`<lm-menu direction="up" align="right"><button slot="trigger" class="meter" title=${[C?i("Kontext: {p} belegt",{p:w1(C.frac)}):"",i("Nutzungslimits: {p} verbraucht",{p:w1(a)})].filter(Boolean).join(" \xB7 ")+(e8(r)?`
+        ${this.simple?d:o`<lm-menu direction="up" align="right"><button slot="trigger" class="meter" @click=${()=>this.requestUpdate()} title=${[C?i("Kontext: {p} belegt",{p:w1(C.frac)}):"",i("Nutzungslimits: {p} verbraucht",{p:w1(a)})].filter(Boolean).join(" \xB7 ")+(e8(r)?`
 `+e8(r):"")}>
           ${C?o`<lm-ring .value=${C.frac} label=${i("Kontext")}></lm-ring>`:d}<lm-ring .value=${a} label=${i("Nutzungslimits")}></lm-ring></button>
           ${this.usageMenu()}</lm-menu>
@@ -3574,6 +3574,7 @@ run \`docker build -t llmitmir-werkbank-sandbox:latest werkbank/sandbox\` and \`
   .bars div:hover { opacity: 1; }
   /* Nutzung je Modell: Name | Balken | Anteil bzw. Zahlen, darunter klein Kontext, Kontingent, extern */
   .um-f { display: flex; flex-wrap: wrap; gap: 8px; }
+  .um-f select { width: auto; flex: 0 1 auto; min-width: 150px; max-width: 100%; }
   .um { display: grid; gap: 10px; }
   .um-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n v" "b b" "s s"; gap: 3px 12px; align-items: center; }
   .um-n { grid-area: n; min-width: 0; }

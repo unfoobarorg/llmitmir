@@ -512,7 +512,7 @@ export class Composer extends LitElement {
           @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>` : nothing}
         ${this.showProject ? html`<lm-menu direction="up"><button slot="trigger" class="model" title=${t("Projekte")}>${icon("project", 16)}<span class="ellipsis hide-s">${proj?.name || t("Projekt")}</span></button>${this.projectMenu()}</lm-menu>` : nothing}
         <span class="grow"></span>
-        ${this.simple ? nothing : html`<lm-menu direction="up" align="right"><button slot="trigger" class="meter" title=${[ctx ? t("Kontext: {p} belegt", { p: fmtPct(ctx.frac) }) : "", t("Nutzungslimits: {p} verbraucht", { p: fmtPct(qf) })].filter(Boolean).join(" · ") + (limitsTip(ulims) ? "\n" + limitsTip(ulims) : "")}>
+        ${this.simple ? nothing : html`<lm-menu direction="up" align="right"><button slot="trigger" class="meter" @click=${() => this.requestUpdate()} title=${[ctx ? t("Kontext: {p} belegt", { p: fmtPct(ctx.frac) }) : "", t("Nutzungslimits: {p} verbraucht", { p: fmtPct(qf) })].filter(Boolean).join(" · ") + (limitsTip(ulims) ? "\n" + limitsTip(ulims) : "")}>
           ${ctx ? html`<lm-ring .value=${ctx.frac} label=${t("Kontext")}></lm-ring>` : nothing}<lm-ring .value=${qf} label=${t("Nutzungslimits")}></lm-ring></button>
           ${this.usageMenu()}</lm-menu>
         ${this.automode ? this.autoMenu() : nothing}
