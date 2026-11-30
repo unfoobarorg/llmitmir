@@ -17,6 +17,9 @@ export class EnvPick extends LitElement {
   @property({ type: Object }) env: any = null;
   @property() chatId = "";
   @property({ type: Boolean }) disabled = false;
+  /** Weiteren Ordner hinzufügen (ADR 0018) statt den Hauptordner zu wählen: ohne Chip, ohne „Arbeitsbereich“.
+   *  Mit `chatId` speichert die Wahl gleich (chat/env_extra) und meldet die neue Liste als `extra`, sonst `extra-add`. */
+  @property({ type: Boolean }) addMode = false;
   @state() private open = false;
   @state() private step: Step = "art";
   @state() private opts: any = null;
@@ -106,6 +109,16 @@ export class EnvPick extends LitElement {
   }
 
   private async done(env: any) {
+    if (this.addMode) {
+      try {
+        if (this.chatId) {
+          const r = await store.api.ws("chat/env_extra", { chat_id: this.chatId, add: env });
+          this.dispatchEvent(new CustomEvent("extra", { detail: r.env_extra || [] }));
+        } else this.dispatchEvent(new CustomEvent("extra-add", { detail: env }));
+        this.open = false;
+      } catch (e: any) { this.error = tb(String(e.message || e)); }
+      return;
+    }
     try {
       if (this.chatId) await store.api.ws("chat/env", { chat_id: this.chatId, env });
       this.env = env;
@@ -127,7 +140,7 @@ export class EnvPick extends LitElement {
 
   private stepBody() {
     if (this.step === "art") {
-      return html`${(this.opts?.arten || []).map((a: any) => html`<button class="row" ?disabled=${!a.ok} @click=${() => this.pickArt(a)}>
+      return html`${(this.opts?.arten || []).filter((a: any) => !this.addMode || a.art !== "arbeitsbereich").map((a: any) => html`<button class="row" ?disabled=${!a.ok} @click=${() => this.pickArt(a)}>
         ${icon(this.artIcon(a.art), 20)}<span class="grow">${tb(a.label)}
           <span class="sub">${a.ok ? (a.art === "arbeitsbereich" ? t("Anhänge und Ergebnisdateien im Chat")
             : a.art === "gitlab" ? t("Ein Ordner in einem GitLab-Repo, ein Commit je Antwort") : t("Ein Ordner in deiner Nextcloud"))
@@ -154,11 +167,11 @@ export class EnvPick extends LitElement {
   }
 
   render() {
-    const titles: Record<Step, string> = { art: t("Wo soll gearbeitet werden?"), zugang: t("Zugang wählen"),
+    const titles: Record<Step, string> = { art: this.addMode ? t("Weiteren Ordner hinzufügen") : t("Wo soll gearbeitet werden?"), zugang: t("Zugang wählen"),
       projekt: t("GitLab-Projekt wählen"), ordner: t("Ordner wählen") };
     const art = this.env?.art || "arbeitsbereich";
-    return html`<button class="chip" ?disabled=${this.disabled} title=${t("Ordner dieser Code-Session")} @click=${this.show}>
-        ${icon(this.artIcon(art), 15)}<span class="ellipsis">${this.label()}</span>${icon("down", 14)}</button>
+    return html`${this.addMode ? nothing : html`<button class="chip" ?disabled=${this.disabled} title=${t("Ordner dieser Code-Session")} @click=${this.show}>
+        ${icon(this.artIcon(art), 15)}<span class="ellipsis">${this.label()}</span>${icon("down", 14)}</button>`}
       <lm-popup .open=${this.open} label=${titles[this.step]} width="520px" @close=${() => { this.open = false; }}>
         <div class="head">${this.step !== "art" ? html`<button class="iconbtn" title=${t("Zurück")} @click=${this.back}>${icon("back", 18)}</button>` : nothing}
           <b>${titles[this.step]}</b>${this.loading ? html`<lm-spark size="16" .active=${true}></lm-spark>` : nothing}
@@ -167,7 +180,7 @@ export class EnvPick extends LitElement {
         ${this.step === "ordner" ? html`<div class="foot">
           ${this.draft.art === "gitlab" ? html`<span class="muted">${icon("branch", 16)}</span><input placeholder=${t("Branch (leer = Standard)")}
             .value=${this.draft.branch || ""} @change=${(e: any) => { this.draft = { ...this.draft, branch: e.target.value.trim() }; }} />` : html`<span class="grow"></span>`}
-          <button class="btn primary" @click=${() => this.done({ ...this.draft })}>${t("Diesen Ordner wählen")}</button></div>` : nothing}
+          <button class="btn primary" @click=${() => this.done({ ...this.draft })}>${this.addMode ? t("Diesen Ordner hinzufügen") : t("Diesen Ordner wählen")}</button></div>` : nothing}
       </lm-popup>`;
   }
 }

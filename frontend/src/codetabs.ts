@@ -80,6 +80,8 @@ export class CodeEnvTab extends LitElement {
           ${art === "gitlab" ? html`<span class="k">${t("Projekt")}</span><span class="v">${e.projekt}</span>
             <span class="k">${t("Branch")}</span><span class="v">${this.branch || e.branch || t("Standard-Branch")}</span>` : nothing}
           <span class="k">${t("Ordner")}</span><span class="v">/${e.ordner || ""}</span>` : nothing}
+        ${(chat.env_extra || []).map((x: any) => html`<span class="k">${t("Weiterer Ordner")}</span><span class="v">${x.name}:
+          ${x.art === "gitlab" ? `${x.projekt} ` : ""}/${x.ordner || ""} · ${credName(x.zugang) || "–"}${x.quelle === "freigabe" && x.recht === "lesen" ? ` · ${t("nur lesen")}` : ""}</span>`)}
       </div>
       ${this.web ? html`<p><a href=${this.web} target="_blank" rel="noopener noreferrer">${icon("external", 14)} ${t("In GitLab öffnen")}</a></p>` : nothing}
       ${c ? html`<div class="commit">${icon(c.fehler ? "alert" : "commit", 15)}<span class="ellipsis">${c.fehler ? tb(c.fehler)

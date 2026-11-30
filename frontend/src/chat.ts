@@ -777,10 +777,25 @@ export class ChatView extends LitElement {
 
   /** Ergebnis des Commits am Ende einer Antwort (Code mit GitLab-Ordner). */
   private commitLine(c: any) {
+    if (c.weitere?.length) return html`${this.commitLine({ ...c, weitere: undefined })}${c.weitere.map((w: any) => this.commitLine(w))}`;
     if (c.fehler) return html`<div class="commit err">${icon("alert", 15)}<span>${tb(c.fehler)}</span></div>`;
     return html`<div class="commit">${icon("commit", 15)}<span class="ellipsis">${t("Commit {id} auf {branch}: {text}", { id: c.id || "", branch: c.branch || "", text: c.text || "" })}</span>
       ${c.url ? html`<a href=${c.url} target="_blank" rel="noopener noreferrer">${t("Ansehen")}</a>` : nothing}
       ${(c.kopien || []).length ? html`<span class="chip warn">${t("{n} Konfliktkopie(n)", { n: c.kopien.length })}</span>` : nothing}</div>`;
+  }
+
+  /** Das Modell bittet um einen Ordner außerhalb der Session (ADR 0018): lesen, lesen und schreiben oder ablehnen. */
+  private folderCard(p: any, answer: (p: any, d: string) => any) {
+    const a = p.args || {};
+    return html`<div class="perm">${this.permFrom(p)}
+      <div class="row">${icon("mdi:folder-key-outline")}<b class="grow">${t("Zugriff auf einen weiteren Ordner?")}</b></div>
+      <div class="hint">${t("LLMitMir möchte außerhalb der Ordner dieser Session arbeiten:")} <b>${tb(a.ordner || "")}</b></div>
+      ${a.grund ? html`<div class="hint">${t("Grund: {why}", { why: a.grund })}</div>` : nothing}
+      <div class="row">
+        <button class="btn ${a.recht === "schreiben" ? "" : "primary"}" @click=${() => answer(p, "once")}>${t("Lesen erlauben")}</button>
+        <button class="btn ${a.recht === "schreiben" ? "primary" : ""}" @click=${() => answer(p, "always")}>${t("Lesen und schreiben")}</button>
+        <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Ablehnen")}</button>
+      </div><div class="hint">${t("Gilt für diese Session. Der Ordner steht dann unten neben dem Hauptordner und lässt sich dort wieder entfernen. Schreiben fragt weiter wie eingestellt.")}</div></div>`;
   }
 
   /** Eine Datei im Ordner hat sich seit dem Lesen geändert (tools/code.py): die Person entscheidet. */
@@ -799,6 +814,7 @@ export class ChatView extends LitElement {
     const answer = (p: any, decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision });
     return this.myPerms().map(p => p.connector_form ? this.connectorFormCard(p)
     : p.tool === "code_conflict" ? this.conflictCard(p, answer)
+    : p.tool === "code_ordner" ? this.folderCard(p, answer)
     : p.change ? html`<div class="perm">${this.permFrom(p)}
       <div class="row">${icon("edit")}<b class="grow">${t("LLMitMir schlägt diese Änderung vor")}</b></div>
       ${changeView(p.change)}
@@ -1055,7 +1071,7 @@ export class ChatView extends LitElement {
         ${this.stick ? nothing : html`<div class="jump"><button class="btn" @click=${() => this.jumpDown()}>${icon("arrowDown", 16)} ${t("Nach unten")}</button></div>`}
         ${this.stepBanner(chat, run)}
         <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .chatId=${chat.id} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "code"} .model=${chat.model}
-          .env=${chat.env || null} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
+          .env=${chat.env || null} .envExtra=${chat.env_extra || []} @envextra=${(e: CustomEvent) => { chat.env_extra = e.detail; }} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
           .draftKey=${chat.id}
           .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .lockText=${chatLock(chat)}
           .automode=${this.autoChoice(chat, simple)} .autoPaused=${!!chat.automode?.paused} @automode=${(e: CustomEvent) => this.setAutomode(chat, e.detail)}
