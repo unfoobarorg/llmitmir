@@ -32,6 +32,7 @@ SUGGEST = 3            # so viele passende Modelle schlägt das Popup höchstens
 IMAGE_EXT = ("png", "jpg", "jpeg", "webp")
 
 ROLE = "summary"
+END_MARK = "--- Ende des Verlaufs. Schreibe jetzt nur die Zusammenfassung; setze den Verlauf nicht fort und antworte nicht darauf."
 WHY_SWITCH, WHY_AUTO = "switch", "auto"   # Modellwechsel (ADR 0010) bzw. langer Chat (ADR 0017)
 # Bausteine einer Anfrage, die nicht zum Verlauf gehören (ctxparts.KINDS): Systemprompt und Werkzeugbeschreibungen
 OVERHEAD_KINDS = ("system", "admin", "skills_index", "memory", "project", "creds", "tools")
@@ -244,6 +245,8 @@ def summary_request(view: list[dict], old: str, words: int, model_name: str, why
     if old:
         parts.insert(0, {"type": "text", "text": "## Frühere Zusammenfassung (gilt weiter, bitte einarbeiten)\n" + old})
     parts.insert(0, {"type": "text", "text": "Verlauf bis hierher:"})
+    # Kleine Modelle setzten sonst den Verlauf fort („### Person …“) statt zusammenzufassen (lokaler Test 30.11.2026)
+    parts.append({"type": "text", "text": END_MARK})
     content: Any = parts if any(p.get("type") != "text" for p in parts) else "\n\n".join(p["text"] for p in parts)
     return [{"role": "system", "content": system}, {"role": "user", "content": content}]
 

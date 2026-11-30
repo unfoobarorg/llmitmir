@@ -34,7 +34,9 @@ const styles = css`
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; padding: 12px 14px; }
   .tile { border: 1px solid var(--lm-line); border-radius: 12px; padding: 10px 12px; background: var(--lm-panel); }
   .tile b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; } .tile span { font-size: 12px; color: var(--lm-muted); }
-  .bar-row { display: flex; gap: 10px; align-items: center; padding: 10px 14px 0; flex-wrap: wrap; }
+  .bar-row { display: flex; gap: 10px; align-items: center; padding: 10px 14px 0; }
+  .bar-row .bar { flex: 1; height: 12px; }
+  td.mname { min-width: 150px; }
   .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--lm-muted); padding: 8px 14px 12px; }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
   .hist { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; align-items: end; height: 130px; }
@@ -102,7 +104,7 @@ export class CtxMonitor extends StoreElement {
         <th class="num">Ø</th><th class="num">${t("ab {w} %", { w: warn })}</th><th class="num">${t("ab {h} %", { h: r.high })}</th>
         <th class="num">${t("gekürzt")}</th><th class="num">${t("Läufe ab {h} %", { h: r.high })}</th><th class="num">${t("Zusammengefasst")}</th></tr>
       ${rows.map(m => html`<tr class="click" @click=${() => { this.open = m.model; }}>
-        <td>${r.names?.[m.model] || m.model}</td>
+        <td class="mname">${r.names?.[m.model] || m.model}</td>
         <td class="num">${r.context?.[m.model] ? fmtNum(r.context[m.model]) : "–"}</td>
         <td class="num">${m.calls.toLocaleString(dateLocale())}</td>
         <td>${this.bar(m.dist, warn)}</td>

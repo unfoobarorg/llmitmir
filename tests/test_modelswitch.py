@@ -159,6 +159,7 @@ def test_bitte_zum_zusammenfassen_mit_werkzeugen_und_bildern():
 def test_bitte_ohne_bilder_ist_reiner_text():
     req = MW.summary_request([{"role": "user", "content": "Hallo"}], "", 500, "M")
     assert isinstance(req[1]["content"], str) and "### Person\nHallo" in req[1]["content"]
+    assert req[1]["content"].endswith(MW.END_MARK)  # klares Ende, damit kleine Modelle nicht weiterschreiben
 
 
 def test_automatisch_nur_direkt_nach_einem_wechsel_auf_ein_kleineres_modell():
