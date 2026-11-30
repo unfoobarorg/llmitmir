@@ -38,6 +38,7 @@ from . import inbox as IB
 from . import manage as M
 from . import models as MS
 from . import modelgroups as MG
+from . import effort as EF
 from . import notifydevices as ND
 from . import pricing as PR
 from . import retention as RT
@@ -623,6 +624,7 @@ async def ws_chat_env(hass, conn, msg, m, user, st):
 @command(_t("chat/update") | {vol.Required("chat_id"): str, vol.Optional("title"): str, vol.Optional("pinned"): bool,
                                vol.Optional("project_id"): vol.Any(str, None), vol.Optional("model"): str,
                                vol.Optional("tools"): vol.Any([str], None), vol.Optional("no_thinking"): bool,
+                               vol.Optional("effort"): vol.Any(str, None),
                                vol.Optional("sub_melden"): bool, vol.Optional("color"): vol.Any(str, None)})
 async def ws_chat_update(hass, conn, msg, m, user, st):
     chat = await st.async_get_chat(msg["chat_id"])
@@ -633,6 +635,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     for k in ("title", "pinned", "project_id", "model", "tools", "no_thinking"):
         if k in msg:
             chat[k] = msg[k][:120] if k == "title" else msg[k]
+    if "effort" in msg:
+        chat["effort"] = EF.clean(msg["effort"])  # Effort dieses Chats, "" = Standard des Modells (effort.py)
     if msg.get("project_id"):
         chat["section_id"] = ""  # im Projekt steht der Chat in der Sektion seines Projekts (sections.py)
     if "title" in msg:
@@ -2200,6 +2204,8 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "ext_models": [{k: v for k, v in x.items()} for x in m.ext_models()],
         # Modellgruppen (modelgroups.py): ohne „seen“ – das pflegt nur der Server
         "model_groups": {k: v for k, v in MG.clean(cfg.get(MG.KEY)).items() if k != "seen"},
+        # Effort-Stufen je Modell für den Standard im Modell-Popup (effort.py); leer = Modell kennt keinen Effort
+        "effort_levels": {x["key"]: m.effort_levels(x["key"]) for x in m.group_catalog()},
         "list_prices": PR.KNOWN_USD,
         "model_access": cfg.get("model_access") or {},
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
@@ -2445,6 +2451,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
         for k in ("enabled", "defaults", "context", "auto_enable_new"):
             if k in c["models"]:
                 mm[k] = c["models"][k]
+        if "effort" in c["models"]:  # Effort-Standard je Modell (Modell-Popup, effort.py)
+            mm["effort"] = EF.clean_defaults(c["models"]["effort"])
         cfg["models"] = mm
     changed = [k for k in AU.changed_sections(cfg_before, cfg) if k != CR.REVISIONS]
     if changed:

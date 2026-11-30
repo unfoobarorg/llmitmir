@@ -3503,5 +3503,16 @@
   "Läuft bei einem kommerziellen Anbieter – keine sensiblen Daten eingeben": "Runs at a commercial provider – don't enter sensitive data",
   "Erst wählbar, wenn die Anbieter davor gerade nicht nutzbar sind": "Only selectable when the providers before it can't be used right now",
   "Extern: keine sensiblen Daten eingeben": "External: don't enter sensitive data",
-  "Auslastung beim Anbieter: grün frei, gelb etwas, rot stark": "Load at the provider: green free, yellow some, red heavy"
+  "Auslastung beim Anbieter: grün frei, gelb etwas, rot stark": "Load at the provider: green free, yellow some, red heavy",
+  "Niedrig": "Low",
+  "Mittel": "Medium",
+  "Hoch": "High",
+  "Effort": "Effort",
+  "Wie gründlich das Modell nachdenkt – gilt für diesen Chat": "How thoroughly the model thinks – applies to this chat",
+  "Höher: gründlicher, aber langsamer und teurer.": "Higher: more thorough, but slower and more expensive.",
+  "Effort (Standard)": "Effort (default)",
+  "Gilt, bis jemand im Chat etwas anderes wählt.": "Applies until someone picks something else in the chat.",
+  "Wie bisher (Chat mittel, Cowork hoch)": "As before (chat medium, cowork high)",
+  "Vom Anbieter": "Provider default",
+  "Standard des Modells": "Model default"
 }

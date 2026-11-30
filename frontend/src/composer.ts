@@ -67,6 +67,8 @@ export class Composer extends LitElement {
   @property() draftKey = "";
   /** „Schnell antworten“: ohne Denkphase – eine Eigenschaft des Chats, nicht der Installation. */
   @property({ type: Boolean }) noThinking = false;
+  /** Effort dieses Chats ("" = Standard des Modells), nur bei Modellen mit `effort_levels` (effort.py). */
+  @property() effort = "";
   /** Interne Daten im Verlauf: Grund, warum externe Modelle gesperrt sind (leer = frei, external.chatLock). */
   @property() lockText = "";
   /** Auto-Modus: "" = nicht verfügbar (keine Moduswahl), sonst "ask" oder "auto" (automode.py). */
@@ -422,7 +424,17 @@ export class Composer extends LitElement {
         <button slot="trigger" class="mi mm">${sec.id ? icon("mdi:folder-outline", 16) : icon("dots", 16)}<span class="grow ellipsis">${sec.name}</span>
           ${sec.models.some(m => m.id === this.model) ? icon("check", 16) : nothing}<span class="hint">${sec.models.length}</span>${icon("right", 16)}</button>
         ${sec.hint ? note(sec.hint) : nothing}${sec.models.map(row)}${autoNotes(sec.models)}</lm-submenu>`;
-    return html`${favs.length ? html`${favs.map(row)}` : nothing}
+    // Effort direkt unter den meistgenutzten: nur, wenn das gewählte Modell ihn kennt (effort.py); gilt für diesen Chat
+    const lv: string[] = (this.modelInfo as any).effort_levels || [];
+    const effName = (v: string) => (({ low: t("Niedrig"), medium: t("Mittel"), high: t("Hoch") } as Record<string, string>)[v] || t("Standard des Modells"));
+    const effPick = (v: string) => { this.effort = v; this.dispatchEvent(new CustomEvent("effort", { detail: v })); };
+    const effort = lv.length ? html`<lm-submenu>
+        <button slot="trigger" class="mi mm" title=${t("Wie gründlich das Modell nachdenkt – gilt für diesen Chat")}>${icon("mdi:tune-variant", 16)}<span class="grow">${t("Effort")}</span>
+          <span class="hint">${lv.includes(this.effort) ? effName(this.effort) : t("Standard")}</span>${icon("right", 16)}</button>
+        ${["", ...lv].map(v => html`<button class="mi mm" data-close @click=${() => effPick(v)}><span class="grow">${effName(v)}</span>
+          ${(lv.includes(this.effort) ? this.effort : "") === v ? icon("check", 16) : nothing}</button>`)}
+        <div class="hint" style="padding:2px 8px 6px;text-align:left">${t("Höher: gründlicher, aber langsamer und teurer.")}</div></lm-submenu>` : nothing;
+    return html`${favs.length ? html`${favs.map(row)}` : nothing}${effort}
       ${lockNote !== nothing ? html`<div class="msep ind"></div>${lockNote}` : nothing}
       ${sections.length ? html`<div class="msep ind"></div>${sections.map(group)}` : nothing}
       <div class="msep ind"></div>

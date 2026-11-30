@@ -110,7 +110,7 @@ NEW_MODEL_DAYS = 14            # models first seen within this many days are mar
 EXT_MODELS_REFRESH = 6 * 3600  # look for new deployments / models this often
 FALLBACK_AFTER = 30 * 60       # a scheduled task allowed to move to an external model does so once the main provider
                                # has been blocked (limit, 429) for longer than this
-EFFORT_CHAT = "medium"         # Claude: thinking effort for chats …
+EFFORT_CHAT = "medium"         # Claude: Standard-Effort für Chats (sonst Chat → Admin-Standard des Modells, effort.py) …
 EFFORT_AGENT = "high"          # … and for coworks and scheduled tasks
 
 # Retry policies (seconds)

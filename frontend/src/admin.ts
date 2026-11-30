@@ -43,7 +43,7 @@ function withPrice(b: any, key: string, k: string, v: string) {
 /** Bereich der Admin-Einstellungen, den ein Feld des Zustands `a` speichert, und sein Wert für admin/save. */
 export function adminSection(k: string, v: any): [string, any] {
   if (k === "notify_overrides") return ["notify_devices", { overrides: v || {} }];
-  if (k === "models") return ["models", { enabled: v.enabled, defaults: v.defaults, context: v.context, auto_enable_new: v.auto_enable_new !== false }];
+  if (k === "models") return ["models", { enabled: v.enabled, defaults: v.defaults, context: v.context, auto_enable_new: v.auto_enable_new !== false, effort: v.effort || {} }];
   // Teilaufgaben und Suchindex: nur die speicherbaren Felder, nicht die Anzeige (code_defaults, ranges, bytes …)
   if (k === "subchats") return ["subchats", { defaults: v?.defaults, users: v?.users, neigung: v?.neigung, small_auto: v?.small_auto, small_below: v?.small_below }];
   if (k === "search") return ["search", searchSection(v)];
@@ -556,6 +556,10 @@ export class AdminPage extends StoreElement {
         : row(t("Kontext"), a.learned_context?.[m.key] ? t("Server: {n}", { n: Number(a.learned_context[m.key]).toLocaleString(dateLocale()) }) : t("Leer = Angabe des Anbieters."),
           html`<input type="number" style="width:120px" placeholder=${String(a.known_context?.[m.key] || 128000)} .value=${a.models.context?.[m.key] ?? ""}
             @input=${(e: any) => set("models", { ...a.models, context: { ...(a.models.context || {}), [m.key]: e.target.value ? Number(e.target.value) : undefined } })}>`)}
+      ${(a.effort_levels?.[m.key] || []).length ? row(t("Effort (Standard)"), t("Gilt, bis jemand im Chat etwas anderes wählt."),
+        html`<select @change=${(e: any) => set("models", { ...a.models, effort: { ...(a.models.effort || {}), [m.key]: e.target.value || undefined } })}>
+          <option value="" ?selected=${!a.models.effort?.[m.key]}>${m.billed ? t("Wie bisher (Chat mittel, Cowork hoch)") : t("Vom Anbieter")}</option>
+          ${a.effort_levels[m.key].map((v: string) => html`<option value=${v} ?selected=${a.models.effort?.[m.key] === v}>${({ low: t("Niedrig"), medium: t("Mittel"), high: t("Hoch") } as Record<string, string>)[v] || v}</option>`)}</select>`) : nothing}
       <div><div class="sl1">${t("Wer darf es nutzen?")}</div><div class="acc" style="margin-top:6px">${users.map((u: any) => html`<label>${toggle(allowed(acc, m.key, u.id, m.external),
         (on) => set("model_access", setAccess(acc, m.key, u.id, on, m.external, everyone)), { label: `${u.name}: ${m.name}` })}${u.name}</label>`)}</div></div>
       <div class="hint">${m.billed ? nothing : html`${t("Eignung")} ${q.chat || "–"} / ${q.agent || "–"} / ${q.vision || "–"} / ${q.sub || "–"} · `}${(m.input || []).join(", ")} → ${(m.output || []).join(", ")}${m.billed ? nothing : html` · ${t("Auslastung")} ${l ? l.text : "–"}`}</div>

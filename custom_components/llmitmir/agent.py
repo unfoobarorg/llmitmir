@@ -40,6 +40,9 @@ from . import models as MS
 from . import modelswitch as MW
 from . import modelgroups as MG
 from . import modeluse as MU
+from . import effort as EF
+from . import params as PM
+from .claude_client import LEGACY as CLAUDE_LEGACY
 from . import permissionnotify as PN
 from . import pricing as PR
 from . import retention as RT
@@ -615,7 +618,22 @@ class Manager:
         for x in out:  # Gruppe im Modellmenü (None = „Weitere“) und Platz in der Reihenfolge des Admins
             x["group"] = MG.group_of(mg, x["id"])
             x["rank"] = MG.rank(mg, x["id"])
+            x["effort_levels"] = self.effort_levels(x["id"])  # Effort im Modellmenü (effort.py), leer = gibt es nicht
         return out
+
+    def effort_levels(self, model_id: str) -> list[str]:
+        """Effort-Stufen, die ein Modell annimmt (effort.py): Claude ab 4.6, GPT-OSS beim Hauptanbieter, solange der
+        Server den Parameter nicht abgelehnt hat (params.py)."""
+        pid, mid = PV.split(model_id)
+        if pid != PV.MAIN:
+            return EF.levels(mid, claude=True, legacy=PR.base_id(mid) in CLAUDE_LEGACY)
+        store = self.provider.params_store() if self.provider else {}
+        return EF.levels(mid, claude=False, dropped=PM.learned(store, mid, time.time()))
+
+    def effort_for(self, chat: dict, fallback: str) -> str:
+        """Effort für einen Lauf: Chat, sonst Standard des Admins für das Modell, sonst ``fallback``."""
+        admin = ((self.config.data.get("models") or {}).get("effort") or {}).get(chat.get("model") or "")
+        return EF.pick(chat.get("effort"), admin, fallback, self.effort_levels(chat.get("model") or ""))
 
     def model_top(self, user_id: str, models: list[dict]) -> list[str]:
         """Die meistgenutzten Modelle der Person, die sie jetzt nutzen darf (oberster Abschnitt im Modellmenü)."""
@@ -2088,7 +2106,8 @@ class Manager:
                         req = ctx.claude_request(tools, final)
                         stream = cl.chat_stream(
                             mid, req, interactive=interactive, max_wait=max_wait, cancel=run.cancel, on_status=on_status,
-                            effort=EFFORT_CHAT if chat["kind"] == KIND_CHAT else EFFORT_AGENT,
+                            effort=self.effort_for(chat, EFFORT_CHAT if chat["kind"] == KIND_CHAT else EFFORT_AGENT)
+                            or (EFFORT_CHAT if chat["kind"] == KIND_CHAT else EFFORT_AGENT),
                             on_usage=lambda u, k=chat["model"]: self.bill(user.id, k, u, task is not None))
                     else:
                         body = {"model": chat["model"], "messages": ctx.api_messages() + extra, "temperature": 0.3}
@@ -2100,6 +2119,8 @@ class Manager:
                             # Gespräch oder „Schnell antworten“: ohne Denkphase – das erste Wort zählt
                             # (provider.template_kwargs_ok). Im Chat ist das eine Eigenschaft des Chats.
                             body["chat_template_kwargs"] = {"enable_thinking": False}
+                        elif eff := self.effort_for(chat, ""):  # Effort (effort.py): nur, wo das Modell ihn kennt
+                            body[EF.PARAM] = eff
                         stream = self.provider.chat_stream(key, body, interactive=interactive, max_wait=max_wait,
                                                            on_status=on_status, cancel=run.cancel)
                     acc = StreamAccumulator()
