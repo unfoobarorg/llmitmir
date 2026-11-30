@@ -131,6 +131,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Admin-Bereich vorher nach, denn dann sehen mehr Anbieter den Suchtext. Engine-Listen speichern beim Verlassen des Feldes.
 - **Anzeige im Chat (Expertenansicht):** Der Schritt „Websuche“ nennt Stufe und Engines („Gründlich · 4 Engines, 1 ausgefallen“,
   Tooltip mit Namen und Gründen). Die einfache Ansicht zeigt nichts davon.
+  Der Name des Schritts bleibt dabei lesbar: Bei schmaler Spalte kürzt sich der Eingabetext zuerst (bisher schrumpfte der
+  Name auf einen Buchstaben, sobald ein Chip daneben stand – auch beim Konnektor-Hinweis).
 
 ### Auto-Modus: handeln ohne zu fragen, Heikles fragt weiter
 - **Moduswahl „Fragen / Auto“** unten neben dem Modell, je Chat oder Cowork (auch beim Start auf der Startseite), nur in der
