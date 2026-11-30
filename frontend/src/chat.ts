@@ -8,6 +8,7 @@ import { t, tb, lang, dateLocale } from "./i18n";
 import { modelById, modelName } from "./modelpick";
 import { offerCard, isBilled, isExternal, externalCss, chatLock, ext } from "./external";
 import { openFileViewer } from "./viewer";
+import { IMAGE_NAME, attachmentThumbs, toolThumbs, type Thumb } from "./thumbs";  // Miniaturen verarbeiteter Bilder
 import type { SendDetail } from "./composer";
 import "./composer";
 import "./connectors";
@@ -190,6 +191,15 @@ export class ChatView extends LitElement {
     .att button { border: 1px solid var(--lm-line); background: var(--lm-raise); border-radius: 10px; padding: 4px 9px; font-size: 12.5px;
       cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
     .asst { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; animation: fadeIn .25s; }
+    /* Miniaturen verarbeiteter Bilder (L1): rechts neben der Antwort bzw. dem Prompt */
+    .asst.img { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+    .asst.img > * { grid-column: 1; }
+    .asst.img > lm-thumbs { grid-column: 2; grid-row: 1 / span 9; align-self: start; }
+    .urow { justify-self: end; display: flex; gap: 8px; align-items: flex-start; max-width: min(92%, 700px); min-width: 0; }
+    .urow > .user, .urow > .bubble { max-width: none; min-width: 0; }
+    .arow { justify-self: start; display: flex; gap: 8px; align-items: flex-start; max-width: min(92%, 700px); min-width: 0; }
+    .arow > .bubble { max-width: none; min-width: 0; }
+    .tailimgs { justify-self: end; }
     .asst > * { min-width: 0; }
     .meta { display: flex; align-items: center; gap: 2px; color: var(--lm-faint); font-size: 12px; opacity: 0; transition: opacity .2s; }
     .asst:hover .meta, .asst.last .meta { opacity: 1; }
@@ -608,17 +618,36 @@ export class ChatView extends LitElement {
         ${m.content ? html`<b>${t("Ergebnis")}</b><pre>${m.content.slice(0, 6000)}${m.content.length > 6000 ? "\n…" : ""}</pre>` : nothing}</div>` : nothing}`;
   }
 
+  /** Angehängte Bilder einer Nachricht der Person als Miniaturen (Arbeitsbereich des Chats). */
+  private promptThumbs(m: any): Thumb[] {
+    return attachmentThumbs(m, this.fileOwner, t("Mit deiner Nachricht geschickt · {z}", { z: hm(m.created) }));
+  }
+
+  /** Bilder, die Werkzeugschritte gelesen haben, mit Schritt und Uhrzeit. */
+  private stepThumbs(steps: any[]): Thumb[] {
+    return toolThumbs(steps, (st: any) => t("Gelesen bei „{s}“ · {z}", { s: tb(st.label) || st.name || "", z: hm(st.created) }));
+  }
+
+  /** Nicht-Bilder bleiben als Knöpfe; Bilder stehen als Miniatur neben dem Text. */
+  private otherAttachments(m: any): string[] {
+    return (m.attachments || []).filter((a: string) => !IMAGE_NAME.test(a));
+  }
+
   private renderMessages(chat: any, run: any) {
     const out: any[] = [];
     const msgs = chat.messages || [];
     const showThink = store.data?.settings?.show_reasoning !== false;
     let i = 0;
+    let imgs: Thumb[] = [];  // Bilder der Werkzeugschritte seit der letzten Antwort
     const lastAsst = [...msgs].reverse().find((m: any) => m.role === "assistant" && (m.content || m.error));
     while (i < msgs.length) {
       const m = msgs[i];
       if (m.role === "user") {
-        out.push(html`${m.attachments?.length ? html`<div class="att">${m.attachments.map((a: string) => html`<button @click=${() => this.openFile(a)}>${icon("file", 15)}${a}</button>`)}</div>` : nothing}
-          <div class="user">${m.content}</div>${this.zwischenLine(m)}`);
+        imgs = [];
+        const other = this.otherAttachments(m), pics = this.promptThumbs(m);
+        out.push(html`${other.length ? html`<div class="att">${other.map((a: string) => html`<button @click=${() => this.openFile(a)}>${icon("file", 15)}${a}</button>`)}</div>` : nothing}
+          ${pics.length ? html`<div class="urow"><div class="user">${m.content}</div><lm-thumbs .items=${pics}></lm-thumbs></div>`
+            : html`<div class="user">${m.content}</div>`}${this.zwischenLine(m)}`);
         i++; continue;
       }
       if (m.role === "sub_result") { out.push(html`${this.subResult(m)}${this.zwischenLine(m)}`); i++; continue; }
@@ -628,12 +657,17 @@ export class ChatView extends LitElement {
         // Einordnen eines Zwischenprompts zeigt schon die graue Zeile darunter – kein eigener Schritt
         while (i < msgs.length && msgs[i].role === "tool") { if (msgs[i].name !== "zwischenprompt_einordnen") group.push(msgs[i]); i++; }
         if (group.length) out.push(html`<div class="steps">${group.map(g => this.stepRow(g))}</div>`);
+        imgs = [...imgs, ...this.stepThumbs(group)];
         continue;
       }
       // assistant
       const streaming = m.streaming && run;
       const last = m === lastAsst;
-      out.push(html`<div class="asst ${last ? "last" : ""}">
+      // die Antwort des Schritts (kein weiterer Werkzeugaufruf) zeigt die Bilder, die bis hierher gelesen wurden
+      const pics = !streaming && (m.content || m.error) && !m.tool_calls?.length ? imgs : [];
+      if (pics.length) imgs = [];
+      out.push(html`<div class="asst ${last ? "last" : ""} ${pics.length ? "img" : ""}">
+        ${pics.length ? html`<lm-thumbs .items=${pics}></lm-thumbs>` : nothing}
         ${m.reasoning && showThink ? html`<details class="think" ?open=${streaming && !m.content}><summary>${icon("brain", 16)} ${streaming && !m.content ? html`<span class="shimmer">${t("Denkt nach …")}</span>` : t("Gedanken")}</summary>
           <div class="txt">${m.reasoning}</div></details>` : nothing}
         ${m.content ? html`<div class="md">${md(m.content)}${streaming ? html`<span class="caret"></span>` : nothing}</div>` : nothing}
@@ -650,6 +684,8 @@ export class ChatView extends LitElement {
       </div>`);
       i++;
     }
+    // Bilder aus Schritten ohne Antwort danach (Lauf noch nicht fertig): unter den Schritten
+    if (imgs.length) out.push(html`<lm-thumbs class="tailimgs" .items=${imgs}></lm-thumbs>`);
     return out;
   }
 
@@ -900,16 +936,22 @@ export class ChatView extends LitElement {
       const ans = live ? (isAnswer(asst[0]) && !heldBack(asst[0]) ? asst[0] : null) : asst.find(isAnswer) || asst.find((m: any) => m.content);
       // Modellwechsel (Q9): nur eine kurze Zeile, die Zusammenfassung selbst bleibt in der Expertenansicht
       if (tn.rest.some((m: any) => m.role === "summary")) out.push(html`<div class="sys">${icon("sparkle", 15)} ${t("Bisheriger Verlauf zusammengefasst")}</div>`);
-      if (ans) out.push(this.aiBubble(ans, live, isLast && !run));
+      if (ans) {
+        const pics = live ? [] : this.stepThumbs(tn.rest);
+        out.push(pics.length ? html`<div class="arow">${this.aiBubble(ans, live, isLast && !run)}<lm-thumbs .items=${pics}></lm-thumbs></div>`
+          : this.aiBubble(ans, live, isLast && !run));
+      }
     });
     return out;
   }
 
   private meBubble(m: any) {
     const text = m.content && m.content !== "(siehe Anhang)" ? m.content : "";
-    return html`<div class="bubble me">
-      ${m.attachments?.length ? html`<div class="batt">${m.attachments.map((a: string) => html`<button @click=${() => this.openFile(a)}>${icon("file", 15)}<span class="ellipsis">${a}</span></button>`)}</div>` : nothing}
+    const other = this.otherAttachments(m), pics = this.promptThumbs(m);
+    const bubble = html`<div class="bubble me">
+      ${other.length ? html`<div class="batt">${other.map((a: string) => html`<button @click=${() => this.openFile(a)}>${icon("file", 15)}<span class="ellipsis">${a}</span></button>`)}</div>` : nothing}
       ${text ? html`<div class="btxt">${text}</div>` : nothing}<span class="bt">${hm(m.created)}</span></div>`;
+    return pics.length ? html`<div class="urow">${bubble}<lm-thumbs .items=${pics}></lm-thumbs></div>` : bubble;
   }
 
   private aiBubble(m: any, streaming: boolean, last: boolean) {

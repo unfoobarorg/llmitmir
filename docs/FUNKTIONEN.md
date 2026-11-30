@@ -700,6 +700,13 @@
     und sagt verständlich, wenn *read_api* (oder *api*) fehlt, ein Token zurückgezogen oder abgelaufen ist. Die Adresse der
     GitLab-Instanz ist frei (Feld *URL*, auch mit Unterpfad); der Token geht nur an diese Adresse, Weiterleitungen folgt die
     Prüfung nicht, jede Anfrage hat eine Zeitgrenze von 20 Sekunden.
+- **Miniaturen verarbeiteter Bilder**: Hängt die Person ein Foto oder einen Screenshot an, steht rechts neben ihrer
+  Nachricht eine kleine Miniatur (statt des Datei-Knopfs). Liest ein Werkzeug ein Bild (Datei lesen, Nextcloud,
+  Code-Ordner, Webseite …), stehen die Miniaturen rechts neben der Antwort dieses Schritts (in der einfachen Ansicht
+  neben der Antwortblase). Ein Klick zeigt das Bild groß mit dem Hinweis, wo es verarbeitet wurde. Liegt es im
+  Arbeitsbereich oder Projekt, öffnet sich das Original; sonst eine kleine Vorschau (höchstens 480 px), die der
+  Werkzeugschritt beim Lesen festgehalten hat (`imagethumbs.py`). Geladen wird nie eine fremde Adresse, und die
+  Vorschau geht nie an ein Modell.
 - **Split-Screen mit Session Rail** (Expertenansicht): Das Icon oben rechts im Chat (oder **Strg+.**, am Mac ⌘.) öffnet
   rechts einen Seitenbereich; die Breite lässt sich mit der Maus oder den Pfeiltasten am Griff ändern, ein Doppelklick
   setzt sie zurück. Auf dem Handy und in schmalen Fenstern liegt er als Vollbild über dem Chat. Der erste Reiter, die
