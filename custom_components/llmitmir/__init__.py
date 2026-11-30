@@ -271,7 +271,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         for st in list(manager.users.values()):
             await st.async_save_meta()
         # Matrix: Verbindungen schließen, entsperrte Schlüssel aus dem Arbeitsspeicher werfen
-        await manager.matrix.lock_all()
+        await manager.matrix.lock_all(manager.session)
         await _flush_all(manager)
         # die eigene Client-Session (ohne Cookie-Speicher) gehört zu diesem Eintrag – sonst bliebe sie bis zum
         # Herunterfahren offen, bei jedem Neuladen eine mehr

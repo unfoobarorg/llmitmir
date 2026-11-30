@@ -263,7 +263,8 @@ export class ConnectorsPage extends StoreElement {
         @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form></div>`;
     return html`<div class="conn">
       <div class="row"><b class="grow ellipsis">${c.name}</b>
-        ${bad ? html`<span class="chip err" title=${tb(c.check.message)}>${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : html`<span class="chip ok">${icon("check", 13)} ${t("verbunden")}</span>`}</div>
+        ${c.setup_pending ? html`<span class="chip warn" title=${t("Räume und Rechte festlegen, dann „Fertig“.")}>${t("Einrichtung nicht abgeschlossen")}</span>`
+          : bad ? html`<span class="chip err" title=${tb(c.check.message)}>${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : html`<span class="chip ok">${icon("check", 13)} ${t("verbunden")}</span>`}</div>
       <div class="hint">${icon("shield", 13)} ${rightsText(c)}${c.external ? ` · ${t("extern frei")}` : ""}${c.valid_until ? ` · ${t("bis")} ${c.valid_until.split("-").reverse().join(".")}` : ""}</div>
       ${bad ? html`<div class="hint" style="color:var(--lm-err)">${tb(c.check.message)}</div>` : nothing}
       ${isMatrix(c) ? html`<lm-matrix-status .credential=${c} @matrix-new=${() => (this.open = `${k.id}:new`)}
@@ -275,7 +276,6 @@ export class ConnectorsPage extends StoreElement {
       <div class="acts">
         <button class="btn" @click=${() => (this.open = c.id)}>${icon("edit", 14)} ${isMatrix(c) ? t("Neu anmelden") : t("Anmeldedaten")}</button>
         <button class="btn" @click=${() => (this.open = `${c.id}:opts`)}>${icon("shield", 14)} ${t("Rechte")}</button>
-        <button class="btn" @click=${() => openSetupChat(k, c.id)}>${icon("chat", 14)} ${t("Im Chat ändern")}</button>
         <button class="btn ghost" @click=${() => navigate(`/credential/${c.id}/connector`)}>${icon("key", 14)} ${t("Zugang")}</button>
         <button class="btn ghost danger" @click=${() => this.disconnect(k, c)}>${t("Trennen")}</button></div></div>`;
   }
@@ -288,19 +288,20 @@ export class ConnectorsPage extends StoreElement {
       ${k.description ? html`<div class="hint">${k.description}</div>` : nothing}
       ${k.mcp_tools ? html`<div class="hint">${icon("mdi:connection", 13)} ${t("MCP-Server mit {n} Werkzeugen", { n: k.mcp_tools.length })}${k.mcp_tools.length ? `: ${k.mcp_tools.slice(0, 6).join(", ")}${k.mcp_tools.length > 6 ? " …" : ""}` : ""}</div>` : nothing}
       ${(k.rules || []).length ? html`<div class="hint">${icon("shield", 13)} ${t("Datenregeln:")} ${k.rules.map((r: any) => r.name + (r.scope ? ` (${r.scope})` : "")).join(", ")}</div>` : nothing}
-      ${conns.map((c: any) => this.connection(k, c))}
+      ${conns.filter((c: any) => !(c.setup_pending && this.open === `${k.id}:new`))  // läuft gerade unten im Formular
+        .map((c: any) => this.connection(k, c))}
       ${this.open === `${k.id}:new` ? html`<div class="conn"><lm-connector-form .connector=${k} .suggested=${conns.length ? `${k.name} (${conns.length + 1})` : k.name}
           @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form></div>`
         : html`<div class="row more" style="flex-wrap:wrap">
-          <button class="btn ${conns.length ? "" : "primary"}" @click=${() => openSetupChat(k)}>${icon(conns.length ? "plus" : "chat", 16)} ${conns.length ? t("Weitere Verbindung einrichten") : t("Konnektor einrichten")}</button>
-          <button class="btn ghost" title=${t("Ohne geführten Chat: gleich das Formular ausfüllen")} @click=${() => (this.open = `${k.id}:new`)}>${t("Ohne Chat")}</button></div>`}
+          <!-- Einrichten direkt hier im Formular (Nutzer, 30.11.2026: die Variante mit geführtem Chat entfällt auf dieser Seite) -->
+          <button class="btn ${conns.length ? "" : "primary"}" @click=${() => (this.open = `${k.id}:new`)}>${icon("plus", 16)} ${conns.length ? t("Weitere Verbindung") : t("Verbinden")}</button></div>`}
     </div>`;
   }
 
   render() {
     const ks: any[] = store.data?.connectors || [];
     return html`<div class=${this.embedded ? "" : "page"}>${this.embedded ? nothing : html`<h1>${t("Konnektoren")}</h1>`}
-      <p class="hint">${t("Konnektoren hat der Admin vorbereitet: Adresse und Einstellungen stehen fest, du verbindest nur dein eigenes Konto – auch mehrfach, z. B. mit je einem Token für verschiedene Projekte. „Konnektor einrichten“ führt dich in einem Chat Schritt für Schritt durch die Einrichtung.")}</p>
+      <p class="hint">${t("Konnektoren hat der Admin vorbereitet: Adresse und Einstellungen stehen fest, du verbindest nur dein eigenes Konto – auch mehrfach, z. B. mit je einem Token für verschiedene Projekte.")}</p>
       ${ks.length ? html`<div class="grid">${ks.map(k => this.card(k))}</div>` : html`<div class="hint">${t("Der Admin hat noch keine Konnektoren eingerichtet.")}</div>`}</div>`;
   }
 }

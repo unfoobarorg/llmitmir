@@ -23,6 +23,8 @@ from . import matrix_vault as MV
 
 TIMEOUT = 30
 READ_DEFAULT, READ_MAX = 50, 500
+RANGE_MAX = 2000          # Nachrichten je Aufruf mit Zeitraum (seit/bis/tage) – darüber ein Hinweis, nichts still weg
+DEVICE_NAME = "LLMitMir (Home Assistant)"
 SEARCH_DEFAULT, SEARCH_HITS = 200, 50
 # Erster Abgleich: je Raum nur das Neueste, Mitglieder erst bei Bedarf, keine Anwesenheit
 SYNC_FILTER = {"room": {"timeline": {"limit": 1}, "state": {"lazy_load_members": True}},
@@ -70,10 +72,42 @@ def resolve_room(wanted: str, cred: dict, names: dict[str, str] | None = None) -
 
 
 def _local_time(ts_ms: Any) -> str:
+    """Ortszeit kurz: „2026-11-30 10:45“ (spart Tokens gegenüber ISO mit Sekunden und Zeitzone)."""
     try:
-        return datetime.fromtimestamp(int(ts_ms) / 1000).astimezone().isoformat(timespec="minutes")
+        return datetime.fromtimestamp(int(ts_ms) / 1000).strftime("%Y-%m-%d %H:%M")
     except (TypeError, ValueError, OSError):
         return ""
+
+
+def parse_when(value: Any, end: bool = False) -> int | None:
+    """Zeitangabe des Modells → Millisekunden (Ortszeit). „JJJJ-MM-TT“ (bei end bis Tagesende) oder mit Uhrzeit."""
+    v = str(value or "").strip().replace("T", " ")
+    if not v:
+        return None
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            d = datetime.strptime(v[:19], fmt)
+        except ValueError:
+            continue
+        ms = int(d.timestamp() * 1000)
+        return ms + 86_400_000 - 1 if end and fmt == "%Y-%m-%d" else ms
+    raise MatrixError(f"Zeitangabe „{value}“ bitte als JJJJ-MM-TT (oder JJJJ-MM-TT HH:MM).")
+
+
+def time_range(a: dict, now_ms: int | None = None) -> tuple[int | None, int | None]:
+    """(seit, bis) in Millisekunden aus seit/bis/tage. tage: die letzten n Tage bis jetzt."""
+    import time
+
+    since, until = parse_when(a.get("seit")), parse_when(a.get("bis"), end=True)
+    if a.get("tage") not in (None, "") and since is None:
+        try:
+            days = max(0, float(a["tage"]))
+        except (TypeError, ValueError) as e:
+            raise MatrixError("tage bitte als Zahl.") from e
+        since = int((now_ms if now_ms is not None else time.time() * 1000) - days * 86_400_000)
+    if since is not None and until is not None and since > until:
+        raise MatrixError("„seit“ liegt nach „bis“.")
+    return since, until
 
 
 def strip_reply_fallback(body: str) -> str:
@@ -90,9 +124,9 @@ def strip_reply_fallback(body: str) -> str:
 def format_event(source: dict, sender_name: str = "", encrypted_unreadable: bool = False) -> dict | None:
     """Ein Raumereignis für das Modell. Nur Nachrichten; Zustandsänderungen und Reaktionen fallen weg (None)."""
     typ = source.get("type")
+    # kompakt, aber ohne den Text zu kürzen (Nutzer, 30.11.2026): Name statt langer Matrix-ID, Uhrzeit ohne Sekunden
     out = {"id": source.get("event_id"), "zeit": _local_time(source.get("origin_server_ts")),
-           "von": f"{sender_name} ({source.get('sender')})" if sender_name and sender_name != source.get("sender")
-           else str(source.get("sender") or "")}
+           "von": sender_name or str(source.get("sender") or "")}
     if encrypted_unreadable or typ == "m.room.encrypted":
         return {**out, "text": UNDECRYPTABLE}
     if typ not in ("m.room.message", "m.sticker"):
@@ -197,10 +231,38 @@ class Hub:
                 pass
         self.vaults.drop(user_id, cred_id)
 
-    async def lock_all(self) -> None:
+    async def lock_all(self, session=None) -> None:
         for user_id, cred_id in list(self._clients):
             await self.lock(user_id, cred_id)
         self.vaults = MV.Vaults()
+        for fid in list(self.flows):
+            await self.drop_flow(fid, session)
+
+    async def drop_flow(self, fid: str, session) -> None:
+        """Anmeldung verwerfen. Hat die Person sie im Browser schon bestätigt, aber nicht eingerichtet, existiert das Gerät
+        im Konto bereits – dann abmelden, sonst bleibt ein unbestätigtes Gerät zurück (Test 30.11.2026)."""
+        flow = self.flows.pop(fid, None)
+        if flow and flow.get("tokens") and session is not None:
+            try:
+                await MA.revoke(session, flow["meta"], flow["client_id"], flow["tokens"])
+            except Exception:  # noqa: BLE001 – Aufräumen darf nichts aufhalten
+                pass
+
+    async def room_list(self, client, session) -> list[dict]:
+        """Alle Räume des Kontos für die Auswahl: Name (auch bei Direktchats ohne Namen), Direktchat laut m.direct."""
+        api = Api(session, client.homeserver, client.access_token)
+        try:
+            direct = await api.direct_rooms(client.user_id)
+        except (MatrixError, OSError, asyncio.TimeoutError):
+            direct = set()
+        unnamed = [rid for rid, r in (client.rooms or {}).items() if not r.name and not r.canonical_alias][:40]
+        for rid in unnamed:  # ohne Mitglieder kennt nio nur „Empty Room“ – die Namen der anderen holen
+            try:
+                await client.joined_members(rid)
+            except Exception:  # noqa: BLE001 – dann bleibt der vorläufige Name
+                pass
+        return [{"id": rid, "name": r.display_name, "alias": r.canonical_alias or "", "encrypted": bool(r.encrypted),
+                 "members": r.member_count, "direct": rid in direct} for rid, r in (client.rooms or {}).items()]
 
     async def forget(self, user_id: str, cred: dict, session, base: str) -> None:
         """Zugang wird gelöscht: Gerät abmelden (wenn entsperrt), Client schließen, Schlüsselspeicher löschen."""
@@ -233,7 +295,12 @@ class Hub:
 
     # -------------------------------------------------------------- Client
     def _new_client(self, user_id: str, cred: dict, base: str, data: dict):
+        import logging
+
         from nio import AsyncClient, AsyncClientConfig
+
+        # matrix-nio schreibt bei Warnungen Teile von Ereignissen ins Log (Test 30.11.2026) – nur Fehler, keine Inhalte
+        logging.getLogger("nio").setLevel(logging.ERROR)
 
         f = cred.get("fields") or {}
         path = store_dir(base, cred["id"])
@@ -315,6 +382,7 @@ class Hub:
             if secrets_.get(MK.SECRET_BACKUP):
                 imported, failed = await self._import_backup(client, api, secrets_[MK.SECRET_BACKUP])
             verified = MK.device_cross_signed(await api.keys_query(uid), uid, did)
+            await api.set_device_name(did, DEVICE_NAME)  # sonst „… auf unbekanntem Gerät“ in Element
             return {"verified": verified, "imported": imported, "failed": failed}
         except Exception:
             await self.lock(user_id, cred["id"])
@@ -388,6 +456,27 @@ class Api:
             out[f"m.secret_storage.key.{kid}"] = await self.get(
                 f"/_matrix/client/v3/user/{u}/account_data/m.secret_storage.key.{urllib.parse.quote(str(kid))}", ok404=True)
         return {k: v for k, v in out.items() if v}
+
+    async def set_device_name(self, device_id: str, name: str) -> bool:
+        """Anzeigename des Geräts (Element: Sitzungen). Nur Zugabe – Fehler werden nicht gemeldet."""
+        try:
+            await self._call("PUT", f"/_matrix/client/v3/devices/{urllib.parse.quote(device_id)}", {"display_name": name})
+            return True
+        except (MatrixError, OSError, asyncio.TimeoutError):
+            return False
+
+    async def direct_rooms(self, user_id: str) -> set[str]:
+        """Räume, die das Konto als Direktchat führt (Account-Data m.direct)."""
+        d = await self.get(f"/_matrix/client/v3/user/{urllib.parse.quote(user_id)}/account_data/m.direct", ok404=True)
+        return {r for rooms in d.values() if isinstance(rooms, list) for r in rooms if isinstance(r, str)}
+
+    async def event_before(self, room_id: str, ts_ms: int) -> str | None:
+        """Letztes Ereignis vor einem Zeitpunkt (Matrix 1.6, timestamp_to_event) – None, wenn der Server es nicht kann."""
+        try:
+            d = await self.get(f"/_matrix/client/v1/rooms/{urllib.parse.quote(room_id)}/timestamp_to_event?ts={int(ts_ms)}&dir=b")
+        except MatrixError:
+            return None
+        return d.get("event_id") or None
 
     async def keys_query(self, user_id: str) -> dict:
         return await self._call("POST", "/_matrix/client/v3/keys/query", {"device_keys": {user_id: []}})

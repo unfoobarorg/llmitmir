@@ -30,7 +30,8 @@ def _ev(body="hallo", **extra):
 # ------------------------------------------------------------------ Aufbereitung
 def test_format_event_variants():
     out = MX.format_event(_ev(), "Anna")
-    assert out["text"] == "hallo" and out["von"] == "Anna (@anna:example.org)" and out["zeit"].startswith("2025-11-29")
+    assert out["text"] == "hallo" and out["von"] == "Anna" and out["zeit"].startswith("2025-11-29 ") and len(out["zeit"]) == 16
+    assert MX.format_event(_ev())["von"] == "@anna:example.org"  # ohne Anzeigenamen die Matrix-ID
     reply = MX.format_event(_ev("> <@bob:example.org> alt\n> zweite\n\nneu",
                                 **{"m.relates_to": {"m.in_reply_to": {"event_id": "$alt"}}}))
     assert reply["text"] == "neu" and reply["antwort_auf"] == "$alt"
@@ -123,6 +124,10 @@ class _FakeApi:
     async def upload_signatures(self, body):
         self.s["uploaded"] = body
 
+    async def set_device_name(self, device_id, name):
+        self.s["device_name"] = name
+        return True
+
     async def get(self, path, ok404=False):
         if path.endswith("/room_keys/version"):
             return {"algorithm": K.BACKUP_ALGORITHM, "version": "3", "auth_data": {"public_key": self.s["backup_pub"]}}
@@ -180,6 +185,7 @@ def test_setup_cross_signs_imports_backup_and_encrypts_store(monkeypatch, tmp_pa
     res = asyncio.run(hub.setup("u1", cred, None, str(tmp_path), tokens, "richtig-und-lang",
                                 K.encode_recovery_key(ssss)))
     assert res == {"verified": True, "imported": 1, "failed": 0}
+    assert _FakeApi.state["device_name"] == MX.DEVICE_NAME
     assert "ACCESS-TEST" not in cred["fields"]["vault"] and "REFRESH-TEST" not in cred["fields"]["vault"]
 
     # Auf der Platte: kein Raumschlüssel und kein Token im Klartext
@@ -379,3 +385,126 @@ def test_matrix_send_always_asks_in_auto_mode():
     assert AM.blocked("matrix_send", {"zugang": "Matrix", "raum": "Team", "text": "Hallo"}) == AM.WHY_OUTWARD_MATRIX
     assert AM.reversibility("matrix_send", {}) == AM.RV_SAFE
     assert "matrix_send" in AM.KNOWN_TOOLS
+
+
+# ------------------------------------------------------------------ Zeitraum und Anhänge (Test mit echtem Server, 30.11.2026)
+def test_time_range():
+    from datetime import datetime
+
+    ms = lambda s: int(datetime.strptime(s, "%Y-%m-%d %H:%M").timestamp() * 1000)  # noqa: E731
+    since, until = MX.time_range({"seit": "2026-07-01", "bis": "2026-08-31"})
+    assert since == ms("2026-07-01 00:00") and until == ms("2026-09-01 00:00") - 1  # bis einschließlich
+    assert MX.time_range({"tage": 7}, now_ms=ms("2026-11-30 12:00"))[0] == ms("2026-11-23 12:00")
+    assert MX.time_range({}) == (None, None)
+    with pytest.raises(MX.MatrixError, match="JJJJ-MM-TT"):
+        MX.time_range({"seit": "letzten Juli"})
+    with pytest.raises(MX.MatrixError, match="nach"):
+        MX.time_range({"seit": "2026-09-01", "bis": "2026-08-01"})
+
+
+class _PagedClient(_Client):
+    """Raum mit 250 Nachrichten, eine je Stunde ab 2026-11-01 – blättert rückwärts wie ein Homeserver."""
+
+    homeserver, access_token = "https://matrix.example.org", "x"
+
+    def __init__(self, rooms):
+        from datetime import datetime
+
+        super().__init__(rooms)
+        base = int(datetime(2026, 11, 1).timestamp() * 1000)
+        self.ts = [base + i * 3_600_000 for i in range(250)]
+        self.calls = 0
+
+    async def room_messages(self, room_id, start="", limit=10):
+        from nio import Event, RoomMessagesResponse
+
+        self.calls += 1
+        end_idx = int(start) if start else len(self.ts)
+        lo = max(0, end_idx - limit)
+        chunk = [Event.parse_event({**_ev(f"Nachricht {i}"), "event_id": f"$e{i}", "origin_server_ts": self.ts[i],
+                                    "room_id": room_id}) for i in range(end_idx - 1, lo - 1, -1)]
+        return RoomMessagesResponse(room_id=room_id, chunk=chunk, start=start or "s", end=str(lo) if lo else "")
+
+
+def test_read_with_time_range_pages_by_itself(monkeypatch):
+    from datetime import datetime
+
+    cred = {**_cred(), "rooms": [{"id": "!a:example.org", "name": "Team"}]}
+    client = _PagedClient(_rooms())
+    ctx = _Ctx(cred, client)
+
+    async def no_jump(self, room_id, ts):
+        return None  # Server ohne timestamp_to_event: von der neuesten an blättern und filtern
+
+    monkeypatch.setattr(MX.Api, "event_before", no_jump)
+    # ohne Zeitraum: die letzten 50
+    out = asyncio.run(T.matrix_read(ctx, {"zugang": "Matrix Arbeit", "raum": "Team"}))
+    assert out["anzahl"] == 50 and out["nachrichten"][-1]["text"] == "Nachricht 249" and "weiter" in out
+    assert all("_ts" not in n for n in out["nachrichten"])
+    # Zeitraum: ein Aufruf holt alle Nachrichten des 2. November (24 Stück), auch über mehrere Seiten
+    client.calls = 0
+    out = asyncio.run(T.matrix_read(ctx, {"zugang": "Matrix Arbeit", "raum": "Team", "seit": "2026-11-02", "bis": "2026-11-02"}))
+    assert [n["text"] for n in out["nachrichten"]] == [f"Nachricht {i}" for i in range(24, 48)]
+    assert "weiter" not in out and client.calls >= 2
+    # Zeitraum größer als die Obergrenze: Hinweis statt still abschneiden
+    monkeypatch.setattr(MX, "RANGE_MAX", 30)
+    out = asyncio.run(T.matrix_read(ctx, {"zugang": "Matrix Arbeit", "raum": "Team", "tage": 365}))
+    assert out["anzahl"] == 30 and "Obergrenze" in out["hinweis"] and out["weiter"]
+    # Suche im Zeitraum
+    monkeypatch.setattr(MX, "RANGE_MAX", 2000)
+    hits = asyncio.run(T.matrix_search(ctx, {"zugang": "Matrix Arbeit", "suche": "Nachricht 3", "seit": "2026-11-02",
+                                             "bis": "2026-11-02"}))
+    # Teilwort-Suche: „3“ steckt in 30–39 und 43 (nur der 2. November zählt)
+    assert sorted(h["text"] for h in hits["treffer"]) == sorted([f"Nachricht {i}" for i in range(30, 40)] + ["Nachricht 43"])
+    assert datetime  # nur für die Typprüfung
+
+
+def test_send_attachment_encrypted_and_plain():
+    cred = {**_cred(), "rooms": [{"id": "!a:example.org", "name": "Team"}, {"id": "!b:example.org", "name": "Privat"}]}
+
+    class _Up(_Client):
+        async def upload(self, data, content_type="", filename=None, encrypt=False, filesize=None):
+            from nio import UploadResponse
+
+            self.up = (data.read(), content_type, filename, encrypt, filesize)
+            return UploadResponse("mxc://example.org/abc"), ({"key": {"k": "K"}, "iv": "IV", "hashes": {"sha256": "H"},
+                                                             "v": "v2"} if encrypt else None)
+
+    client = _Up(_rooms())
+    ctx = _Ctx(cred, client)
+
+    async def read_file(scope, owner, name):
+        return b"\x89PNG-nicht-echt"
+
+    ctx.files_id = "c1"
+    ctx.store.async_read_file = read_file
+    out = asyncio.run(T.matrix_send(ctx, {"zugang": "Matrix Arbeit", "raum": "Team", "text": "Schau mal",
+                                          "anhaenge": ["katze.png"]}))
+    assert out["anhaenge"] == 1 and len(client.sent) == 2
+    img = client.sent[1][1]
+    assert img["msgtype"] == "m.image" and img["file"]["url"] == "mxc://example.org/abc" and "url" not in img
+    assert client.up[3] is True and client.up[1] == "application/octet-stream"  # verschlüsselt hochgeladen
+    client.sent.clear()
+    asyncio.run(T.matrix_send(ctx, {"zugang": "Matrix Arbeit", "raum": "Privat", "anhaenge": ["katze.png"]}))
+    plain = client.sent[0][1]
+    assert plain["url"] == "mxc://example.org/abc" and "file" not in plain and client.up[3] is False
+    assert "fehlt" in asyncio.run(T._safe(T.matrix_send)(ctx, {"zugang": "Matrix Arbeit", "raum": "Team"}))
+
+
+def test_dropped_flow_signs_the_device_out(monkeypatch):
+    """Bestätigte, aber nicht eingerichtete Anmeldung (abgebrochen, abgelaufen, HA entladen): Gerät wird abgemeldet."""
+    A = load("matrix_auth")
+    revoked = []
+
+    async def revoke(session, meta, client_id, tokens):
+        revoked.append(tokens["refresh_token"])
+        return True
+
+    monkeypatch.setattr(A, "revoke", revoke)
+    hub = MX.Hub()
+    hub.flows = {"f1": {"meta": {}, "client_id": "C", "tokens": {"refresh_token": "R1"}},
+                 "f2": {"meta": {}, "client_id": "C", "tokens": None}}
+    asyncio.run(hub.drop_flow("f1", object()))
+    assert revoked == ["R1"] and "f1" not in hub.flows
+    asyncio.run(hub.lock_all(object()))
+    assert revoked == ["R1"] and hub.flows == {}  # ohne Tokens: nichts abzumelden

@@ -12,6 +12,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Gesperrt nach jedem Neustart**: Tokens und Schlüssel liegen nur verschlüsselt auf der Platte, entsperrt wird mit
   einem eigenen Kennwort. Räume sind opt-in.
 - Werkzeuge `matrix_rooms`, `matrix_read`, `matrix_search`, `matrix_send` (Freigabe). Lesen setzt keine Lesebestätigung.
+  Zeitraum (`seit`/`bis`/`tage`, z. B. „Juli bis August“): LLMitMir blättert selbst, ein Aufruf statt vieler. Texte werden
+  nie gekürzt. `matrix_send` schickt auch Bilder und Dateien aus dem Arbeitsbereich (in verschlüsselten Räumen verschlüsselt).
 - **Oberfläche** (Plugins → Konnektoren, in beiden Ansichten): „Mit <Konnektor> anmelden“ zeigt Code und Link, danach
   Sicherheitsschlüssel und Entsperr-Kennwort, dann die Räume (jeder Haken speichert sofort, mit „Rückgängig“). An der
   Verbindung: gesperrt/entsperrt, Entsperren, Sperren, Räume, „Jetzt prüfen“ mit dem Prüf-Popup. Im Admin: Anmeldeart

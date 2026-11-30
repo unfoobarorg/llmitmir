@@ -26,11 +26,26 @@ export function passphraseProblem(p: string, again: string): string {
 }
 
 /** Ergebnis der Einrichtung in einem Satz. */
+/** Art eines Raums für die Liste: Direktchat (laut Server, m.direct) oder Gruppe mit Mitgliederzahl. */
+export function roomKind(r: { direct?: boolean; members?: number }): string {
+  if (r.direct) return t("Direktchat");
+  return r.members === 1 ? t("nur du") : t("{n} Mitglieder", { n: r.members ?? 0 });
+}
+
 export function setupSummary(r: { verified?: boolean; imported?: number; failed?: number }): string {
   const parts = [r.verified ? t("Das Gerät „LLMitMir“ ist bestätigt.") : t("Das Gerät „LLMitMir“ ist noch nicht bestätigt – neue verschlüsselte Nachrichten kann es dann nicht lesen.")];
   if (r.imported) parts.push(t("{n} Schlüssel aus der Sicherung übernommen.", { n: r.imported }));
   if (r.failed) parts.push(t("{n} Einträge der Sicherung ließen sich nicht lesen.", { n: r.failed }));
   return parts.join(" ");
+}
+
+/** Meldung zu einem Fehler bei Anmeldung oder Einrichtung – nie leer. „Unbekannte Anmeldung“ heißt: Home Assistant wurde
+ *  neu gestartet, die laufende Anmeldung ist weg. Ohne DOM testbar. */
+export function setupError(message: string | undefined | null): string {
+  const m = String(message || "");
+  if (/Unbekannte Matrix-Anmeldung|Unknown Matrix sign-in/.test(m))
+    return t("Die Anmeldung ist abgelaufen (Home Assistant wurde neu gestartet). Bitte noch einmal anmelden.");
+  return tb(m) || t("Die Einrichtung ist fehlgeschlagen – bitte noch einmal versuchen.");
 }
 
 async function check(c: any) {
@@ -52,6 +67,12 @@ const css_ = css`:host { display: block; }
   .status { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .status .btn { padding: 4px 10px; font-size: 12.5px; min-height: 30px; }
   .status input { max-width: 240px; }
+  .loading { display: flex; gap: 8px; align-items: center; padding: 14px 4px; color: var(--lm-muted); font-size: 13.5px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .rchip { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--lm-accent); background: var(--lm-accent-soft);
+    color: var(--lm-text); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; cursor: pointer; max-width: 100%; }
+  .rchip span { opacity: .6; } .rchip:hover span { opacity: 1; }
+  .rchip.left { border-color: var(--lm-warn); background: transparent; }
   .steps { display: flex; gap: 8px; font-size: 12.5px; color: var(--lm-muted); align-items: center; flex-wrap: wrap; }
   .steps .n { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--lm-side); font-size: 11.5px; font-weight: 600; }
   .steps .on { color: var(--lm-text); font-weight: 600; } .steps .on .n { background: var(--lm-accent); color: var(--lm-on-accent); }
@@ -99,7 +120,7 @@ export class MatrixConnect extends StoreElement {
         if (s.status === "confirmed") { this.flow = { ...this.flow, user_id: s.user_id }; this.phase = "setup"; return; }
         this.error = s.status === "expired" ? t("Der Code ist abgelaufen. Bitte noch einmal anmelden.") : tb(s.error) || t("Die Anmeldung ist fehlgeschlagen.");
         this.phase = "start";
-      } catch (e: any) { this.error = tb(e.message); this.phase = "start"; }
+      } catch (e: any) { this.error = setupError(e?.message); this.phase = "start"; this.flow = null; }
     }, 3000);
   }
   private async setup() {
@@ -113,8 +134,27 @@ export class MatrixConnect extends StoreElement {
       this.result = r; this.phase = "rooms";
       await store.load();
       void check(r.credential);  // Prüf-Anzeige wie bei den anderen Zugängen
-    } catch (e: any) { this.error = tb(e.message); }
+    } catch (e: any) {
+      // Test mit echtem Server (30.11.2026): Die Einrichtung lief durch, die Antwort kam aber nicht an – dann fragen,
+      // ob der Zugang schon da ist, und mit den Räumen weitermachen statt hängen zu bleiben.
+      if (!(await this.recover())) {
+        this.error = setupError(e?.message);
+        if (/Unbekannte Matrix-Anmeldung|Unknown Matrix sign-in/.test(String(e?.message || ""))) { this.phase = "start"; this.flow = null; }
+      }
+    }
     this.busy = false;
+  }
+  private async recover(): Promise<boolean> {
+    try {
+      const s = await store.api.ws("matrix/login_status", { flow_id: this.flow.flow_id });
+      if (s.status !== "done" || !s.credential_id) return false;
+      await store.load();
+      const c = (store.data?.credentials || []).find((x: any) => x.id === s.credential_id);
+      if (!c) return false;
+      this.recovery = ""; this.pass = ""; this.pass2 = "";
+      this.result = { credential: c }; this.phase = "rooms"; this.error = "";
+      return true;
+    } catch { return false; }
   }
   private async abort() {
     window.clearTimeout(this.timer);
@@ -209,6 +249,14 @@ export class MatrixRooms extends StoreElement {
       this.rooms = r.rooms; this.allowed = r.rooms.filter((x: any) => x.allowed).map((x: any) => x.id); this.error = "";
     } catch (e: any) { this.error = tb(e.message); this.rooms = []; }
   }
+  /** Die gewählten Räume als kleine Chips – auch wenn die Suche gerade anderes zeigt. Ein Klick wählt ab. */
+  private chosen() {
+    const byId = new Map((this.rooms || []).map(r => [r.id, r]));
+    const sel = this.allowed.map(id => byId.get(id) || { id, name: id });
+    if (!sel.length) return nothing;
+    return html`<div class="chips" aria-label=${t("Freigegebene Räume")}>${sel.map((r: any) => html`<button class="rchip ${r.left ? "left" : ""}"
+      title=${t("Abwählen")} @click=${() => this.toggle(r.id, false)}>${r.name}<span aria-hidden="true">×</span></button>`)}</div>`;
+  }
   private toggle(id: string, on: boolean) {
     const prev = [...this.allowed];
     const next = on ? [...prev.filter(x => x !== id), id] : prev.filter(x => x !== id);
@@ -217,17 +265,19 @@ export class MatrixRooms extends StoreElement {
   }
 
   render() {
-    if (this.rooms === null) return html`<div class="hint"><lm-spark size="14"></lm-spark> ${t("Lade Räume …")}</div>`;
+    if (this.rooms === null) return html`<div class="loading"><lm-spark size="16"></lm-spark> ${t("Lade Räume …")}</div>`;
     const q = this.q.trim().toLowerCase();
     const list = this.rooms.filter(r => !q || `${r.name} ${r.alias}`.toLowerCase().includes(q));
     return html`<div class="mx">
       <div class="hint">${t("Welche Räume und Direktchats darf LLMitMir sehen? Am Anfang ist keiner freigegeben. Was du anhakst, gilt sofort.")}</div>
       ${this.error ? html`<div class="msg err">${icon("alert", 18)}<div>${this.error}</div></div>` : nothing}
+      ${this.chosen()}
       ${this.rooms.length > 8 ? html`<input type="search" placeholder=${t("Räume filtern")} .value=${this.q} @input=${(e: any) => (this.q = e.target.value)}>` : nothing}
       <div class="rooms">${list.map(r => {
         const on = this.allowed.includes(r.id);
         return html`<label class="room ${on ? "on" : ""}"><input type="checkbox" .checked=${on} @change=${(e: any) => this.toggle(r.id, e.target.checked)}>
-          <span class="grow"><b>${r.name}</b><div class="hint">${r.members <= 2 ? t("Direktchat") : t("{n} Mitglieder", { n: r.members })}${r.alias ? ` · ${r.alias}` : ""}</div></span>
+          <span class="grow"><b>${r.name}</b><div class="hint">${r.left ? t("nicht mehr Mitglied (verlassen oder gelöscht)") : roomKind(r)}${r.alias ? ` · ${r.alias}` : ""}</div></span>
+          ${r.left ? html`<span class="chip warn">${t("verlassen")}</span>` : nothing}
           ${r.encrypted ? html`<span class="chip" title=${t("Ende-zu-Ende-verschlüsselt")}>${icon("lock", 12)} ${t("verschlüsselt")}</span>` : nothing}</label>`;
       })}${list.length ? nothing : html`<div class="hint">${t("Keine Räume gefunden.")}</div>`}</div></div>`;
   }
@@ -301,7 +351,7 @@ export class MatrixStatus extends StoreElement {
       ${this.unlocked ? html`<div class="status"><span class="chip ok">${icon("mdi:lock-open-variant-outline", 12)} ${t("entsperrt")}</span>
           <button class="btn" @click=${() => (this.showRooms = !this.showRooms)}>${icon("mdi:forum-outline", 14)} ${t("Räume")}</button>
           <button class="btn" ?disabled=${this.busy} @click=${() => check(c)}>${icon("shield", 14)} ${t("Jetzt prüfen")}</button>
-          <button class="btn ghost" ?disabled=${this.busy} @click=${() => this.lock()}>${icon("lock", 14)} ${t("Sperren")}</button></div>
+          <button class="btn" ?disabled=${this.busy} @click=${() => this.lock()}>${icon("lock", 14)} ${t("Sperren")}</button></div>
         ${this.showRooms ? html`<lm-matrix-rooms .credential=${c}></lm-matrix-rooms>` : nothing}`
       : html`<div class="status"><span class="chip">${icon("lock", 12)} ${t("gesperrt")}</span>
           <input type="password" autocomplete="current-password" placeholder=${t("Entsperr-Kennwort")} .value=${this.pass}

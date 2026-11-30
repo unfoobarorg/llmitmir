@@ -1110,6 +1110,7 @@ async def ws_connector_options(hass, conn, msg, m, user, st):
     k = _connector(m, c["connector_id"], user.id)
     form = _form(m, user.id, msg.get("permission_id"))
     c.update(CN.clean_options(k, c, msg))
+    c.pop("setup_pending", None)  # Matrix: Einrichtung abgeschlossen
     if str(msg.get("name") or "").strip():
         c["name"] = CN.unique_name(st.meta["credentials"], str(msg["name"]).strip()[:80], c["id"])
     c["updated"] = now()
@@ -1237,8 +1238,8 @@ async def ws_matrix_login_start(hass, conn, msg, m, user, st):
     existing = _connection(st, k, msg.get("credential_id"))
     if existing is None and len(CN.connections_of(st.meta["credentials"], k["id"])) >= CN.MAX_CONNECTIONS:
         raise ValueError(f"Höchstens {CN.MAX_CONNECTIONS} Verbindungen je Konnektor.")
-    for fid in [f for f, x in m.matrix.flows.items() if now() - x["started"] > MATRIX_FLOW_MAX]:
-        m.matrix.flows.pop(fid, None)
+    for fid in [f for f, x in m.matrix.flows.items() if now() - x["started"] > MATRIX_FLOW_MAX and x["status"] != "done"]:
+        await m.matrix.drop_flow(fid, m.session)  # liegen gebliebene Anmeldung: Gerät wieder abmelden
     base = MA.homeserver_base(k["fixed"]["url"])
     try:
         meta = await m.matrix.auth_meta(m.session, base)
@@ -1291,7 +1292,8 @@ async def _matrix_flow_run(m, user_id: str, fid: str) -> None:
 async def ws_matrix_login_status(hass, conn, msg, m, user, st):
     flow = _matrix_flow(m, user.id, msg["flow_id"])
     if msg.get("cancel") and flow["status"] in ("waiting", "confirmed"):
-        flow.update(status="cancelled", tokens=None)
+        await m.matrix.drop_flow(msg["flow_id"], m.session)  # schon bestätigt: Gerät wieder abmelden
+        return {"status": "cancelled"}
     return {k: flow.get(k) for k in ("status", "error", "user_id", "credential_id")}
 
 
@@ -1333,6 +1335,7 @@ async def ws_matrix_setup(hass, conn, msg, m, user, st):
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
         raise ValueError(f"Der Matrix-Server ist nicht erreichbar ({type(e).__name__}).") from e
     cred.pop("check", None)
+    cred["setup_pending"] = True  # bis Räume und Rechte gesetzt sind („Fertig“ im Formular, connector/options)
     cred["updated"] = now()
     creds[cred["id"]] = cred
     await st.async_save_meta()
@@ -1372,10 +1375,13 @@ async def ws_matrix_rooms(hass, conn, msg, m, user, st):
         client = await m.matrix.client(user.id, c, m.session, st.base, st.async_save_meta)
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
         raise ValueError(f"Der Matrix-Server ist nicht erreichbar ({type(e).__name__}).") from e
-    allowed = {r["id"] for r in c.get("rooms") or [] if isinstance(r, dict)}
-    rows = [{"id": rid, "name": r.display_name, "alias": r.canonical_alias or "", "encrypted": bool(r.encrypted),
-             "members": r.member_count, "allowed": rid in allowed} for rid, r in (client.rooms or {}).items()]
-    return {"rooms": sorted(rows, key=lambda r: (not r["allowed"], r["name"].casefold()))}
+    allowed = {r["id"]: r for r in c.get("rooms") or [] if isinstance(r, dict)}
+    rows = [{**r, "allowed": r["id"] in allowed} for r in await m.matrix.room_list(client, m.session)]
+    joined = {r["id"] for r in rows}
+    # freigegeben, aber nicht mehr Mitglied (verlassen oder gelöscht): zeigen, damit die Person sie abwählen kann
+    rows += [{"id": rid, "name": r.get("name") or rid, "alias": r.get("alias") or "", "encrypted": False, "members": 0,
+              "direct": False, "allowed": True, "left": True} for rid, r in allowed.items() if rid not in joined]
+    return {"rooms": sorted(rows, key=lambda r: (not r["allowed"], str(r["name"]).casefold()))}
 
 
 @command(_t("matrix/rooms_save") | {vol.Required("credential_id"): str, vol.Required("rooms"): [str]})
@@ -1387,8 +1393,7 @@ async def ws_matrix_rooms_save(hass, conn, msg, m, user, st):
     known = {}
     if m.matrix.unlocked(user.id, c["id"]):
         client = await m.matrix.client(user.id, c, m.session, st.base, st.async_save_meta)
-        known = {rid: {"id": rid, "name": r.display_name, "alias": r.canonical_alias or ""}
-                 for rid, r in (client.rooms or {}).items()}
+        known = {r["id"]: {"id": r["id"], "name": r["name"], "alias": r["alias"]} for r in await m.matrix.room_list(client, m.session)}
     c["rooms"] = [known.get(rid) or old.get(rid) or {"id": rid, "name": rid} for rid in wanted
                   if rid in known or rid in old]
     c["updated"] = now()

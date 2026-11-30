@@ -3301,5 +3301,16 @@
   "Eine Nachricht geht in einen Matrix-Raum – im Namen der Person.": "A message goes to a Matrix room – in the person's name.",
   "Steht in Element unter Einstellungen → Verschlüsselung (Encryption) als Wiederherstellungsschlüssel (Recovery key, 48 Zeichen in Vierergruppen). Hast du ihn nicht mehr: dort „Wiederherstellungsschlüssel ändern“ wählen – Element zeigt einen neuen, den du sicher ablegst. Eine Sicherheitsphrase geht auch. LLMitMir braucht ihn nur jetzt: Damit bestätigt es sein Gerät und übernimmt die Schlüssel älterer Nachrichten. Gespeichert wird er nicht.": "In Element under Settings → Encryption as the recovery key (48 characters in groups of four). If you no longer have it: choose “Change recovery key” there – Element shows a new one that you store safely. A security phrase works too. LLMitMir only needs it now: it verifies its device with it and takes over the keys of older messages. It is not stored.",
   "Wiederherstellungsschlüssel aus Element": "Recovery key from Element",
-  "Bitte den Wiederherstellungsschlüssel eingeben.": "Please enter the recovery key."
+  "Bitte den Wiederherstellungsschlüssel eingeben.": "Please enter the recovery key.",
+  "Räume und Rechte festlegen, dann „Fertig“.": "Choose rooms and permissions, then “Done”.",
+  "Einrichtung nicht abgeschlossen": "Setup not finished",
+  "Weitere Verbindung": "Another connection",
+  "Konnektoren hat der Admin vorbereitet: Adresse und Einstellungen stehen fest, du verbindest nur dein eigenes Konto – auch mehrfach, z. B. mit je einem Token für verschiedene Projekte.": "The admin prepared these connectors: address and settings are fixed, you only connect your own account – several times if needed, e.g. one token per project.",
+  "nur du": "only you",
+  "Die Anmeldung ist abgelaufen (Home Assistant wurde neu gestartet). Bitte noch einmal anmelden.": "The sign-in has expired (Home Assistant was restarted). Please sign in again.",
+  "Die Einrichtung ist fehlgeschlagen – bitte noch einmal versuchen.": "Setup failed – please try again.",
+  "Freigegebene Räume": "Shared rooms",
+  "Abwählen": "Remove",
+  "nicht mehr Mitglied (verlassen oder gelöscht)": "no longer a member (left or deleted)",
+  "verlassen": "left"
 }
