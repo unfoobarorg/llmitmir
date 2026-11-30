@@ -90,17 +90,23 @@ export async function ensureConsent(operator?: string): Promise<boolean> {
   } catch (e: any) { store.notify(e.message); return false; }
 }
 
-/** Before a chat (with history) or a new chat moves to an external model: consent, then a short reminder. */
-export async function confirmExternal(modelId: string, withHistory: boolean): Promise<boolean> {
+/** Der kurze Hinweis vor einem externen Modell (auch im Popup des Modellwechsels, modelswitch.ts). */
+export function externalReminder(modelId: string, withHistory: boolean, withCost = true): string {
   const m = (store.data?.models || []).find((x: any) => x.id === modelId);
   const op = operatorOf(modelId);
-  const first = !ext().consent;
-  if (!(await ensureConsent(op))) return false;
-  if (first) return true;  // the full explanation was just accepted
-  const cost = m?.price ? " " + t("Ein Modellaufruf kostet grob {x}.", { x: fmtEur(stepCost(m.price), 3) }) : "";
+  const cost = m?.price && withCost ? " " + t("Ein Modellaufruf kostet grob {x}.", { x: fmtEur(stepCost(m.price), 3) }) : "";
   const name = m?.name || t("Dieses Modell");
   const head = isBilled(modelId) ? t("{m} läuft kostenpflichtig bei {op}.", { m: name, op }) : t("{m} läuft bei {op}.", { m: name, op });
-  return confirmDialog(`${head}${withHistory ? t(" Der bisherige Verlauf dieses Chats wird mitgeschickt.") : ""}${cost} ${t("Bitte keine sensiblen Daten eingeben.")}`, t("Weiter"));
+  return `${head}${withHistory ? t(" Der bisherige Verlauf dieses Chats wird mitgeschickt.") : ""}${cost} ${t("Bitte keine sensiblen Daten eingeben.")}`;
+}
+
+/** Before a chat (with history) or a new chat moves to an external model: consent, then a short reminder.
+ *  ``reminded``: the reminder was already part of another popup (model switch) – then only the consent. */
+export async function confirmExternal(modelId: string, withHistory: boolean, reminded = false): Promise<boolean> {
+  const first = !ext().consent;
+  if (!(await ensureConsent(operatorOf(modelId)))) return false;
+  if (first || reminded) return true;  // the full explanation was just accepted
+  return confirmDialog(externalReminder(modelId, withHistory), t("Weiter"));
 }
 
 @safeElement("lm-extinfo")

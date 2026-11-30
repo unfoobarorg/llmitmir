@@ -77,12 +77,13 @@ PYTHONPATH=. pytest tests_ha        # gegen ein echtes Home Assistant – Einric
 |---|---|
 | Einrichtung, Panel | `__init__.py`, `config_flow.py`, `const.py`, `manifest.json` |
 | Chat- und Code-Schleife, Freigaben | `agent.py` |
-| LLMitMir Code: Umgebung (GitLab, Nextcloud), CLAUDE.md, Konflikte, Commit | `codeenv.py` (HA-frei), `tools/code.py`; WS `code/options`, `code/browse`, `chat/env`; Oberfläche `frontend/src/codemode.ts`, `envpick.ts` |
+| LLMitMir Code: Umgebung (GitLab, Nextcloud), CLAUDE.md, Konflikte, Commit | `codeenv.py` (HA-frei), `tools/code.py`; WS `code/options`, `code/browse`, `chat/env`; Oberfläche `frontend/src/codemode.ts`, `envpick.ts`; Seitenbereich `codetabs.ts` (Reiter Umgebung, Dateien, Editor; WS `code/files`, `code/file_get`, `code/file_put`) |
 | Anbieter, Modelle, Kosten | `provider.py`, `providers.py`, `models.py`, `claude_client.py`, `claude_convert.py`, `pricing.py` |
 | Schnittstellen des Panels | `ws.py` (Websocket), `http.py` (Dateien, Vorschau, Sprache, Import) |
 | Speicher, Lebensdauer | `storage.py`, `retention.py` |
 | Globale Suche, Farbmarken | `search.py` (HA-frei: Syntax, Bewertung, Index im Arbeitsspeicher; WS `search`, `admin/search_index_trim`), `colors.py`; Popup `frontend/src/search.ts`, `searchquery.ts` (getestet), `popup.ts` |
 | Sektionen der Seitenleiste | `sections.py` (HA-frei: Anlegen, Reihenfolge, Löschen; WS `section/save`, `section/move`, `section/delete`, `section/assign`; Felder `section_id` an Projekt und Hauptchat); Oberfläche `frontend/src/sections.ts` (Einteilung und Ziehen-Regeln, getestet), Aufbau in `main.ts` |
+| Hintergründe | `backgrounds.py` (HA-frei: Beschreibung, Emoji-Prüfung, Bildprüfung mit Pillow, Höchstzahl; WS `background/set`, `background/add`, `background/delete`; Admin `backgrounds.limit`; Feld `bg`; Ablage `files/background/img/`); Oberfläche `frontend/src/backgrounds.ts` (Logik, Kontrast, getestet), `bgstyle.ts`, `bgimages.ts`, `bgimageslist.ts` (Bildverwaltung, auch in den Einstellungen), `bgpicker.ts`; ADR 0011 |
 | Split-Screen, Session Rail | `ctxparts.py` (HA-frei: Kontext einer Anfrage nach Art, gemessen in `ToolContext._measure`, gespeichert als `chat.ctx`); `frontend/src/splitview.ts` (Rahmen, Reiter), `sessionrail.ts`, `splitlogic.ts` (getestet) |
 | Aufgaben, Teilen | `scheduler.py`, `cron.py`, `sharing.py`, `taskedit.py`, `taskkeys.py`, `tasknotify.py`, `inbox.py` |
 | Dashboards | `dashboards.py`, `access.py`, `boards.py` |
@@ -93,6 +94,7 @@ PYTHONPATH=. pytest tests_ha        # gegen ein echtes Home Assistant – Einric
 | Trusted-AI-Zentrale: Export, Auffälligkeiten, Entzug | `auditexport.py` (HA-frei; WS `admin/agent_stop`, `admin/revoke`, `admin/anomalies`, `admin/audit_export_test`) |
 | MCP-Konnektoren | `mcp.py` (HA-frei; Werkzeuge je Lauf in `ToolContext.mcp_tools`, WS `admin/mcp_tools`) |
 | Datenregeln, Wächter | `datarules.py` (HA-frei; eingehängt in `ToolContext._data_guard` vor dem Werkzeug) |
+| Modellwechsel mitten im Chat, Zusammenfassung | `modelswitch.py` (HA-frei; `Manager.switch_check`, `Manager.maybe_summarize` vor jedem Schritt, `ToolContext.history_view`; Panel `frontend/src/modelswitch.ts`, `switchdialog.ts`; ADR 0010) |
 | Chats mit internen Daten sperren | `datalock.py` (HA-frei; markiert in `ToolContext.execute`, Sperre in `Manager.chat_lock`, letzte Schranke in `ToolContext._guard_external` vor jeder Anfrage) |
 | Konnektoren, Nextcloud Login Flow v2 | `connectors.py` (HA-frei; WS `connector/*` in `ws.py`, Seite `frontend/src/connectors.ts`) |
 | Zentrale Skills, Skill-Richtlinien | `skillcheck.py` (Prüflogik HA-frei; `check_skill`/`recheck_all` mit dem Manager) |

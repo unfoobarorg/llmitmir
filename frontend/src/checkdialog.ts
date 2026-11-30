@@ -40,14 +40,21 @@ export class CheckResult extends StoreElement {
     .err .reason { color: var(--lm-err); font-weight: 600; }  /* rot ist die Fehlermeldung, nicht der nächste Schritt */
     .warn .next { background: rgba(197,138,22,.12); }
   `];
-  private finished = false;
-  firstUpdated() {
+  private finished = false; private openedAt = 0;
+  private open() {
     const d = this.renderRoot.querySelector("dialog");
     if (d && !d.open) { try { d.showModal(); } catch { d.setAttribute("open", ""); } }  // ohne Unterstützung wenigstens sichtbar
+  }
+  firstUpdated() {
+    this.open(); this.openedAt = Date.now();
     (this.renderRoot.querySelector("button.primary") as HTMLElement | null)?.focus();
   }
+  /** Das Fenster geht nur durch „Schließen“, Escape oder Klick daneben zu – nicht von selbst. Schließt es etwas anderes, öffnet es wieder. */
+  private reopen() { if (!this.finished) this.open(); }
   private close() {
     if (this.finished) return;
+    // Ein Rest von der vorigen Handlung (Enter im Feld, Klick auf „Bestätigen“) schließt das neue Fenster nicht gleich wieder
+    if (Date.now() - this.openedAt < 600) return;
     this.finished = true;
     this.renderRoot.querySelector("dialog")?.close();
     this.dispatchEvent(new CustomEvent("done", { detail: this.level }));
@@ -59,7 +66,7 @@ export class CheckResult extends StoreElement {
     const o = outcome(fresh, c?.expiry);
     this.level = o.level;
     const name = c?.name || this.credName;
-    return html`<dialog class="mbox" aria-label=${o.title} @cancel=${(e: Event) => { e.preventDefault(); this.close(); }} @close=${() => this.close()}
+    return html`<dialog class="mbox" aria-label=${o.title} @cancel=${(e: Event) => { e.preventDefault(); this.close(); }} @close=${() => this.reopen()}
       @click=${(e: Event) => e.target === e.currentTarget && this.close()}>
       <div class="box ${o.level}">
         <div class="head"><span class="i">${o.level === "wait" ? html`<lm-spark size="22"></lm-spark>` : icon(o.level === "ok" ? "check" : "alert", 24)}</span><h2>${o.title}</h2></div>

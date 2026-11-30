@@ -39,6 +39,24 @@ def effective(admin: Any, entry: Any, known: Any, default: int, now: float) -> i
     return min(size, cap) if cap else size
 
 
+def source(admin: Any, entry: Any, known: Any, default: int, now: float) -> str:
+    """Woher die Zahl aus ``effective`` stammt: ``learned`` (vom Server genannt), ``admin``, ``known`` (Tabelle) oder
+    ``default`` (nur geschätzt). Das Panel sagt beim Modellwechsel „geschätzt“, wenn es nur die Vorgabe ist."""
+    try:
+        size = int(admin or 0) or int(known or 0) or int(default)
+    except (TypeError, ValueError):
+        size = int(default)
+    cap = learned(entry, now)
+    if cap and cap < size:
+        return "learned"
+    try:
+        if int(admin or 0):
+            return "admin"
+    except (TypeError, ValueError):
+        pass
+    return "known" if known else "default"
+
+
 def learn(store: dict, model: str, limit: int, now: float) -> bool:
     """Grenze merken. True, wenn sich etwas geändert hat (dann speichern)."""
     if not model or limit < MIN_CONTEXT:
