@@ -8,7 +8,7 @@ import { property, state } from "lit/decorators.js";
 import { StoreElement, base, copyText, icon, safeElement } from "./ui";
 import { store } from "./api";
 import { t, tb } from "./i18n";
-import { UNDO_SECONDS, draftKey, isEmpty, prefillTo, problems, readDraft, replySubject, writeDraft, type MsgContext } from "./messagelogic";
+import { UNDO_SECONDS, draftKey, isEmpty, pickMatrix, prefillTo, problems, readDraft, replySubject, writeDraft, type MsgContext } from "./messagelogic";
 
 export const MESSAGE_EVENT = "lm-message-open";
 
@@ -19,7 +19,7 @@ export function openMessage(ctx: MsgContext | null) {
 
 const PROBLEM_TEXT: Record<string, string> = {
   zugang: "Bitte einen Zugang wählen.", an: "Bitte mindestens einen Empfänger angeben.",
-  adresse: "Eine E-Mail-Adresse ist nicht gültig.", text: "Der Text ist leer.",
+  adresse: "Eine E-Mail-Adresse ist nicht gültig.", text: "Der Text ist leer.", raum: "Bitte einen Raum wählen.",
 };
 
 @safeElement("lm-message")
@@ -29,6 +29,10 @@ export class MessagePopup extends StoreElement {
   @state() private opts: any = null;
   @state() private channel = "mail";
   @state() private zugang = "";
+  @state() private mxZugang = "";        // Matrix-Konto (Paket 19b)
+  @state() private raum = "";            // Matrix-Raum-ID, nur freigegebene Räume
+  @state() private pass = "";            // Entsperr-Kennwort, nur bis zum Entsperren im Speicher
+  @state() private unlocking = false;
   @state() private an = "";
   @state() private cc = "";
   @state() private showCc = false;
@@ -63,6 +67,8 @@ export class MessagePopup extends StoreElement {
     .opts input { width: auto; }
     .foot { display: flex; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--lm-line); flex-wrap: wrap; align-items: center; }
     .err { color: var(--lm-err); font-size: 13px; }
+    .unlock { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; background: var(--lm-hover); border-radius: 10px; padding: 8px 10px; }
+    .unlock input[type=password] { width: 200px; flex: 1 1 160px; padding: 7px 10px; }
     .undo { display: flex; align-items: center; gap: 10px; background: var(--lm-accent-soft); color: var(--lm-text); border-radius: 10px;
       padding: 8px 10px; font-size: 13.5px; }
     @media (max-width: 600px) { .fields { grid-template-columns: minmax(0, 1fr); } .fields > span { margin-top: 4px; }
@@ -82,26 +88,60 @@ export class MessagePopup extends StoreElement {
     const ctx = this.context;
     this.err = ""; this.busy = ""; this.countdown = 0; this.model = "";
     const saved = (() => { try { return readDraft(localStorage.getItem(draftKey(ctx))); } catch { return null; } })();
-    Object.assign(this, saved || { channel: "mail", zugang: "", an: "", cc: "", betreff: "", text: "", prompt: "", draft: "" });
+    Object.assign(this, { channel: "mail", zugang: "", mxZugang: "", raum: "", an: "", cc: "", betreff: "", text: "", prompt: "", draft: "", pass: "" });
+    if (saved) {
+      Object.assign(this, saved);
+      if (saved.channel === "matrix") { this.mxZugang = saved.zugang; this.zugang = ""; }
+    }
     if (!saved && ctx?.art === "mail") this.betreff = replySubject(ctx.betreff || "");
     try {
       const o = await store.api.ws("message/options", { context: ctx || {} });
       if (my !== this.seq) return;
-      this.opts = o;
+      this.apply(o);
       if (!this.zugang || !o.zugaenge.some((z: any) => z.name === this.zugang)) {
         const reply = ctx?.antwort_auf?.zugang;
         this.zugang = (o.zugaenge.find((z: any) => z.name === reply) || o.zugaenge[0])?.name || "";
       }
+      const ids = (o.channels || []).map((c: any) => c.id);
+      if (!ids.includes(this.channel)) this.channel = ids.includes("mail") || !ids.length ? "mail" : ids[0];
       this.an = prefillTo(this.an, o.empfaenger || [], ctx);
       this.useStyle = !!o.stil?.nutzbar;
     } catch (e: any) { this.err = tb(String(e.message || e)); }
   }
 
+  /** Optionen übernehmen; Matrix-Konto und Raum bleiben, wenn es sie noch gibt. */
+  private apply(o: any) {
+    this.opts = o;
+    const mx = pickMatrix(o.matrix || [], this.mxZugang, this.raum);
+    this.mxZugang = mx.zugang; this.raum = mx.raum;
+  }
+
+  /** Nach dem Entsperren (oder einer Sperre beim Senden) nur die Optionen neu holen – der Entwurf bleibt (Q22). */
+  private async refresh() {
+    try { this.apply(await store.api.ws("message/options", { context: this.context || {} })); }
+    catch (e: any) { this.err = tb(String(e.message || e)); }
+  }
+
+  private account(): any { return (this.opts?.matrix || []).find((a: any) => a.name === this.mxZugang) || null; }
+
+  private async unlock() {
+    const acc = this.account();
+    if (!acc || !this.pass) return;
+    this.unlocking = true; this.err = "";
+    try {
+      await store.api.ws("matrix/unlock", { credential_id: acc.id, passphrase: this.pass });
+      this.pass = "";
+      await this.refresh();
+      store.notify(t("Entsperrt"));
+    } catch (e: any) { this.err = tb(String(e.message || e)); }
+    this.unlocking = false;
+  }
+
   private save() {
     try {
       const key = draftKey(this.context);
-      const f = { channel: this.channel, zugang: this.zugang, an: this.an, cc: this.cc, betreff: this.betreff, text: this.text,
-        prompt: this.prompt, draft: this.draft };
+      const f = { channel: this.channel, zugang: this.channel === "matrix" ? this.mxZugang : this.zugang, raum: this.raum, an: this.an,
+        cc: this.cc, betreff: this.betreff, text: this.text, prompt: this.prompt, draft: this.draft };
       if (isEmpty(f)) localStorage.removeItem(key); else localStorage.setItem(key, writeDraft(f));
     } catch { /* Speicher gesperrt: der Entwurf lebt dann nur, solange das Popup offen ist */ }
   }
@@ -136,8 +176,11 @@ export class MessagePopup extends StoreElement {
 
   /** Annehmen + Versenden: erst die Prüfung, dann zehn Sekunden zum Zurücknehmen, dann wirklich senden. */
   private accept() {
-    const bad = problems({ channel: this.channel, zugang: this.zugang, an: this.an, cc: this.cc, betreff: this.betreff, text: this.text });
+    const mx = this.channel === "matrix";
+    const bad = problems({ channel: this.channel, zugang: mx ? this.mxZugang : this.zugang, raum: this.raum, an: this.an, cc: this.cc,
+      betreff: this.betreff, text: this.text });
     if (bad.length) { this.err = bad.map(k => t(PROBLEM_TEXT[k])).join(" "); return; }
+    if (mx && this.account()?.gesperrt) { this.err = t("Matrix ist gesperrt – erst entsperren."); return; }
     this.err = "";
     this.countdown = UNDO_SECONDS;
     this.timer = setInterval(() => {
@@ -155,31 +198,26 @@ export class MessagePopup extends StoreElement {
   private async send() {
     this.busy = "send";
     try {
-      const r = await store.api.ws("message/send", { channel: this.channel, zugang: this.zugang, an: this.an, cc: this.cc,
-        betreff: this.betreff, text: this.text, context: this.context || {}, draft: this.draft });
+      const mx = this.channel === "matrix";
+      const r = await store.api.ws("message/send", mx
+        ? { channel: "matrix", zugang: this.mxZugang, raum: this.raum, text: this.text, context: this.context || {}, draft: this.draft }
+        : { channel: this.channel, zugang: this.zugang, an: this.an, cc: this.cc, betreff: this.betreff, text: this.text,
+          context: this.context || {}, draft: this.draft });
+      if (r.gesperrt) {   // inzwischen gesperrt (Neustart): nichts gesendet, Entwurf bleibt, Entsperren anbieten
+        this.err = t("Matrix ist gesperrt – erst entsperren."); this.busy = ""; await this.refresh(); return;
+      }
       this.forget();
       this.text = ""; this.prompt = ""; this.draft = "";
-      store.notify(r.abgelehnt ? t("Gesendet, aber nicht an alle Empfänger zugestellt.") : t("Gesendet an {an}", { an: r.an || this.an }));
+      store.notify(mx ? t("Gesendet in {raum}", { raum: r.raum || "" })
+        : r.abgelehnt ? t("Gesendet, aber nicht an alle Empfänger zugestellt.") : t("Gesendet an {an}", { an: r.an || this.an }));
       this.busy = "";
       this.close();
     } catch (e: any) { this.err = tb(String(e.message || e)); this.busy = ""; }
   }
 
-  render() {
-    const o = this.opts;
-    const ctx = this.context;
-    const noSender = o && !o.zugaenge?.length;
-    const locked = !!this.busy || this.countdown > 0;
-    return html`<div class="head">${icon("compose", 20)}<b class="grow">${t("Nachricht schreiben")}</b>
-        <button class="iconbtn" title=${t("Schließen")} aria-label=${t("Schließen")} @click=${() => { this.save(); this.close(); }}>${icon("close")}</button></div>
-      <div class="body">
-        ${o && !o.enabled ? html`<div class="hint">${t("Der Admin hat „Nachrichten generieren“ ausgeschaltet.")}</div>` : nothing}
-        ${ctx?.bezug ? html`<div class="ctx ellipsis">${ctx.art === "mail" ? t("Antwort auf: {x}", { x: ctx.bezug }) : t("Bezug: {x}", { x: ctx.bezug })}</div>` : nothing}
-        <div class="fields">
-          <span>${t("Kanal")}</span>
-          <select .value=${this.channel} ?disabled=${locked} @change=${(e: any) => { this.channel = e.target.value; }}>
-            ${(o?.channels?.length ? o.channels : [{ id: "mail", label: "E-Mail" }]).map((c: any) => html`<option value=${c.id}>${t(c.label)}</option>`)}</select>
-          <span>${t("Zugang")}</span>
+  /** E-Mail: Zugang, An/Cc, Betreff. */
+  private mailFields(o: any, noSender: boolean, locked: boolean) {
+    return html`<span>${t("Zugang")}</span>
           ${noSender ? html`<div class="hint">${t("Kein Zugang darf Mails senden. Unter „Plugins → Zugänge“ einen E-Mail-Zugang mit „lesen und schreiben“ einrichten – oder den Text kopieren.")}</div>`
             : html`<select .value=${this.zugang} ?disabled=${locked} @change=${(e: any) => { this.zugang = e.target.value; this.save(); }}>
               ${(o?.zugaenge || []).map((z: any) => html`<option value=${z.name} ?selected=${z.name === this.zugang}>${z.name}</option>`)}</select>`}
@@ -192,7 +230,52 @@ export class MessagePopup extends StoreElement {
               @input=${(e: any) => { this.cc = e.target.value; this.save(); }}>` : nothing}
           <span>${t("Betreff")}</span>
           <input .value=${this.betreff} ?disabled=${locked} @input=${(e: any) => { this.betreff = e.target.value; this.save(); }}>
+`;
+  }
+
+  /** Matrix (Paket 19b): Konto und freigegebener Raum – kein Betreff, keine Empfänger. */
+  private matrixFields(acc: any, locked: boolean) {
+    const accounts: any[] = this.opts?.matrix || [];
+    return html`<span>${t("Konto")}</span>
+      ${accounts.length > 1 ? html`<select ?disabled=${locked} @change=${(e: any) => { this.mxZugang = e.target.value; this.raum = ""; this.apply(this.opts); this.save(); }}>
+          ${accounts.map(a => html`<option value=${a.name} ?selected=${a.name === this.mxZugang}>${a.name}</option>`)}</select>`
+        : html`<div class="ellipsis">${acc?.name || ""}</div>`}
+      <span>${t("Raum")}</span>
+      ${acc?.raeume?.length ? html`<select ?disabled=${locked} @change=${(e: any) => { this.raum = e.target.value; this.save(); }}>
+          ${this.raum ? nothing : html`<option value="" selected>${t("bitte wählen")}</option>`}
+          ${acc.raeume.map((r: any) => html`<option value=${r.id} ?selected=${r.id === this.raum}>${r.name}</option>`)}</select>`
+        : html`<div class="hint">${t("Noch kein Raum freigegeben. Räume wählst du unter „Plugins → Zugänge“ am Matrix-Zugang.")}</div>`}`;
+  }
+
+  /** Gesperrt nach einem Neustart: hier entsperren, ohne den Entwurf zu verlieren (Q22). */
+  private unlockBox() {
+    return html`<form class="unlock" @submit=${(e: Event) => { e.preventDefault(); void this.unlock(); }}>
+      <div class="hint grow">${icon("lock", 15)} ${t("Matrix ist gesperrt (nach einem Neustart). Mit deinem Entsperr-Kennwort entsperren – der Entwurf bleibt.")}</div>
+      <input type="text" name="username" autocomplete="username" .value=${this.account()?.name || ""} hidden>
+      <input type="password" name="password" autocomplete="current-password" placeholder=${t("Entsperr-Kennwort")} .value=${this.pass}
+        @input=${(e: any) => { this.pass = e.target.value; }}>
+      <button class="btn" type="submit" ?disabled=${this.unlocking || !this.pass}>${this.unlocking ? t("Entsperren …") : t("Entsperren")}</button></form>`;
+  }
+
+  render() {
+    const o = this.opts;
+    const ctx = this.context;
+    const mx = this.channel === "matrix";
+    const acc = this.account();
+    const noSender = o && (mx ? !acc || !acc.raeume?.length : !o.zugaenge?.length);
+    const locked = !!this.busy || this.countdown > 0;
+    return html`<div class="head">${icon("compose", 20)}<b class="grow">${t("Nachricht schreiben")}</b>
+        <button class="iconbtn" title=${t("Schließen")} aria-label=${t("Schließen")} @click=${() => { this.save(); this.close(); }}>${icon("close")}</button></div>
+      <div class="body">
+        ${o && !o.enabled ? html`<div class="hint">${t("Der Admin hat „Nachrichten generieren“ ausgeschaltet.")}</div>` : nothing}
+        ${ctx?.bezug ? html`<div class="ctx ellipsis">${ctx.art === "mail" ? t("Antwort auf: {x}", { x: ctx.bezug }) : t("Bezug: {x}", { x: ctx.bezug })}</div>` : nothing}
+        <div class="fields">
+          <span>${t("Kanal")}</span>
+          <select .value=${this.channel} ?disabled=${locked} @change=${(e: any) => { this.channel = e.target.value; this.err = ""; this.save(); }}>
+            ${(o?.channels?.length ? o.channels : [{ id: "mail", label: "E-Mail" }]).map((c: any) => html`<option value=${c.id} ?selected=${c.id === this.channel}>${t(c.label)}</option>`)}</select>
+          ${mx ? this.matrixFields(acc, locked) : this.mailFields(o, noSender, locked)}
         </div>
+        ${mx && acc?.gesperrt ? this.unlockBox() : nothing}
         <div class="prompt"><textarea class="grow" rows="2" .value=${this.prompt} ?disabled=${locked}
             placeholder=${t("Was soll die Nachricht sagen? (z. B. „Kurz zusagen, Termin Montag 10 Uhr“)")}
             @input=${(e: any) => { this.prompt = e.target.value; this.save(); }}

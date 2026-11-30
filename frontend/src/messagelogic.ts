@@ -15,6 +15,8 @@ export interface MsgContext {
 export interface MsgForm {
   channel: string;
   zugang: string;
+  /** Matrix: Raum-ID (nur freigegebene Räume) */
+  raum?: string;
   an: string;
   cc: string;
   betreff: string;
@@ -60,6 +62,11 @@ export function splitAddrs(v: string): string[] {
 export function problems(f: MsgForm): string[] {
   const out: string[] = [];
   if (!f.zugang) out.push("zugang");
+  if (f.channel === "matrix") {
+    if (!f.raum) out.push("raum");
+    if (!f.text.trim()) out.push("text");
+    return out;
+  }
   const to = splitAddrs(f.an);
   if (!to.length) out.push("an");
   if ([...to, ...splitAddrs(f.cc)].some(a => !ADDR.test(a))) out.push("adresse");
@@ -86,13 +93,22 @@ export function readDraft(raw: string | null, now = Date.now()): (MsgForm & { pr
   try {
     const d = JSON.parse(raw);
     if (!d || typeof d !== "object" || typeof d.text !== "string" || now - Number(d.ts || 0) > 86_400_000) return null;
-    return { channel: String(d.channel || "mail"), zugang: String(d.zugang || ""), an: String(d.an || ""), cc: String(d.cc || ""),
+    return { channel: String(d.channel || "mail"), zugang: String(d.zugang || ""), raum: String(d.raum || ""), an: String(d.an || ""), cc: String(d.cc || ""),
       betreff: String(d.betreff || ""), text: d.text, prompt: String(d.prompt || ""), draft: String(d.draft || "") };
   } catch { return null; }
 }
 
 export function writeDraft(f: MsgForm & { prompt: string; draft: string }, now = Date.now()): string {
   return JSON.stringify({ ...f, ts: now });
+}
+
+/** Matrix-Konto zum Namen (oder das erste) und sein Raum: gemerkter, zuletzt genutzter oder der einzige. */
+export function pickMatrix(accounts: any[], zugang: string, raum: string): { zugang: string; raum: string } {
+  const acc = accounts.find(a => a.name === zugang) || accounts[0];
+  if (!acc) return { zugang: "", raum: "" };
+  const rooms: any[] = acc.raeume || [];
+  const keep = rooms.find(r => r.id === raum)?.id || acc.zuletzt || (rooms.length === 1 ? rooms[0].id : "");
+  return { zugang: acc.name, raum: keep };
 }
 
 /** Hat die Person noch nichts eingegeben, was beim Schließen verloren ginge? */

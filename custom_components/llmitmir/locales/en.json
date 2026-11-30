@@ -3582,5 +3582,14 @@
   "Gilt, bis jemand im Chat etwas anderes wählt.": "Applies until someone picks something else in the chat.",
   "Wie bisher (Chat mittel, Cowork hoch)": "As before (chat medium, cowork high)",
   "Vom Anbieter": "Provider default",
-  "Standard des Modells": "Model default"
+  "Standard des Modells": "Model default",
+  "Bitte einen Raum wählen.": "Please choose a room.",
+  "Matrix ist gesperrt – erst entsperren.": "Matrix is locked – unlock it first.",
+  "Gesendet in {raum}": "Sent to {raum}",
+  "Raum": "Room",
+  "Noch kein Raum freigegeben. Räume wählst du unter „Plugins → Zugänge“ am Matrix-Zugang.": "No room released yet. Choose rooms under “Plugins → Credentials” on the Matrix credential.",
+  "Matrix ist gesperrt (nach einem Neustart). Mit deinem Entsperr-Kennwort entsperren – der Entwurf bleibt.": "Matrix is locked (after a restart). Unlock it with your unlock password – the draft stays.",
+  "Entsperren …": "Unlocking …",
+  "Diesen Matrix-Zugang gibt es nicht.": "This Matrix credential does not exist.",
+  "Dieser Raum ist für LLMitMir nicht freigegeben – Räume wählst du unter „Plugins → Zugänge“.": "This room is not released for LLMitMir – choose rooms under “Plugins → Credentials”."
 }

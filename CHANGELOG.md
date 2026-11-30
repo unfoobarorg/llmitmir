@@ -90,6 +90,18 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Getipptes Passwort ging still verloren:** Ein auf der Seite eines Zugangs getipptes, nicht übernommenes Passwort oder Token
   löst beim Schließen der Einstellungen jetzt die Rückfrage „Ungespeicherte Änderungen verwerfen?“ aus.
 
+### Nachricht schreiben: Matrix als Kanal, Matrix-Nachrichten für den Schreibstil
+- **Kanal Matrix (Element)** im Popup *Nachricht schreiben* (Expertenansicht): Konto und Raum statt Empfänger und Betreff,
+  nur freigegebene Räume (auch bestehende Direktnachrichten, keine neuen), der zuletzt genutzte Raum ist vorgewählt.
+  Gesendet wird nach 10 Sekunden mit *Rückgängig* über das persönliche Konto – im Zugriffsprotokoll mit Zugang und Raum,
+  nie mit Text.
+- **Gesperrt nach einem Neustart:** Das Popup zeigt „Matrix ist gesperrt“ mit Feld für das Entsperr-Kennwort; der Entwurf
+  bleibt. Wird der Zugang erst beim Senden gesperrt gemeldet, geht nichts raus und das Entsperren erscheint.
+- **Schreibstil aus Matrix:** `style_collect` mit `quelle=matrix` sammelt eigene Nachrichten aus freigegebenen Räumen (bis
+  500, Zeitraum in Monaten, nur entsperrt); kurze Chatnachrichten zählen mit.
+- Technik: `messages.matrix_accounts`, `check_room`, `remember_room`; `message/options` liefert `matrix`, `message/send`
+  mit `channel=matrix` und `raum`; `styleprofile.own_matrix_texts`. ADR 0015 ergänzt.
+
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
   Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.

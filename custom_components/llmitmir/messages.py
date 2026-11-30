@@ -5,7 +5,9 @@ mit (Text einer Chat-Antwort, eine gelesene Mail …). Das Modell schreibt nur d
 nichts senden. Gesendet wird erst, wenn die Person „Annehmen + Versenden“ drückt (ADR 0015); dann gelten dieselben
 Prüfungen wie beim Werkzeug ``mail_send``.
 
-Kanäle sind ein kleines Register: E-Mail gibt es sofort, Matrix kommt mit Paket 18 dazu.
+Kanäle sind ein kleines Register: E-Mail und Matrix (Element, Paket 19b). Matrix sendet über das persönliche Konto der
+Person, nur in Räume, die sie für LLMitMir freigegeben hat; neue Direktnachrichten legt LLMitMir nicht an. Ist der
+Zugang gesperrt (nach einem Neustart), entsperrt die Person ihn im Popup.
 """
 from __future__ import annotations
 
@@ -13,9 +15,10 @@ import re
 
 from . import styleprofile as SP
 
-MAIL = "mail"
+MAIL, MATRIX = "mail", "matrix"
 CHANNELS: dict[str, dict] = {
     MAIL: {"id": MAIL, "label": "E-Mail", "icon": "mail", "betreff": True, "felder": ["an", "cc", "bcc", "betreff"]},
+    MATRIX: {"id": MATRIX, "label": "Matrix (Element)", "icon": "chat", "betreff": False, "felder": ["raum"]},
 }
 CONTEXT_KINDS = ("chat", "mail", "frei")
 MAX_CONTEXT = 8000
@@ -34,8 +37,36 @@ def clean_config(raw) -> dict:
 
 
 def channels(available: set[str]) -> list[dict]:
-    """Kanäle, die hier gehen (E-Mail nur mit einem Zugang, der senden darf)."""
+    """Kanäle, die hier gehen (E-Mail nur mit einem Zugang, der senden darf; Matrix nur mit einem Matrix-Zugang)."""
     return [dict(c) for k, c in CHANNELS.items() if k in available]
+
+
+def matrix_accounts(creds: list[dict], unlocked, last_rooms: dict | None = None) -> list[dict]:
+    """Matrix-Zugänge fürs Popup: Name, gesperrt ja/nein, freigegebene Räume (ohne verlassene), zuletzt genutzter Raum.
+
+    Kommt ohne Netz aus (Raumnamen stehen am Zugang), damit das Popup auch bei gesperrtem Zugang die Räume zeigt.
+    ``unlocked(cred_id) -> bool``. Zugänge auf „nur lesen“ senden nicht und fehlen deshalb."""
+    out = []
+    for c in sorted(creds, key=lambda x: str(x.get("name") or "").casefold()):
+        if c.get("type") != "matrix" or c.get("readonly"):
+            continue
+        rooms = [{"id": r["id"], "name": str(r.get("name") or r["id"])} for r in c.get("rooms") or []
+                 if isinstance(r, dict) and r.get("id") and not r.get("left")]
+        last = (last_rooms or {}).get(c.get("id"))
+        out.append({"id": c["id"], "name": c["name"], "gesperrt": not unlocked(c["id"]),
+                    "raeume": sorted(rooms, key=lambda r: r["name"].casefold()),
+                    "zuletzt": last if any(r["id"] == last for r in rooms) else ""})
+    return out
+
+
+def check_room(account: dict | None, room_id: str) -> dict:
+    """Raum muss unter den freigegebenen sein (Q21: keine neuen Direktnachrichten, keine fremden Räume)."""
+    if not account:
+        raise ValueError("Diesen Matrix-Zugang gibt es nicht.")
+    room = next((r for r in account["raeume"] if r["id"] == room_id), None)
+    if room is None:
+        raise ValueError("Dieser Raum ist für LLMitMir nicht freigegeben – Räume wählst du unter „Plugins → Zugänge“.")
+    return room
 
 
 def clean_context(raw) -> dict:
@@ -138,6 +169,11 @@ def check_addrs(value: str, required: bool = False) -> list[str]:
     if len(addrs) > MAX_RECIPIENTS:
         raise ValueError(f"Höchstens {MAX_RECIPIENTS} Empfänger je Nachricht")
     return addrs
+
+
+def remember_room(last: dict | None, cred_id: str, room_id: str) -> dict:
+    """Zuletzt genutzter Raum je Matrix-Zugang (Vorbelegung im Popup)."""
+    return {**(last if isinstance(last, dict) else {}), cred_id: room_id}
 
 
 def remember_recipients(recent: list | None, addrs: list[str], keep: int = MAX_RECENT) -> list[str]:

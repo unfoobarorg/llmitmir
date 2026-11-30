@@ -142,3 +142,49 @@ async def test_strong_correction_leaves_an_observation_on_the_profile(hass, llmi
     assert off["success"] and st.meta["settings"]["style_learn"] is False
     deleted = await _ws(client, "style/observation_delete", observation_id=obs[0]["id"])
     assert deleted["success"] and deleted["result"]["beobachtungen"] == []
+
+
+async def _matrix_cred(m, uid: str) -> None:
+    st = await m.user_store(uid)
+    st.meta["credentials"]["k9"] = {"id": "k9", "name": "GWDG Matrix", "type": "matrix", "scope": "personal",
+                                    "fields": {"user_id": "@jo:example.org"},
+                                    "rooms": [{"id": "!team:example.org", "name": "Team"},
+                                              {"id": "!alt:example.org", "name": "Alt", "left": True}]}
+    await st.async_save_meta()
+
+
+async def test_matrix_channel_locked_then_sent(hass, llmitmir, hass_ws_client, hass_admin_user, monkeypatch):
+    from custom_components.llmitmir.tools import matrix as MT
+
+    m = llmitmir["manager"]
+    uid = hass_admin_user.id
+    await _matrix_cred(m, uid)
+    client = await hass_ws_client(hass)
+
+    opts = (await _ws(client, "message/options"))["result"]
+    assert "matrix" in [c["id"] for c in opts["channels"]]
+    acc = opts["matrix"][0]
+    assert acc["name"] == "GWDG Matrix" and acc["gesperrt"] is True and acc["raeume"] == [{"id": "!team:example.org", "name": "Team"}]
+
+    sent: list[dict] = []
+
+    async def fake_send(ctx, a):
+        sent.append(a)
+        return {"ok": True, "raum": "Team", "verschluesselt": True}
+
+    monkeypatch.setattr(MT, "matrix_send", fake_send)
+    locked = await _ws(client, "message/send", channel="matrix", zugang="GWDG Matrix", raum="!team:example.org", text="Hi")
+    assert locked["success"] and locked["result"] == {"ok": False, "gesperrt": True, "zugang_id": "k9"} and not sent
+
+    monkeypatch.setattr(m.matrix, "unlocked", lambda user_id, cid: True)
+    left = await _ws(client, "message/send", channel="matrix", zugang="GWDG Matrix", raum="!alt:example.org", text="Hi")
+    assert not left["success"] and "nicht freigegeben" in left["error"]["message"]
+    ok = await _ws(client, "message/send", channel="matrix", zugang="GWDG Matrix", raum="!team:example.org", text="Hi Team")
+    assert ok["success"] and ok["result"]["raum"] == "Team", ok
+    assert sent == [{"zugang": "GWDG Matrix", "raum": "!team:example.org", "text": "Hi Team"}]
+    evs = [e for e in m.audit._buffer if e.get("tool") == "matrix_send"]
+    assert [e["outcome"] for e in evs] == ["ok"] and evs[0]["group"] == "matrix"
+    st = await m.user_store(uid)
+    assert st.meta["messages"]["rooms"] == {"k9": "!team:example.org"}
+    again = (await _ws(client, "message/options"))["result"]["matrix"][0]
+    assert again["zuletzt"] == "!team:example.org" and again["gesperrt"] is False
