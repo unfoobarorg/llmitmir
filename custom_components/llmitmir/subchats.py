@@ -304,7 +304,7 @@ def summary_request(auftrag: str, answer: str) -> list[dict]:
     return [{"role": "system", "content": (
         "Fasse das Ergebnis einer Teilaufgabe für den Hauptchat zusammen, der den Verlauf nicht kennt: alle Fakten, "
         "Zahlen, Namen und Dateinamen, die er braucht, offene Punkte und Rückfragen. Höchstens 1.000 Wörter, Markdown, "
-        "keine Einleitung.")},
+        "keine Einleitung, in der Sprache des Auftrags.")},
         {"role": "user", "content": f"Auftrag:\n{clip(auftrag, 4000)}\n\nLetzte Antwort der Teilaufgabe:\n{clip(answer, 30000)}"}]
 
 
