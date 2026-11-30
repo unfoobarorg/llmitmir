@@ -67,17 +67,41 @@ export function parseState(raw: string | null | undefined): SideState {
 
 // ---------------------------------------------------------------- Kontext
 
-export interface CtxRow { kind: string; tokens: number; frac: number }
+export interface CtxRow { kind: string; tokens: number; frac: number; items: any[] }
 export interface CtxView {
   max: number;          // Kontextgröße des gewählten Modells
   used: number;         // belegt (letzte Anfrage + Antwort)
   frac: number;         // belegt / max (0 … 1)
-  rows: CtxRow[];       // je Art, absteigend
-  free: number;         // frei bis zur vollen Größe
+  rows: CtxRow[];       // je Gruppe, absteigend (mit Einzelheiten)
+  free: number;         // frei bis zur Grenze (Zusammenfassen bzw. Kürzen)
+  buffer: number;       // Puffer oberhalb der Grenze (Antwort, Werkzeugergebnisse)
+  limitAt: number;      // ab hier wird zusammengefasst bzw. gekürzt (Tokens)
+  compactAt: number;    // Schwelle des Admins in Prozent (0 = Zusammenfassen aus, dann gilt das Kürzen bei 75 %)
   trimAt: number;       // ab hier wird gekürzt (Tokens)
   willTrim: boolean;    // die nächste Anfrage wird gekürzt (z. B. nach einem Wechsel auf ein kleineres Modell)
+  willCompact: boolean; // die nächste Anfrage fasst zusammen (über der Schwelle des Admins)
   otherModel: boolean;  // gemessen mit einem anderen Modell als dem gewählten
   estimated: boolean;   // der Anbieter hat keine Tokens gemeldet: geschätzt
+}
+
+// Ältere Messungen (vor der Gliederung vom 30.11.2026): feine Arten auf die Gruppen abbilden
+const LEGACY: Record<string, string> = { history: "messages", admin: "instructions", memory: "instructions",
+  project: "instructions", skills_index: "skills", connectors: "creds" };
+
+/** Gruppen einer Messung, ältere zusammengeführt; Werkzeuge alter Messungen bekommen ihre Gruppen als Einzelheiten. */
+export function ctxRows(ctx: any, size: number): CtxRow[] {
+  const by = new Map<string, CtxRow>();
+  for (const p of Array.isArray(ctx?.parts) ? ctx.parts : []) {
+    if (!p || !(p.tokens > 0)) continue;
+    const kind = LEGACY[p.kind] || String(p.kind);
+    const r = by.get(kind) || { kind, tokens: 0, frac: 0, items: [] };
+    r.tokens += p.tokens;
+    if (Array.isArray(p.items)) r.items.push(...p.items);
+    by.set(kind, r);
+  }
+  const tools = by.get("tools");
+  if (tools && !tools.items.length && Array.isArray(ctx?.tools)) tools.items = ctx.tools.map((g: any) => ({ group: g.group, tokens: g.tokens }));
+  return [...by.values()].map(r => ({ ...r, frac: size ? r.tokens / size : 0 })).sort((a, b) => b.tokens - a.tokens);
 }
 
 /** Aufbereitung für den Abschnitt „Kontext“. `max` ist die Größe des gewählten Modells (0 = unbekannt). */
@@ -85,13 +109,14 @@ export function ctxView(ctx: any, model: string, max: number): CtxView | null {
   if (!ctx || !Array.isArray(ctx.parts)) return null;
   const used = (ctx.prompt || 0) + (ctx.completion || 0);
   const size = max > 0 ? max : used;
-  const rows = ctx.parts.filter((p: any) => p && p.tokens > 0)
-    .map((p: any) => ({ kind: String(p.kind), tokens: p.tokens, frac: size ? p.tokens / size : 0 }))
-    .sort((a: CtxRow, b: CtxRow) => b.tokens - a.tokens);
   const trimAt = Math.floor(size * TRIM_AT);
+  const compactAt = Number(ctx.compact_at) > 0 ? Number(ctx.compact_at) : 0;
+  const limitAt = compactAt ? Math.floor(size * compactAt / 100) : trimAt;
   return {
-    max: size, used, frac: size ? Math.min(1, used / size) : 0, rows, free: Math.max(0, size - used), trimAt,
-    willTrim: size > 0 && used > trimAt, otherModel: !!ctx.model && !!model && ctx.model !== model, estimated: !!ctx.estimated,
+    max: size, used, frac: size ? Math.min(1, used / size) : 0, rows: ctxRows(ctx, size),
+    free: Math.max(0, limitAt - used), buffer: Math.max(0, size - Math.max(used, limitAt)), limitAt, compactAt, trimAt,
+    willTrim: size > 0 && used > trimAt, willCompact: compactAt > 0 && size > 0 && used > limitAt,
+    otherModel: !!ctx.model && !!model && ctx.model !== model, estimated: !!ctx.estimated,
   };
 }
 

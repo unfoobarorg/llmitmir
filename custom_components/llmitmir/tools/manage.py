@@ -356,7 +356,8 @@ _SCHEDULE = {"type": "object", "description":
 _ASK = " Die Person sieht die Änderung und muss sie bestätigen."
 
 register(Tool("skill_save", "llmitmir",
-              "Legt einen Skill an oder ändert ihn (gefunden über name). Nicht angegebene Felder bleiben, wie sie sind. "
+              "Legt einen Skill an oder ändert ihn (gefunden über name; auch „Fähigkeit“ oder „Anleitung“ genannt). "
+              "Nicht angegebene Felder bleiben, wie sie sind. "
               "Für kleine Änderungen an einer langen Anleitung anleitung_ersetzen statt der ganzen anleitung." + _ASK,
               obj({"name": {"type": "string", "description": "Name des bestehenden oder neuen Skills"},
                    "neuer_name": {"type": "string"}, "beschreibung": {"type": "string", "description": "Wann der Skill gilt (≤1024 Zeichen)"},
@@ -368,7 +369,8 @@ register(Tool("skill_delete", "llmitmir", "Löscht einen Skill mit seinen Dateie
               obj({"name": {"type": "string"}}, ["name"]), skill_delete, write=True, label="Skill löschen",
               icon="mdi:trash-can-outline", preview=skill_delete_preview))
 register(Tool("task_save", "llmitmir",
-              "Legt eine geplante Aufgabe an oder ändert sie (gefunden über name). Nicht angegebene Felder bleiben. "
+              "Legt eine geplante Aufgabe an oder ändert sie (gefunden über name; auch „Routine“ oder „wiederkehrende "
+              "Aufgabe“, englisch „scheduled task“ oder „routine“ genannt). Nicht angegebene Felder bleiben. "
               "Der Auftrag muss ohne Rückfragen ausführbar sein. Mit teilen lässt sich die Aufgabe an andere Personen "
               "dieser Home-Assistant-Instanz weitergeben (ansehen, bearbeiten, Benachrichtigung)." + _ASK,
               obj({"name": {"type": "string"}, "neuer_name": {"type": "string"},
@@ -404,7 +406,8 @@ register(Tool("task_save", "llmitmir",
 register(Tool("task_delete", "llmitmir", "Löscht eine geplante Aufgabe." + _ASK, obj({"name": {"type": "string"}}, ["name"]),
               task_delete, write=True, label="Aufgabe löschen", icon="mdi:trash-can-outline", preview=task_delete_preview))
 register(Tool("credential_save", "llmitmir",
-              "Legt einen Zugang an oder ändert ihn (gefunden über name). felder nach Typ (z. B. url, username, password); "
+              "Legt einen Zugang an oder ändert ihn (gefunden über name; auch „Zugangsdaten“ oder „Konto“, englisch "
+              "„credential“ oder „account“ genannt). felder nach Typ (z. B. url, username, password); "
               "nicht genannte Felder bleiben. GWDG-Exchange (typ gwdg): username (E-Mail-Adresse), login (Benutzerkennung) und "
               "password, dazu dienste – "
               "die Server-Adressen ergänzt LLMitMir. Geheimnisse nur eintragen, wenn die Person sie dir ausdrücklich gegeben hat." + _ASK,

@@ -146,12 +146,49 @@ async def _collect_nextcloud(ctx, a: dict) -> list[dict]:
     return out
 
 
+async def _collect_matrix(ctx, a: dict) -> list[dict]:
+    """Eigene Nachrichten aus den freigegebenen Räumen eines Matrix-Zugangs (Q23): nur entsperrt, nur was die Person selbst
+    geschrieben hat, rückwärts bis zum Anfang des Zeitraums. Ältere verschlüsselte Nachrichten liest LLMitMir nur, wenn
+    beim Einrichten der Sicherheitsschlüssel eingegeben wurde (Schlüsselsicherung)."""
+    from nio import RoomMessagesResponse
+
+    from .. import matrix_client as MX
+    from . import matrix as MT
+
+    cred, client = await MT._open(ctx, a.get("zugang", ""))
+    rooms = [r for r in MX.allowed_rooms(cred) if r["id"] in (client.rooms or {})]
+    if a.get("raum"):
+        rooms = [MX.resolve_room(str(a["raum"]), cred, MT._names(client))]
+    if not rooms:
+        raise ValueError(f"Im Matrix-Zugang „{cred['name']}“ ist noch kein Raum freigegeben.")
+    months = max(1, min(int(a.get("monate") or SP.DEFAULT_MONTHS), SP.MAX_MONTHS))
+    since_ms = int((time.time() - months * 30.4 * 86400) * 1000)
+    limit = max(1, min(int(a.get("anzahl") or SP.MAX_MATRIX), SP.MAX_MATRIX))
+    texts: list[str] = []
+    for r in rooms:
+        start, pages = "", 0
+        while len(texts) < limit and pages < 30:
+            resp = await client.room_messages(r["id"], start=start, limit=100)
+            if not isinstance(resp, RoomMessagesResponse):
+                break
+            pages += 1
+            events = [dict(getattr(ev, "source", None) or {}) for ev in resp.chunk]
+            texts += SP.own_matrix_texts(events, client.user_id)
+            old = any(int(e.get("origin_server_ts") or 0) < since_ms for e in events)
+            start = resp.end or ""
+            if old or not start or not resp.chunk:
+                break
+    return [{"text": tx, "quelle": "matrix"} for tx in texts[:limit]]
+
+
 async def style_collect(ctx, a: dict):
     try:
         _guard(ctx)
         quelle = str(a.get("quelle") or "")
         if quelle == "mail":
             items = await _collect_mail(ctx, a)
+        elif quelle == "matrix":
+            items = await _collect_matrix(ctx, a)
         elif quelle == "datei":
             items = await _collect_files(ctx, a)
         elif quelle == "nextcloud":
@@ -164,6 +201,11 @@ async def style_collect(ctx, a: dict):
         return f"Fehler: {e}"
     except OSError as e:
         return f"Fehler: Keine Verbindung ({type(e).__name__}: {e})"
+    except Exception as e:  # noqa: BLE001 – Matrix: gesperrt, kein Mitglied, Fehler aus matrix-nio
+        mod = type(e).__module__
+        if mod.split(".")[-1] in ("matrix_client", "matrix_vault", "matrix_auth", "matrix_keys") or mod.startswith("nio"):
+            return f"Fehler: {e}"
+        raise
     buf = _buffer(ctx)
     buf["items"] += items
     buf["ts"] = time.time()
@@ -260,14 +302,16 @@ async def style_profile_save(ctx, a: dict):
 _INTERNAL = (" Nur mit internen Modellen, nicht in geplanten Aufgaben.")
 register(Tool("style_collect", "llmitmir",
               "Schreibstil lernen, Schritt 1: Sammelt eigene Texte der Person aus einer Quelle (je Aufruf eine): "
-              "quelle=mail (gesendete Mails eines Zugangs, nur der eigene Text, bis 300 Mails aus 12 Monaten), datei "
+              "quelle=mail (gesendete Mails eines Zugangs, nur der eigene Text, bis 300 Mails aus 12 Monaten), matrix "
+              "(eigene Nachrichten aus den freigegebenen Räumen eines Matrix-Zugangs, bis 500, nur entsperrt), datei "
               "(Dateien aus dem Arbeitsbereich), nextcloud (Ordner eines Nextcloud-Zugangs), text (eingefügter Text). "
               "Die Texte bleiben bei LLMitMir; du bekommst Menge und geschätzten Aufwand. Eigene Prompts an LLMitMir "
               "sind keine Quelle." + _INTERNAL,
               obj({"quelle": {"type": "string", "enum": list(SP.SOURCES)},
-                   "zugang": {"type": "string", "description": "bei mail und nextcloud: Name des Zugangs"},
-                   "anzahl": {"type": "integer", "description": "mail: höchstens so viele (1–300, Standard 300)"},
-                   "monate": {"type": "integer", "description": "mail: Zeitraum in Monaten (1–24, Standard 12)"},
+                   "zugang": {"type": "string", "description": "bei mail, matrix und nextcloud: Name des Zugangs"},
+                   "raum": {"type": "string", "description": "matrix: nur dieser freigegebene Raum (sonst alle)"},
+                   "anzahl": {"type": "integer", "description": "mail: höchstens so viele (1–300, Standard 300); matrix: 1–500"},
+                   "monate": {"type": "integer", "description": "mail, matrix: Zeitraum in Monaten (1–24, Standard 12)"},
                    "dateien": {"type": "array", "items": {"type": "string"}, "description": "datei: Dateinamen"},
                    "pfad": {"type": "string", "description": "nextcloud: Ordner"},
                    "tiefe": {"type": "integer", "description": "nextcloud: Unterordner-Tiefe (1–4, Standard 2)"},

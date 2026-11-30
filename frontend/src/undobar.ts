@@ -73,8 +73,9 @@ let bar: UndoBar | null = null;
 /** Zustand eines AutoSave anzeigen (onState von autosave.ts). */
 export function showSaveState(s: SaveState, saver: AutoSave) {
   if (!bar) bar = document.createElement("lm-undobar") as UndoBar;
+  // „Fertig“ eines anderen Bereichs blendet nicht aus, was gerade ein anderer speichert
+  if (s.phase === "idle") { if (bar.saver === saver || !bar.saver) { bar.st = s; hide(); } return; }
   bar.saver = saver; bar.st = s; bar.dark = !!store.data?.__dark; bar.simple = isSimple();
-  if (s.phase === "idle") { hide(); return; }
   const host = topModal() || document.body;
   const canPop = typeof (bar as any).showPopover === "function";
   if (bar.parentNode !== host) {

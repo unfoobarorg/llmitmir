@@ -32,7 +32,8 @@ RANGES = (1, 7, 30, 90, 365)
 
 LOCAL, EXTERNAL = "local", "external"   # Hauptanbieter (lokale Modelle, z. B. SAIA) bzw. externe Modelle
 KINDS = ("chat", "code", "task", "sub")  # Chat, Code-Session, geplante Aufgabe/Kachel, Teilaufgabe (Unterchat)
-SUMMARY_KINDS = ("switch", "auto")       # Zusammenfassung beim Modellwechsel (ADR 0010) bzw. bei langem Chat (ADR 0017)
+# Zusammenfassung beim Modellwechsel (ADR 0010), bei langem Chat (ADR 0017) bzw. von Hand („Session zusammenfassen“)
+SUMMARY_KINDS = ("switch", "auto", "manual")
 
 
 # ------------------------------------------------------------------ messen

@@ -23,7 +23,7 @@
   hinter „Mehr dazu“. Jeder Bereich hat eine eigene Adresse (`/llmitmir/settings/<bereich>`, `/llmitmir/admin/<bereich>`),
   auf schmalen Bildschirmen wird die Liste zur waagerechten Leiste. Persönlich: *Allgemein* (Sprache, Ansicht, persönliche Hinweise,
   Bedienung), *Modelle* (Standardmodelle, externe Modelle), *Funktionen* (Teilaufgaben, Werkbank), *Benachrichtigungen*,
-  *Datenschutz & Freigaben* (Lebensdauer, Freigaben, erlaubte Server), *Verbrauch*, *API-Schlüssel* (nur wenn der Admin
+  *Datenschutz & Freigaben* (Lebensdauer, Freigaben, erlaubte Server), *Nutzung*, *API-Schlüssel* (nur wenn der Admin
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
   *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche), *Monitoring* und
@@ -59,7 +59,8 @@
 - **Einstellungen und Admin als Popup**: Beide öffnen sich wie in der Claude-Desktop-App als Fenster über dem Chat (in jeder
   Ansicht). Die Seite dahinter bleibt stehen. Schließen über das X oben rechts, mit Escape, mit einem Klick daneben oder mit der
   Zurück-Taste im Browser bzw. in der Home-Assistant-App; ein Wechsel der Bereiche ist kein eigener Schritt im Verlauf. Auto-Save
-  speichert beim Schließen mit; nur ein getippter, nicht übernommener Schlüssel bzw. ein Passwort führt zur Rückfrage
+  speichert beim Schließen mit; nur ein getippter, nicht übernommener Schlüssel bzw. ein Passwort (auch auf der Seite eines
+  Zugangs) oder ungespeicherte Änderungen im Modell-Popup führen zur Rückfrage
   „Ungespeicherte Änderungen verwerfen?“ (Escape im Feld verwirft erst die Eingabe). „Gespeichert · Rückgängig“ erscheint im Popup. Am Desktop ist das Fenster
   mittig und gleich hoch, auf dem Handy füllt es den Bildschirm. Die Adressen bleiben: Ein Link auf
   `/llmitmir/settings/<bereich>` oder `/llmitmir/admin/<bereich>` öffnet das Popup über einem neuen Chat. Rückfragen
@@ -93,11 +94,14 @@
   aller Anbieter in benannte Gruppen – jedes Modell in genau einer. Beim Update entstehen zwei Startgruppen: „{Hauptanbieter} lokal“
   (bei SAIA „GWDG lokal“) und „Extern“ (weitergeleitete und kostenpflichtige Modelle). Neue Modelle stehen zuerst oben unter
   **„Nicht zugeordnet“**, der Menüpunkt *Modelle* zeigt dann ein „!“. Gruppen lassen sich anlegen („+ Gruppe“), umbenennen (direkt
-  im Titel), per Ziehen oder Pfeil umsortieren, mit Hinweistext versehen, im Chat eingeklappt starten lassen und löschen (mit
-  Rückfrage; die Modelle wandern nach „Nicht zugeordnet“). Modelle zieht man zwischen den Gruppen hin und her; innerhalb einer
-  Gruppe sortiert LLMitMir selbst (günstigste zuerst, dann die geeignetsten). Ein Klick auf ein Modell öffnet ein **Popup** mit
-  allem dazu: freigegeben an/aus, Gruppe (ersetzt auf dem Handy das Ziehen), Kontextgröße oder Preise, wer es nutzen darf, dazu
-  Anbieter, Kennung, Eignung, Fähigkeiten und Auslastung. „Wer darf?“ an einer Gruppe schaltet alle ihre Modelle für eine Person
+  im Titel), per Ziehen oder Pfeil umsortieren, mit Hinweistext versehen und löschen (mit
+  Rückfrage; die Modelle wandern nach „Nicht zugeordnet“). Modelle zieht man zwischen den Gruppen hin und her und innerhalb einer
+  Gruppe an die gewünschte Stelle (auf ein Modell gezogen landet es davor); diese Reihenfolge gilt auch im Modellmenü des Chats
+  (`order` in `model_groups`). Noch nie gezogene Modelle stehen dahinter, günstigste zuerst, dann die geeignetsten. Ein Klick
+  auf ein Modell öffnet ein **Popup** mit allem dazu: freigegeben an/aus, Gruppe (ersetzt auf dem Handy das Ziehen),
+  Kontextgröße oder Preise, wer es nutzen darf, dazu Anbieter, Kennung, Eignung, Fähigkeiten und Auslastung. Anders als der Rest
+  des Admins speichert das Popup **nicht automatisch**, sondern mit „Speichern“ (alle geänderten Bereiche in einem Aufruf, mit
+  Version je Bereich); „Abbrechen“, X oder Escape fragen bei Änderungen nach. „Wer darf?“ an einer Gruppe schaltet alle ihre Modelle für eine Person
   auf einmal – gespeichert wird weiter je Person und Modell. **Gruppen ändern keine Rechte:** Freigaben, Automatik,
   Notfall-Reihenfolge und Limits hängen nicht davon ab; das Monatslimit gilt weiter je Person über alle kostenpflichtigen
   Modelle. Zuordnungen von Modellen, die seit 90 Tagen nicht mehr angeboten werden, entfallen. Die einfache Ansicht zeigt keine
@@ -145,8 +149,14 @@
   *Annehmen + Versenden* sendet nach 10 Sekunden, in denen *Rückgängig* das Senden abbricht. Es gelten dieselben Rechte wie
   beim Werkzeug `mail_send`; das Zugriffsprotokoll nennt Zugang und Ergebnis, nie den Inhalt. Bezug zum Chat steht als
   Text in der Mail (abschaltbar), nie als Link. Zuletzt benutzte Empfänger werden vorgeschlagen.
+  **Kanal Matrix (Element):** Mit einem Matrix-Zugang wählt man Konto und Raum statt Empfänger und Betreff. Gesendet wird
+  über das persönliche Konto, nur in Räume, die am Zugang freigegeben sind (auch bestehende Direktnachrichten), neue
+  Direktnachrichten legt LLMitMir nicht an. Ist der Zugang nach einem Neustart gesperrt, entsperrt man ihn direkt im Popup
+  mit dem Entsperr-Kennwort; der Entwurf bleibt. Es gelten die Regeln von `matrix_send` („nur lesen“ sperrt), das
+  Zugriffsprotokoll nennt Zugang und Raum, nie den Text. Der zuletzt genutzte Raum ist vorgewählt.
 - **Schreibstil lernen**: Im Chat „Lerne meinen Schreibstil“ sagen. Das Modell sammelt mit `style_collect` eigene Texte –
-  gesendete Mails (bis 300 je Zugang aus 12 Monaten, nur der eigene Text), Dateien, Nextcloud-Ordner, eingefügte Texte –,
+  gesendete Mails (bis 300 je Zugang aus 12 Monaten, nur der eigene Text), eigene Matrix-Nachrichten aus freigegebenen
+  Räumen (bis 500, nur entsperrt; ältere verschlüsselte nur mit Schlüsselsicherung), Dateien, Nextcloud-Ordner, eingefügte Texte –,
   nennt Menge und geschätzten Aufwand und wertet nach Zustimmung mit `style_analyze` in Stufen je Textart aus (förmlich,
   kollegial, Chat, Dokumentation). Drei Probetexte zeigen das Ergebnis; danach speichert `style_profile_save` nach
   Bestätigung den Skill „Mein Schreibstil“ (nur interne Modelle, unter *Skills* einsehbar, änderbar, löschbar). Die
@@ -338,7 +348,10 @@
     Code*; beide speichern automatisch. Im Chat legt `task_save` den Ordner mit `ordner` fest.
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
-  statt die Aufgabe abzulehnen.
+  statt die Aufgabe abzulehnen. Ein **Zugang fragt einmal je Art der Nutzung** („Darf ich mit „Exchange“: Kontakte
+  suchen?“ → *Für diesen Chat erlauben*): danach nicht bei jeder Suche wieder, im Chat und seinen Teilaufgaben, nicht
+  dauerhaft. Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben … sind getrennte Arten, Konnektor- und
+  MCP-Werkzeuge zählen je Werkzeug; *Zugang ganz erlauben* gilt für alles. Schreibende Aktionen fragen trotzdem einzeln.
 - **Kennt sich selbst**: Wie LLMitMir funktioniert und wie man Home Assistant gezielt abfragt, steht fest im Systemprompt
   und in `llmitmir_info` – das Modell sucht dafür nie im Web.
 - **Skills, Aufgaben und Zugänge im Chat verwalten**: Das Modell legt sie an, ändert oder löscht sie; jede Änderung
@@ -360,10 +373,21 @@
 - **Passendes Modell, auch unter Last**: LLMitMir lädt die Modellliste alle drei Minuten neu – bei SAIA mit Auslastung
   (`demand`) und Veröffentlichungsdatum, der Abruf zählt nicht zum Limit. „Standard“ wählt für Chat, Code/Aufgaben und
   Bildlesen das am besten geeignete Modell, das gerade nicht überlastet ist; neu erscheinende Modelle werden automatisch
-  freigegeben und anhand ihrer Vorgänger eingeschätzt (`models.py`), zurückgezogene ersetzt. Das Modellmenü zeigt oben das
-  aktive Modell mit allen Angaben und darunter die Modellgruppen des Admins in seiner Reihenfolge (leere fallen weg, Modelle
-  ohne Gruppe stehen unter „Weitere“); die Auslastung steht als Punkt an jedem Modell. Sicherheitshinweise (externe Modelle,
-  Monatsbudget, Sperre durch interne Daten) kommen automatisch dazu, der Hinweistext des Admins steht darüber. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
+  freigegeben und anhand ihrer Vorgänger eingeschätzt (`models.py`), zurückgezogene ersetzt. Das Modellmenü ist schmal und
+  scrollt nur, wenn der Platz nicht reicht. Oben stehen die **vier meistgenutzten Modelle** der Person (`modeluse.py`: ein
+  Chat- oder Cowork-Lauf zählt einmal je Modell, Halbwertszeit 14 Tage über 42 Tage; geplante Aufgaben und Teilaufgaben zählen
+  nicht; nur Modelle, die sie gerade wählen kann; ohne Nutzung aktives Modell, Standard und Empfehlung). Darunter je
+  Modellgruppe des Admins eine Zeile mit ›: Überfahren (Tippen, Pfeil rechts) öffnet rechts daneben, ohne Platz links, ein
+  Untermenü mit ihren Modellen und Angaben (leere Gruppen fallen weg, Modelle ohne Gruppe stehen unter „Weitere“; der Haken
+  zeigt, wo das aktive Modell steht). Eingerückte Linien trennen die Abschnitte. Die Auslastung steht als Punkt an jedem
+  Modell (Erklärung als Tooltip), in Untermenüs mit externen Modellen steht „Extern: keine sensiblen Daten eingeben“, der
+  Hinweistext des Admins steht darüber; das Monatsbudget zeigt das Verbrauchsmenü. „Schnell antworten“ erklärt sich als Tooltip.
+  **Effort** (`effort.py`): Direkt unter den meistgenutzten Modellen steht „Effort“ mit Untermenü (Standard des Modells,
+  niedrig, mittel, hoch), nur wenn das gewählte Modell ihn kennt – Claude ab 4.6 (`output_config.effort`, nicht Haiku 4.5)
+  sowie GPT-OSS, GPT-5 und o1/o3/o4 beim Hauptanbieter (`reasoning_effort`; SAIA leitet GPT-5 und o3 an OpenAI weiter, die GWDG dokumentiert ihn für SAIA nicht, lehnt der Server ihn ab,
+  lernt `params.py` das je Modell und der Eintrag verschwindet). Qwen3 und andere kennen nur Denken an/aus („Schnell
+  antworten“). Die Wahl gilt je Chat; sonst gilt der Standard des Admins im Modell-Popup, bei Claude sonst wie bisher Chat
+  mittel, Cowork und Aufgaben hoch (`EFFORT_*` in `const.py`); bei den OpenAI-Modellen ohne Wahl schickt LLMitMir nichts. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
   schlägt der Chat ein freies, ähnlich gutes vor – der Wechsel geht mitten im Lauf und macht beim aktuellen Schritt
   weiter. Geplante Aufgaben mit Standardmodell wechseln nach drei Minuten ohne Antwort selbst. „Stopp“ greift auch,
   während ein Modell hängt.
@@ -442,6 +466,10 @@
   Papierkorb (Mail, Exchange, Nextcloud mit Papierkorb) oder Version (Nextcloud mit Versionen); was LLMitMir im selben
   Chat selbst in der Nextcloud angelegt hat, darf es ohne Frage wieder löschen. Die Werkbank-Sandbox gilt als
   unversioniert: Befehle, die löschen oder überschreiben könnten (`rm`, `mv`, `> datei`, `sed -i` …), fragen.
+  **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` … – nur lesen, rechnen,
+  umwandeln) laufen ohne Wächter und ohne Karte; Skripte, Netz und Platzhalter für Zugänge gehen über den Wächter.
+  Zugänge fragen wie überall einmal je Art der Nutzung. Werkzeuggruppen, die im Chat nicht eingeschaltet sind, fragen
+  im Auto-Modus nicht mehr („Werkzeuge nutzen?“ entfällt); Schreibendes prüft trotzdem der Wächter.
   Die Werkzeuge von LLMitMir Code richten sich nach der Umgebung: im GitLab-Ordner gilt jede Änderung als versioniert
   (sie wird ein Commit, Gelöschtes bleibt in der Historie), im Nextcloud-Ordner wie bei `dav_write` nach Versionen und
   Papierkorb (Verschieben überschreibt nie); ohne bekannte Umgebung fragen sie.
@@ -700,12 +728,23 @@
     und sagt verständlich, wenn *read_api* (oder *api*) fehlt, ein Token zurückgezogen oder abgelaufen ist. Die Adresse der
     GitLab-Instanz ist frei (Feld *URL*, auch mit Unterpfad); der Token geht nur an diese Adresse, Weiterleitungen folgt die
     Prüfung nicht, jede Anfrage hat eine Zeitgrenze von 20 Sekunden.
+- **Miniaturen verarbeiteter Bilder**: Hängt die Person ein Foto oder einen Screenshot an, steht rechts neben ihrer
+  Nachricht eine kleine Miniatur (statt des Datei-Knopfs). Liest ein Werkzeug ein Bild (Datei lesen, Nextcloud,
+  Code-Ordner, Webseite …), stehen die Miniaturen rechts neben der Antwort dieses Schritts (in der einfachen Ansicht
+  neben der Antwortblase). Ein Klick zeigt das Bild groß mit dem Hinweis, wo es verarbeitet wurde. Liegt es im
+  Arbeitsbereich oder Projekt, öffnet sich das Original; sonst eine kleine Vorschau (höchstens 480 px), die der
+  Werkzeugschritt beim Lesen festgehalten hat (`imagethumbs.py`). Geladen wird nie eine fremde Adresse, und die
+  Vorschau geht nie an ein Modell.
 - **Split-Screen mit Session Rail** (Expertenansicht): Das Icon oben rechts im Chat (oder **Strg+.**, am Mac ⌘.) öffnet
   rechts einen Seitenbereich; die Breite lässt sich mit der Maus oder den Pfeiltasten am Griff ändern, ein Doppelklick
   setzt sie zurück. Auf dem Handy und in schmalen Fenstern liegt er als Vollbild über dem Chat. Der erste Reiter, die
-  *Session Rail*, zeigt aufklappbar: den **Kontext nach Art** (Systemprompt, Vorgaben des Admins, Skill-Verzeichnis,
-  persönliche Hinweise, Projekt, Zugänge, Werkzeuge je Gruppe, Verlauf, Werkzeugergebnisse, geladene Skills, Anhänge),
-  absteigend, mit freiem Platz, der Grenze, ab der gekürzt wird, und was bei der letzten Anfrage gekürzt wurde; die
+  *Session Rail*, zeigt aufklappbar: den **Kontext nach Gruppe**, absteigend – *Nachrichten*, *Werkzeugergebnisse*,
+  *Zusammenfassung*, *Anhänge und Bilder*, *System-Werkzeuge* (je Gruppe, „nach Rückfrage“ markiert), *MCP-Werkzeuge*
+  (einzeln mit Konnektor), *Systemprompt*, *Anweisungen* (Vorgaben des Admins je Skill, persönliche Hinweise, Projekt),
+  *Skills* (Verzeichnis und geladene), *Zugänge und Konnektoren*; Gruppen mit Einzelheiten lassen sich aufklappen. Dazu
+  *Freier Platz* bis zur Schwelle, ab der zusammengefasst wird (sonst gekürzt), der *Puffer* darüber, was bei der letzten
+  Anfrage gekürzt wurde, und der Knopf **Session zusammenfassen**: Er fasst den älteren Verlauf sofort zusammen
+  (wie bei einem langen Chat, ADR 0017), die letzte Runde bleibt wörtlich, die Nachrichten bleiben sichtbar; die
   **geladenen Skills** (vom Admin immer aktiv / in diesem Chat geladen, gekürzt oder herausgefallen); bei Code-Sessions
   *Fortschritt* und *Dateien* (früher die feste rechte Spalte); *Info*. Gemessen wird bei jeder Modellanfrage, hochgerechnet
   auf die Tokens, die der Anbieter meldet – nur Mengen, keine Inhalte (`ctxparts.py`). Nach einem Modellwechsel rechnet
@@ -717,12 +756,17 @@
     *Überschreiben* an. Bei GitLab wird jedes Speichern ein eigener Commit „Bearbeitet in LLMitMir: …“. Am Schritt eines
     Code-Werkzeugs im Chat öffnet ein Stift die Datei im Editor. Läufe von Aufgaben mit Ordner zeigen die Reiter ebenfalls.
 - **Nutzungslimits in Prozent** (wie in der Claude-Desktop-App): Das Menü am Ring neben dem Eingabefeld und
-  *Einstellungen → Verbrauch* zeigen je Limit einen Balken mit „23 % verbraucht“ und wann es zurücksetzt – *Diese Stunde*
+  *Einstellungen → Nutzung* zeigen je Limit einen Balken mit „23 % verbraucht“ und wann es zurücksetzt – *Diese Stunde*
   und *Heute* (das, was zuerst ausgeht: persönliches Tageskontingent oder die Rate-Limits des Schlüssels aus den
   `x-ratelimit-*`-Headern), *Externe Modelle · diesen Monat* und, während eine Antwort läuft, die *Modellaufrufe dieser
   Antwort*; dazu die Kontextfüllung des Chats. Ab 80 % erscheint über dem Eingabefeld ein Hinweis (auch in der einfachen
   Ansicht). Genaue Zahlen (Anfragen, Tokens, Euro, diese Woche und diesen Monat) gibt es auf Wunsch mit dem Schalter
-  *Einstellungen → Verbrauch → Genaue Zahlen anzeigen*.
+  *Einstellungen → Nutzung → Genaue Zahlen anzeigen*. In der Expertenansicht zeigt ein Hover über *Diese Stunde* und
+  *Heute* sie auch ohne den Schalter („120 von 1.000 Anfragen“). Oben rechts im Popup führt *Alle anzeigen ›* zur Seite
+  *Nutzung*.
+- **Nutzung je Modell** (*Einstellungen → Nutzung → Nach Modell*): Anteil, Anfragen, Tokens und Kosten je Modell, nach
+  Modellgruppen oder einzeln, für heute, 7, 30 oder 90 Tage. Dazu Kontextgröße und Anteil am Tageskontingent. Nur die
+  eigenen Werte der Person, gezählt je Tag und Modell ohne Inhalte (`usagemodels.py`).
 - **Limit der Modellaufrufe je Antwort**: Ein Chat hat 30 (einfache Ansicht 40), eine Code-Session 60, eine Teilaufgabe 40.
   Kurz vor dem Limit erscheint über dem Eingabefeld eine gelbe Meldung mit *Weitermachen* (100 weitere), *Zum Ende kommen*
   (noch 15, das Modell fasst dann zusammen) und *Stopp* (noch 2: der Bericht) – die Zahlen sieht die Person nicht. Ohne

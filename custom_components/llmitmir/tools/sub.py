@@ -71,8 +71,8 @@ _DATEIEN = {"type": "array", "items": {"type": "string"},
 
 register(Tool(
     "unterchat_starten", "unterchat",
-    "Startet eine Teilaufgabe: einen eigenen Chat mit eigenem Kontext, der einen klar umrissenen Teil der Arbeit "
-    "erledigt und nur eine Zusammenfassung zurückgibt. Du wartest, bis sie fertig ist; mehrere Aufrufe im selben Schritt "
+    "Startet eine Teilaufgabe (" + SC.BEGRIFFE_KURZ + "): einen eigenen Chat mit eigenem Kontext, der einen klar "
+    "umrissenen Teil der Arbeit erledigt und nur eine Zusammenfassung zurückgibt. Du wartest, bis sie fertig ist; mehrere Aufrufe im selben Schritt "
     "laufen parallel. Gut für unabhängige Teile, viel Lesematerial (lange PDFs, viele Mails, Recherche je Eintrag) und "
     "lange Werkbank-Arbeit. Nicht für kurze Fragen oder Schritte, die aufeinander aufbauen. Der Auftrag muss für sich "
     "allein verständlich sein – die Teilaufgabe kennt den Hauptchat nicht.",

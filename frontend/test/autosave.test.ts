@@ -179,3 +179,16 @@ test("überall Auto-Save: keine Speicherleiste mehr für Vorhandenes, „Anlegen
   // Dateien löschen fragt nach
   for (const f of ["pages.ts", "pages2.ts"]) assert.match(src(f), /Datei „\{name\}“ löschen\?/, f);
 });
+
+test("Seite während des Speicherns verlassen: die Leiste blendet trotzdem aus (H1)", async () => {
+  let release: () => void = () => {};
+  const { s, states, tick } = setup({ save: () => new Promise<void>(r => { release = r; }) });
+  s.change("cred", { token: "neu" }, { token: "•••" });
+  await tick(0);
+  assert.equal(states.at(-1), "saving");
+  const done = s.flush().then(() => s.dispose());  // wie objsave.dispose() beim Schließen des Popups
+  release(); await done; await tick(0);
+  assert.equal(states.at(-1), "saved");
+  await tick(8000);
+  assert.equal(states.at(-1), "idle", "„Gespeichert“ darf nicht stehen bleiben");
+});

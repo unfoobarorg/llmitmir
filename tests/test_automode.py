@@ -291,3 +291,77 @@ def test_mcp_clean_tools_keeps_auto_only_for_write_tools():
     out = MCP.clean_tools([{"name": "a", "write": True, "auto": True}, {"name": "b", "write": False, "auto": True},
                            {"name": "c", "write": True}])
     assert [(t["name"], t["auto"]) for t in out] == [("a", True), ("b", False), ("c", False)]
+
+
+# ------------------------------------------------------------------ harmlose Werkbank-Befehle (Rückmeldung B4)
+@pytest.mark.parametrize("cmd", [
+    "cd workspace",
+    "cd /workspace && ls -la",
+    'for f in *.pdf; do pdftotext "$f"; done',
+    'for f in *.pdf; do pdftotext -layout "$f" "${f%.pdf}.txt"; done',
+    "pdfinfo bericht.pdf | grep Pages",
+    "find . -name '*.pdf' | wc -l",
+    "cat a.txt | sort | uniq -c 2>/dev/null",
+    "mkdir -p out && tesseract scan.png out/scan",
+    "while read f; do echo $f; done < liste.txt",
+])
+def test_harmless_shell_runs_without_guard(cmd):
+    assert AM.shell_harmless(cmd), cmd
+    verdict, why, rv = AM.precheck("shell", {"befehl": cmd})
+    assert (verdict, rv) == (AM.SURE, AM.RV_SAFE) and why == AM.WHY_HARMLESS
+
+
+@pytest.mark.parametrize("cmd,verdict", [
+    ("python auswertung.py", "allow"),                 # Skript: der Wächter entscheidet
+    ("curl https://example.org/x", "allow"),           # Netz: Wächter
+    ("pip install --user pandas", "allow"),
+    ("ls $(cat liste)", "allow"),                      # Befehlsersetzung: nicht durchschaubar
+    ("cat {{cred:NC:token}}", "allow"),                # Zugang im Befehl
+    ("echo x >> log.txt", "allow"),                    # schreibt in eine Datei
+    ("find . -name '*.tmp' -exec ls {} \;", "allow"),
+    ("rm -rf build", "ask"),                           # löscht: fragt
+    ("pdftotext a.pdf - > a.txt", "ask"),              # überschreibt: fragt
+    ("cd repo && git push", "ask"),                    # Sperrliste
+])
+def test_not_harmless_shell(cmd, verdict):
+    assert not AM.shell_harmless(cmd)
+    assert AM.precheck("shell", {"befehl": cmd})[0] == verdict
+
+
+# ------------------------------------------------------------------ Zugänge einmal je Kategorie (Rückmeldung B3)
+@pytest.mark.parametrize("name,args,key", [
+    ("ews_contacts", {"suche": "Meier"}, "kontakte"),
+    ("mail_list", {}, "mail_lesen"),
+    ("mail_read", {}, "mail_lesen"),
+    ("mail_send", {}, "mail_senden"),
+    ("ews_events", {}, "kalender_lesen"),
+    ("ews_save", {"aktion": "anlegen"}, "kalender_aendern"),
+    ("caldav_entry", {"aktion": "suchen"}, "kalender_lesen"),
+    ("caldav_entry", {"aktion": "loeschen"}, "kalender_aendern"),
+    ("dav_request", {"methode": "PROPFIND", "pfad": "addressbooks/u/kontakte"}, "kontakte"),
+    ("dav_request", {"methode": "PUT", "pfad": "calendars/u/personal/x.ics"}, "kalender_aendern"),
+    ("dav_request", {"methode": "GET", "pfad": "files/u/a.txt"}, "dateien_lesen"),
+    ("dav_read", {}, "dateien_lesen"),
+    ("dav_write", {}, "dateien_schreiben"),
+    ("http_request", {"methode": "GET"}, "abrufen"),
+    ("http_request", {"methode": "POST"}, "senden"),
+    ("shell", {"befehl": "ls"}, "werkbank"),
+    ("mcp_crm_suche", {}, "tool:mcp_crm_suche"),
+])
+def test_category_of_a_call(name, args, key):
+    k, label = load("policy").category(name, args, "CRM: suche")
+    assert k == key and label
+
+
+def test_category_grant_is_per_credential_and_kind():
+    P = load("policy")
+    chat = {}
+    assert P.grant_cat(chat, "c1", "kontakte") and not P.grant_cat(chat, "c1", "kontakte")
+    assert P.cat_allowed(chat, "c1", "kontakte")
+    assert not P.cat_allowed(chat, "c1", "mail_lesen") and not P.cat_allowed(chat, "c2", "kontakte")
+    AM.set_mode(chat, False)
+    AM.set_mode(chat, True)
+    assert P.cat_allowed(chat, "c1", "kontakte")  # gilt mit und ohne Auto-Modus, Umschalten ändert nichts
+    P.grant_cat(chat, "c2", "mail_lesen")
+    assert P.revoke_cats(chat, {"c1"}) and not P.revoke_cats(chat, {"c1"})  # Admin: Freigaben entziehen
+    assert not P.cat_allowed(chat, "c1", "kontakte") and P.cat_allowed(chat, "c2", "mail_lesen")

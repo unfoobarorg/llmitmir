@@ -5,6 +5,9 @@ schreibt nur Text, es sendet nie. Senden: erst, wenn die Person „Annehmen + Ve
 zehn Sekunden auf „Rückgängig“). Dafür gelten dieselben Regeln wie beim Werkzeug ``mail_send``: Der Zugang muss senden
 dürfen und darf nicht auf „nur lesen“ stehen; das Zugriffsprotokoll hält Zugang und Ergebnis fest, nie den Inhalt.
 
+Matrix (Paket 19b): Senden über ``tools.matrix.matrix_send`` mit dem persönlichen Konto, nur in freigegebene Räume. Ein
+gesperrter Zugang sendet nichts; die Antwort sagt ``gesperrt``, damit das Popup das Entsperren anbietet.
+
 Lernen aus Korrekturen (Standard an, abschaltbar): Weicht die gesendete Fassung stark vom Entwurf ab, leitet ein
 internes Modell im Hintergrund eine Beobachtung ab und hängt sie an das Stilprofil – nie den Text.
 """
@@ -71,14 +74,22 @@ def _recent(st) -> list[str]:
     return list((st.meta.get("messages") or {}).get("recent") or [])
 
 
+def _matrix(m, user, ctx: PanelContext, st) -> list[dict]:
+    """Matrix-Zugänge der Person mit freigegebenen Räumen und Sperrzustand (ohne Netz)."""
+    return MSG.matrix_accounts(list(ctx.creds.values()), lambda cid: m.matrix.unlocked(user.id, cid),
+                               (st.meta.get("messages") or {}).get("rooms"))
+
+
 @command(_t("message/options") | {vol.Optional("context"): dict})
 async def ws_message_options(hass, conn, msg, m, user, st):
     cfg = m.config.data
     ctx = PanelContext(m, user, st)
     senders = _senders(ctx)
+    matrix = _matrix(m, user, ctx, st)
     prof = SP.find_profile(st.meta["skills"])
-    return {"enabled": enabled(cfg), "channels": MSG.channels({MSG.MAIL} if senders else set()),
-            "zugaenge": senders, "empfaenger": MSG.suggestions(MSG.clean_context(msg.get("context")), _recent(st)),
+    available = ({MSG.MAIL} if senders else set()) | ({MSG.MATRIX} if matrix else set())
+    return {"enabled": enabled(cfg), "channels": MSG.channels(available),
+            "zugaenge": senders, "matrix": matrix, "empfaenger": MSG.suggestions(MSG.clean_context(msg.get("context")), _recent(st)),
             "stil": {"vorhanden": prof is not None, "nutzbar": _profile(m, st) is not None},
             "lernen": SP.learn_enabled(st.meta["settings"]), "stil_lernen": STY.enabled(cfg)}
 
@@ -109,13 +120,16 @@ async def ws_message_generate(hass, conn, msg, m, user, st):
     return dict(draft, model=model, stil=prof is not None)
 
 
-@command(_t("message/send") | {vol.Required("channel"): str, vol.Required("zugang"): str, vol.Required("an"): str,
+@command(_t("message/send") | {vol.Required("channel"): str, vol.Required("zugang"): str, vol.Optional("an", default=""): str,
+                                vol.Optional("raum", default=""): str,
                                 vol.Optional("cc", default=""): str, vol.Optional("bcc", default=""): str,
                                 vol.Optional("betreff", default=""): str, vol.Required("text"): str,
                                 vol.Optional("context"): dict, vol.Optional("draft", default=""): str})
 async def ws_message_send(hass, conn, msg, m, user, st):
     if not enabled(m.config.data):
         raise ValueError("Der Admin hat „Nachrichten generieren“ ausgeschaltet.")
+    if msg["channel"] == MSG.MATRIX:
+        return await _send_matrix(hass, m, user, st, msg)
     if msg["channel"] != MSG.MAIL:
         raise ValueError("Diesen Kanal gibt es nicht.")
     to = MSG.check_addrs(msg["an"], required=True)
@@ -147,17 +161,57 @@ async def ws_message_send(hass, conn, msg, m, user, st):
         raise ValueError(result.removeprefix("Fehler: "))
     st.meta.setdefault("messages", {})["recent"] = MSG.remember_recipients(_recent(st), to)
     await st.async_save_meta()
-    if msg["draft"] and SP.strong_change(msg["draft"], text):
-        hass.async_create_background_task(_learn(m, user.id, st, msg["draft"], text), "llmitmir style learn")
+    _maybe_learn(hass, m, user, st, msg, text)
     return {"ok": True, "an": result.get("an"), "betreff": result.get("betreff"), "kopie": result.get("kopie"),
             "abgelehnt": result.get("abgelehnt")}
 
 
-def _audit(m, user_id: str, st, context: dict, args: dict, outcome: str, ms: int) -> None:
+def _maybe_learn(hass, m, user, st, msg: dict, text: str) -> None:
+    if msg["draft"] and SP.strong_change(msg["draft"], text):
+        hass.async_create_background_task(_learn(m, user.id, st, msg["draft"], text), "llmitmir style learn")
+
+
+async def _send_matrix(hass, m, user, st, msg: dict) -> dict:
+    """Matrix (Paket 19b): über das persönliche Konto, nur in einen freigegebenen Raum. Der Klick ist die Freigabe
+    (ADR 0015) – sonst gelten dieselben Regeln wie beim Werkzeug `matrix_send` („nur lesen“ sperrt, gesperrter Zugang
+    sendet nichts). Gesperrt kommt als Ergebnis zurück, damit das Popup das Entsperren anbieten kann."""
+    from .matrix_vault import Locked
+    from .tools import matrix as MT
+
+    text = msg["text"].strip()
+    if not text:
+        raise ValueError("Der Text ist leer.")
+    ctx = PanelContext(m, user, st)
+    account = next((a for a in _matrix(m, user, ctx, st) if a["name"].casefold() == msg["zugang"].casefold()
+                    or a["id"] == msg["zugang"]), None)
+    room = MSG.check_room(account, msg["raum"])
+    if account["gesperrt"]:
+        return {"ok": False, "gesperrt": True, "zugang_id": account["id"]}
+    context = MSG.clean_context(msg.get("context"))
+    args = {"zugang": account["name"], "raum": room["id"], "text": text}
+    t0 = time.monotonic()
+    try:
+        result = await MT.matrix_send(ctx, args)
+    except Locked:
+        _audit(m, user.id, st, context, args, "error", round((time.monotonic() - t0) * 1000), "matrix_send", "matrix")
+        return {"ok": False, "gesperrt": True, "zugang_id": account["id"]}
+    except Exception as e:  # noqa: BLE001 – Matrix- und nio-Fehler als Meldung für die Person
+        _audit(m, user.id, st, context, args, "error", round((time.monotonic() - t0) * 1000), "matrix_send", "matrix")
+        raise ValueError(str(e) or type(e).__name__) from e
+    _audit(m, user.id, st, context, args, "ok", round((time.monotonic() - t0) * 1000), "matrix_send", "matrix")
+    msgs = st.meta.setdefault("messages", {})
+    msgs["rooms"] = MSG.remember_room(msgs.get("rooms"), account["id"], room["id"])
+    await st.async_save_meta()
+    _maybe_learn(hass, m, user, st, msg, text)
+    return {"ok": True, "raum": result.get("raum") or room["name"], "verschluesselt": result.get("verschluesselt")}
+
+
+def _audit(m, user_id: str, st, context: dict, args: dict, outcome: str, ms: int, tool: str = "mail_send",
+           group: str = "mail") -> None:
     chat = (st.meta.get("chats") or {}).get(context.get("chat_id") or "") or {"id": "nachrichten"}
     allc = st.meta["credentials"]
-    desc = AU.describe_call("mail_send", "mail", args, lambda n: C.find(allc, n))
-    m.audit.record(AU.EV_TOOL, AU.agent_info(user_id, chat), new_id("r"), tool="mail_send", group="mail", write=True,
+    desc = AU.describe_call(tool, group, args, lambda n: C.find(allc, n))
+    m.audit.record(AU.EV_TOOL, AU.agent_info(user_id, chat), new_id("r"), tool=tool, group=group, write=True,
                    creds=desc["creds"], target=desc["target"], outcome=outcome, decision="once", ms=ms)
 
 

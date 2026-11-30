@@ -64,3 +64,22 @@ def test_recent_recipients_and_suggestions():
 def test_admin_switches_default_on():
     assert MS.clean_config(None) == {"enabled": True, "style": True}
     assert MS.clean_config({"enabled": False, "style": "x"}) == {"enabled": False, "style": True}
+
+
+def test_matrix_accounts_only_released_rooms_and_lock_state():
+    creds = [{"id": "k9", "name": "GWDG Matrix", "type": "matrix",
+              "rooms": [{"id": "!b:x", "name": "Team"}, {"id": "!a:x", "name": "alt", "left": True}, "kaputt"]},
+             {"id": "k8", "name": "Nur lesen", "type": "matrix", "readonly": True, "rooms": [{"id": "!c:x"}]},
+             {"id": "k1", "name": "Mail", "type": "imap"}]
+    accs = MS.matrix_accounts(creds, lambda cid: cid == "k9", {"k9": "!b:x"})
+    assert [a["name"] for a in accs] == ["GWDG Matrix"]
+    assert accs[0]["raeume"] == [{"id": "!b:x", "name": "Team"}] and accs[0]["zuletzt"] == "!b:x" and not accs[0]["gesperrt"]
+    assert MS.matrix_accounts(creds, lambda cid: False)[0]["gesperrt"] is True
+    assert MS.check_room(accs[0], "!b:x")["name"] == "Team"
+    with pytest.raises(ValueError, match="nicht freigegeben"):
+        MS.check_room(accs[0], "!a:x")   # verlassen
+    with pytest.raises(ValueError):
+        MS.check_room(None, "!b:x")
+    assert MS.remember_room({"k1": "!z"}, "k9", "!b:x") == {"k1": "!z", "k9": "!b:x"}
+    assert [c["id"] for c in MS.channels({"mail", "matrix"})] == ["mail", "matrix"]
+    assert MS.CHANNELS["matrix"]["betreff"] is False

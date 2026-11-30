@@ -2,7 +2,9 @@
 
 Ein Hauptchat kann Arbeit in **Teilaufgaben** auslagern: eigene Chats mit eigenem Verlauf, die nur eine
 Zusammenfassung zurückmelden. So bleibt der Hauptchat kurz, token-sparsam und aufgeräumt. In der Oberfläche heißt das
-„Teilaufgabe“, im Code „Unterchat“ (`parent_id`, `sub`).
+„Teilaufgabe“, im Code „Unterchat“ (`parent_id`, `sub`). Das Modell versteht alle üblichen Namen als dasselbe:
+Teilaufgabe, Unterchat, Subagent, englisch subtask, subchat oder sub-agent (`SC.BEGRIFFE` im Systemprompt, dazu in der
+Beschreibung von `unterchat_starten`). Bittet die Person ausdrücklich darum, startet es eine.
 
 ## Was eine Teilaufgabe ist
 
@@ -92,10 +94,13 @@ wartet auf einen freien Platz, wartet auf deine Freigabe, fertig, Grenze erreich
 Alles aus einer Teilaufgabe, was eine Eingabe der Person braucht – Freigaben, Änderungskarten (z. B. eine geplante
 Aufgabe anlegen) und die Frage nach mehr Modellaufrufen (über dem Eingabefeld) –, erscheint **auch im Hauptchat**:
 
-- Die Karte zeigt oben „aus Teilaufgabe ›Titel‹“ mit Link. In der Teilaufgabe selbst steht dieselbe Karte; die Antwort
-  gilt einmal für beide.
-- Der Hauptchat zeigt währenddessen „Teilaufgabe ›Titel‹ wartet auf dich“, die Karte der Teilaufgabe „wartet auf deine
-  Freigabe“, und in der Seitenleiste tragen Teilaufgabe und Hauptchat einen gelben Punkt.
+- Die Karte zeigt oben „aus Teilaufgabe ›Titel‹“; ein Klick auf den Namen öffnet die Teilaufgabe (auch in der
+  einfachen Ansicht). Bei zwei Ebenen steht dort „›B‹ › ›C‹“, und jeder Name führt zu seiner eigenen Teilaufgabe
+  (`frontend/src/subpath.ts`). In der Teilaufgabe selbst steht dieselbe Karte; die Antwort gilt einmal für alle.
+- Der Hauptchat zeigt währenddessen „Teilaufgabe ›Titel‹ wartet auf dich“ (Name mit Rücklink), die Karte der
+  Teilaufgabe „wartet auf deine Freigabe“, und in der Seitenleiste tragen Teilaufgabe und Hauptchat einen gelben Punkt.
+- Ergebnisse, Rückfragen und Meldungen, die noch in der Warteschlange stehen, nennen den Namen der Teilaufgabe
+  ebenfalls mit Rücklink.
 - **„Immer erlauben“** auf einer Karte aus einer Teilaufgabe gilt nur für diese Teilaufgabe – auch wenn im Hauptchat
   geantwortet wird; die Karte sagt das. Freigaben, die im Hauptchat (Projekt, Einstellungen) schon gelten, gelten in
   der Teilaufgabe von Anfang an.
