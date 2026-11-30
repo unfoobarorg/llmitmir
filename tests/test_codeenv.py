@@ -444,3 +444,24 @@ def test_side_panel_nextcloud_write_uses_etag():
     s.rules[0] = ("HEAD", "Projekte/a.md", _Resp(200, headers={"ETag": '"alt"'}))
     with pytest.raises(CODE.Conflict):  # Server meldet 412
         _run(CODE.ui_write(s, NC, NENV, "a.md", "x", "alt", 50))
+
+
+def test_nextcloud_header_case_and_missing_etag():
+    """Im lokalen HA gefunden: aiohttp liefert „Etag“ – nach dict() fand der Code das ETag nicht, und ohne ETag wurde
+    eine fremde Änderung still überschrieben. Header jetzt ohne Rücksicht auf Groß-/Kleinschreibung; ohne Kennung fragt
+    die Konfliktkarte."""
+    head = {"h": {"Etag": '"e1"'}}
+    s = _Session([("HEAD", "Projekte/a.md", lambda kw: _Resp(200, headers=head["h"])),
+                  ("GET", "Projekte/a.md", _Resp(200, b"alt", {"Etag": '"e1"'})),
+                  ("PUT", "Konflikt", _Resp(201, headers={"ETAG": '"c1"'})),
+                  ("PUT", "Projekte/a.md", _Resp(204, headers={"Etag": '"e2"'}))])
+    ctx = _Ctx(NENV, s, answer="copy")
+    _run(CODE.code_read(ctx, {"pfad": "a.md"}))
+    assert ctx.chat["code_seen"]["Projekte/a.md"] == "e1"
+    head["h"] = {"Etag": '"fremd"'}   # inzwischen anderswo geändert → Karte → Kopie
+    assert "Konflikt LLMitMir" in _run(CODE.code_write(ctx, {"pfad": "a.md", "inhalt": "neu"}))["pfad"]
+    assert not [c for c in s.calls if c[0] == "PUT" and c[1].endswith("Projekte/a.md")]
+    head["h"] = {}                    # Server ohne ETag: nicht prüfbar → ebenfalls Karte, nie still überschreiben
+    ctx.chat["code_seen"]["Projekte/a.md"] = ""
+    assert "Konflikt LLMitMir" in _run(CODE.code_write(ctx, {"pfad": "a.md", "inhalt": "neu"}))["pfad"]
+    assert not [c for c in s.calls if c[0] == "PUT" and c[1].endswith("Projekte/a.md")]
