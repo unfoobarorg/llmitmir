@@ -705,9 +705,12 @@ async def ws_chat_seen(hass, conn, msg, m, user, st):
     if not chat:
         raise ValueError("Chat nicht gefunden")
     chat["last_seen"] = now()
-    await st.async_save_chat(chat, keep_updated=True)  # ansehen macht einen Chat nicht "neu"
+    before = st.chat_rev(chat["id"])
+    after = await st.async_save_chat(chat, keep_updated=True)  # ansehen macht einen Chat nicht "neu"
     m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
-    return {"ok": True, "last_seen": chat["last_seen"]}
+    # Stand davor und danach: Kannte die Oberfläche den Stand davor, hat sie mit last_seen auch den danach. So bleibt
+    # chat/get beim nächsten Öffnen "unchanged", obwohl das Ansehen selbst gespeichert hat.
+    return {"ok": True, "last_seen": chat["last_seen"], "rev_before": before, "rev": after}
 
 
 async def _delete_chat(m, user, st, chat_id: str) -> None:

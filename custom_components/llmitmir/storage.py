@@ -362,16 +362,20 @@ class UserStore:
             # interne Daten im Verlauf: externe Modelle gesperrt (datalock.py)
             DL.KEY: DL.summary(chat)}
 
-    async def async_save_chat(self, chat: dict, keep_updated: bool = False) -> None:
+    async def async_save_chat(self, chat: dict, keep_updated: bool = False) -> str:
+        """Speichern; zurück kommt die Kennung genau dieses Stands (``chat_rev``), auch wenn während des Schreibens
+        schon das nächste Speichern kommt."""
         if not keep_updated or not chat.get("updated"):
             chat["updated"] = now()
         self._chat_cache[chat["id"]] = chat
         self._revs[chat["id"]] = self._revs.get(chat["id"], 0) + 1
+        rev = self.chat_rev(chat["id"])
         self.meta["chats"][chat["id"]] = self.chat_summary(chat)
         async with self._write_lock:
             data = self._snapshot(chat)
             await self.hass.async_add_executor_job(self._write, f"chats/{chat['id']}.json", data)
         self.schedule_save(0.5)
+        return rev
 
     async def async_delete_chat(self, chat_id: str) -> None:
         _check_id(chat_id)

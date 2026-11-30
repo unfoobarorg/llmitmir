@@ -111,9 +111,10 @@ def test_chat_rev_changes_with_every_save(tmp_path):
         await st.async_load()
         chat = {"id": "c1", "kind": "chat", "messages": []}
         before = st.chat_rev("c1")
-        await st.async_save_chat(chat)
+        returned = await st.async_save_chat(chat)
         a = st.chat_rev("c1")
         assert a == st.chat_rev("c1") and a != before
+        assert returned == a   # chat/seen meldet damit den Stand nach dem Speichern
         await st.async_save_chat(chat, keep_updated=True)   # auch ohne neues „updated“ ein neuer Stand
         b = st.chat_rev("c1")
         assert b != a

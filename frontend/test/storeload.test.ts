@@ -75,3 +75,26 @@ test("unveränderter Chat: der Server schickt ihn nicht noch einmal, der Stand b
   assert.equal(again, first);
   assert.deepEqual(s.chatFiles.get("c1"), ["neu.txt"]);
 });
+
+test("gelesen markieren zählt den Stand hoch – das Fenster zieht mit, das nächste Öffnen bleibt unverändert", async () => {
+  const sent: any[] = [];
+  let n = 1, rev = "b:1";
+  const hass: any = { language: "de", themes: { darkMode: false }, connection: { sendMessagePromise: async (m: any) => {
+    sent.push(m);
+    if (m.type.endsWith("chat/seen")) { const before = rev; rev = `b:${++n}`; return { ok: true, last_seen: 9, rev_before: before, rev }; }
+    if (m.rev === rev) return { unchanged: true, rev, files: [] };
+    return { chat: { id: m.chat_id, messages: [], last_seen: 1 }, files: [], rev };
+  } } };
+  const s = new Store();
+  s.api = new Api(hass);
+  await s.loadChat("c1", true);
+  await s.markSeen("c1");
+  assert.equal(s.chats.get("c1").last_seen, 9);
+  await s.loadChat("c1", true);
+  assert.equal(sent.at(-1).rev, "b:2");
+  // Stand davor unbekannt (z. B. inzwischen gespeichert): nichts übernehmen, beim Öffnen kommt der ganze Chat
+  n = 5; rev = "b:5";   // jemand anderes hat gespeichert
+  await s.markSeen("c1");
+  const r = await s.loadChat("c1", true);
+  assert.equal(r.last_seen, 1);
+});

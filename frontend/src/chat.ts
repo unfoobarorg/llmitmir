@@ -387,7 +387,7 @@ export class ChatView extends LitElement {
       this.stick = true;
       store.loadChat(this.chatId, true).then(() => this.updateComplete.then(() => this.autoscroll(true))).catch(e => store.notify(String(e.message || e)));
       // geöffnet heißt gelesen: der Punkt in der Seitenleiste verschwindet
-      store.api.ws("chat/seen", { chat_id: this.chatId }).catch(() => undefined);
+      store.markSeen(this.chatId).catch(() => undefined);
     }
   }
 

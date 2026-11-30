@@ -217,6 +217,17 @@ export class Store extends EventTarget {
     this.chatLoads.set(id, p);
     return p;
   }
+  /** Chat geöffnet = gelesen. Der Server speichert dabei `last_seen` und zählt den Stand hoch; kannte dieses Fenster
+   *  den Stand davor, übernimmt es den neuen samt `last_seen`. Sonst würde chat/get nie „unchanged“ antworten. */
+  async markSeen(id: string): Promise<void> {
+    const r = await this.api.ws("chat/seen", { chat_id: id });
+    await this.chatLoads.get(id)?.catch(() => undefined);   // ein laufendes chat/get setzt den Stand gleich selbst
+    const chat = this.chats.get(id);
+    if (chat && r?.rev && r.rev_before && this.chatRevs.get(id) === r.rev_before) {
+      chat.last_seen = r.last_seen;
+      this.chatRevs.set(id, r.rev);
+    }
+  }
   handle(e: any) {
     const d = this.data;
     if (!d) { if (this.early.length < EARLY_MAX) this.early.push(e); return; }
