@@ -157,7 +157,7 @@
   Chat, in dem `style_analyze` das Profil ohne neue Texte anpasst, bestätigt über die Änderungskarte. Der Admin schaltet
   unter *Admin → Weitere Dienste → Nachrichten* beides getrennt ab („Nachrichten generieren“, „Schreibstil lernen“).
 - **Chats ordnen in der Seitenleiste**: Das Menü eines Chats (drei Punkte) bietet *Anheften*, *Umbenennen* (der Titel wird
-  direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Im Gespräch sprechen*, *Farbe*, *In Projekt verschieben* und *Löschen*.
+  direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Gespräch*, *Farbe*, *In Projekt verschieben* und *Löschen*.
   *In Projekt verschieben* ist ein Untermenü mit den Projekten: Mit der Maus klappt es beim Überfahren rechts auf (links,
   wenn rechts kein Platz ist), auf dem Handy per Tippen; liegt der Chat schon in einem Projekt, gibt es dort auch *Aus Projekt
   entfernen*. Pfeiltasten, Pfeil rechts/links und Escape bedienen das Menü ohne Maus. Alternativ lässt sich ein Chat (in beiden Ansichten) mit der Maus

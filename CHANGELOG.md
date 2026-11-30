@@ -11,7 +11,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Chat | Code als Symbole**, mit farbigem Punkt oben rechts, wenn im jeweiligen Modus eine Freigabe auf dich wartet.
 - **Behoben:** Die Untermenüs „In Projekt verschieben“ und „In Sektion verschieben“ stehen nicht mehr kurz beide
   übereinander (ein Untermenü schließt das andere sofort, das Schließen dauert kürzer).
-- **Der Knopf „Gespräch“ oben rechts im Chat entfällt**: Er doppelte den Eintrag „Im Gespräch sprechen“ im ⋯-Menü.
+- **Der Knopf „Gespräch“ oben rechts im Chat entfällt**: Er doppelte den Eintrag im ⋯-Menü, der jetzt einfach „Gespräch“ heißt (vorher „Im Gespräch sprechen“).
 - Technik: `frontend/src/sidebarwidth.ts` (Breite), `modeWaiting()` in `codemode.ts` (Punkt am Schalter).
 
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
