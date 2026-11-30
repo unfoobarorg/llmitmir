@@ -15,6 +15,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Server, das Modell bekommt eine klare Meldung („nicht erneut versuchen“). Die Aushandlung merkt sich unter
   Drosselung keine falsche Schreibweise mehr, die Suche über alle Ordner bricht ab statt weiterzufragen.
 - `mail_change`: der ChangeKey wird nur noch neu geholt, wenn die Aushandlung die Nachricht tatsächlich angefasst hat.
+- **Suche mit `suche`, `von`, `bis` oder `ungelesen`**: Filter und Sortierung standen in der falschen Reihenfolge –
+  Exchange verlangt laut Schema erst die Bedingung, dann die Sortierung.
 - Werkzeugbeschreibung von `mail_list` ehrlich: Bei Exchange sucht `suche` nur im Betreff, `absender` filtert nur
   unter den neuesten Treffern.
 

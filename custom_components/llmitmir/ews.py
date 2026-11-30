@@ -488,10 +488,11 @@ def find_messages(folder: str | None = "inbox", suche: str | None = None, von: s
         f"<m:ItemShape><t:BaseShape>Default</t:BaseShape>{props_xml}</m:ItemShape>"
         f'<m:IndexedPageItemView MaxEntriesReturned="{max(1, min(int(max_entries or 20), MAX_ENTRIES))}" '
         'Offset="0" BasePoint="Beginning"/>'
-        '<m:SortOrder><t:FieldOrder Order="Descending"><t:FieldURI FieldURI="item:DateTimeReceived"/>'
-        "</t:FieldOrder></m:SortOrder>"
+        # Reihenfolge laut Schema (FindItem): Restriction vor SortOrder vor ParentFolderIds
         + _restriction(suche, von, bis, ungelesen)
-        + f"<m:ParentFolderIds>{folder_ref(folder)}</m:ParentFolderIds>"
+        + '<m:SortOrder><t:FieldOrder Order="Descending"><t:FieldURI FieldURI="item:DateTimeReceived"/>'
+        "</t:FieldOrder></m:SortOrder>"
+        f"<m:ParentFolderIds>{folder_ref(folder)}</m:ParentFolderIds>"
         "</m:FindItem>")
 
 

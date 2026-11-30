@@ -2952,6 +2952,14 @@ def test_negotiate_stops_when_exchange_is_busy():
         E.call = original
 
 
+def test_find_messages_follows_the_schema_order():
+    """FindItem: Restriction steht vor SortOrder – sonst lehnt Exchange die Suche als ungültig ab."""
+    E = _pkg("ews")
+    body = E.find_messages("inbox", suche="Haushalt", von="2026-11-01")
+    assert body.index("<m:IndexedPageItemView") < body.index("<m:Restriction>") < body.index("<m:SortOrder>") \
+        < body.index("<m:ParentFolderIds>")
+
+
 def test_field_error_and_backoff_parsing():
     E = _pkg("ews")
     assert E.field_error("HTTP 500: Exchange meldet einen Serverfehler – The request is invalid.")
