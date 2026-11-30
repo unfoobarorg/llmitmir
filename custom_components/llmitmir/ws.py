@@ -454,14 +454,19 @@ async def _chat_for(m, user, chat_id: str) -> tuple[Any, dict]:
     raise ValueError("Chat nicht gefunden")
 
 
-@command(_t("chat/get") | {vol.Required("chat_id"): str})
+@command(_t("chat/get") | {vol.Required("chat_id"): str, vol.Optional("rev"): str})
 async def ws_chat_get(hass, conn, msg, m, user, st):
     cst, chat = await _chat_for(m, user, msg["chat_id"])
     if cst is st:
         await m.ensure_lock(st, chat)  # alter Verlauf: einmal nach internen Daten durchsuchen (Schloss im Modellmenü)
     # eine Teilaufgabe zeigt die Dateien ihres Hauptchats (gemeinsamer Arbeitsbereich)
     files = await cst.async_list_files("chat", SC.root_id(chat))
-    return {"chat": chat, "files": files}
+    rev = cst.chat_rev(chat["id"])
+    # Die Oberfläche hat genau diesen Stand schon: nicht den ganzen Verlauf noch einmal schicken. Nie während eines
+    # Laufs – dann ändert sich der Chat im Speicher, bevor er gespeichert wird.
+    if msg.get("rev") == rev and not any(r.chat_id == chat["id"] for r in m.runs.values()):
+        return {"unchanged": True, "rev": rev, "files": files}
+    return {"chat": chat, "files": files, "rev": rev}
 
 
 @command(_t("chat/sub_report") | {vol.Required("chat_id"): str})

@@ -195,6 +195,8 @@ export class Store extends EventTarget {
     this.changed();
   }
   private chatLoads = new Map<string, Promise<any>>();
+  /** Stand je geladenem Chat (`rev` von chat/get). */
+  private chatRevs = new Map<string, string>();
   /** Einen Chat holen. Derselbe Chat wird nicht zweimal gleichzeitig angefragt (Öffnen, Seitenbereich, Karte …). */
   loadChat(id: string, force = false): Promise<any> {
     if (!force && this.chats.has(id)) return Promise.resolve(this.chats.get(id));
@@ -202,11 +204,14 @@ export class Store extends EventTarget {
     if (running) return running;
     const p = (async () => {
       try {
-        const r = await this.api.ws("chat/get", { chat_id: id });
-        this.chats.set(id, r.chat);
+        // Stand, den dieses Fenster schon hat: Ist er unverändert, schickt der Server nicht den ganzen Verlauf
+        const known = this.chats.has(id) ? this.chatRevs.get(id) : undefined;
+        const r = await this.api.ws("chat/get", known ? { chat_id: id, rev: known } : { chat_id: id });
+        if (r.rev) this.chatRevs.set(id, r.rev);
+        if (!r.unchanged) this.chats.set(id, r.chat);
         this.chatFiles.set(id, r.files);
         this.changed();
-        return r.chat;
+        return this.chats.get(id);
       } finally { this.chatLoads.delete(id); }
     })();
     this.chatLoads.set(id, p);

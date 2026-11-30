@@ -58,3 +58,20 @@ test("Ereignisse vor dem ersten Bootstrap gehen nicht verloren", async () => {
   await loading;
   assert.equal(s.data.chats[0]?.id, "neu");
 });
+
+test("unveränderter Chat: der Server schickt ihn nicht noch einmal, der Stand bleibt", async () => {
+  const sent: any[] = [];
+  const hass: any = { language: "de", themes: { darkMode: false }, connection: { sendMessagePromise: async (m: any) => {
+    sent.push(m);
+    if (m.rev === "b:1") return { unchanged: true, rev: "b:1", files: ["neu.txt"] };
+    return { chat: { id: m.chat_id, messages: [{ id: "x" }] }, files: [], rev: "b:1" };
+  } } };
+  const s = new Store();
+  s.api = new Api(hass);
+  const first = await s.loadChat("c1", true);
+  const again = await s.loadChat("c1", true);
+  assert.equal(sent[0].rev, undefined);
+  assert.equal(sent[1].rev, "b:1");
+  assert.equal(again, first);
+  assert.deepEqual(s.chatFiles.get("c1"), ["neu.txt"]);
+});

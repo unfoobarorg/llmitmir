@@ -227,6 +227,9 @@ class UserStore:
         self.lock = asyncio.Lock()
         self._chat_cache: dict[str, dict] = {}
         self._tile_cache: dict[str, dict] = {}
+        # Stand je Chat für die Oberfläche (chat_rev): zählt jedes Speichern; der Präfix ändert sich mit jedem Start
+        self._revs: dict[str, int] = {}
+        self._boot = new_id()
         self._save_handle: asyncio.TimerHandle | None = None
         # Schreibvorgänge dieser Person nacheinander: Der Stand wird erst unter der Sperre erfasst, so kann ein älterer
         # Stand nie nach einem neueren auf der Platte landen (zwei Executor-Jobs liefen sonst gleichzeitig).
@@ -339,6 +342,11 @@ class UserStore:
 
         return await self.hass.async_add_executor_job(_load_all)
 
+    def chat_rev(self, chat_id: str) -> str:
+        """Kennung des gespeicherten Stands eines Chats (nur im Arbeitsspeicher). Gleiche Kennung = die Oberfläche hat
+        den Chat schon so; ``chat/get`` schickt ihn dann nicht noch einmal ganz."""
+        return f"{self._boot}:{self._revs.get(chat_id, 0)}"
+
     def cached_chat(self, chat_id: str | None) -> dict | None:
         """Ein Chat, der gerade im Speicher ist (z. B. der laufende Hauptchat einer Teilaufgabe) – ohne Laden."""
         return self._chat_cache.get(chat_id or "")
@@ -357,6 +365,7 @@ class UserStore:
         if not keep_updated or not chat.get("updated"):
             chat["updated"] = now()
         self._chat_cache[chat["id"]] = chat
+        self._revs[chat["id"]] = self._revs.get(chat["id"], 0) + 1
         self.meta["chats"][chat["id"]] = self.chat_summary(chat)
         async with self._write_lock:
             data = self._snapshot(chat)
@@ -366,6 +375,7 @@ class UserStore:
     async def async_delete_chat(self, chat_id: str) -> None:
         _check_id(chat_id)
         self._chat_cache.pop(chat_id, None)
+        self._revs.pop(chat_id, None)
         self.meta["chats"].pop(chat_id, None)
 
         def _rm() -> None:

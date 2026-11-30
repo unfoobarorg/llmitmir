@@ -15,6 +15,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   (der offene Chat immer), „Alle anzeigen“ klappt den Rest auf.
 - **Platzhalter beim Laden**: Beim Start zeigt LLMitMir schon Seitenleiste und Chat als graue Platzhalter statt nur des
   Roboters; ein Chat, der noch lädt, zeigt angedeutete Nachrichten statt „Laden …“.
+- **Chat öffnen ohne erneuten Download**: Hat das Fenster einen Chat schon im aktuellen Stand, schickt der Server den
+  Verlauf nicht noch einmal (Kennung je gespeichertem Stand, nie während eines Laufs).
 - **Schnellerer Start**: Abo und Startdaten werden gleichzeitig angefragt; Ereignisse dazwischen gehen nicht verloren.
 - **Speichern hält Home Assistant kürzer an**: Chats und Einstellungen werden einmal statt zweimal in JSON umgewandelt.
 - **Langsame Befehle im Log**: Braucht ein Befehl der Oberfläche länger als 0,5 s, steht er mit Dauer im Debug-Log
