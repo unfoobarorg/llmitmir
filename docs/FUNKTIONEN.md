@@ -338,7 +338,10 @@
     Code*; beide speichern automatisch. Im Chat legt `task_save` den Ordner mit `ordner` fest.
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
-  statt die Aufgabe abzulehnen.
+  statt die Aufgabe abzulehnen. Ein **Zugang fragt einmal je Art der Nutzung** („Darf ich mit „Exchange“: Kontakte
+  suchen?“ → *Für diesen Chat erlauben*): danach nicht bei jeder Suche wieder, im Chat und seinen Teilaufgaben, nicht
+  dauerhaft. Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben … sind getrennte Arten, Konnektor- und
+  MCP-Werkzeuge zählen je Werkzeug; *Zugang ganz erlauben* gilt für alles. Schreibende Aktionen fragen trotzdem einzeln.
 - **Kennt sich selbst**: Wie LLMitMir funktioniert und wie man Home Assistant gezielt abfragt, steht fest im Systemprompt
   und in `llmitmir_info` – das Modell sucht dafür nie im Web.
 - **Skills, Aufgaben und Zugänge im Chat verwalten**: Das Modell legt sie an, ändert oder löscht sie; jede Änderung
@@ -444,10 +447,8 @@
   unversioniert: Befehle, die löschen oder überschreiben könnten (`rm`, `mv`, `> datei`, `sed -i` …), fragen.
   **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` … – nur lesen, rechnen,
   umwandeln) laufen ohne Wächter und ohne Karte; Skripte, Netz und Platzhalter für Zugänge gehen über den Wächter.
-  **Zugänge fragen einmal je Art der Nutzung**, z. B. „Darf ich mit „Exchange“: Kontakte suchen?“ – danach nicht mehr
-  bei jeder Suche im Chat und seinen Teilaufgaben (Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben …
-  sind getrennte Arten; Konnektor- und MCP-Werkzeuge je Werkzeug). Werkzeuggruppen, die im Chat nicht eingeschaltet
-  sind, fragen im Auto-Modus nicht mehr („Werkzeuge nutzen?“ entfällt); Schreibendes prüft trotzdem der Wächter.
+  Zugänge fragen wie überall einmal je Art der Nutzung. Werkzeuggruppen, die im Chat nicht eingeschaltet sind, fragen
+  im Auto-Modus nicht mehr („Werkzeuge nutzen?“ entfällt); Schreibendes prüft trotzdem der Wächter.
   Die Werkzeuge von LLMitMir Code richten sich nach der Umgebung: im GitLab-Ordner gilt jede Änderung als versioniert
   (sie wird ein Commit, Gelöschtes bleibt in der Historie), im Nextcloud-Ordner wie bei `dav_write` nach Versionen und
   Papierkorb (Verschieben überschreibt nie); ohne bekannte Umgebung fragen sie.

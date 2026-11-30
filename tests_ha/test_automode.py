@@ -273,14 +273,17 @@ async def test_credential_asks_once_per_kind_in_auto_mode(hass, llmitmir, hass_w
     # HTTP ist im Chat nicht eingeschaltet: im Auto-Modus keine Gruppenkarte, je Art genau eine Zugangskarte
     assert [i.get("cred_cat") for i in infos] == ["abrufen", "senden"]
     assert not any(i.get("group") for i in infos)
-    cid = (cred.get("credential") or cred).get("id") or next(iter(chat["automode"]["cats"]))
-    assert chat["automode"]["cats"][cid] == ["abrufen", "senden"]
+    cid = (cred.get("credential") or cred).get("id") or next(iter(chat["cred_cats"]))
+    assert chat["cred_cats"][cid] == ["abrufen", "senden"]
 
-    # ohne Auto-Modus bleibt es wie bisher: Gruppenkarte, Zugangskarte ohne Kategorie
-    ctx2, _chat2 = _ctx(m, hass_admin_user, st, "am-ohne", auto=False)
-    ask2 = AsyncMock(return_value="once")
+    # ohne Auto-Modus (Nutzer, 30.11.2026): Zugang auch einmal je Art; die Gruppenkarte kommt wie bisher
+    ctx2, chat2 = _ctx(m, hass_admin_user, st, "am-ohne", auto=False)
+    ask2 = AsyncMock(side_effect=lambda run, info: "category" if info.get("cred_cat") else "once")
     with patch.object(m, "ask_permission", ask2):
-        await ctx2.execute(_call("http_request", {"methode": "GET", "url": "https://api.wetter.example/v2", "header": hdr}))
+        for i, meth in enumerate(["GET", "GET", "POST"]):
+            await ctx2.execute(_call("http_request", {"methode": meth, "url": f"https://api.wetter.example/v2?m={i}",
+                                                      "header": hdr}, f"o{i}"))
     infos2 = [c.args[1] for c in ask2.call_args_list]
-    assert any(i.get("cred") for i in infos2) and not any(i.get("cred_cat") for i in infos2)
+    assert [i["cred_cat"] for i in infos2 if i.get("cred")] == ["abrufen", "senden"]
     assert any(i.get("group") for i in infos2)
+    assert chat2["cred_cats"][cid] == ["abrufen", "senden"]

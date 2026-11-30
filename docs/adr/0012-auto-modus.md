@@ -44,9 +44,10 @@ Regeln:
 - **Geltung:** die Karte „Schreibwerkzeug fragt“ und (seit der Rückmeldung vom 30.11.2026) die Karte „Werkzeuge
   nutzen?“ für Gruppen, die im Chat nicht eingeschaltet sind. Änderungskarten (Skills, Aufgaben, Zugänge, Dashboards,
   Kacheln), Server-Freigaben, Datenregeln, „nur lesen“ und „nicht erlaubt“ bleiben unverändert.
-- **Zugänge einmal je Art:** Die Zugangskarte fragt im Auto-Modus je Zugang und Art der Nutzung (Mails lesen, Kalender
-  lesen, Kontakte suchen, Dateien schreiben …; Konnektor- und MCP-Werkzeuge je Werkzeug) und merkt sich die Antwort am
-  Hauptchat. „Zugang ganz erlauben“ gibt es weiter.
+- **Zugänge einmal je Art** (Nutzer, 30.11.2026: auch ohne Auto-Modus): Die Zugangskarte fragt je Zugang und Art der
+  Nutzung (Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben …; Konnektor- und MCP-Werkzeuge je
+  Werkzeug) und merkt sich „Für diesen Chat erlauben“ am Hauptchat, nicht dauerhaft. „Zugang ganz erlauben“ gibt es
+  weiter. Schreibendes fragt außerhalb des Auto-Modus weiter einzeln.
 - **Harmlose Werkbank-Befehle** (nur Programme, die lesen, rechnen oder umwandeln, ohne Umleitung in Dateien, ohne
   Befehlsersetzung und Zugänge) laufen ohne Wächter.
 - **Sperrliste (immer fragen):** Mail senden, Termine mit Einladungen oder Absagen (`ews_save` mit Einladungen,

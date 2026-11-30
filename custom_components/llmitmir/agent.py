@@ -4071,6 +4071,13 @@ class ToolContext:
                 return msg
         return None
 
+    async def _cat_chat(self) -> dict | None:
+        """Der Chat, an dem erlaubte Arten der Nutzung eines Zugangs hängen: bei Teilaufgaben der Hauptchat."""
+        if not SC.is_sub(self.chat):
+            return self.chat
+        rid = SC.root_id(self.chat)
+        return self.store.cached_chat(rid) or await self.store.async_get_chat(rid)
+
     async def _approve_creds(self, msg: dict, tool, args: dict) -> dict | None:
         """Zugänge brauchen eine Freigabe je Agent (policy.py): einmal, für diesen Chat/dieses Cowork oder nicht.
 
@@ -4092,10 +4099,11 @@ class ToolContext:
                 if self._decision == "auto":
                     self._decided("standing")
                 continue
-            # Auto-Modus: einmal je Art der Nutzung fragen (Kontakte suchen, Mails lesen …), nicht bei jedem Aufruf
-            am_chat = self._auto_chat() if verdict == P.ASK else None
-            cat = AM.category(tool.name, args, msg.get("label") or "") if am_chat is not None else None
-            if cat and AM.cat_allowed(am_chat, c["id"], cat[0]):
+            # einmal je Art der Nutzung fragen (Kontakte suchen, Mails lesen …), nicht bei jedem Aufruf – gemerkt am
+            # Hauptchat, gilt für seine Teilaufgaben (mit und ohne Auto-Modus, nur für diesen Chat)
+            cat_chat = await self._cat_chat() if verdict == P.ASK else None
+            cat = P.category(tool.name, args, msg.get("label") or "") if cat_chat is not None else None
+            if cat and P.cat_allowed(cat_chat, c["id"], cat[0]):
                 if self._decision == "auto":
                     self._decided("standing")
                 continue
@@ -4128,10 +4136,10 @@ class ToolContext:
                            f"Abgelehnt: Die Person möchte den Zugang „{c['name']}“ hier nicht verwenden. Ohne ihn "
                            "weiterarbeiten und im Ergebnis nennen, was dadurch fehlt.", status="denied")
                 return msg
-            if decision == "category" and cat and am_chat is not None:
+            if decision == "category" and cat and cat_chat is not None:
                 # diese Art der Nutzung gilt im ganzen Chat samt Teilaufgaben (am Hauptchat gemerkt)
-                if AM.grant_cat(am_chat, c["id"], cat[0]) and am_chat is not self.chat:
-                    await self.store.async_save_chat(am_chat, keep_updated=True)
+                if P.grant_cat(cat_chat, c["id"], cat[0]) and cat_chat is not self.chat:
+                    await self.store.async_save_chat(cat_chat, keep_updated=True)
             if decision == "always":
                 # gilt für den ganzen Chat bzw. das Cowork – bei einer Teilaufgabe für ihren Hauptchat
                 target = self.root_chat if self.root_chat is not None else self.chat

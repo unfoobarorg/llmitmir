@@ -2693,7 +2693,7 @@ async def ws_admin_revoke(hass, conn, msg, m, user, st):
     counts = {"chats": 0, "tasks": 0, "projects": 0}
     for cid in list(other.meta["chats"]):
         chat = await other.async_get_chat(cid)
-        if chat is not None and AX.revoke(chat, ids, "cred_ok"):
+        if chat is not None and (AX.revoke(chat, ids, "cred_ok") | P.revoke_cats(chat, ids)):
             await other.async_save_chat(chat, keep_updated=True)
             counts["chats"] += 1
     for t in other.meta["tasks"].values():

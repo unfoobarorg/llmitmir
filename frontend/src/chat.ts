@@ -810,10 +810,10 @@ export class ChatView extends LitElement {
     : p.cred && p.cred_cat ? html`<div class="perm">${this.permFrom(p)}
       <div class="row">${icon("key")}<b class="grow">${t("Darf ich mit {name}: {what}?", { name: `„${p.cred}“`, what: tb(p.cred_cat_label) })}</b>
         ${p.connector ? html`<span class="chip accent">${icon("share", 12)} ${p.connector}</span>` : nothing}</div>
-      <div class="hint">${icon("mdi:lightning-bolt-outline", 14)} ${t("Auto-Modus: Einmal erlaubt, fragt LLMitMir für diese Art der Nutzung in diesem Chat und seinen Teilaufgaben nicht mehr. Schreibendes prüft weiter der Wächter.")}</div>
+      <div class="hint">${t("Einmal erlaubt, fragt LLMitMir für diese Art der Nutzung in diesem Chat und seinen Teilaufgaben nicht mehr. Schreibende Aktionen fragen weiter einzeln (im Auto-Modus prüft sie der Wächter).")}</div>
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
       <div class="row">
-        <button class="btn primary" @click=${() => answer(p, "category")}>${t("Erlauben: {what}", { what: tb(p.cred_cat_label) })}</button>
+        <button class="btn primary" @click=${() => answer(p, "category")}>${isCodeKind(this.chat?.kind) ? t("Für diese Code-Session erlauben") : t("Für diesen Chat erlauben")}</button>
         <button class="btn" @click=${() => answer(p, "always")}>${t("Zugang ganz erlauben")}</button>
         <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Nicht erlauben")}</button>
       </div></div>`

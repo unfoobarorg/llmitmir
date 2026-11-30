@@ -349,15 +349,19 @@ def test_not_harmless_shell(cmd, verdict):
     ("mcp_crm_suche", {}, "tool:mcp_crm_suche"),
 ])
 def test_category_of_a_call(name, args, key):
-    k, label = AM.category(name, args, "CRM: suche")
+    k, label = load("policy").category(name, args, "CRM: suche")
     assert k == key and label
 
 
 def test_category_grant_is_per_credential_and_kind():
+    P = load("policy")
     chat = {}
-    assert AM.grant_cat(chat, "c1", "kontakte") and not AM.grant_cat(chat, "c1", "kontakte")
-    assert AM.cat_allowed(chat, "c1", "kontakte")
-    assert not AM.cat_allowed(chat, "c1", "mail_lesen") and not AM.cat_allowed(chat, "c2", "kontakte")
+    assert P.grant_cat(chat, "c1", "kontakte") and not P.grant_cat(chat, "c1", "kontakte")
+    assert P.cat_allowed(chat, "c1", "kontakte")
+    assert not P.cat_allowed(chat, "c1", "mail_lesen") and not P.cat_allowed(chat, "c2", "kontakte")
     AM.set_mode(chat, False)
     AM.set_mode(chat, True)
-    assert AM.cat_allowed(chat, "c1", "kontakte")  # Umschalten nimmt erlaubte Arten nicht zurück
+    assert P.cat_allowed(chat, "c1", "kontakte")  # gilt mit und ohne Auto-Modus, Umschalten ändert nichts
+    P.grant_cat(chat, "c2", "mail_lesen")
+    assert P.revoke_cats(chat, {"c1"}) and not P.revoke_cats(chat, {"c1"})  # Admin: Freigaben entziehen
+    assert not P.cat_allowed(chat, "c1", "kontakte") and P.cat_allowed(chat, "c2", "mail_lesen")

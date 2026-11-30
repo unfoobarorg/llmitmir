@@ -4,16 +4,17 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
-### Auto-Modus: Zugänge einmal je Art, harmlose Werkbank-Befehle ohne Rückfrage
-- **Zugänge, Konnektoren, Plugins:** Im Auto-Modus fragt die Zugangskarte einmal je Art der Nutzung („Darf ich mit
-  „Exchange“: Kontakte suchen?“). *Erlauben* gilt für diese Art im ganzen Chat samt Teilaufgaben; Mails lesen, Kalender
-  lesen, Kontakte suchen, Dateien schreiben usw. sind getrennt, Konnektor- und MCP-Werkzeuge je Werkzeug. Neue Antwort
-  `category` an `permission/answer`, Protokoll „für diese Art erlaubt“.
+### Zugänge einmal je Art, Auto-Modus ohne Gruppenkarte, harmlose Werkbank-Befehle ohne Rückfrage
+- **Zugänge, Konnektoren, Plugins (mit und ohne Auto-Modus):** Die Zugangskarte fragt einmal je Art der Nutzung („Darf
+  ich mit „Exchange“: Kontakte suchen?“). *Für diesen Chat erlauben* gilt für diese Art im ganzen Chat samt
+  Teilaufgaben, nicht dauerhaft; Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben usw. sind getrennt,
+  Konnektor- und MCP-Werkzeuge je Werkzeug. *Zugang ganz erlauben* bleibt. Schreibende Aktionen fragen außerhalb des
+  Auto-Modus weiter einzeln. Neue Antwort `category` an `permission/answer`, Protokoll „für diese Art erlaubt“;
+  *Freigaben entziehen* im Admin nimmt auch diese zurück.
 - **Keine Gruppenkarte mehr im Auto-Modus:** Werkzeuge, die im Chat nicht eingeschaltet sind, laufen ohne „Werkzeuge
   nutzen?“; Schreibendes prüft weiter der Auto-Modus.
 - **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` …) laufen ohne Wächter. Löschen,
   Überschreiben, Git-Push, Skripte und Netz bleiben wie bisher.
-- Ohne Auto-Modus ändert sich nichts.
 
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
