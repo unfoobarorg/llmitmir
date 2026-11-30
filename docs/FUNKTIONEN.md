@@ -94,7 +94,7 @@
   aller Anbieter in benannte Gruppen – jedes Modell in genau einer. Beim Update entstehen zwei Startgruppen: „{Hauptanbieter} lokal“
   (bei SAIA „GWDG lokal“) und „Extern“ (weitergeleitete und kostenpflichtige Modelle). Neue Modelle stehen zuerst oben unter
   **„Nicht zugeordnet“**, der Menüpunkt *Modelle* zeigt dann ein „!“. Gruppen lassen sich anlegen („+ Gruppe“), umbenennen (direkt
-  im Titel), per Ziehen oder Pfeil umsortieren, mit Hinweistext versehen, im Chat eingeklappt starten lassen und löschen (mit
+  im Titel), per Ziehen oder Pfeil umsortieren, mit Hinweistext versehen und löschen (mit
   Rückfrage; die Modelle wandern nach „Nicht zugeordnet“). Modelle zieht man zwischen den Gruppen hin und her und innerhalb einer
   Gruppe an die gewünschte Stelle (auf ein Modell gezogen landet es davor); diese Reihenfolge gilt auch im Modellmenü des Chats
   (`order` in `model_groups`). Noch nie gezogene Modelle stehen dahinter, günstigste zuerst, dann die geeignetsten. Ein Klick
@@ -364,10 +364,15 @@
 - **Passendes Modell, auch unter Last**: LLMitMir lädt die Modellliste alle drei Minuten neu – bei SAIA mit Auslastung
   (`demand`) und Veröffentlichungsdatum, der Abruf zählt nicht zum Limit. „Standard“ wählt für Chat, Code/Aufgaben und
   Bildlesen das am besten geeignete Modell, das gerade nicht überlastet ist; neu erscheinende Modelle werden automatisch
-  freigegeben und anhand ihrer Vorgänger eingeschätzt (`models.py`), zurückgezogene ersetzt. Das Modellmenü zeigt oben das
-  aktive Modell mit allen Angaben und darunter die Modellgruppen des Admins in seiner Reihenfolge (leere fallen weg, Modelle
-  ohne Gruppe stehen unter „Weitere“); die Auslastung steht als Punkt an jedem Modell. Sicherheitshinweise (externe Modelle,
-  Monatsbudget, Sperre durch interne Daten) kommen automatisch dazu, der Hinweistext des Admins steht darüber. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
+  freigegeben und anhand ihrer Vorgänger eingeschätzt (`models.py`), zurückgezogene ersetzt. Das Modellmenü ist schmal und
+  scrollt nur, wenn der Platz nicht reicht. Oben stehen die **vier meistgenutzten Modelle** der Person (`modeluse.py`: ein
+  Chat- oder Cowork-Lauf zählt einmal je Modell, Halbwertszeit 14 Tage über 42 Tage; geplante Aufgaben und Teilaufgaben zählen
+  nicht; nur Modelle, die sie gerade wählen kann; ohne Nutzung aktives Modell, Standard und Empfehlung). Darunter je
+  Modellgruppe des Admins eine Zeile mit ›: Überfahren (Tippen, Pfeil rechts) öffnet rechts daneben, ohne Platz links, ein
+  Untermenü mit ihren Modellen und Angaben (leere Gruppen fallen weg, Modelle ohne Gruppe stehen unter „Weitere“; der Haken
+  zeigt, wo das aktive Modell steht). Eingerückte Linien trennen die Abschnitte. Die Auslastung steht als Punkt an jedem
+  Modell (Erklärung als Tooltip), in Untermenüs mit externen Modellen steht „Extern: keine sensiblen Daten eingeben“, der
+  Hinweistext des Admins steht darüber; das Monatsbudget zeigt das Verbrauchsmenü. „Schnell antworten“ erklärt sich als Tooltip. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
   schlägt der Chat ein freies, ähnlich gutes vor – der Wechsel geht mitten im Lauf und macht beim aktuellen Schritt
   weiter. Geplante Aufgaben mit Standardmodell wechseln nach drei Minuten ohne Antwort selbst. „Stopp“ greift auch,
   während ein Modell hängt.

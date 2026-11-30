@@ -4,6 +4,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Modellmenü im Chat: meistgenutzte Modelle oben, Gruppen als Untermenü
+- **Oben die vier meistgenutzten Modelle** der Person (Chats und Coworks, jüngere Nutzung zählt mehr), nur solche, die sie
+  gerade wählen kann. Neue Personen sehen aktives Modell, Standard und Empfehlung.
+- **Gruppen als Zeilen mit ›:** Überfahren, Tippen oder Pfeil rechts öffnet rechts daneben (ohne Platz links) ein Untermenü
+  mit den Modellen der Gruppe. Abschnitte trennen eingerückte Linien.
+- **Schlanker:** schmaler, kompaktere Zeilen, kein Scrollen, solange Platz ist. Monatsbudget und lange Erklärungen sind
+  raus (Budget steht im Verbrauchsmenü), Erklärungen zu Auslastung, „Nur im Notfall“ und „Schnell antworten“ als Tooltip.
+- Admin: Der Schalter „eingeklappt“ an einer Gruppe entfällt, im Chat hat jede Gruppe ihr Untermenü.
+
 ### Admin → Modelle und Auto-Save: Rückmeldungen vom 30.11.2026
 - **Modelle in der Gruppe sortieren:** Ein Modell auf ein anderes gezogen landet davor, auf den freien Platz der Gruppe am
   Ende. Die Reihenfolge gilt auch im Modellmenü des Chats; noch nie gezogene Modelle stehen dahinter nach Preis und Eignung.
