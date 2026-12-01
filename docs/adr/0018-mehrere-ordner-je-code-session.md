@@ -1,6 +1,6 @@
 ---
-status: vorgeschlagen
-datum: 2026-11-30
+status: angenommen
+datum: 2026-12-01
 entscheidung: Projektinhaber
 ---
 
@@ -32,7 +32,7 @@ demselben Zugang erreichten sie alles, was der Token darf; dafür reichte die Fr
 
 ## Entscheidung
 
-Gewählt (Vorschlag, Antworten des Nutzers vom 30.11.2026): **Option 1**.
+Gewählt (Antworten des Nutzers vom 30.11.2026): **Option 1**.
 
 - **Weitere Ordner** (`chat["env_extra"]`, höchstens 5) neben dem Hauptordner. Jeder hat Art, Zugang, Projekt, Branch,
   Pfad, einen Kurznamen, die Quelle (`person` bzw. `freigabe`) und ein Recht.

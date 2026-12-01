@@ -1,6 +1,6 @@
 ---
-status: vorgeschlagen
-datum: 2026-11-29
+status: angenommen
+datum: 2026-12-01
 entscheidung: Projektinhaber
 ---
 
@@ -31,7 +31,7 @@ Zugangsdaten, Rechte, Datenverlust und Kosten.
 
 ## Entscheidung
 
-Gewählt (Vorschlag): **Option 1**, weil sie ohne Werkbank und ohne neue Infrastruktur auskommt, das Token in Home
+Gewählt: **Option 1**, weil sie ohne Werkbank und ohne neue Infrastruktur auskommt, das Token in Home
 Assistant bleibt und die Regeln (Ordnergrenze, Konflikte, Commit) im Code durchgesetzt werden statt im Prompt.
 
 - **Art und Überführung:** `kind = "code"` ersetzt `cowork`. Coworks werden beim Laden zu Code-Sessions mit Umgebung
