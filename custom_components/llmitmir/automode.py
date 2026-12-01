@@ -276,7 +276,11 @@ HARMLESS_PROGRAMS = {
 }
 _SHELL_KEYWORDS = {"for", "in", "do", "done", "while", "until", "if", "then", "elif", "else", "fi", "case", "esac", "!",
                    "{", "}", "(", ")"}
-_FIND_ACTIONS = re.compile(r"\s-(?:delete|exec|execdir|ok|okdir|fprint|fprintf|fls)\b")
+_FIND_ACTIONS = re.compile(r"\s-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)\b")
+# Umleitungen, die nichts schreiben: Kanal auf Kanal (2>&1, >&2, 2>&-) und nach /dev/null. Jede andere ">" schreibt.
+_NO_WRITE_REDIRECT = re.compile(r"[0-9]*>&(?:[0-9]+\b|-)|(?:[0-9]+|&)?>>?\s*/dev/null\b")
+# Programme der Liste, die mit einer Option doch in eine Datei schreiben (sort -o, iconv -o, xmllint/tree --output …)
+_WRITE_OPTIONS = re.compile(r"\b(?:sort|iconv|xmllint|tree)\b[^;|&\n]*\s(?:-[A-Za-z]*o\b|-o\S|--output)")
 _SPLIT = re.compile(r"\|\||&&|[;|&\n()]|\bdo\b|\bthen\b|\belse\b")
 
 
@@ -285,12 +289,14 @@ def shell_harmless(cmd: str) -> bool:
     cmd = str(cmd or "")
     if not cmd.strip() or "{{" in cmd or "`" in cmd or "$(" in cmd or "<(" in cmd or ">(" in cmd:
         return False  # Zugänge, Befehlsersetzung: nicht durchschaubar
-    if re.search(r"(?<![0-9&])>(?!&|\s*/dev/null)", cmd.replace("2>&1", "")):
-        return False  # schreibt in eine Datei (auch >>)
+    if ">" in _NO_WRITE_REDIRECT.sub(" ", cmd):
+        return False  # schreibt in eine Datei (auch >>, 1>, &>, >&datei)
+    if _WRITE_OPTIONS.search(cmd):
+        return False
     if shell_destructive(cmd) or _SHELL_GIT_BLOCK.search(cmd) or _FIND_ACTIONS.search(cmd):
         return False
     # Eingabe aus einer Datei und Ausgaben nach /dev/null ändern nichts: für die Prüfung der Programme entfernen
-    cmd = re.sub(r"[0-9]*>&[0-9]+|[0-9]*>\s*/dev/null\b|(?<![<0-9])<(?![<(])\s*\S+", " ", cmd)
+    cmd = re.sub(r"(?<![<0-9])<(?![<(])\s*\S+", " ", _NO_WRITE_REDIRECT.sub(" ", cmd))
     for part in _SPLIT.split(cmd):
         words = [w for w in part.strip().split() if w]
         while words and (words[0] in _SHELL_KEYWORDS or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0])):
