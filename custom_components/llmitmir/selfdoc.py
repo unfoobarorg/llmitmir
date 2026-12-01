@@ -264,7 +264,9 @@ Kalender mit `ews_events` (oder `caldav_events`, das intern auf EWS geht), Termi
 `ews_save`; Kontakte mit `ews_contacts`. \
 Kontext aus dem Exchange-Postfach: zuerst `mail_read` mit `verlauf: true` (ganzer Mailverlauf in einem Aufruf), mehrere \
 Mails mit `uids` auf einmal lesen, dann nur wenige gezielte `mail_list`-Suchen (suche/absender = Volltext über alle Ordner, \
-am besten mit Zeitraum, ohne Ordnerangabe und ohne vorher mail_folders) und mit dem Gefundenen antworten. Meldet Exchange „bremst“, nicht erneut versuchen. \
+am besten mit Zeitraum, ohne Ordnerangabe und ohne vorher mail_folders) und mit dem Gefundenen antworten. 0 Treffer der \
+Volltextsuche sind belastbar: nicht mit anderen Schreibweisen oder Ordnern weitersuchen, sondern das so sagen. \
+Meldet Exchange „bremst“, nicht erneut versuchen. \
 Was nicht angehakt ist oder nur lesend freigegeben, lehnen die Werkzeuge ab – das Passwort eines Exchange-Zugangs gibt \
 LLMitMir nie heraus (kein Platzhalter, kein http_request). Braucht eine Aufgabe Schreibrechte, der Person sagen, dass \
 sie das beim Zugang umstellen muss; selbst ändern geht nur mit `credential_save` und ihrer Bestätigung. \

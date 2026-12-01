@@ -24,6 +24,15 @@ Zahl der Anfragen. Microsoft nennt die Standardwerte nicht, ein Client kann sie 
 `ErrorServerBusy` mit `BackOffMilliseconds` (beobachtet: Minuten). Quellen: Recherche vom 30.11.2026 (Microsoft Learn
 „EWS throttling in Exchange“, „Search and EWS in Exchange“, „GetConversationItems“, exchangelib).
 
+Nachtrag 01.12.2026: Für den Server aus der Messung hat dessen Betreiber die Werte genannt (Standard der Organisation,
+keine eigene Zuordnung des Postfachs): Vorrat (`EwsMaxBurst`) 300 s Serverzeit, Aufladung (`EwsRechargeRate`) 1.800 s
+je Stunde, bis zu 27 gleichzeitige Anfragen (`EwsMaxConcurrency`), `EwsCutoffBalance` 0. Gerechnet, nicht gemessen:
+Die Aufladung ist 0,5 s Serverzeit je Sekunde. Eine Verbindung, die ohne Pause Anfrage an Anfrage reiht, verbraucht
+bis zu 1 s je Sekunde, also netto 0,5 s mehr, als nachkommt – der Vorrat ist dann nach **rund 10 Minuten** leer. Das
+passt zu den elf Minuten Suchen vor der Drosselung. Annahme: Antwortzeit ≈ Serverzeit (eher zu hoch geschätzt). Was
+`EwsCutoffBalance` 0 genau bewirkt (nur verzögern oder sofort sperren), dokumentiert Microsoft nicht; der Code kommt
+mit beidem zurecht.
+
 ## Entscheidungstreiber
 
 - Schnell guten Kontext, präzise, ohne ewiges Auslesen; große Aufgaben mit viel Postfach-Kontext bleiben möglich.
@@ -52,8 +61,13 @@ Option 2.
   (`UniqueBody`), höchstens 8.000 Zeichen je Mail; `vollstaendig: true` liefert alles (MIME), Anhänge nur auf Wunsch.
   `verlauf: true` holt den ganzen Verlauf mit `GetConversationItems` in einem Aufruf.
 - **Takt je Konto** (`ewstakt.py`): eine Anfrage nach der anderen; jede Anfrage wird mit ihrer Dauer im Fenster der
-  letzten 5 Minuten gemerkt. Bremst Exchange, gilt 30 % unter dem, was im Fenster lag, als Budget; vor jeder Anfrage
-  wird gewartet, bis das Fenster wieder darunter liegt. Ohne Bremse wächst das Budget alle 15 Minuten um 10 %.
+  letzten 5 Minuten gemerkt. Bis zur ersten Bremse gilt ein **Startbudget von 105 s Serverzeit je 5 Minuten**
+  (Nachtrag 01.12.2026: dauerhaft tragbar sind beim gemessenen Server 150 s je 5 Minuten, davon 30 % Puffer; normale
+  Aufgaben brauchen 5–10 s, eine Schleife wird gebremst, bevor der Vorrat leer ist). Bremst Exchange, gilt 30 % unter
+  dem, was im Fenster lag, als Budget, höchstens das Startbudget; vor jeder Anfrage wird gewartet, bis das Fenster
+  wieder darunter liegt. Ohne Bremse wächst das Budget alle 15 Minuten um 10 %, bis es wieder beim Startbudget ist.
+  Das Startbudget ist eine Konstante (`START_BUDGET`), kein Einstellungsfeld: Andere Server mit kleinerem Vorrat
+  bremsen einmal, danach gilt das Gelernte.
   Kurze Wartezeiten (bis 30 s) wartet LLMitMir ab, längere sperren das Konto bis zum Ende der Wartezeit.
   Budget und „gesperrt bis“ werden im EwsStore gespeichert und überdauern einen Neustart – **nur Zahlen und Zeiten**.
 - **Eigene Verbindung je Konto**: NTLM meldet eine Verbindung an. Über eine eigene Verbindung je Konto (höchstens eine)
@@ -88,6 +102,10 @@ Option 2.
   auf 20–40, keine Bremse; Qualität gleich oder besser. Kleines Modell ohne Reasoning (qwen3-30b-a3b-instruct): sparsam, sucht aber zu
   eng und lief einmal in eine Schleife (der Zwischenspeicher fing über 100 Wiederholungen ab).
 - `MaximumBodySize` liest der GWDG-Exchange als Bytes, nicht als KB (Doku): angegeben werden deshalb Bytes.
-- Kommen von der GWDG die echten Drosselungswerte, können sie als Startwert des Budgets dienen.
+- Die echten Drosselungswerte des gemessenen Servers dienen seit 01.12.2026 als Startbudget (siehe Entscheidung).
+  Spielraum für später: Erlaubt wären mehrere gleichzeitige Anfragen je Konto; LLMitMir bleibt bei einer, weil die
+  Werkzeugzeit ohnehin klein ist (2–8 s je Aufgabe).
+- 0 Treffer der Volltextsuche sind belastbar; das Ergebnis sagt das dem Modell ausdrücklich, damit kleine Modelle
+  nicht mit immer neuen Schreibweisen weitersuchen.
 - Rückfallwege (Betreff-Suche, MIME je Mail) bleiben im Code für andere Exchange-Server.
 - Eigenes Thema außerhalb von Exchange: Schutz der Agentenschleife gegen identische Wiederholungen.

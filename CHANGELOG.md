@@ -4,6 +4,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Exchange: Takt schon vor der ersten Bremse, 0 Treffer sind eine Antwort
+- **Startbudget je Konto**: Bis Exchange zum ersten Mal bremst, gelten 105 s Serverzeit je 5 Minuten (aus den Werten
+  eines gemessenen Servers: Vorrat 300 s, Aufladung 0,5 s je Sekunde, 30 % Puffer). Normale Aufgaben brauchen 5–10 s
+  und merken nichts; eine Schleife wird gebremst, bevor der Vorrat leer ist und Exchange das Konto sperrt. Gelerntes
+  Budget bleibt darunter und tastet sich höchstens bis zum Startbudget wieder hoch.
+- **0 Treffer in der Volltextsuche**: Das Ergebnis sagt dem Modell, dass das belastbar ist und es nicht mit anderen
+  Schreibweisen weitersuchen soll (auch im Systemprompt). ADR 0019 ist um die Werte und die Rechnung ergänzt.
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner
