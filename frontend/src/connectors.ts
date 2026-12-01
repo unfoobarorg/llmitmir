@@ -3,6 +3,7 @@
 // geführten Chat; das Formular (lm-connector-form) gibt es dort und hier auf der Seite: erst Anmeldedaten und Prüfung,
 // danach „Wofür darf der Zugang verwendet werden?“. Zugang und Skill einer Verbindung bearbeitet man nur von hier aus.
 import { css, html, nothing } from "lit";
+import { FOLD_IGNORE, isExpanded, openConnector, toggled } from "./connfold";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, confirmDialog, safeElement } from "./ui";
 import { store, navigate } from "./api";
@@ -236,6 +237,10 @@ const styles = css`:host { display: block; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 12px; align-items: start; }
   .kn { display: flex; flex-direction: column; gap: 10px; }
   .kn .head { display: flex; gap: 10px; align-items: center; }
+  .kn .head.fold { cursor: pointer; border-radius: 10px; margin: -4px; padding: 4px; }
+  .kn .head.fold:hover { background: var(--lm-hover); }
+  .kn .head.fold:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: 0; }
+  .kn .chev { color: var(--lm-muted); flex: none; display: inline-flex; }
   .kn .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--lm-accent-soft); color: var(--lm-accent); flex: none; }
   .conn { border: 1px solid var(--lm-line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; background: var(--lm-bg); }
   .conn .row { flex-wrap: wrap; row-gap: 4px; }
@@ -250,7 +255,16 @@ export class ConnectorsPage extends StoreElement {
   @property({ type: Boolean }) embedded = false;
   /** Offenes Formular: "<connector>:new" (ohne Chat einrichten), "<credential>" (Anmeldedaten) oder "<credential>:opts" (Rechte). */
   @state() private open = "";
+  /** Konnektoren, die die Person aufgeklappt hat (nicht gespeichert: beim nächsten Öffnen der Seite sind sie wieder zu). */
+  @state() private expanded: ReadonlySet<string> = new Set();
   static styles = [base, styles];
+
+  /** Wer ein Formular öffnet, hat die Karte offen: sie bleibt es, wenn das Formular schließt (auch nach dem Verbinden). */
+  willUpdate(ch: Map<string, any>) {
+    if (!ch.has("open")) return;
+    const kid = openConnector(this.open, id => (store.data?.credentials || []).find((c: any) => c.id === id)?.connector_id);
+    if (kid && !this.expanded.has(kid)) this.expanded = new Set([...this.expanded, kid]);
+  }
 
   private async disconnect(k: any, c: any) {
     const sk = (store.data?.skills || []).find((s: any) => s.connection_id === c.id);
@@ -299,10 +313,21 @@ export class ConnectorsPage extends StoreElement {
 
   private card(k: any) {
     const conns = (store.data?.credentials || []).filter((c: any) => c.connector_id === k.id);
+    // Mit Verbindungen standardmäßig eingeklappt: nur die Kopfzeile. Ein Klick darauf (oder Enter/Leertaste) klappt auf und zu.
+    const foldable = conns.length > 0;
+    const open = isExpanded(k.id, conns.map((c: any) => c.id), this.open, this.expanded);
+    const flip = () => (this.expanded = toggled(this.expanded, k.id));
+    const problem = !open && conns.some((c: any) => c.setup_pending || (c.check && !c.check.ok));  // eine Warnung soll nicht im zugeklappten Kasten verschwinden
     return html`<div class="card kn">
-      <div class="head"><div class="ic">${icon(connectorIcon(k), 20)}</div>
-        <div class="grow"><b>${k.name}</b><div class="hint">${conns.length ? (conns.length === 1 ? t("1 Verbindung") : t("{n} Verbindungen", { n: conns.length })) : t("nicht verbunden")}</div></div></div>
-      ${k.description ? html`<div class="hint">${k.description}</div>` : nothing}
+      <div class="head ${foldable ? "fold" : ""}" role=${foldable ? "button" : nothing} tabindex=${foldable ? "0" : nothing} aria-expanded=${foldable ? String(open) : nothing}
+        title=${foldable ? (open ? t("Zuklappen") : t("Aufklappen")) : nothing}
+        @click=${foldable ? (e: Event) => { if (!(e.target as HTMLElement).closest(FOLD_IGNORE)) flip(); } : nothing}
+        @keydown=${foldable ? (e: KeyboardEvent) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); flip(); } } : nothing}>
+        <div class="ic">${icon(connectorIcon(k), 20)}</div>
+        <div class="grow"><b>${k.name}</b><div class="hint">${conns.length ? (conns.length === 1 ? t("1 Verbindung") : t("{n} Verbindungen", { n: conns.length })) : t("nicht verbunden")}</div></div>
+        ${problem ? html`<span class="chip warn">${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : nothing}
+        ${foldable ? html`<span class="chev">${icon(open ? "down" : "right", 18)}</span>` : nothing}</div>
+      ${open ? html`${k.description ? html`<div class="hint">${k.description}</div>` : nothing}
       ${k.mcp_tools ? html`<div class="hint">${icon("mdi:connection", 13)} ${t("MCP-Server mit {n} Werkzeugen", { n: k.mcp_tools.length })}${k.mcp_tools.length ? `: ${k.mcp_tools.slice(0, 6).join(", ")}${k.mcp_tools.length > 6 ? " …" : ""}` : ""}</div>` : nothing}
       ${(k.rules || []).length ? html`<div class="hint">${icon("shield", 13)} ${t("Datenregeln:")} ${k.rules.map((r: any) => r.name + (r.scope ? ` (${r.scope})` : "")).join(", ")}</div>` : nothing}
       ${conns.filter((c: any) => !(c.setup_pending && this.open === `${k.id}:new`))  // läuft gerade unten im Formular
@@ -310,7 +335,7 @@ export class ConnectorsPage extends StoreElement {
       ${this.open === `${k.id}:new` ? this.newForm(k, conns)
         : html`<div class="row more" style="flex-wrap:wrap">
           <!-- Einrichten direkt hier im Formular (Nutzer, 30.11.2026: die Variante mit geführtem Chat entfällt auf dieser Seite) -->
-          <button class="btn ${conns.length ? "" : "primary"}" @click=${() => (this.open = `${k.id}:new`)}>${icon("plus", 16)} ${conns.length ? t("Weitere Verbindung") : t("Verbinden")}</button></div>`}
+          <button class="btn ${conns.length ? "" : "primary"}" @click=${() => (this.open = `${k.id}:new`)}>${icon("plus", 16)} ${conns.length ? t("Weitere Verbindung") : t("Verbinden")}</button></div>`}` : nothing}
     </div>`;
   }
 
