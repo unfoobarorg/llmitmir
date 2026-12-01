@@ -67,7 +67,16 @@ def test_emergency_brake_after_twenty_in_a_chat():
     ("ews_save", {"aktion": "loeschen", "einladungen": "alle"}),
     ("caldav_entry", {"aktion": "aendern", "inhalt": "BEGIN:VEVENT\nATTENDEE;CN=A:mailto:a@example.org\nEND:VEVENT"}),
     ("dav_request", {"methode": "PUT", "pfad": "calendars/u/personal/x.ics", "inhalt": "ATTENDEE:mailto:a@example.org"}),
-    ("shell", {"befehl": "git push origin feature/x"}),
+    ("shell", {"befehl": "git push --force origin feature/x"}),
+    ("shell", {"befehl": "git push -f"}),
+    ("shell", {"befehl": "git push --force-with-lease origin main"}),
+    ("shell", {"befehl": "git push origin +main"}),
+    ("shell", {"befehl": "git push origin --delete alt"}),
+    ("shell", {"befehl": "git push origin :alt"}),
+    ("shell", {"befehl": "git rebase -i HEAD~3"}),
+    ("ha_service", {"domain": "notify", "service": "mobile_app_x"}),
+    ("ha_service", {"domain": "telegram_bot", "service": "send_message"}),
+    ("matrix_send", {"raum": "!r:x", "text": "Hallo"}),
     ("shell", {"befehl": "cd repo && git reset --hard HEAD~1"}),
     ("shell", {"befehl": "git branch -D alt"}),
     ("mcp_server_tool", {}),
@@ -329,7 +338,8 @@ def test_harmless_shell_runs_without_guard(cmd):
     ("sort -o daten.csv daten.csv", "allow"),          # Option, die in eine Datei schreibt
     ("iconv -f latin1 -t utf-8 a.txt --output b.txt", "allow"),
     ("find . -name '*.txt' -fprint0 liste", "allow"),
-    ("cd repo && git push", "ask"),                    # Sperrliste
+    ("cd repo && git push", "allow"),                  # normales Push: Wächter (Nutzer, 01.12.2026)
+    ("git push --force", "ask"),                       # Force-Push: Sperrliste
 ])
 def test_not_harmless_shell(cmd, verdict):
     assert not AM.shell_harmless(cmd)
@@ -373,3 +383,21 @@ def test_category_grant_is_per_credential_and_kind():
     P.grant_cat(chat, "c2", "mail_lesen")
     assert P.revoke_cats(chat, {"c1"}) and not P.revoke_cats(chat, {"c1"})  # Admin: Freigaben entziehen
     assert not P.cat_allowed(chat, "c1", "kontakte") and P.cat_allowed(chat, "c2", "mail_lesen")
+
+
+# ------------------------------------------------------------------ git push im Auto-Modus (Nutzer, 01.12.2026)
+@pytest.mark.parametrize("cmd", [
+    "git push", "git push origin feature/auto", "git push -u origin feature/fix-dates", "cd repo && git push --set-upstream origin x",
+    "git push https://gitlab.example.org/a/b.git HEAD:feature/x",
+])
+def test_plain_git_push_goes_to_the_guard(cmd):
+    assert AM.blocked("shell", {"befehl": cmd}) == ""
+    assert AM.precheck("shell", {"befehl": cmd})[0] == AM.ALLOW  # Wächter entscheidet, nicht „harmlos“
+
+
+def test_messages_to_people_always_ask():
+    for name, args in [("mail_send", {}), ("matrix_send", {}), ("ews_save", {"einladungen": "alle"}),
+                       ("ha_service", {"domain": "notify", "service": "signal"})]:
+        assert AM.precheck(name, args)[0] == AM.ASK, name
+    assert AM.precheck("notify", {"titel": "Fertig"})[0] == AM.ALLOW  # Push an die Person selbst (HA-App)
+    assert "Nachrichten an andere Menschen" in AM.guard_messages([], {"name": "http_request", "args": {}})[0]["content"]

@@ -4,6 +4,13 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Auto-Modus: normales `git push` ohne Rückfrage, Nachrichten immer abnehmen
+- **`git push` in der Werkbank** fällt im Auto-Modus aus der Sperrliste und geht über den Wächter (Nutzer, 01.12.2026).
+  Force-Push und Historie umschreiben fragen weiter.
+- **Nachrichten an Menschen fragen immer:** neben Mail, Matrix und Einladungen jetzt auch Benachrichtigungs- und
+  Messenger-Dienste über Home Assistant (`notify`, `telegram_bot` …); der Wächter fragt bei Nachrichten an andere
+  Menschen grundsätzlich nach. Die Push-Nachricht an die Person selbst (`notify`) bleibt erlaubt.
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner
@@ -431,7 +438,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Platzhalter für den späteren Standard neuer Code-Sessions).
 - **Wächter:** Statt der Karte „LLMitMir möchte …“ prüft ein Modell des Hauptanbieters, ob die Aktion zum Auftrag passt.
   Er sieht nur die Nachrichten der Person und den geplanten Aufruf – keine Werkzeug-Ergebnisse. Keine Antwort heißt fragen.
-- **Immer gefragt:** Mails, Termine mit Einladungen/Absagen, Änderungen an LLMitMir selbst, `git push` und Historie
+- **Immer gefragt:** Mails, Termine mit Einladungen/Absagen, Änderungen an LLMitMir selbst, Force-Push und Historie
   umschreiben, MCP-Werkzeuge ohne Freigabe für Auto (neues Feld `auto` am Werkzeug des Konnektors), neue Zugänge,
   fremde Server, Regeln (nur lesen, Datenregeln) – und alles, was nicht Zurückholbares löscht oder überschreibt.
   Nextcloud: Papierkorb und Versionen werden beim Server abgefragt; selbst Angelegtes darf Auto wieder löschen.
