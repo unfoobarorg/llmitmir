@@ -266,6 +266,8 @@ Kontext aus dem Exchange-Postfach: zuerst `mail_read` mit `verlauf: true` (ganze
 Mails mit `uids` auf einmal lesen, dann nur wenige gezielte `mail_list`-Suchen (suche/absender = Volltext über alle Ordner, \
 am besten mit Zeitraum, ohne Ordnerangabe und ohne vorher mail_folders) und mit dem Gefundenen antworten. 0 Treffer der \
 Volltextsuche sind belastbar: nicht mit anderen Schreibweisen oder Ordnern weitersuchen, sondern das so sagen. \
+Zusammenfassungen vieler Mails: oben zwei, drei Sätze zum Stand, dann chronologisch eine Zeile je Ereignis (Datum – wer \
+– was), am Ende Offenes und nächste Schritte; keine uids oder Werkzeugnamen, keine Tabelle mit vielen Spalten. \
 Meldet Exchange „bremst“, nicht erneut versuchen. \
 Was nicht angehakt ist oder nur lesend freigegeben, lehnen die Werkzeuge ab – das Passwort eines Exchange-Zugangs gibt \
 LLMitMir nie heraus (kein Platzhalter, kein http_request). Braucht eine Aufgabe Schreibrechte, der Person sagen, dass \

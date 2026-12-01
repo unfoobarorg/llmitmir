@@ -385,6 +385,14 @@ def test_mail_list_fulltext_per_folder_when_the_server_cannot_do_many(monkeypatc
     assert len(finds) == 2, "kein erneuter Fehlversuch über alle Ordner"
 
 
+def test_manual_tells_how_to_search_and_summarise_mails():
+    """Die versteckte Anleitung für Exchange: 0 Treffer sind belastbar, lange Zusammenfassungen haben eine feste Form."""
+    text = " ".join(_pkg("selfdoc").MANUAL.split())
+    assert "0 Treffer der Volltextsuche sind belastbar" in text
+    assert "Zusammenfassungen vieler Mails: oben zwei, drei Sätze zum Stand" in text
+    assert "eine Zeile je Ereignis (Datum – wer – was)" in text and "Offenes und nächste Schritte" in text
+
+
 EMPTY = FOUND.replace('TotalItemsInView="2"', 'TotalItemsInView="0"').split("<t:Items>")[0] + \
     "<t:Items></t:Items>" + FOUND.split("</t:Items>")[1]
 
