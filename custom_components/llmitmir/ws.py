@@ -1634,7 +1634,8 @@ async def ws_matrix_login_status(hass, conn, msg, m, user, st):
     if msg.get("cancel") and flow["status"] in ("waiting", "confirmed"):
         await m.matrix.drop_flow(msg["flow_id"], m.session)  # schon bestätigt: Gerät wieder abmelden
         return {"status": "cancelled"}
-    return {k: flow.get(k) for k in ("status", "error", "user_id", "credential_id")}
+    # progress: Stand einer laufenden Einrichtung (matrix/setup) – die Oberfläche fragt ihn währenddessen ab
+    return {k: flow.get(k) for k in ("status", "error", "user_id", "credential_id", "progress")}
 
 
 @command(_t("matrix/setup") | {vol.Required("flow_id"): str, vol.Required("passphrase"): str,
@@ -1669,11 +1670,17 @@ async def ws_matrix_setup(hass, conn, msg, m, user, st):
                       "device_id": flow["device_id"], "client_id": flow["client_id"]}
     CN.enforce(cred, k)
     cred.setdefault("rooms", [])
+
+    def progress(step: str, done: int = 0, total: int = 0) -> None:
+        flow["progress"] = {"step": step, "done": done, "total": total}  # auch aus dem Hilfs-Thread der Übernahme
+
     try:
         res = await m.matrix.setup(user.id, cred, m.session, st.base, flow["tokens"], msg["passphrase"],
-                                   msg["recovery_key"])
+                                   msg["recovery_key"], progress)
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
         raise ValueError(f"Der Matrix-Server ist nicht erreichbar ({type(e).__name__}).") from e
+    finally:
+        flow.pop("progress", None)
     cred.pop("check", None)
     cred["setup_pending"] = True  # bis Räume und Rechte gesetzt sind („Fertig“ im Formular, connector/options)
     cred["updated"] = now()

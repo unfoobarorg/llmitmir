@@ -8,7 +8,8 @@ import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, safeElement, copyText, menuItemStyles, tokens } from "./ui";
 import { nextName } from "./credmenu";
 import { store, navigate } from "./api";
-import { t, tb } from "./i18n";
+import { lang, t, tb } from "./i18n";
+import { count, setupRows, type SetupProgress, type SetupStep } from "./mxprogress";
 import { AutoSave } from "./autosave";
 import { showSaveState } from "./undobar";
 import { showCheckResult } from "./checkdialog";
@@ -108,7 +109,9 @@ export class MatrixConnect extends StoreElement {
   @state() private pass = "";
   @state() private pass2 = "";
   @state() private result: any = null;
+  @state() private progress: SetupProgress | null = null;
   private timer: number | undefined;
+  private progTimer: number | undefined;
   static styles = [base, look, css`
     .wiz { display: grid; grid-template-columns: 152px minmax(0, 1fr); border: 1px solid var(--lm-line); border-radius: 12px; background: var(--lm-panel); }
     .wiz ol { list-style: none; margin: 0; padding: 20px 16px; border-right: 1px solid var(--lm-line); display: grid; gap: 12px; align-content: start; }
@@ -124,6 +127,13 @@ export class MatrixConnect extends StoreElement {
       background: var(--mx-deep); border: 1px solid var(--lm-line); box-shadow: inset 0 -2px 0 var(--lm-line); user-select: all; }
     .code span.gap { width: 6px; background: none; border: 0; box-shadow: none; }
     .rooms-box { border: 1px solid var(--lm-line); border-radius: 10px; overflow: hidden; }
+    .prog { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13px; color: var(--lm-faint); }
+    .prog li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .prog li .n { width: 16px; display: grid; place-items: center; flex: none; }
+    .prog li.done { color: var(--lm-muted); } .prog li.done .n { color: var(--lm-accent); }
+    .prog li.on { color: var(--lm-text); }
+    .prog .bar { flex: 1; max-width: 160px; height: 4px; border-radius: 2px; background: var(--lm-line); overflow: hidden; }
+    .prog .bar span { display: block; height: 100%; background: var(--lm-accent); }
     /* nach der eigenen Breite, nicht nach dem Bildschirm: im schmalen Kartenraster stapeln */
     @container (max-width: 560px) {
       .wiz { grid-template-columns: minmax(0, 1fr); }
@@ -131,7 +141,7 @@ export class MatrixConnect extends StoreElement {
       .body { padding: 16px; } .code span { width: 30px; height: 40px; font-size: 18px; }
     }`];
 
-  disconnectedCallback() { super.disconnectedCallback(); window.clearTimeout(this.timer); }
+  disconnectedCallback() { super.disconnectedCallback(); window.clearTimeout(this.timer); window.clearTimeout(this.progTimer); }
 
   private async start() {
     this.busy = true; this.error = "";
@@ -163,7 +173,10 @@ export class MatrixConnect extends StoreElement {
     const bad = passphraseProblem(this.pass, this.pass2);
     if (bad) { this.error = bad; return; }
     if (!this.recovery.trim()) { this.error = t("Bitte den Wiederherstellungsschlüssel eingeben."); return; }
-    this.busy = true; this.error = "";
+    this.busy = true; this.error = ""; this.progress = null;
+    this.pollProgress();
+    // die Schrittliste steht unter dem Formular – einmal in den Blick holen, sonst sieht man auf kleinen Fenstern nichts
+    void this.updateComplete.then(() => this.renderRoot.querySelector(".prog")?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
     try {
       const r = await store.api.ws("matrix/setup", { flow_id: this.flow.flow_id, passphrase: this.pass, recovery_key: this.recovery });
       this.recovery = ""; this.pass = ""; this.pass2 = "";  // nichts davon bleibt in der Oberfläche
@@ -179,6 +192,28 @@ export class MatrixConnect extends StoreElement {
       }
     }
     this.busy = false;
+    window.clearTimeout(this.progTimer); this.progress = null;
+  }
+  /** Während matrix/setup läuft: Stand abfragen (Tresor, Gerät, Sicherung, n von N Schlüsseln) statt nur „Richte ein …“. */
+  private pollProgress() {
+    window.clearTimeout(this.progTimer);
+    this.progTimer = window.setTimeout(async () => {
+      if (!this.busy || !this.flow || this.phase !== "setup") return;
+      try {
+        const s = await store.api.ws("matrix/login_status", { flow_id: this.flow.flow_id });
+        if (this.busy && s.progress) this.progress = s.progress;
+      } catch { /* egal: die Einrichtung selbst meldet Fehler */ }
+      this.pollProgress();
+    }, 700);
+  }
+  private progressView() {
+    const label: Record<SetupStep, string> = { vault: t("Tresor anlegen"), device: t("Gerät bestätigen"),
+      backup: t("Schlüsselsicherung laden"), keys: t("Schlüssel übernehmen") };
+    return html`<ol class="prog" aria-live="polite">${setupRows(this.progress).map(r => html`<li class=${r.state}>
+      <span class="n">${r.state === "done" ? "✓" : r.state === "on" ? html`<lm-spark size="14"></lm-spark>` : "·"}</span>
+      <span>${r.step === "keys" && r.total ? t("Schlüssel übernehmen: {done} von {total}", { done: count(r.done, lang()), total: count(r.total, lang()) }) : label[r.step]}</span>
+      ${r.step === "keys" && r.total ? html`<span class="bar"><span style="width:${Math.min(100, Math.round(r.done / r.total * 100))}%"></span></span>` : nothing}
+      </li>`)}</ol>`;
   }
   private async recover(): Promise<boolean> {
     try {
@@ -241,7 +276,8 @@ export class MatrixConnect extends StoreElement {
       <p class="note">${t("Damit entsperrst du den Zugang nach jedem Neustart von Home Assistant. Am besten im Passwortmanager ablegen – vergessen heißt neu verbinden.")}</p>
       <div class="actions"><button class="btn primary" type="submit" ?disabled=${this.busy}>
         ${this.busy ? html`<lm-spark size="16"></lm-spark>` : nothing}${this.busy ? t("Richte ein …") : t("Einrichten")}</button>
-        <button class="txt" type="button" @click=${() => this.abort()}>${t("Abbrechen")}</button></div></form>`;
+        <button class="txt" type="button" ?disabled=${this.busy} @click=${() => this.abort()}>${t("Abbrechen")}</button></div>
+      ${this.busy ? this.progressView() : nothing}</form>`;
     return html`
       <h3>${t("Räume freigeben")}</h3>
       <div class="msg ${this.result?.verified ? "ok" : ""}">${icon(this.result?.verified ? "check" : "info", 16)}<span>${setupSummary(this.result || {})}</span></div>

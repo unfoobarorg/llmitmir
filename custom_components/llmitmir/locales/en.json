@@ -3606,5 +3606,10 @@
   "Diese Freigabe ist nicht mehr offen – das Modell hat inzwischen ohne sie weitergemacht.": "This approval is no longer open – the model has carried on without it.",
   "Freigegeben – LLMitMir sendet die Nachricht jetzt.": "Approved – LLMitMir is sending the message now.",
   "LLMitMir möchte diese Nachricht senden. Du kannst sie ändern – „Annehmen + Versenden“ gilt als Freigabe, „Ablehnen“ lehnt ab.": "LLMitMir wants to send this message. You can change it – “Accept + send” counts as approval, “Reject” declines.",
-  "Diese Aktion lässt sich nicht bearbeiten.": "This action cannot be edited."
+  "Diese Aktion lässt sich nicht bearbeiten.": "This action cannot be edited.",
+  "Tresor anlegen": "Creating the vault",
+  "Gerät bestätigen": "Verifying the device",
+  "Schlüsselsicherung laden": "Loading the key backup",
+  "Schlüssel übernehmen": "Importing keys",
+  "Schlüssel übernehmen: {done} von {total}": "Importing keys: {done} of {total}"
 }
