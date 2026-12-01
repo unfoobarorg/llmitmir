@@ -305,3 +305,18 @@ def test_migration_drops_the_old_single_owner_fields():
     assert sk["s1"] == {"id": "s1", "credentials": ["a"]} and sk["s2"] == {"id": "s2", "credentials": ["a"]}
     assert sk["s3"] == {"id": "s3"} and sk["s4"] == {"id": "s4", "credentials": ["a"]}
     assert CN.migrate_skills(meta) == 0   # zweiter Lauf ändert nichts
+
+
+def test_migrated_skills_are_visible_exactly_as_before():
+    """Alter Stand: connection_id am Skill, versteckt, wenn die Verbindung im Lauf nicht nutzbar war. Nach der Migration muss
+    dieselbe Auswahl herauskommen (ADR-0021)."""
+    meta = {"credentials": {"a": {"id": "a", "connector_id": "k1"}, "b": {"id": "b", "connector_id": "k1"}, "c": {"id": "c"}},
+            "skills": {"s1": {"id": "s1", "name": "Zu a", "connection_id": "a", "connector_id": "k1", "credentials": ["a"]},
+                       "s2": {"id": "s2", "name": "Zu b", "connection_id": "b", "connector_id": "k1", "credentials": ["b"]},
+                       "s3": {"id": "s3", "name": "Frei", "credentials": ["c"]}}}
+    usable = {"a": meta["credentials"]["a"], "c": meta["credentials"]["c"]}   # Verbindung b gesperrt (Konnektor aus, extern …)
+    old_hidden = {sid for sid, s in meta["skills"].items() if s.get("connection_id") and s["connection_id"] not in usable}
+    CN.migrate_skills(meta)
+    assert CN.hidden_skills(meta["skills"], meta["credentials"], usable) == old_hidden == {"s2"}
+    assert all("connection_id" not in s and "connector_id" not in s for s in meta["skills"].values())
+    assert [s["id"] for s in CN.skills_of(meta["skills"], "a")] == ["s1"]       # die Zuordnung bleibt erhalten

@@ -59,10 +59,16 @@ Option 3.
   - Chat: `skill_save` mit `zugaenge` (Namen, auch von Verbindungen); nicht sichtbare Zugänge bleiben beim Ändern der Liste
     erhalten. `konnektor_skill` (nur im Einrichtungs-Chat) legt mit `name` einen weiteren Skill der Verbindung an oder ändert
     einen und fragt bei mehreren ohne Namen nach.
+- **Zuordnen gibt keine Rechte.** Die Liste `skill["credentials"]` bestimmt nicht, was ein Lauf mit einem Zugang darf: Die
+  Zugangsfreigabe im Chat (Karte, Kategorie, „nur lesen“, Datenregeln, externe Modelle) bleibt unverändert und gilt je Aufruf.
+  `skill_load` nennt dem Modell die Zugänge des Skills nur als Hinweis (`tools/misc.py`), und nur die, die der Lauf nutzen darf.
+- **Sperre für interne Daten (`datalock.py`) unverändert:** Ein Chat wird durch `internal_only` am Skill oder durch einen Aufruf mit
+  einem für externe Modelle geschlossenen Zugang gesperrt – nicht durch die Zuordnung. Test: `tests/test_datalock.py`.
 - **Trennen** einer Verbindung löscht nur den Zugang; die Skills bleiben, die Zuordnung fällt weg (`delete_credential`
   entfernt die Id aus allen Zugangslisten). Die Rückfrage nennt die Skills; die Antwort von `connector/disconnect` enthält
   ihre Namen.
 - Ändern sich Skill-Texte nicht, wird nicht neu gegen Skill-Richtlinien geprüft (die Zuordnung ändert den Text nicht).
+- Migration getestet (`tests/test_connectors.py`): Ein alter Skill mit `connection_id` ist danach in jedem Lauf genauso sichtbar oder versteckt wie vorher.
 
 ## Vor- und Nachteile der Optionen
 
