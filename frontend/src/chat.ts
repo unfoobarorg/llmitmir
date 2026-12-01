@@ -15,6 +15,7 @@ import type { SendDetail } from "./composer";
 import "./composer";
 import "./connectors";
 import { stepAsk, stepReached, stepBannerCss } from "./stepbanner";
+import { reasonLabel } from "./credhintbar";
 import "./splitview";    // Seitenbereich rechts (Split-Screen)
 import "./sessionrail";  // erster Reiter: Session Rail
 import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
@@ -221,6 +222,9 @@ export class ChatView extends LitElement {
     .step .arg { color: var(--lm-muted); min-width: 0; flex: 1 1 0; }
     .step .via { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 8px; border-radius: 999px;
       background: var(--lm-accent-soft); color: var(--lm-accent); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Grund eines Zugangsproblems (credproblem.py) – sichtbar auch im eingeklappten Schritt */
+    .step .reason { flex: none; font-size: 11.5px; font-weight: 500; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+      background: color-mix(in srgb, var(--lm-err) 12%, transparent); color: var(--lm-err); }
     .perm.kform { gap: 12px; }
     .step .st { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--lm-faint); font-size: 12px; flex: none; }
     /* Kurze Vorschau auf den Befehl: höchstens zwei Zeilen, jede in einer Zeile gekürzt. */
@@ -618,7 +622,7 @@ export class ChatView extends LitElement {
     const prev = !open && m.name === "shell" ? cmdPreview(a) : [];
     const st = m.status;
     const reply = store.data?.messages?.enabled === false ? null : mailContext(m, this.chatId);   // gelesene Mail: direkt antworten (Popup „Nachricht schreiben“)
-    return html`<div class="step" @click=${() => { const s = new Set(this.openSteps); open ? s.delete(m.id) : s.add(m.id); this.openSteps = s; }}>
+    return html`<div class="step" data-step=${m.id} @click=${() => { const s = new Set(this.openSteps); open ? s.delete(m.id) : s.add(m.id); this.openSteps = s; }}>
         <div class="srow">${icon(m.icon || "tools", 18)}<span class="lbl">${tb(m.label) || m.name}</span>
         ${!isSimple() && m.name === "web_search" && stepSummary(m.name, m.content) ? html`<span class="via" title=${stepTitle(m.content)}>${icon("search", 12)} ${stepSummary(m.name, m.content)}</span>` : nothing}
         ${m.connector ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: m.connector })}>${icon("share", 12)} ${m.connector}</span>` : nothing}
@@ -626,6 +630,7 @@ export class ChatView extends LitElement {
         ${st === "running" && m.note ? html`<span class="via">${icon("clock", 12)} ${tb(m.note)}</span>` : nothing}
         ${!isSimple() && m.ews ? html`<span class="via" title=${t("Exchange: {n} Anfragen, {s} s gewartet", { n: m.ews.aufrufe, s: m.ews.wartezeit || 0 })}>${icon("mdi:email-outline", 12)} ${m.ews.aufrufe}${m.ews.wartezeit ? html` · ${icon("clock", 12)} ${m.ews.wartezeit} s` : nothing}</span>` : nothing}
         <span class="arg ellipsis">${argText ? `· ${String(argText).slice(0, 80)}` : ""}</span>
+        ${st === "error" && m.problem && reasonLabel(m.problem.kind) ? html`<span class="reason" title=${m.problem.cred || ""}>${reasonLabel(m.problem.kind)}</span>` : nothing}
         <span class="st">${st === "running" ? html`<span class="spin"></span>` : st === "ok" ? html`<span class="ok">${icon("check", 16)}</span>`
           : st === "denied" ? html`<span class="den">${icon("lock", 16)}</span>` : html`<span class="err">${icon("alert", 16)}</span>`}
           ${m.ms ? (m.ms > 1000 ? fmtSec(m.ms / 1000) : m.ms + " ms") : ""}${icon(open ? "down" : "right", 16)}</span>
@@ -796,6 +801,13 @@ export class ChatView extends LitElement {
   }
 
   /** Über dem Eingabefeld: Limit der Modellaufrufe fast erreicht (Frage) oder erreicht (Weitermachen anbieten). */
+  /** „Details“ aus der Hinweisleiste: den Schritt aufklappen und hinscrollen. */
+  private showStep(id: string) {
+    if (!id) return;
+    this.openSteps = new Set([...this.openSteps, id]);
+    this.updateComplete.then(() => this.renderRoot.querySelector(`[data-step="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  }
+
   private stepBanner(chat: any, run: any) {
     const p = this.stepPerm();
     if (p) return stepAsk({ from: this.permFrom(p), busy: this.stepAnswer?.id === p.id ? this.stepAnswer?.d : "",
@@ -1151,6 +1163,7 @@ export class ChatView extends LitElement {
       <div class="foot">
         ${this.stick ? nothing : html`<div class="jump"><button class="btn" @click=${() => this.jumpDown()}>${icon("arrowDown", 16)} ${t("Nach unten")}</button></div>`}
         ${this.stepBanner(chat, run)}
+        <lm-cred-hint .messages=${chat.messages} ?simple=${simple} @details=${(e: CustomEvent) => this.showStep(e.detail)}></lm-cred-hint>
         <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .chatId=${chat.id} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "code"} .model=${chat.model}
           .env=${chat.env || null} .envExtra=${chat.env_extra || []} @envextra=${(e: CustomEvent) => { chat.env_extra = e.detail; }} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
           .draftKey=${chat.id}

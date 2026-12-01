@@ -4,6 +4,21 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Zugangsprobleme im Chat sichtbar
+- **Hinweisleiste über dem Eingabefeld**: Scheitert ein Werkzeug an einem Zugang, sagt eine Leiste, welcher Zugang
+  betroffen ist und was los ist, mit einem Knopf zur Lösung. Das gilt für vier Fälle:
+  - Matrix gesperrt: „Entsperren“ direkt in der Leiste
+  - Anmeldung abgelaufen oder abgelehnt: „Anmeldung prüfen“ führt zu Konnektoren bzw. Zugängen
+  - Server drosselt: „wieder ab etwa …“
+  - Zugang oder Konnektor vom Admin gesperrt
+
+  Die Leiste lässt sich schließen und verschwindet von selbst, wenn das Problem gelöst ist (entsperrt, Prüfung
+  erfolgreich, Wartezeit vorbei). Das gilt in beiden Ansichten.
+- **Eingeklappte Schritte zeigen den Grund** („gesperrt“, „gedrosselt“ …) statt nur des roten Ausrufezeichens.
+- Technik: Fehlgeschlagene Schritte tragen das Feld `problem` mit Art und Zugang (neues Modul `credproblem.py`).
+  Tresor, Token-Erneuerung und Exchange-Drosselung melden die Ursache direkt. Die Fehlertexte für das Modell bleiben
+  unverändert.
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner

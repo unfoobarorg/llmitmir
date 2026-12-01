@@ -3645,5 +3645,18 @@
   "Diese Freigabe ist nicht mehr offen – das Modell hat inzwischen ohne sie weitergemacht.": "This approval is no longer open – the model has carried on without it.",
   "Freigegeben – LLMitMir sendet die Nachricht jetzt.": "Approved – LLMitMir is sending the message now.",
   "LLMitMir möchte diese Nachricht senden. Du kannst sie ändern – „Annehmen + Versenden“ gilt als Freigabe, „Ablehnen“ lehnt ab.": "LLMitMir wants to send this message. You can change it – “Accept + send” counts as approval, “Reject” declines.",
-  "Diese Aktion lässt sich nicht bearbeiten.": "This action cannot be edited."
+  "Diese Aktion lässt sich nicht bearbeiten.": "This action cannot be edited.",
+  "Anmeldung abgelehnt": "sign-in rejected",
+  "gedrosselt": "throttled",
+  "vom Admin gesperrt": "blocked by the admin",
+  "„{name}“ ist gesperrt": "“{name}” is locked",
+  "Nach jedem Neustart von Home Assistant einmal entsperren – dann liest und sendet LLMitMir wieder.": "Unlock once after every Home Assistant restart – then LLMitMir reads and sends again.",
+  "Der Zugang muss erst entsperrt werden.": "The credential has to be unlocked first.",
+  "Anmeldung bei „{name}“ abgelehnt": "Sign-in to “{name}” rejected",
+  "Die Anmeldung ist abgelaufen oder ungültig.": "The sign-in has expired or is invalid.",
+  "„{name}“ bremst gerade": "“{name}” is throttling right now",
+  "Zu viele Anfragen – wieder ab etwa {zeit} Uhr.": "Too many requests – available again from about {zeit}.",
+  "Zu viele Anfragen – bitte kurz warten.": "Too many requests – please wait a moment.",
+  "„{name}“ ist nicht freigegeben": "“{name}” is not available",
+  "Der Admin hat den Zugang oder seinen Konnektor gesperrt.": "The admin has blocked the credential or its connector."
 }
