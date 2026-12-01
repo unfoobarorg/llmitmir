@@ -29,6 +29,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Fortschritt statt nur „Richte ein …“**: Die Einrichtung zeigt ihre Schritte (Tresor anlegen, Gerät bestätigen,
   Schlüsselsicherung laden, Schlüssel übernehmen mit „n von N“).
 
+### Freigabe „Bearbeiten“ nachgebessert, Hinweis nach einem Neustart
+- **Popup im Freigabe-Modus**: Kanal und Zugang (bei Matrix das Konto) stehen als feste Werte mit Schloss und „fest“
+  da statt als graue Auswahl, darunter der Grund („gehören zu dieser Freigabe“).
+- Englisch: Der Hinweis im Popup nennt den Knopf jetzt wie Karte und Popup „Deny“ statt „Reject“.
+- **Neustart mitten im Auftrag**: Bricht ein Neustart von Home Assistant (oder das Neuladen von LLMitMir) einen
+  laufenden Auftrag ab – auch einen, der auf eine Freigabe wartet –, steht im Chat „Durch einen Neustart von Home
+  Assistant abgebrochen. Bitte die Nachricht noch einmal senden.“ Kam der Lauf nicht mehr zum Aufräumen (Absturz), trägt
+  LLMitMir den Hinweis beim nächsten Laden nach, genau einmal (`interrupted.py`).
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner

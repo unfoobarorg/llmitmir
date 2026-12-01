@@ -38,6 +38,7 @@ from . import credentials as C
 from . import ctxlimit as CL
 from . import ctxparts as CP
 from . import imagethumbs as IT
+from . import interrupted as IR
 from . import ctxstats as CS
 from . import models as MS
 from . import modelswitch as MW
@@ -150,6 +151,7 @@ class Manager:
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
+        self.unloading = False  # async_unload_entry: abgebrochene Läufe melden sich im Chat (interrupted.py)
         self.config = ConfigStore(hass)
         # Globale Suche: gefaltete Chattexte im Arbeitsspeicher (search.py); Höchstzahl aus der Admin-Einstellung
         self.chat_index = SE.ChatIndex()
@@ -981,7 +983,26 @@ class Manager:
             if CN.sync(st.meta, self.config.data):  # Konnektoren seit dem letzten Laden geändert
                 st.schedule_save(5)
             self.users[user_id] = st
+            await self._heal_interrupted(st)
         return st
+
+    def _stopping(self) -> bool:
+        """Home Assistant fährt herunter oder LLMitMir wird entladen – ein Abbruch kam nicht von der Person."""
+        return bool(self.unloading or getattr(self.hass, "is_stopping", False))
+
+    async def _heal_interrupted(self, st: UserStore) -> None:
+        """Beim ersten Laden: Chats, die noch auf „läuft“ stehen, hat ein Neustart abgebrochen (interrupted.py)."""
+        for cid in IR.stale(st.meta["chats"]):
+            try:
+                chat = await st.async_get_chat(cid)
+                if chat is None or IR.heal(chat, lambda: new_id("m"), now()) is None:
+                    # Verlauf fehlt oder war schon aufgeräumt: nur die Übersicht nachziehen
+                    st.meta["chats"][cid] = st.chat_summary(chat) if chat else dict(st.meta["chats"][cid], status=IR.STATUS)
+                    st.schedule_save(1)
+                    continue
+                await st.async_save_chat(chat, keep_updated=True)
+            except Exception:  # noqa: BLE001 - ein kaputter Chat darf das Laden der Person nicht aufhalten
+                _LOGGER.exception("Chat %s: Hinweis auf den Neustart nicht nachgetragen", cid)
 
     async def all_stores(self) -> dict[str, UserStore]:
         """Every person's store that exists on disk (needed to find tasks shared with somebody)."""
@@ -2336,6 +2357,8 @@ class Manager:
             _LOGGER.exception("run failed")
             final_status, error = "error", f"{type(e).__name__}: {e}"
         finally:
+            if final_status == "stopped" and not error and self._stopping():
+                error = IR.NOTE  # Neustart/Entladen: im Chat steht, dass sie neu anstoßen muss (interrupted.py)
             self.note_ctx_run(run, chat, task)  # Monitoring: höchster Stand des Laufs
             try:
                 await self._code_commit(user.id, chat, ctx)
@@ -2344,7 +2367,8 @@ class Manager:
             try:
                 if error:
                     emsg = {"id": new_id("m"), "role": "assistant", "created": now(), "content": "",
-                            "error": error, **({"offer": offer} if offer else {})}
+                            "error": error, **({"offer": offer} if offer else {}),
+                            **({"interrupted": True} if error == IR.NOTE else {})}
                     chat["messages"].append(emsg)
                     # Die offene Ansicht muss die Meldung sehen: Vorher kam nur „Lauf beendet“ an, die leere Antwort
                     # verschwand, und der Chat sah aus, als nähme er keine Nachricht mehr an.

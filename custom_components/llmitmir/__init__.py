@@ -267,6 +267,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     manager = data.get("manager")
     await hass.config_entries.async_unload_platforms(entry, ["sensor"])
     if manager:
+        manager.unloading = True  # abgebrochene Läufe hinterlassen einen Hinweis im Chat (interrupted.py)
         await manager.maintenance.cancel(quiet=True)
         for run in list(manager.runs.values()):
             run.cancel.set()

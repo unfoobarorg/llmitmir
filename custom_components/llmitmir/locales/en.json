@@ -3605,11 +3605,15 @@
   "Ohne Adresse": "No address",
   "Diese Freigabe ist nicht mehr offen – das Modell hat inzwischen ohne sie weitergemacht.": "This approval is no longer open – the model has carried on without it.",
   "Freigegeben – LLMitMir sendet die Nachricht jetzt.": "Approved – LLMitMir is sending the message now.",
-  "LLMitMir möchte diese Nachricht senden. Du kannst sie ändern – „Annehmen + Versenden“ gilt als Freigabe, „Ablehnen“ lehnt ab.": "LLMitMir wants to send this message. You can change it – “Accept + send” counts as approval, “Reject” declines.",
+  "LLMitMir möchte diese Nachricht senden. Du kannst sie ändern – „Annehmen + Versenden“ gilt als Freigabe, „Ablehnen“ lehnt ab.": "LLMitMir wants to send this message. You can change it – “Accept + send” counts as approval, “Deny” declines.",
   "Diese Aktion lässt sich nicht bearbeiten.": "This action cannot be edited.",
   "Tresor anlegen": "Creating the vault",
   "Gerät bestätigen": "Verifying the device",
   "Schlüsselsicherung laden": "Loading the key backup",
   "Schlüssel übernehmen": "Importing keys",
-  "Schlüssel übernehmen: {done} von {total}": "Importing keys: {done} of {total}"
+  "Schlüssel übernehmen: {done} von {total}": "Importing keys: {done} of {total}",
+  "Kanal und Zugang stehen fest – sie gehören zu dieser Freigabe.": "Channel and credential are fixed – they belong to this approval.",
+  "Fest durch die Freigabe": "Fixed by the approval",
+  "fest": "fixed",
+  "Durch einen Neustart von Home Assistant abgebrochen. Bitte die Nachricht noch einmal senden.": "Interrupted by a restart of Home Assistant. Please send the message again."
 }
