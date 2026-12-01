@@ -17,6 +17,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Sichtbarkeit:** Das Modell sieht einen Skill mit Verbindungen, solange mindestens eine davon nutzbar ist. Bestehende Skills werden beim Laden
   umgestellt (`connection_id` entfällt), nichts geht verloren.
 
+### Plugins → Konnektoren: eingerichtete Konnektoren eingeklappt
+- **Standardmäßig zu:** Konnektoren mit Verbindungen (z. B. „Matrix GWDG“, „Exchange GWDG“) zeigen nur die Kopfzeile mit Name und „1 Verbindung“.
+  Ein Klick darauf (oder Enter/Leertaste) klappt die Karte auf, ein zweiter zu; ein Pfeil zeigt den Zustand (für Bildschirmleser `aria-expanded`).
+  Aufgeklappt sieht alles aus wie bisher. Der Zustand wird nicht gespeichert: Beim nächsten Öffnen der Seite sind die Karten wieder zu.
+- **Bleibt offen, wo es nötig ist:** Ein Konnektor ohne Verbindung ist immer aufgeklappt (dort steht „Verbinden“). Wer ein Formular öffnet
+  (verbinden, Anmeldedaten, Rechte), hat die Karte offen, und sie bleibt es danach. Gibt es bei einer zugeklappten Karte ein Problem
+  („Anmeldung prüfen“, Einrichtung nicht abgeschlossen), steht der Hinweis in der Kopfzeile.
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner
