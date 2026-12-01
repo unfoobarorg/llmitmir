@@ -8,6 +8,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Ein kleines Modell rief in einer Messung über 100-mal hintereinander dasselbe Werkzeug mit denselben Argumenten auf.
   Jetzt führt LLMitMir den Aufruf ab dem dritten gleichen Schritt nicht mehr aus und sagt dem Modell „Du wiederholst
   dich …“. Beim fünften endet die Antwort mit einer Meldung, die erklärt, was passiert ist.
+- Schickt ein Modell denselben Aufruf mehrfach in einem Schritt, läuft nur der erste.
 - Abwechselnde Wiederholungen zählen über den ganzen Lauf. Abfragen, bei denen Warten normal ist (Zustände, Befehle,
   Teilaufgaben), haben doppelt so viel Spielraum. Gilt auch für Teilaufgaben, geplante Aufgaben und den Auto-Modus.
 

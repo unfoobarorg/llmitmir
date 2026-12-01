@@ -54,8 +54,11 @@ class LoopGuard:
         self.skipped = 0  # wie viele Aufrufe nicht ausgeführt wurden (für das Protokoll)
 
     def check(self, calls: list[dict]) -> tuple[str, str, int]:
-        """Urteil für diesen Schritt: ``(OK|WARN|STOP, Werkzeugname, wie oft)``."""
-        keys = [k for k in (call_key(c) for c in calls or []) if k[0] not in IGNORED]
+        """Urteil für diesen Schritt: ``(OK|WARN|STOP, Werkzeugname, wie oft)``.
+
+        Derselbe Aufruf mehrfach im selben Schritt zählt einmal – die Kopien führt die Schleife nicht aus
+        (``duplicates``), der erste läuft normal."""
+        keys = list(dict.fromkeys(k for k in (call_key(c) for c in calls or []) if k[0] not in IGNORED))
         if not keys:
             self.last, self.streak = None, 0
             return OK, "", 0
@@ -75,6 +78,25 @@ class LoopGuard:
         if self.streak >= warn_at or count >= total_warn:
             return WARN, name, n
         return OK, name, n
+
+
+def duplicates(calls: list[dict]) -> set[int]:
+    """Stellen in ``calls``, die einen Aufruf desselben Schritts wiederholen (Qwen-30B schickte im lokalen HA sechs
+    gleiche Aufrufe auf einmal). Nebenbei-Meldungen bleiben außen vor."""
+    seen: set[tuple[str, str]] = set()
+    out: set[int] = set()
+    for i, c in enumerate(calls or []):
+        k = call_key(c)
+        if k[0] in IGNORED:
+            continue
+        if k in seen:
+            out.add(i)
+        seen.add(k)
+    return out
+
+
+DUPLICATE_NOTE = ("Nicht ausgeführt: Derselbe Aufruf mit denselben Argumenten steht in diesem Schritt schon einmal – das "
+                  "Ergebnis steht dort. Rufe ihn nicht mehrfach auf.")
 
 
 def hint(name: str, n: int) -> str:
