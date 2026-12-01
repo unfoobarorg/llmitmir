@@ -156,11 +156,36 @@ def describe(env: dict, cred_name: str = "") -> str:
 
 
 def is_gitlab_cred(cred: dict) -> bool:
-    """GitLab-Zugang: Bearer-Token mit Haken „GitLab“ oder einem Token, das mit ``glpat-`` beginnt."""
+    """GitLab-Zugang: Typ „GitLab“ oder ein Bearer-Token mit Haken „GitLab“ bzw. einem Token, das mit ``glpat-`` beginnt."""
+    if cred.get("type") == "gitlab":
+        return True
     if cred.get("type") != "bearer":
         return False
     token = str((cred.get("fields") or {}).get("token") or "")
     return bool(cred.get("gitlab")) or token.startswith("glpat-")
+
+
+# Code liest und schreibt über die GitLab-API: Schreiben braucht das Recht „api“. read_repository und write_repository
+# gelten nur für git selbst (clone, push), nicht für die API – read_api reicht nur zum Lesen.
+GITLAB_WRITE_SCOPE = "api"
+GITLAB_SCOPE_HINT = ("Dem GitLab-Token fehlt das Recht „api“ – damit kann Code nur lesen. read_repository und "
+                     "write_repository gelten nur für git clone/push, nicht für die GitLab-API. Bitte in GitLab einen "
+                     "Token mit „api“ erzeugen und im Zugang eintragen.")
+
+
+def gitlab_write_missing(cred: dict) -> bool:
+    """True, wenn die letzte Prüfung des Zugangs die Rechte des Tokens kennt und „api“ fehlt (credcheck.py)."""
+    scopes = (cred.get("check") or {}).get("scopes")
+    return isinstance(scopes, list) and bool(scopes) and GITLAB_WRITE_SCOPE not in scopes
+
+
+def gitlab_server(cred: dict) -> str:
+    """Server eines GitLab-Zugangs (``gitlab.example.org``) – zum Gruppieren in der Ordnerwahl."""
+    url = str((cred.get("fields") or {}).get("url") or "").strip()
+    try:
+        return (urllib.parse.urlparse(url).hostname or "").lower()
+    except ValueError:
+        return ""
 
 
 def gitlab_api(cred: dict) -> str:
@@ -186,15 +211,24 @@ def env_options(creds: dict, disabled: set[str] | None = None, read_only=None) -
     ``read_only(cred)`` sagt, ob ein Zugang nur lesen darf (credentials.read_only)."""
     disabled = disabled or set()
     read_only = read_only or (lambda _c: False)
-    gl = sorted((c for c in creds.values() if is_gitlab_cred(c)), key=lambda c: str(c.get("name") or "").lower())
+    # GitLab: gruppiert nach Server (mehrere GitLabs, z. B. Projekt und Arbeit), darin nach Name
+    gl = sorted((c for c in creds.values() if is_gitlab_cred(c)),
+                key=lambda c: (gitlab_server(c), str(c.get("name") or "").lower()))
     nc = sorted((c for c in creds.values() if c.get("type") == "webdav" and not c.get("disabled")),
                 key=lambda c: str(c.get("name") or "").lower())
     out = [{"art": ART_WORKSPACE, "label": LABELS[ART_WORKSPACE], "ok": True, "zugaenge": []}]
-    for art, lst, hint in ((ART_GITLAB, gl, "Noch kein GitLab-Zugang – unter Plugins → Zugänge einen Bearer-Token mit "
-                                             "GitLab-Adresse anlegen."),
+    for art, lst, hint in ((ART_GITLAB, gl, "Noch kein GitLab-Zugang – unter Plugins → Zugänge einen Zugang vom Typ "
+                                             "„GitLab“ anlegen (Token mit dem Recht „api“)."),
                            (ART_NEXTCLOUD, nc, "Noch kein Nextcloud-Zugang – unter Plugins → Konnektoren oder Zugänge anlegen.")):
-        item = {"art": art, "label": LABELS[art], "ok": bool(lst) and art not in disabled,
-                "zugaenge": [{"id": c["id"], "name": c.get("name") or "", "nur_lesen": bool(read_only(c))} for c in lst]}
+        zs = []
+        for c in lst:
+            z = {"id": c["id"], "name": c.get("name") or "", "nur_lesen": bool(read_only(c))}
+            if art == ART_GITLAB:
+                z["server"] = gitlab_server(c)
+                if gitlab_write_missing(c):
+                    z["nur_lesen"], z["hinweis"] = True, "nur lesen – dem Token fehlt das Recht „api“"
+            zs.append(z)
+        item = {"art": art, "label": LABELS[art], "ok": bool(lst) and art not in disabled, "zugaenge": zs}
         if art in disabled:
             item["grund"] = "Vom Admin für dich gesperrt."
         elif not lst:

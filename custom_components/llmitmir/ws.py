@@ -543,6 +543,44 @@ async def ws_code_browse(hass, conn, msg, m, user, st):
         raise ValueError(str(e)) from e
 
 
+def _code_write_cred(m, user, st, zugang: str, art: str) -> dict:
+    """Zugang für „Neuer Ordner“ bzw. „Neues Projekt“: nutzbar, passende Art, nicht auf „nur lesen“."""
+    rules = CE.rules(m.config.data, user.id)
+    if rules["off"] or art in rules["arts_off"]:
+        raise PermissionError("Code bzw. diese Art von Ordner ist für dich gesperrt – bitte den Admin fragen.")
+    cred = _code_creds(m, st).get(zugang)
+    if not cred:
+        raise ValueError("Zugang unbekannt")
+    CE.clean_env({"art": art, "zugang": cred["id"], "projekt": "x"}, {cred["id"]: cred})
+    if C.read_only(cred):
+        raise PermissionError(f"Der Zugang „{cred.get('name')}“ ist auf „nur lesen“ gestellt.")
+    return cred
+
+
+@command(_t("code/mkdir") | {vol.Required("zugang"): str, vol.Optional("ordner", default=""): str, vol.Required("name"): str})
+async def ws_code_mkdir(hass, conn, msg, m, user, st):
+    """Ordnerwahl → „Neuer Ordner“ in der Nextcloud (bei GitLab entsteht er beim ersten Schreiben)."""
+    from .tools import code as CODE
+
+    cred = _code_write_cred(m, user, st, msg["zugang"], CE.ART_NEXTCLOUD)
+    try:
+        return await CODE.mkdir(m.session, cred, msg["ordner"], msg["name"])
+    except CODE.CodeError as e:
+        raise ValueError(str(e)) from e
+
+
+@command(_t("code/new_project") | {vol.Required("zugang"): str, vol.Required("name"): str})
+async def ws_code_new_project(hass, conn, msg, m, user, st):
+    """Ordnerwahl → „Neues Projekt“: ein privates GitLab-Projekt im eigenen Namensraum."""
+    from .tools import code as CODE
+
+    cred = _code_write_cred(m, user, st, msg["zugang"], CE.ART_GITLAB)
+    try:
+        return await CODE.new_project(m.session, cred, msg["name"])
+    except CODE.CodeError as e:
+        raise ValueError(str(e)) from e
+
+
 async def _chat_folder(m, user, st, chat_id: str) -> tuple[dict, dict, dict]:
     """Chat, Umgebung und Zugang für den Seitenbereich (Dateien, Editor). Teilaufgaben nehmen den Ordner des Hauptchats."""
     chat = await st.async_get_chat(chat_id)

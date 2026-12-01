@@ -482,6 +482,22 @@ async def _write_copy(ctx, be, full: str, data: bytes, a: dict, verb: str) -> di
 
 
 # ------------------------------------------------------------------ Werkzeuge
+def _write_blocked(be) -> str | None:
+    """GitLab-Token ohne Recht „api“: gleich beim Schreiben ablehnen, nicht erst beim Commit am Ende der Antwort."""
+    if be.art == CE.ART_GITLAB and CE.gitlab_write_missing(be.cred):
+        return f"Fehler: {CE.GITLAB_SCOPE_HINT}"
+    return None
+
+
+def _commit_error(s: int, res: Any) -> str:
+    """Abgelehnter Commit im Klartext; fehlende Rechte (403, „insufficient_scope“) mit dem Hinweis auf „api“."""
+    if s == 403:
+        return f"Commit abgelehnt (HTTP 403): {CE.GITLAB_SCOPE_HINT}"
+    if s == 401:
+        return "Commit abgelehnt (HTTP 401): GitLab hat den Token abgelehnt (abgelaufen, zurückgezogen oder falsch kopiert?)"
+    return f"Commit abgelehnt (HTTP {s}): {res}"
+
+
 @in_folder(write=False)
 async def code_list(ctx, a: dict):
     be = backend(ctx)
@@ -526,6 +542,8 @@ async def code_read(ctx, a: dict):
 @in_folder(write=True)
 async def code_write(ctx, a: dict):
     be = backend(ctx)
+    if (blocked := _write_blocked(be)):
+        return blocked
     full = CE.inner_path(env(ctx), a.get("pfad"))
     if not CE.clean_path(a.get("pfad")):
         return "Fehler: Dateipfad fehlt"
@@ -535,6 +553,8 @@ async def code_write(ctx, a: dict):
 @in_folder(write=True)
 async def code_edit(ctx, a: dict):
     be = backend(ctx)
+    if (blocked := _write_blocked(be)):
+        return blocked
     full = CE.inner_path(env(ctx), a.get("pfad"))
     got = await be.get(full)
     if got is None:
@@ -553,6 +573,8 @@ async def code_edit(ctx, a: dict):
 @in_folder(write=True)
 async def code_move(ctx, a: dict):
     be = backend(ctx)
+    if (blocked := _write_blocked(be)):
+        return blocked
     e = env(ctx)
     src, dst = CE.inner_path(e, a.get("von")), CE.inner_path(e, a.get("nach"))
     if not src or not dst or src == dst:
@@ -584,6 +606,8 @@ async def code_move(ctx, a: dict):
 @in_folder(write=True)
 async def code_delete(ctx, a: dict):
     be = backend(ctx)
+    if (blocked := _write_blocked(be)):
+        return blocked
     full = CE.inner_path(env(ctx), a.get("pfad"))
     rel = _rel(ctx, full)
     if not CE.clean_path(a.get("pfad")):
@@ -785,7 +809,7 @@ async def _flush_one(ctx, st: dict) -> dict | None:
         st["pending"].clear()
         st["zwecke"].clear()
         if s >= 400:
-            return {"fehler": f"Commit abgelehnt (HTTP {s}): {res}"}
+            return {"fehler": _commit_error(s, res)}
         for p, ch in pend.items():
             _seen(ctx).pop(p, None)  # neuer Stand: vor dem nächsten Überschreiben neu lesen
         return {"ok": True, "id": (res or {}).get("short_id") or "", "url": (res or {}).get("web_url") or "",
@@ -821,6 +845,56 @@ async def browse(session, cred: dict, art: str, projekt: str = "", ordner: str =
     be = GitLab(c, e, cred) if art == CE.ART_GITLAB else Nextcloud(c, e, cred)
     items = await be.list(e["ordner"], False)
     return {"ordner": e["ordner"], "unterordner": sorted(i["pfad"].rsplit("/", 1)[-1] for i in items if i.get("ordner"))}
+
+
+def _new_name(name: str) -> str:
+    """Name eines neuen Ordners bzw. Projekts: ein Pfadteil, ohne Schrägstrich."""
+    n = str(name or "").strip()
+    if not n or "/" in n or "\\" in n or n in (".", "..") or len(n) > 100:
+        raise CodeError("Bitte einen Namen ohne Schrägstrich angeben (höchstens 100 Zeichen).")
+    return n
+
+
+async def mkdir(session, cred: dict, ordner: str, name: str) -> dict:
+    """Ordnerwahl → „Neuer Ordner“ (Nextcloud): legt ``ordner/name`` an und gibt den neuen Pfad zurück.
+
+    Bei GitLab gibt es keine leeren Ordner – dort entsteht er beim ersten Schreiben, die Oberfläche wählt ihn nur."""
+    full = "/".join(p for p in (CE.clean_path(ordner), _new_name(name)) if p)
+    full = CE.clean_path(full)
+    e = {"art": CE.ART_NEXTCLOUD, "zugang": cred["id"], "ordner": ""}
+    be = _ui(session, cred, e)
+    s, _h, _b = await be._req("MKCOL", full)
+    if s == 405:
+        raise CodeError(f"/{full} gibt es schon.")
+    if s >= 400:
+        raise CodeError(f"Nextcloud HTTP {s}: Ordner /{full} nicht angelegt")
+    return {"ordner": full}
+
+
+async def new_project(session, cred: dict, name: str) -> dict:
+    """Ordnerwahl → „Neues Projekt“ (GitLab): ein privates Projekt im eigenen Namensraum, mit README (damit es einen
+    Standard-Branch gibt). Braucht das Recht „api“."""
+    if CE.gitlab_write_missing(cred):
+        raise CodeError(CE.GITLAB_SCOPE_HINT)
+    api, n = CE.gitlab_api(cred), _new_name(name)
+    token = str((cred.get("fields") or {}).get("token") or "")
+    try:
+        async with session.request("POST", f"{api}/projects", headers={"Authorization": f"Bearer {token}"},
+                                   timeout=TIMEOUT, allow_redirects=False,
+                                   json={"name": n, "visibility": "private", "initialize_with_readme": True}) as r:
+            body, _cut = await read_body(r, 200_000)
+            status = r.status
+    except aiohttp.ClientError as e:
+        raise CodeError(f"Keine Verbindung zu GitLab ({type(e).__name__})") from e
+    if status == 403:
+        raise CodeError(CE.GITLAB_SCOPE_HINT)
+    if status == 400 and b"already been taken" in (body or b""):
+        raise CodeError("Ein Projekt mit diesem Namen gibt es in deinem GitLab schon.")
+    if status >= 400:
+        raise CodeError(f"GitLab HTTP {status}: Projekt nicht angelegt")
+    p = json.loads(body or b"{}")
+    return {"pfad": p.get("path_with_namespace") or "", "name": p.get("name_with_namespace") or p.get("name") or "",
+            "branch": p.get("default_branch") or ""}
 
 
 # ------------------------------------------------------------------ Seitenbereich: Dateien und Editor (Paket 15d)
@@ -886,6 +960,8 @@ async def ui_write(session, cred: dict, env: dict, rel: str, text: str, version:
     GitLab: ein Commit je Speichern („Bearbeitet in LLMitMir: …“) mit ``last_commit_id``. Nextcloud: PUT mit If-Match.
     Hat sich die Datei geändert, wirft das ``Conflict`` – nichts wird überschrieben."""
     be = _ui(session, cred, env)
+    if (blocked := _write_blocked(be)):
+        raise CodeError(blocked.removeprefix("Fehler: "))
     full = CE.inner_path(env, rel)
     if not CE.clean_path(rel):
         raise CodeError("Dateipfad fehlt")
@@ -902,7 +978,7 @@ async def ui_write(session, cred: dict, env: dict, rel: str, text: str, version:
         if s >= 400:
             if CE.looks_like_conflict(s, str(res)):
                 raise Conflict("Die Datei wurde geändert, seit du sie geöffnet hast.")
-            raise CodeError(f"Commit abgelehnt (HTTP {s}): {res}")
+            raise CodeError(_commit_error(s, res))
         return {"ok": True, "version": await be.version(full) or "", "commit": (res or {}).get("short_id") or "",
                 "url": (res or {}).get("web_url") or ""}
     s, etag = await be.put(full, data, version)

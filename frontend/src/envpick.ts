@@ -1,6 +1,7 @@
 // Umgebung einer Code-Session wählen: Chip unten im Eingabefeld, Popup in Stufen (LLMitMir Code, ADR-0016).
 // Art (Arbeitsbereich, GitLab, Nextcloud – immer alle, nicht eingerichtete ausgegraut) → Zugang → bei GitLab das
-// Projekt → Ordner. Mit `chatId` wechselt der Chip den Ordner der Session sofort (chat/env), sonst meldet er die
+// Projekt → Ordner. GitLab-Zugänge stehen nach Server gruppiert (mehrere GitLabs). „Neues Projekt“ (GitLab) und „Neuer
+// Ordner“ legen an und wählen sofort – bei GitLab entsteht ein neuer Ordner erst beim ersten Schreiben. Mit `chatId` wechselt der Chip den Ordner der Session sofort (chat/env), sonst meldet er die
 // Wahl als Ereignis `env` (neue Session auf der Startseite).
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
@@ -29,6 +30,8 @@ export class EnvPick extends LitElement {
   @state() private loading = false;
   @state() private error = "";
   @state() private filter = "";
+  @state() private adding = false;   // Eingabe für „Neues Projekt“ bzw. „Neuer Ordner“ offen
+  @state() private newName = "";
 
   static styles = [base, css`
     :host { display: block; min-width: 0; }   /* schrumpft im Eingabefeld mit, der Chip kürzt mit „…“ */
@@ -48,6 +51,9 @@ export class EnvPick extends LitElement {
     .foot { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-top: 1px solid var(--lm-line); flex-wrap: wrap; }
     .foot input { flex: 1; min-width: 120px; }
     .err { color: var(--lm-err); font-size: 13px; padding: 6px 10px; }
+    .grp { font-size: 12px; color: var(--lm-faint); padding: 10px 10px 2px; text-transform: none; word-break: break-all; }
+    .add { display: flex; gap: 8px; align-items: center; padding: 4px 10px 8px; }
+    .add input { flex: 1; min-width: 0; }
     input.f { width: 100%; box-sizing: border-box; margin: 0 0 8px; }
   `];
 
@@ -96,11 +102,53 @@ export class EnvPick extends LitElement {
 
   private async browse(ordner: string) {
     this.draft = { ...this.draft, ordner };
+    this.adding = false;
     await this.load(async () => {
       const r = await store.api.ws("code/browse", { art: this.draft.art, zugang: this.draft.zugang, projekt: this.draft.projekt || "",
         ordner, branch: this.draft.branch || "" });
       this.folders = r.unterordner || [];
     });
+  }
+
+  private openAdd(on: boolean) {
+    this.adding = on; this.newName = ""; this.error = "";
+    if (on) this.updateComplete.then(() => (this.renderRoot.querySelector(".add input") as HTMLInputElement | null)?.focus());
+  }
+
+  /** „Neues Projekt“ (GitLab) bzw. „Neuer Ordner“ anlegen und gleich als Ordner der Session wählen. */
+  private async create() {
+    const name = this.newName.trim();
+    if (!name || this.loading) return;
+    if (this.step === "projekt") {
+      let p: any = null;
+      await this.load(async () => { p = await store.api.ws("code/new_project", { zugang: this.draft.zugang, name }); });
+      if (p?.pfad) { this.adding = false; await this.done({ ...this.draft, projekt: p.pfad, branch: p.branch || "", ordner: "" }); }
+      return;
+    }
+    if (name.includes("/") || name.includes("\\")) { this.error = t("Bitte einen Namen ohne Schrägstrich angeben (höchstens 100 Zeichen)."); return; }
+    const parent = this.draft.ordner || "";
+    let ordner = parent ? `${parent}/${name}` : name;
+    if (this.draft.art === "nextcloud") {
+      let r: any = null;
+      await this.load(async () => { r = await store.api.ws("code/mkdir", { zugang: this.draft.zugang, ordner: parent, name }); });
+      if (!r?.ordner) return;
+      ordner = r.ordner;
+    }
+    this.adding = false;
+    await this.done({ ...this.draft, ordner });
+  }
+
+  private addRow(label: string, sub: string) {
+    if (!this.adding) {
+      return html`<button class="row" @click=${() => this.openAdd(true)}>${icon("plus", 18)}<span class="grow">${label}
+        ${sub ? html`<span class="sub">${sub}</span>` : nothing}</span></button>`;
+    }
+    const ph = this.step === "projekt" ? t("Name des neuen Projekts") : t("Name des neuen Ordners");
+    return html`<div class="add"><input placeholder=${ph} .value=${this.newName} maxlength="100"
+        @input=${(e: any) => { this.newName = e.target.value; }}
+        @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter") this.create(); if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.openAdd(false); } }} />
+      <button class="btn primary" ?disabled=${!this.newName.trim() || this.loading} @click=${this.create}>${t("Anlegen")}</button>
+      <button class="iconbtn" title=${t("Abbrechen")} @click=${() => this.openAdd(false)}>${icon("close", 16)}</button></div>`;
   }
 
   private async load(fn: () => Promise<void>) {
@@ -129,12 +177,19 @@ export class EnvPick extends LitElement {
   }
 
   private back() {
+    this.adding = false;
     if (this.step === "ordner" && this.draft.ordner) {
       const parts = String(this.draft.ordner).split("/"); parts.pop(); this.browse(parts.join("/")); return;
     }
     const multi = (this.opts?.arten || []).find((a: any) => a.art === this.draft.art)?.zugaenge?.length > 1;
     this.step = this.step === "ordner" ? (this.draft.art === "gitlab" ? "projekt" : multi ? "zugang" : "art")
       : this.step === "projekt" ? (multi ? "zugang" : "art") : "art";
+  }
+
+  /** Darf der gewählte Zugang schreiben (nicht „nur lesen“, bei GitLab mit Recht „api“)? */
+  private canWrite(): boolean {
+    const a = (this.opts?.arten || []).find((x: any) => x.art === this.draft.art);
+    return !(a?.zugaenge || []).find((z: any) => z.id === this.draft.zugang)?.nur_lesen;
   }
 
   private artIcon(a: string) { return a === "gitlab" ? "gitlab" : a === "nextcloud" ? "cloud" : "folder"; }
@@ -149,19 +204,27 @@ export class EnvPick extends LitElement {
     }
     if (this.step === "zugang") {
       const a = (this.opts?.arten || []).find((x: any) => x.art === this.draft.art);
-      return html`${(a?.zugaenge || []).map((z: any) => html`<button class="row" @click=${() => this.pickCred(z.id)}>
-        ${icon("key", 18)}<span class="grow">${z.name}${z.nur_lesen ? html`<span class="sub">${t("nur lesen")}</span>` : nothing}</span>${icon("right", 16)}</button>`)}`;
+      const servers = new Set((a?.zugaenge || []).map((z: any) => z.server || ""));
+      let last: string | null = null;
+      return html`${(a?.zugaenge || []).map((z: any) => {
+        const head = servers.size > 1 && z.server !== last ? html`<div class="grp">${z.server || t("Ohne Adresse")}</div>` : nothing;
+        last = z.server;
+        return html`${head}<button class="row" @click=${() => this.pickCred(z.id)}>
+          ${icon("key", 18)}<span class="grow">${z.name}${z.nur_lesen ? html`<span class="sub">${tb(z.hinweis || "nur lesen")}</span>` : nothing}</span>${icon("right", 16)}</button>`;
+      })}`;
     }
     if (this.step === "projekt") {
       const q = this.filter.trim().toLowerCase();
       const list = this.projects.filter(p => !q || `${p.name} ${p.pfad}`.toLowerCase().includes(q));
       return html`<input class="f" type="search" placeholder=${t("Projekt suchen")} .value=${this.filter}
           @input=${(e: any) => { this.filter = e.target.value; }} />
+        ${this.canWrite() ? this.addRow(t("Neues Projekt"), t("Privates Projekt in deinem GitLab, mit README")) : nothing}
         ${list.map(p => html`<button class="row" @click=${() => this.pickProject(p)}>${icon("gitlab", 18)}
           <span class="grow ellipsis">${p.name}<span class="sub">${p.pfad}${p.branch ? ` · ${p.branch}` : ""}</span></span>${icon("right", 16)}</button>`)}
         ${!this.loading && !list.length ? html`<div class="hint" style="padding:8px 10px">${t("Keine Projekte gefunden – braucht der Token Zugriff auf das Repo?")}</div>` : nothing}`;
     }
     return html`<div class="crumb">${this.draft.art === "gitlab" ? `${this.draft.projekt} › ` : ""}/${this.draft.ordner || ""}</div>
+      ${this.canWrite() ? this.addRow(t("Neuer Ordner"), "") : nothing}
       ${this.folders.map(f => html`<button class="row" @click=${() => this.browse(this.draft.ordner ? `${this.draft.ordner}/${f}` : f)}>
         ${icon("folder", 18)}<span class="grow ellipsis">${f}</span>${icon("right", 16)}</button>`)}
       ${!this.loading && !this.folders.length ? html`<div class="hint" style="padding:8px 10px">${t("Keine Unterordner. Neue Ordner legt LLMitMir beim Schreiben selbst an.")}</div>` : nothing}`;

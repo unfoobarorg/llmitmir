@@ -271,6 +271,16 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Kennung galt eine zwischendurch geänderte Datei als unverändert. Header werden jetzt ohne Rücksicht auf Groß- und
   Kleinschreibung gelesen, und ohne Versionskennung erscheint die Konfliktkarte statt stillem Überschreiben.
 - **Behoben – Englisch:** Der Schalter heißt *Code* statt *code*; die Hinweise der Ordnerwahl sind übersetzt.
+- **Behoben – GitLab-Zugänge vom Typ „GitLab“ fehlten in der Ordnerwahl:** Code kannte nur Bearer-Tokens. Jetzt stehen
+  alle GitLab-Zugänge da, gruppiert und sortiert nach Server (z. B. Projekt-GitLab und GitLab der Arbeit).
+- **Fehlendes Recht „api“ wird gleich gemeldet:** Code liest und schreibt über die GitLab-API; read_repository und
+  write_repository gelten nur für git selbst. Kennt die Prüfung des Zugangs die Rechte und fehlt „api“, steht der Zugang
+  in der Ordnerwahl als *nur lesen*, und Schreiben wird sofort mit Erklärung abgelehnt – nicht erst beim Commit am Ende
+  der Antwort. Ein abgelehnter Commit (HTTP 403) nennt den Grund im Klartext; der Hinweis beim Anlegen eines
+  GitLab-Zugangs erwähnt „api“.
+- **Neuer Ordner und neues Projekt direkt aus der Ordnerwahl:** *Neues Projekt* legt ein privates GitLab-Projekt mit
+  README im eigenen Namensraum an, *Neuer Ordner* einen Unterordner (Nextcloud sofort, GitLab beim ersten Schreiben);
+  beides ist gleich der Ordner der Session.
 
 ### Zugänge: Menü ⋯ in jeder Kachel
 - **Drei Punkte ganz rechts in jeder Kachel** der Zugangsliste (beide Ansichten) öffnen ein kleines Menü: *Umbenennen*
