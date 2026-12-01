@@ -12,6 +12,7 @@ from .. import credentials as C
 from .. import manage as M
 from .. import policy as P
 from .. import roletasks as RTK
+from .. import selfdoc as SD
 from .. import sharing as SH
 from .. import skillcheck as SK
 from . import REGISTRY, Tool, obj, register
@@ -354,11 +355,13 @@ _SCHEDULE = {"type": "object", "description":
                             "day": {"type": "integer"}, "minute": {"type": "integer"}, "hours": {"type": "integer"},
                             "at": {"type": "string"}, "cron": {"type": "string"}}, "required": ["type"]}
 _ASK = " Die Person sieht die Änderung und muss sie bestätigen."
+# Anlegen und Ändern: erst prüfen, was die Person prüfen lassen will, dann vorschlagen (wie im Grundprompt)
+_SAVE = " Erst aufrufen, wenn nichts mehr offen ist: " + SD.CHECK_FIRST + " " + SD.SOURCE_FAILED + _ASK
 
 register(Tool("skill_save", "llmitmir",
               "Legt einen Skill an oder ändert ihn (gefunden über name; auch „Fähigkeit“ oder „Anleitung“ genannt). "
               "Nicht angegebene Felder bleiben, wie sie sind. "
-              "Für kleine Änderungen an einer langen Anleitung anleitung_ersetzen statt der ganzen anleitung." + _ASK,
+              "Für kleine Änderungen an einer langen Anleitung anleitung_ersetzen statt der ganzen anleitung." + _SAVE,
               obj({"name": {"type": "string", "description": "Name des bestehenden oder neuen Skills"},
                    "neuer_name": {"type": "string"}, "beschreibung": {"type": "string", "description": "Wann der Skill gilt (≤1024 Zeichen)"},
                    "anleitung": {"type": "string", "description": "Vollständige Anleitung (Markdown)"},
@@ -372,7 +375,7 @@ register(Tool("task_save", "llmitmir",
               "Legt eine geplante Aufgabe an oder ändert sie (gefunden über name; auch „Routine“ oder „wiederkehrende "
               "Aufgabe“, englisch „scheduled task“ oder „routine“ genannt). Nicht angegebene Felder bleiben. "
               "Der Auftrag muss ohne Rückfragen ausführbar sein. Mit teilen lässt sich die Aufgabe an andere Personen "
-              "dieser Home-Assistant-Instanz weitergeben (ansehen, bearbeiten, Benachrichtigung)." + _ASK,
+              "dieser Home-Assistant-Instanz weitergeben (ansehen, bearbeiten, Benachrichtigung)." + _SAVE,
               obj({"name": {"type": "string"}, "neuer_name": {"type": "string"},
                    "auftrag": {"type": "string", "description": "Vollständiger Prompt"}, "auftrag_ersetzen": _EDITS,
                    "zeitplan": _SCHEDULE, "projekt": {"type": "string", "description": "Projektname, leer = ohne Projekt"},
@@ -410,7 +413,7 @@ register(Tool("credential_save", "llmitmir",
               "„credential“ oder „account“ genannt). felder nach Typ (z. B. url, username, password); "
               "nicht genannte Felder bleiben. GWDG-Exchange (typ gwdg): username (E-Mail-Adresse), login (Benutzerkennung) und "
               "password, dazu dienste – "
-              "die Server-Adressen ergänzt LLMitMir. Geheimnisse nur eintragen, wenn die Person sie dir ausdrücklich gegeben hat." + _ASK,
+              "die Server-Adressen ergänzt LLMitMir. Geheimnisse nur eintragen, wenn die Person sie dir ausdrücklich gegeben hat." + _SAVE,
               obj({"name": {"type": "string"}, "neuer_name": {"type": "string"},
                    "typ": {"type": "string", "enum": list(C.TYPES)}, "felder": {"type": "object"},
                    "felder_entfernen": {"type": "array", "items": {"type": "string"}}, "notiz": {"type": "string"},

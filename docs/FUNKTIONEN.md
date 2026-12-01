@@ -373,7 +373,11 @@
   und in `llmitmir_info` – das Modell sucht dafür nie im Web.
 - **Skills, Aufgaben und Zugänge im Chat verwalten**: Das Modell legt sie an, ändert oder löscht sie; jede Änderung
   erscheint als Karte mit allen betroffenen Feldern (lange Texte Zeile für Zeile) und gilt erst nach „Übernehmen“.
-  Geheimnisse bleiben dabei verdeckt, geplante Läufe dürfen das nie.
+  Geheimnisse bleiben dabei verdeckt, geplante Läufe dürfen das nie. Soll das Modell vorher etwas prüfen, recherchieren,
+  auslesen oder gegenchecken, tut es das zuerst, zeigt Ergebnis und Offenes und stellt seine Fragen; erst dann kommt die
+  Karte. Schreibt die Person weiter, statt die Karte zu bestätigen, klärt das Modell zuerst und schlägt danach neu vor.
+  Scheitert eine nötige Quelle (Zugang gesperrt, Anmeldung abgelaufen, gedrosselt, keine Rechte), hält es an, sagt, was
+  fehlt und was die Person tun kann (z. B. Matrix entsperren), und schlägt nichts vor, was darauf aufbaut.
 - **Geplante Aufgaben** mit Zeitplan (täglich, werktags, Wochentage, monatlich, Intervall, einmalig, Cron), gemeinsamer
   Warteschlange, langen Wiederholungsfristen und Push-Benachrichtigung über die HA-App. Ausdrücklich für Open-Weight-Modelle
   gebaut: Läufe dürfen verzögert starten und lange dauern.

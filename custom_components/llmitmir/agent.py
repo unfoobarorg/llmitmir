@@ -134,6 +134,7 @@ class Run:
     end_after_tools: bool = False  # nach den Werkzeugen dieses Schritts enden (Rückfrage einer Teilaufgabe)
     counted: bool = False         # schon als Nutzung des Modells gezählt (modeluse.py, einmal je Lauf)
     last_edit: dict | None = None  # Freigabe mit „Bearbeiten“: was die Person im Popup geändert hat (messages.apply_edit)
+    superseded: bool = False      # letzte Freigabe übergangen: die Person hat stattdessen weitergeschrieben
 
 
 # Werkzeuge, die im selben Schritt parallel laufen (alle anderen nacheinander)
@@ -3081,6 +3082,7 @@ class Manager:
         pid = new_id("p")
         fut = self.hass.loop.create_future()
         info = dict(info, id=pid, run_id=run.id, chat_id=run.chat_id, created=now())
+        run.superseded = False
         info, main, sub = await self._sub_permission_context(run, info)
         self.permissions[pid] = (run.user_id, fut, info)
         await self._status(run, "waiting_permission", {"permission": info})
@@ -3101,6 +3103,7 @@ class Manager:
             decision = await asyncio.wait_for(fut, timeout=wait)
             # „Bearbeiten“ (Popup „Nachricht schreiben“): die geänderten Felder hängen an der Karte, der Lauf holt sie ab
             run.last_edit = info.get("edited") if decision == "edit" else None
+            run.superseded = bool(info.get("superseded"))
             return decision
         except asyncio.TimeoutError:
             # eine Teilaufgabe macht ohne die Aktion weiter und nennt die Lücke in ihrem Ergebnis
@@ -3119,6 +3122,7 @@ class Manager:
         sie weitermachen“ beantworten. Liefert, wie viele es waren."""
         n = 0
         for pid in SC.open_for_message(self.permissions, user_id, chat_id, with_subs):
+            self.permissions[pid][2]["superseded"] = True  # übergangen, nicht abgelehnt (Änderungskarten, SC.CHANGE_SUPERSEDED)
             if self.answer_permission(user_id, pid, SC.NEW_MESSAGE_ANSWER):
                 n += 1
         if n:
@@ -4059,8 +4063,11 @@ class ToolContext:
                                                                      "args": msg["args"], "change": change, "confirm": True})
             self._decided(decision)
             if decision in ("deny", "skip"):
-                msg.update(content=SKIP_TEXT if decision == "skip" else "Abgelehnt: Die Person hat diese Änderung nicht übernommen.",
-                           status="denied")
+                if decision == "skip" and self.run.superseded:
+                    text = SC.CHANGE_SUPERSEDED  # weitergeschrieben statt bestätigt: klären, dann angepasst neu vorschlagen
+                else:
+                    text = SKIP_TEXT if decision == "skip" else "Abgelehnt: Die Person hat diese Änderung nicht übernommen."
+                msg.update(content=text, status="denied")
                 return msg
         elif tool.is_write(args) and not asked:
             perm = self.permission_for(name)

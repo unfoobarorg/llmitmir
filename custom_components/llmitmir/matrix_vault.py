@@ -114,7 +114,7 @@ class Vaults:
         v = self._open.get((user_id, cred_id))
         if v is None:
             raise Locked(f"Der Matrix-Zugang „{name or cred_id}“ ist gesperrt. Entsperren: Seite „Plugins → Zugänge“ "
-                         "(nach jedem Neustart von Home Assistant nötig). Ohne Entsperren weiterarbeiten.")
+                         "(nach jedem Neustart von Home Assistant nötig).")
         return v
 
     def drop(self, user_id: str, cred_id: str) -> bool:
