@@ -58,6 +58,9 @@ export class MessagePopup extends StoreElement {
     .fields { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; }
     .fields > span { font-size: 13px; color: var(--lm-muted); }
     .fields input, .fields select { padding: 7px 10px; }
+    .fixed { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 7px 10px; font-size: 14px;
+      border: 1px dashed var(--lm-line); border-radius: 8px; color: var(--lm-text); }
+    .fixed .tag { margin-left: auto; font-size: 12px; color: var(--lm-muted); }
     .ctx { font-size: 12.5px; color: var(--lm-muted); background: var(--lm-hover); border-radius: 10px; padding: 7px 10px; }
     .prompt { display: flex; gap: 8px; align-items: flex-end; }
     .prompt textarea { min-height: 44px; max-height: 160px; }
@@ -250,7 +253,8 @@ export class MessagePopup extends StoreElement {
   private mailFields(o: any, noSender: boolean, locked: boolean) {
     return html`<span>${t("Zugang")}</span>
           ${noSender ? html`<div class="hint">${t("Kein Zugang darf Mails senden. Unter „Plugins → Zugänge“ einen E-Mail-Zugang mit „lesen und schreiben“ einrichten – oder den Text kopieren.")}</div>`
-            : html`<select .value=${this.zugang} ?disabled=${locked || !!this.context?.freigabe} @change=${(e: any) => { this.zugang = e.target.value; this.save(); }}>
+            : this.context?.freigabe ? this.fixed(this.zugang)
+            : html`<select .value=${this.zugang} ?disabled=${locked} @change=${(e: any) => { this.zugang = e.target.value; this.save(); }}>
               ${(o?.zugaenge || []).map((z: any) => html`<option value=${z.name} ?selected=${z.name === this.zugang}>${z.name}</option>`)}</select>`}
           <span>${t("An")}</span>
           <div class="row"><input class="grow" list="lm-msg-to" .value=${this.an} ?disabled=${locked} placeholder=${t("name@beispiel.de")}
@@ -268,7 +272,8 @@ export class MessagePopup extends StoreElement {
   private matrixFields(acc: any, locked: boolean) {
     const accounts: any[] = this.opts?.matrix || [];
     return html`<span>${t("Konto")}</span>
-      ${accounts.length > 1 ? html`<select ?disabled=${locked || !!this.context?.freigabe} @change=${(e: any) => { this.mxZugang = e.target.value; this.raum = ""; this.apply(this.opts); this.save(); }}>
+      ${this.context?.freigabe ? this.fixed(acc?.name || this.mxZugang)
+        : accounts.length > 1 ? html`<select ?disabled=${locked} @change=${(e: any) => { this.mxZugang = e.target.value; this.raum = ""; this.apply(this.opts); this.save(); }}>
           ${accounts.map(a => html`<option value=${a.name} ?selected=${a.name === this.mxZugang}>${a.name}</option>`)}</select>`
         : html`<div class="ellipsis">${acc?.name || ""}</div>`}
       <span>${t("Raum")}</span>
@@ -276,6 +281,12 @@ export class MessagePopup extends StoreElement {
           ${this.raum ? nothing : html`<option value="" selected>${t("bitte wählen")}</option>`}
           ${acc.raeume.map((r: any) => html`<option value=${r.id} ?selected=${r.id === this.raum}>${r.name}</option>`)}</select>`
         : html`<div class="hint">${t("Noch kein Raum freigegeben. Räume wählst du unter „Plugins → Zugänge“ am Matrix-Zugang.")}</div>`}`;
+  }
+
+  /** Feld, das im Freigabe-Modus fest bleibt (Kanal, Zugang, Konto): als Wert mit Schloss statt grauer Auswahl. */
+  private fixed(value: string) {
+    return html`<div class="fixed" aria-disabled="true" title=${t("Fest durch die Freigabe")}>${icon("lock", 14)}
+      <span class="ellipsis">${value}</span><span class="tag">${t("fest")}</span></div>`;
   }
 
   /** Gesperrt nach einem Neustart: hier entsperren, ohne den Entwurf zu verlieren (Q22). */
@@ -295,6 +306,7 @@ export class MessagePopup extends StoreElement {
     const acc = this.account();
     const noSender = o && (mx ? !acc || !acc.raeume?.length : !o.zugaenge?.length);
     const locked = !!this.busy || this.countdown > 0;
+    const channels: any[] = o?.channels?.length ? o.channels : [{ id: "mail", label: "E-Mail" }];
     return html`<div class="head">${icon("compose", 20)}<b class="grow">${t("Nachricht schreiben")}</b>
         <button class="iconbtn" title=${t("Schließen")} aria-label=${t("Schließen")} @click=${() => { this.save(); this.close(); }}>${icon("close")}</button></div>
       <div class="body">
@@ -303,10 +315,12 @@ export class MessagePopup extends StoreElement {
         ${ctx?.bezug ? html`<div class="ctx ellipsis">${ctx.art === "mail" ? t("Antwort auf: {x}", { x: ctx.bezug }) : t("Bezug: {x}", { x: ctx.bezug })}</div>` : nothing}
         <div class="fields">
           <span>${t("Kanal")}</span>
-          <select .value=${this.channel} ?disabled=${locked || !!ctx?.freigabe} @change=${(e: any) => { this.channel = e.target.value; this.err = ""; this.save(); }}>
-            ${(o?.channels?.length ? o.channels : [{ id: "mail", label: "E-Mail" }]).map((c: any) => html`<option value=${c.id} ?selected=${c.id === this.channel}>${t(c.label)}</option>`)}</select>
+          ${ctx?.freigabe ? this.fixed(t(channels.find((c: any) => c.id === this.channel)?.label || this.channel))
+            : html`<select .value=${this.channel} ?disabled=${locked} @change=${(e: any) => { this.channel = e.target.value; this.err = ""; this.save(); }}>
+            ${channels.map((c: any) => html`<option value=${c.id} ?selected=${c.id === this.channel}>${t(c.label)}</option>`)}</select>`}
           ${mx ? this.matrixFields(acc, locked) : this.mailFields(o, noSender, locked)}
         </div>
+        ${ctx?.freigabe ? html`<div class="hint">${t("Kanal und Zugang stehen fest – sie gehören zu dieser Freigabe.")}</div>` : nothing}
         ${mx && acc?.gesperrt ? this.unlockBox() : nothing}
         <div class="prompt"><textarea class="grow" rows="2" .value=${this.prompt} ?disabled=${locked}
             placeholder=${t("Was soll die Nachricht sagen? (z. B. „Kurz zusagen, Termin Montag 10 Uhr“)")}
