@@ -534,6 +534,10 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Gilt für Spracheingabe, Sprachgespräch und Tonaufnahmen als Anhang.
 
 ### Behoben
+- **Auto-Modus: harmlose Werkbank-Befehle strenger erkannt.** Befehle, die über eine Umleitung oder eine Option in eine
+  Datei schreiben, gelten nicht mehr als harmlos und gehen wieder über den Wächter.
+- **„Nur diese Personen“ gilt auch für LLMitMir Code und „Nachricht schreiben“.** Wer aus der Liste eines Konnektors
+  genommen wird, kann seinen Zugang dort nicht mehr nutzen.
 - **Entladen wartet nicht mehr auf offene Fragen.** Eine unbeantwortete Freigabe hielt das Neuladen oder Entfernen der
   Integration bis zu einer Stunde auf. Jetzt werden offene Fragen dabei abgelehnt. Im Einrichtungs-Chat öffnet sich das
   Formular nur noch für Konnektoren, die die Person nutzen darf.

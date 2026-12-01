@@ -52,7 +52,7 @@ class PanelContext:
         self.user, self.user_id, self.store = user, user.id, st
         cfg = m.config.data
         central = bool((cfg.get("credentials_policy") or {}).get("allow_central"))
-        self.creds = {k: c for k, c in st.meta["credentials"].items() if not P.locked(c, central) and not CN.locked(c, cfg)}
+        self.creds = {k: c for k, c in st.meta["credentials"].items() if not P.locked(c, central) and not CN.locked(c, cfg, self.user_id)}
 
     async def emit_files(self) -> None:
         return None

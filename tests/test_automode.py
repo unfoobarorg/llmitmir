@@ -302,6 +302,8 @@ def test_mcp_clean_tools_keeps_auto_only_for_write_tools():
     "pdfinfo bericht.pdf | grep Pages",
     "find . -name '*.pdf' | wc -l",
     "cat a.txt | sort | uniq -c 2>/dev/null",
+    "grep -r foo . 2>&1 | sort -n >/dev/null",
+    "ls nichtda 2>&- || echo fehlt &>/dev/null",
     "mkdir -p out && tesseract scan.png out/scan",
     "while read f; do echo $f; done < liste.txt",
 ])
@@ -321,6 +323,12 @@ def test_harmless_shell_runs_without_guard(cmd):
     ("find . -name '*.tmp' -exec ls {} \;", "allow"),
     ("rm -rf build", "ask"),                           # löscht: fragt
     ("pdftotext a.pdf - > a.txt", "ask"),              # überschreibt: fragt
+    ("cat a.txt 1>b.txt", "allow"),                    # Umleitung mit Kanalnummer schreibt auch
+    ("echo x &> log.txt", "allow"),
+    ("echo x >&log.txt", "allow"),
+    ("sort -o daten.csv daten.csv", "allow"),          # Option, die in eine Datei schreibt
+    ("iconv -f latin1 -t utf-8 a.txt --output b.txt", "allow"),
+    ("find . -name '*.txt' -fprint0 liste", "allow"),
     ("cd repo && git push", "ask"),                    # Sperrliste
 ])
 def test_not_harmless_shell(cmd, verdict):

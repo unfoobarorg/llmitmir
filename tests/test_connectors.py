@@ -240,3 +240,18 @@ def test_type_other_has_admin_defined_fields():
     old = CN.clean([{"name": "Alt", "type": "other", "fixed": {"base": "https://x.example"}}])[0]
     assert old["custom_fields"] == [{"name": "base", "label": "", "secret": False}]
     assert CN.fields_of({"type": "other", "fixed": {"base": "x"}}) == ["base"]
+
+
+def test_every_lock_check_knows_the_person():
+    """„Nur diese Personen“ gilt überall, wo Zugänge gefiltert werden – auch für Code und „Nachricht schreiben“."""
+    import re
+    from pathlib import Path
+
+    base = Path(__file__).resolve().parent.parent / "custom_components" / "llmitmir"
+    missing = [f"{p.name}:{n}" for p in base.rglob("*.py") for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+               if re.search(r"\bCN\.locked\(\s*\w+\s*,\s*\w+\s*\)", line)]
+    assert not missing, missing
+    k = CN.clean([dict(NC, id="k1", audience="list", users=["anna"])])[0]
+    cred = {"id": "c1", "connector_id": "k1"}
+    assert not CN.locked(cred, {"connectors": [k]}, "anna")
+    assert CN.locked(cred, {"connectors": [k]}, "bert")
