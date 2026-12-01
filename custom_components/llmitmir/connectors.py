@@ -7,9 +7,11 @@ mit ``connector_id`` – die festen Felder setzt LLMitMir bei jedem Speichern un
 eigenen Felder ein (oder bekommt sie vom Login Flow: ein App-Passwort in ihrem Nutzerkontext).
 
 Eine Person kann denselben Konnektor mehrfach verbinden (z. B. GitLab mit je einem Token für mehrere Projekte): jede
-Verbindung ist ein eigener Zugang mit eigenem Namen. Zu jeder Verbindung kann ein Skill gehören (``connection_id`` am
-Skill), der festhält, wie dieser Zugang immer verwendet wird. Zugang und Skill einer Verbindung ändert die Person nur über
-die Seite „Plugins → Konnektoren“ – in den Listen „Zugänge“ und „Skills“ sind sie ausgegraut, damit nichts versehentlich verloren geht.
+Verbindung ist ein eigener Zugang mit eigenem Namen. Skills und Verbindungen sind frei zugeordnet (n:n, ADR-0021): Steht
+die Id einer Verbindung in ``skill["credentials"]``, gehört der Skill zu ihr – ein Skill kann an mehreren Verbindungen
+hängen, eine Verbindung mehrere Skills haben. Skills sind normale Skills (auf der Seite „Skills“ änderbar); „Trennen“ einer
+Verbindung löst nur die Zuordnung. Der Zugang einer Verbindung selbst ändert die Person nur über die Seite „Plugins →
+Konnektoren“ – in der Liste „Zugänge“ ist er ausgegraut, damit nichts versehentlich verloren geht.
 
 Eingerichtet wird ein Konnektor in einem geführten Chat: Der Admin hinterlegt dafür eine Einrichtungsanleitung
 (``setup``), das Modell führt Frage für Frage durch, Geheimnisse trägt die Person in ein Formular ein (``konnektor_verbinden``),
@@ -366,16 +368,67 @@ def connections_of(creds: dict, cid: str) -> list[dict]:
     return sorted((c for c in creds.values() if c.get("connector_id") == cid), key=lambda c: c.get("created") or 0)
 
 
-def skill_of(skills: dict, cred_id: str) -> dict | None:
-    """Der Skill, der zu einer Verbindung gehört (höchstens einer)."""
-    return next((s for s in skills.values() if s.get("connection_id") == cred_id), None)
+def connection_ids(skill: dict, creds: dict) -> list[str]:
+    """Die Verbindungen (Zugänge eines Konnektors), zu denen der Skill gehört – in der Reihenfolge seiner Zugangsliste."""
+    return [cid for cid in skill.get("credentials") or [] if (creds.get(cid) or {}).get("connector_id")]
 
 
-def owner_hint(cred_or_skill: dict, cfg: dict, what: str) -> str:
-    """Meldung, wenn ein Zugang oder Skill eines Konnektors außerhalb der Konnektor-Seite geändert werden soll."""
-    k = by_id(cfg, cred_or_skill.get("connector_id"))
+def skills_of(skills: dict, cred_id: str) -> list[dict]:
+    """Alle Skills, die zu einer Verbindung gehören (nach Name sortiert)."""
+    return sorted((s for s in skills.values() if cred_id in (s.get("credentials") or [])),
+                  key=lambda s: str(s.get("name") or "").casefold())
+
+
+def hidden_skills(skills: dict, creds: dict, usable: dict) -> set[str]:
+    """Skills, die ein Lauf nicht sieht: Sie haben Verbindungen, aber keine davon ist hier nutzbar (Konnektor aus oder
+    gesperrt, bei einem externen Modell nicht freigegeben). Ein Skill ohne Verbindung ist nie betroffen; mit mehreren
+    reicht eine nutzbare."""
+    out = set()
+    for sid, s in skills.items():
+        conns = connection_ids(s, creds)
+        if conns and not any(c in usable for c in conns):
+            out.add(sid)
+    return out
+
+
+def set_links(skills: dict, cred_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> list[str]:
+    """Skills einer Verbindung zuordnen (``add``) oder lösen (``remove``), je als Skill-Ids. Gibt die Ids der geänderten Skills
+    zurück. Der Skill bleibt, wie er ist; nur seine Zugangsliste ändert sich."""
+    changed = []
+    for sid in add or []:
+        s = skills.get(sid)
+        if s is not None and cred_id not in (s.get("credentials") or []):
+            s["credentials"] = [*(s.get("credentials") or []), cred_id]
+            changed.append(sid)
+    for sid in remove or []:
+        s = skills.get(sid)
+        if s is not None and cred_id in (s.get("credentials") or []):
+            s["credentials"] = [c for c in s["credentials"] if c != cred_id]
+            changed.append(sid)
+    return changed
+
+
+def migrate_skills(meta: dict) -> int:
+    """Vor ADR-0021 gehörte ein Skill über ``connection_id`` (und ``connector_id``) fest zu einer Verbindung; die Id stand schon
+    in seiner Zugangsliste. Jetzt zählt nur die Zugangsliste: die beiden Felder entfallen (Rückgabe: Zahl geänderter Skills)."""
+    n = 0
+    creds = meta.get("credentials") or {}
+    for s in (meta.get("skills") or {}).values():
+        if "connection_id" not in s and "connector_id" not in s:
+            continue
+        cid = s.pop("connection_id", None)
+        s.pop("connector_id", None)
+        if cid and cid in creds and cid not in (s.get("credentials") or []):
+            s["credentials"] = [*(s.get("credentials") or []), cid]
+        n += 1
+    return n
+
+
+def owner_hint(cred: dict, cfg: dict, what: str) -> str:
+    """Meldung, wenn der Zugang einer Verbindung außerhalb der Konnektor-Seite geändert werden soll."""
+    k = by_id(cfg, cred.get("connector_id"))
     name = k["name"] if k else "einem Konnektor"
-    return (f"{what} „{cred_or_skill.get('name')}“ gehört zum Konnektor „{name}“ und lässt sich nur auf der Seite "
+    return (f"{what} „{cred.get('name')}“ gehört zum Konnektor „{name}“ und lässt sich nur auf der Seite "
             "„Konnektoren“ ändern oder löschen – sonst funktioniert der Konnektor nicht mehr.")
 
 
@@ -414,7 +467,7 @@ def options_text(cred: dict) -> str:
     return "; ".join(parts)
 
 
-def setup_prompt(k: dict, cred: dict | None, skill: dict | None, person: str) -> str:
+def setup_prompt(k: dict, cred: dict | None, skills: list[dict] | None, person: str) -> str:
     """Abschnitt im Systemprompt des geführten Einrichtungs-Chats."""
     spec = C.TYPES.get(k["type"]) or {}
     labels = labels_of(k)
@@ -438,8 +491,8 @@ def setup_prompt(k: dict, cred: dict | None, skill: dict | None, person: str) ->
         "rufe das Werkzeug erneut auf.",
         "3. Nach erfolgreicher Verbindung frag, ob ein Skill hinterlegt werden soll, damit LLMitMir diesen Zugang immer "
         "auf eine bestimmte Art verwendet (z. B. welches Projekt, welche Ordner, welche Regeln). Wenn ja: Erfrage das "
-        "Nötige, formuliere den Skill und lege ihn mit `konnektor_skill` an – die Person bestätigt ihn. Der Skill gehört "
-        "dann fest zu dieser Verbindung.",
+        "Nötige, formuliere den Skill und lege ihn mit `konnektor_skill` an – die Person bestätigt ihn. Der Skill wird "
+        "dieser Verbindung zugeordnet; ein vorhandener Skill lässt sich mit `skill_save` (Feld `zugaenge`) zuordnen.",
         "4. Fasse zum Schluss in zwei, drei Sätzen zusammen, was eingerichtet ist. Zugang und Skill findet die Person "
         "später auf der Seite „Plugins → Konnektoren“.",
         f"Die Person trägt selbst ein: {', '.join(own) or 'nichts (Anmeldung im Browser)'}."
@@ -464,7 +517,8 @@ def setup_prompt(k: dict, cred: dict | None, skill: dict | None, person: str) ->
                  "Token mit möglichst wenigen Rechten.)"))
     if cred:
         lines.append(f"Bestehende Verbindung „{cred['name']}“: {options_text(cred)}."
-                     + (f" Zugehöriger Skill: „{skill['name']}“ – ändern mit `konnektor_skill`." if skill else ""))
+                     + (f" Zugehörige Skills: {', '.join('„' + s['name'] + '“' for s in skills)} – ändern mit `konnektor_skill` "
+                        "(Name angeben)." if skills else ""))
     return "\n".join(lines)
 
 

@@ -52,6 +52,15 @@ def _cred_ids(ctx, names) -> list[str]:
     return out
 
 
+def _skill_creds(ctx, cur: dict, names) -> list[str]:
+    """Neue Zugangsliste eines Skills aus den genannten Namen. Zugänge, die dieser Lauf nicht sieht (Verbindung eines
+    gesperrten Konnektors, bei einem externen Modell nicht freigegeben), kann das Modell nicht nennen – sie bleiben, damit
+    ein Ändern der Liste nichts still von einer Verbindung löst."""
+    ids = _cred_ids(ctx, names)
+    keep = [c for c in cur.get("credentials") or [] if c not in ctx.creds and c in ctx.store.meta["credentials"]]
+    return list(dict.fromkeys([*ids, *keep]))
+
+
 def _edit(text: str, edits, what: str) -> str:
     """Apply [{alt, neu}] replacements; each `alt` must occur exactly once."""
     for e in edits or []:
@@ -79,8 +88,6 @@ def _skill_plan(ctx, a: dict) -> tuple[dict | None, dict]:
             raise ValueError(f"Skill „{name}“ ist nur für interne Modelle – mit einem externen Modell lässt er sich "
                              "nicht ändern. Die Person kann das auf der Seite „Plugins → Skills“ selbst tun.")
         raise ValueError(f"Skill „{name}“ ist in diesem Projekt nicht freigegeben.")
-    if old is not None and old.get("connection_id"):
-        raise ValueError(CN.owner_hint(old, ctx.manager.config.data, "Der Skill"))
     cur = old or {}
     if old is None and not str(a.get("anleitung") or "").strip():
         raise ValueError("Für einen neuen Skill braucht es „anleitung“ (und am besten „beschreibung“).")
@@ -93,7 +100,7 @@ def _skill_plan(ctx, a: dict) -> tuple[dict | None, dict]:
     new = {"id": cur.get("id"), "name": new_name[:80],
            "description": str(a["beschreibung"] if a.get("beschreibung") is not None else cur.get("description") or "")[:1024],
            "body": body,
-           "credentials": _cred_ids(ctx, a["zugaenge"]) if a.get("zugaenge") is not None else list(cur.get("credentials") or []),
+           "credentials": _skill_creds(ctx, cur, a["zugaenge"]) if a.get("zugaenge") is not None else list(cur.get("credentials") or []),
            "enabled": bool(a["aktiv"]) if a.get("aktiv") is not None else cur.get("enabled", True)}
     return old, new
 
@@ -117,8 +124,6 @@ async def skill_delete_preview(ctx, a: dict) -> dict:
     old = _find(ctx.store.meta["skills"], _req_name(a), ctx.allowed_skills)
     if not old:
         raise ValueError(f"Skill „{a.get('name')}“ nicht gefunden.")
-    if old.get("connection_id"):
-        raise ValueError(CN.owner_hint(old, ctx.manager.config.data, "Der Skill"))
     return CH.build("skill", old["name"], CH.skill_fields(old, ctx.store.meta), [])
 
 
@@ -365,7 +370,10 @@ register(Tool("skill_save", "llmitmir",
               obj({"name": {"type": "string", "description": "Name des bestehenden oder neuen Skills"},
                    "neuer_name": {"type": "string"}, "beschreibung": {"type": "string", "description": "Wann der Skill gilt (≤1024 Zeichen)"},
                    "anleitung": {"type": "string", "description": "Vollständige Anleitung (Markdown)"},
-                   "anleitung_ersetzen": _EDITS, "zugaenge": {"type": "array", "items": {"type": "string"}},
+                   "anleitung_ersetzen": _EDITS,
+                   "zugaenge": {"type": "array", "items": {"type": "string"},
+                                "description": "Zugänge, die der Skill nutzt (Namen); Verbindungen von Konnektoren ordnen den "
+                                               "Skill ihnen zu (n:n). Die Liste ersetzt die bisherige: vorhandene Namen mitgeben."},
                    "aktiv": {"type": "boolean"}}, ["name"]),
               skill_save, write=True, label="Skill speichern", icon="mdi:school-outline", preview=skill_save_preview))
 register(Tool("skill_delete", "llmitmir", "Löscht einen Skill mit seinen Dateien." + _ASK,

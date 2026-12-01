@@ -419,7 +419,8 @@ export class MatrixCard extends StoreElement {
   @property({ attribute: false }) credential: any = null;
   /** Rechte in Worten (connectors.rightsText) – von außen, damit matrix.ts connectors.ts nicht importieren muss. */
   @property() rights = "";
-  @property({ attribute: false }) skill: any = null;
+  /** Skills, die zu dieser Verbindung gehören (n:n, ADR-0021). */
+  @property({ attribute: false }) skills: any[] = [];
   @state() private unlocked: boolean | null = null;
   @state() private left: string[] = [];
   @state() private pass = "";
@@ -529,8 +530,8 @@ export class MatrixCard extends StoreElement {
         <button class="txt" @click=${() => openRoomsDialog(c)}>${t("Wählen")}</button></div>
       <div class="r"><span class="l">${t("Rechte")}</span><div class="v">${this.rights}</div>
         <button class="txt" @click=${() => this.fire("matrix-rights")}>${t("Ändern")}</button></div>
-      <div class="r"><span class="l">${t("Skill")}</span><div class="v">${this.skill ? this.skill.name : html`<span class="sec">${t("Keiner")}</span>`}</div>
-        <button class="txt" @click=${() => navigate(this.skill ? `/skill/${this.skill.id}/connector` : `/skill/new/connector/${c.id}`)}>${this.skill ? t("Bearbeiten") : t("Hinterlegen")}</button></div>
+      <div class="r"><span class="l">${t("Skills")}</span><div class="v">${this.skills.length ? this.skills.map((s: any) => s.name).join(", ") : html`<span class="sec">${t("Keine")}</span>`}</div>
+        <button class="txt" @click=${() => this.fire("matrix-skills")}>${t("Verwalten")}</button></div>
       <div class="act">
         ${pending ? html`<button class="btn primary" @click=${() => this.fire("matrix-rights")}>${t("Fertigstellen")}</button>`
           : html`<button class="btn" ?disabled=${this.busy} @click=${() => check(c)}>${t("Jetzt prüfen")}</button>`}

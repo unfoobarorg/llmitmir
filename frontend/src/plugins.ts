@@ -15,7 +15,7 @@ export function pluginTabs(): { id: PluginTab; label: string; icon: string; coun
   const d = store.data || {};
   return [
     { id: "connectors", label: t("Konnektoren"), icon: "share", count: (d.credentials || []).filter((c: any) => c.connector_id).length },
-    { id: "skills", label: t("Skills"), icon: "skill", count: (d.skills || []).filter((s: any) => !s.connection_id).length },
+    { id: "skills", label: t("Skills"), icon: "skill", count: (d.skills || []).length },
     { id: "credentials", label: t("Zugänge"), icon: "key", count: (d.credentials || []).filter((c: any) => !c.connector_id).length },
   ];
 }
