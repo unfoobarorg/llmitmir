@@ -2,8 +2,8 @@
 
 Es gelten nur die Räume, die die Person am Zugang freigegeben hat (opt-in). Gesperrte Zugänge (nach einem Neustart oder
 mit „Sperren“) lesen und senden nichts – die Meldung sagt, wo die Person entsperrt. Lesen verändert nichts beim Server
-(keine Lesebestätigung, kein „schreibt gerade“). ``matrix_send`` ist ein Schreibwerkzeug: Freigabe-Karte im Chat,
-unbeaufsichtigt nur, wenn die Aufgabe es erlaubt; bei „nur lesen“ am Zugang immer gesperrt.
+(keine Lesebestätigung, kein „schreibt gerade“). ``matrix_send`` sendet nur über das Popup „Nachricht schreiben“ (ADR 0020):
+die Person sendet dort selbst, geplante Aufgaben legen nur einen Entwurf ab; bei „nur lesen“ am Zugang immer gesperrt.
 """
 from __future__ import annotations
 
@@ -322,8 +322,9 @@ register(Tool("matrix_search", "matrix",
                                                               f"{MX.SEARCH_DEFAULT}, höchstens {MX.READ_MAX}"}},
                   ["zugang", "suche"]), _safe(matrix_search), label="Matrix durchsuchen", icon="mdi:text-search"))
 register(Tool("matrix_send", "matrix",
-              "Sendet eine Nachricht und/oder Dateien (Bilder, PDFs … aus dem Arbeitsbereich, höchstens 10) in "
-              "einen freigegebenen Matrix-Raum – im Namen der Person, in verschlüsselten Räumen verschlüsselt. Die Größe je Datei "
+              "Bereitet eine Nachricht und/oder Dateien (Bilder, PDFs … aus dem Arbeitsbereich, höchstens 10) für "
+              "einen freigegebenen Matrix-Raum vor: öffnet bei der Person das Popup „Nachricht schreiben“, gesendet wird erst, "
+              "wenn sie dort sendet – im Namen der Person, in verschlüsselten Räumen verschlüsselt. Die Größe je Datei "
               "bestimmt der Server (bei vielen 50 MB). Optional als "
               "Antwort auf eine Nachricht (id aus matrix_read).",
               obj({"zugang": Z, "raum": R, "text": {"type": "string"},

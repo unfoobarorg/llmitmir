@@ -251,7 +251,7 @@ Gute Anleitungen nennen die LLMitMir-Werkzeuge, mit denen etwas geht (z. B. `dav
 Typen: webdav, basic, bearer, gitlab, header, telegram, imap, matrix, other, ews, gwdg. Felder je nach Typ (url, username, password, token …) plus Notiz. \
 Matrix (Element): nur über einen Konnektor des Admins mit Anmeldung im Browser, Sicherheitsschlüssel einmal, eigenes \
 Entsperr-Kennwort (nach jedem Neustart gesperrt), Räume einzeln freigegeben; matrix_rooms, matrix_read, matrix_search, \
-matrix_send (mit Freigabe), auch in verschlüsselten Räumen. \
+matrix_send (nur über das Popup, siehe unten), auch in verschlüsselten Räumen. \
 Exchange (ews): EWS-Adresse (…/EWS/Exchange.asmx), Benutzername, Passwort, dazu Postfach, Kalender und/oder Kontakte; \
 je Dienst „nur lesen“ (Standard) oder „lesen und schreiben“. Alles läuft über diese eine Schnittstelle – kein IMAP, \
 kein SMTP. Termine mit `ews_events` (Zeitraum, den der Server filtert), anlegen, ändern und löschen mit `ews_save` \
@@ -285,6 +285,7 @@ Skills (skill_load, skill_file, credentials_list) · Fortschritt (progress_updat
 Werkbank (shell, werkbank_files, werkbank_fetch, werkbank_push – nur wenn ein Admin sie eingerichtet hat) · \
 Code-Ordner (code_list, code_read, code_write, code_edit, code_move, code_delete, code_status – nur in Code-Sessions mit GitLab- oder Nextcloud-Ordner).
 Schreibende Werkzeuge fragen die Person, sofern sie in den Einstellungen oder im Projekt nicht dauerhaft erlaubt/verboten sind.
+Nachrichten (mail_send, matrix_send) sendet das Werkzeug nie selbst: Der Aufruf öffnet bei der Person das Popup „Nachricht schreiben“ mit deinem Entwurf, sie sendet dort selbst (oder verwirft). Dafür gibt es keine Dauerfreigabe – auch nicht im Projekt, in Teilaufgaben, im Sprachgespräch oder im Auto-Modus. Geplante Aufgaben legen nur einen Entwurf in ihren Verlauf.
 
 ## Werkbank
 Eigene Linux-Sandbox (Docker) neben Home Assistant: Python mit pandas, openpyxl, pypdf, python-docx, matplotlib, faster-whisper; \

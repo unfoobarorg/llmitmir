@@ -494,6 +494,15 @@ export class Voice extends StoreElement {
         if (this.permTries++ < 1) this.ack(t("Sag bitte Ja oder Nein."));
         return;
       }
+      if (perm.popup) {
+        // Nachrichten (ADR 0020): nie per Sprache freigeben – „Ja“ öffnet sie im Chat, dort sendet die Person selbst
+        this.permText = "";
+        if (ans === "no") {
+          store.api.ws("permission/answer", { permission_id: perm.id, decision: "deny" }).catch((e: any) => this.fail(String(e?.message || e)));
+          this.ack(t("Gut, dann nicht."));
+        } else this.showSend();
+        return;
+      }
       const always = ans === "always" && !perm.change && !isStepAsk(perm);
       this.permText = "";
       // Limit der Modellaufrufe: Ja = weitermachen, Nein = zum Ende kommen
@@ -700,6 +709,7 @@ export class Voice extends StoreElement {
 
   /** Die Freigabe-Frage in Worten – was genau erlaubt werden soll und wie man antwortet. */
   private permQuestion(p: any): string {
+    if (p.popup) return t("Ich habe eine Nachricht vorbereitet. Senden kannst du sie nur selbst. Soll ich sie dir im Chat zeigen? Sag Ja oder Nein.");
     const verb = ({ anlegen: t("anlegen"), aendern: t("ändern"), loeschen: t("löschen") } as any)[p.change?.aktion] || t("ändern");
     const what = p.change ? t("Soll ich {w} „{n}“ {v}?", { w: t(CHANGE_WHAT[p.change.art] || p.change.art), n: p.change.name, v: verb })
       : isStepAsk(p) ? t("Ich habe schon viele Modellaufrufe gebraucht. Soll ich weitermachen? Sonst komme ich zum Ende.")
@@ -730,9 +740,16 @@ export class Voice extends StoreElement {
     return nothing;
   }
 
+  /** Nachricht zum Senden (ADR 0020): Gespräch beenden und in den Chat – dort öffnet sich das Popup. */
+  private showSend() { const id = this.chatId; this.endSession(); navigate(`/chat/${id}`); }
+
   private permCard() {
     const p = this.perm(); if (!p) return nothing;
     const answer = (decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision }).catch((e: any) => store.notify(String(e?.message || e)));
+    if (p.popup) return html`<div class="perm">
+      <div>${t("Ich habe eine Nachricht vorbereitet. Senden kannst du sie nur selbst – im Chat.")}</div>
+      <div class="brow"><button class="btn primary" @click=${() => this.showSend()}>${icon("compose", 16)} ${t("Ansehen und senden")}</button>
+        <button class="btn" @click=${() => answer("deny")}>${t("Nicht senden")}</button></div></div>`;
     const del = p.change?.aktion === "loeschen";
     const ask: Record<string, string> = { anlegen: "Soll ich {what} {name} anlegen?", aendern: "Soll ich {what} {name} ändern?", loeschen: "Soll ich {what} {name} löschen?" };
     return html`<div class="perm">

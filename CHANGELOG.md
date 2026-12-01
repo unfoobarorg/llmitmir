@@ -4,6 +4,20 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Nachrichten nur über das Popup senden (ADR 0020)
+- **„Sende … an …“ öffnet das Popup**: Ruft das Modell `mail_send` oder `matrix_send` auf, öffnet sich „Nachricht
+  schreiben“ von selbst mit seinem Entwurf (auf dem Gerät, das den Chat zeigt). Gesendet wird nur, wenn die Person dort
+  *Annehmen + Versenden* drückt (10 s *Rückgängig*); das Modell erfährt, ob gesendet, bearbeitet gesendet oder verworfen.
+- Die Karte im Chat hat nur *Nachricht öffnen* und *Verwerfen*; mit ✕ geschlossen, wartet die Nachricht dort. Anhänge des
+  Modells stehen fest im Popup und gehen mit.
+- **Keine Dauerfreigabe mehr für Nachrichten**: kein „Immer erlauben“, keine Freigabe in Einstellungen, Projekt oder
+  Teilaufgabe, keine Übernahme im Sprachgespräch („Ja“ zeigt die Nachricht im Chat). Vorhandene Dauerfreigaben für
+  `mail_send`/`matrix_send` gelten nicht mehr.
+- **Geplante Aufgaben senden nie**: Sie legen einen Entwurf in ihren Verlauf; *Entwurf öffnen und selbst senden* öffnet
+  ihn im Popup.
+- Das Modell ruft bei „schreib/sende eine Nachricht an …“ gleich das Werkzeug auf, statt den Entwurf in den Chat zu
+  schreiben. Gilt in beiden Ansichten und für Teilaufgaben.
+
 ### Freigabe „Bearbeiten“ nachgebessert, Hinweis nach einem Neustart
 - **Popup im Freigabe-Modus**: Kanal und Zugang (bei Matrix das Konto) stehen als feste Werte mit Schloss und „fest“
   da statt als graue Auswahl, darunter der Grund („gehören zu dieser Freigabe“).
