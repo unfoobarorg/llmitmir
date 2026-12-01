@@ -5,7 +5,9 @@ Nur in einem Chat, den die Person über „Konnektor einrichten“ gestartet hat
 - ``konnektor_verbinden`` zeigt das Formular für die Anmeldedaten im Chat. Die Person trägt Passwort oder Token dort
   ein (das Modell sieht sie nie), LLMitMir prüft die Verbindung, danach wählt die Person, wofür der Zugang verwendet
   werden darf. Das Modell bekommt nur das Ergebnis.
-- ``konnektor_skill`` legt den Skill der Verbindung an oder ändert ihn – die Person bestätigt die Änderung.
+- ``konnektor_skill`` legt einen Skill der Verbindung an oder ändert einen ihrer Skills – die Person bestätigt die Änderung.
+  Ein vorhandener Skill lässt sich mit ``skill_save`` (Feld ``zugaenge`` mit dem Namen der Verbindung) zuordnen, auch außerhalb
+  dieses Chats (ADR-0021).
 """
 from __future__ import annotations
 
@@ -66,18 +68,28 @@ def _skill_plan(ctx, a: dict) -> tuple[dict | None, dict, dict]:
     cred = _connection(ctx, setup, k)
     if not cred:
         raise ValueError("Erst verbinden (`konnektor_verbinden`), dann den Skill anlegen.")
-    old = CN.skill_of(ctx.store.meta["skills"], cred["id"])
-    name = str(a.get("name") or "").strip() or (old or {}).get("name") or f"{cred['name']} verwenden"
+    linked = CN.skills_of(ctx.store.meta["skills"], cred["id"])
+    wanted = str(a.get("name") or "").strip()
+    if wanted:
+        old = next((s for s in linked if s["name"].casefold() == wanted.casefold()), None)
+    elif len(linked) > 1:
+        raise ValueError("Zu dieser Verbindung gehören mehrere Skills (" + ", ".join(f"„{s['name']}“" for s in linked)
+                         + ") – gib mit „name“ an, welchen du ändern oder neu anlegen willst.")
+    else:
+        old = linked[0] if linked else None
+    name = wanted or (old or {}).get("name") or f"{cred['name']} verwenden"
     other = next((s for s in ctx.store.meta["skills"].values()
                   if s["name"].casefold() == name.casefold() and s is not old), None)
     if other is not None:
-        raise ValueError(f"Es gibt schon einen Skill „{name}“ – bitte einen anderen Namen wählen.")
+        raise ValueError(f"Es gibt schon einen Skill „{name}“ – bitte einen anderen Namen wählen. Ein vorhandener Skill "
+                         "lässt sich mit `skill_save` (Feld `zugaenge`) dieser Verbindung zuordnen.")
     body = str(a.get("anleitung") or "").strip() or (old or {}).get("body") or ""
     if not body:
         raise ValueError("„anleitung“ fehlt.")
     new = {"id": (old or {}).get("id"), "name": name[:80],
            "description": str(a.get("beschreibung") or (old or {}).get("description") or "")[:1024],
-           "body": body, "credentials": [cred["id"]], "enabled": True}
+           "body": body, "credentials": list(dict.fromkeys([*((old or {}).get("credentials") or []), cred["id"]])),
+           "enabled": (old or {}).get("enabled", True)}
     return old, new, cred
 
 
@@ -86,14 +98,15 @@ async def skill_preview(ctx, a: dict) -> dict:
     ch = CH.build("skill", new["name"], CH.skill_fields(old, ctx.store.meta), CH.skill_fields(new, ctx.store.meta))
     if not ch["felder"]:
         raise ValueError("Keine Änderung – der Skill ist schon so.")
-    ch["hinweis"] = f"Gehört fest zur Verbindung „{cred['name']}“ – ändern später über die Seite „Plugins → Konnektoren“."
+    ch["hinweis"] = (f"Wird der Verbindung „{cred['name']}“ zugeordnet – ändern später auf der Seite „Plugins → Skills“, "
+                     "zuordnen und lösen auf „Plugins → Konnektoren“.")
     return ch
 
 
 async def skill_save(ctx, a: dict):
     ch = await skill_preview(ctx, a)
     _, new, cred = _skill_plan(ctx, a)
-    await M.save_skill(ctx.manager, ctx.user_id, ctx.store, new, connection=cred)
+    await M.save_skill(ctx.manager, ctx.user_id, ctx.store, new)
     return CH.summary(ch)
 
 
@@ -107,8 +120,9 @@ register(Tool("konnektor_verbinden", GROUP,
                    "hinweis": {"type": "string", "description": "Ein Satz über dem Formular, z. B. welcher Token wohin gehört"}}),
               connect_form, label="Konnektor verbinden", icon="mdi:connection"))
 register(Tool("konnektor_skill", GROUP,
-              "Legt den Skill der eben verbundenen Verbindung an oder ändert ihn: wie LLMitMir diesen Zugang immer verwenden "
-              "soll. Der Skill gehört fest zur Verbindung. Die Person sieht die Änderung und muss sie bestätigen.",
+              "Legt einen Skill der eben verbundenen Verbindung an oder ändert einen ihrer Skills: wie LLMitMir diesen Zugang "
+              "verwenden soll. Mehrere Skills je Verbindung sind möglich (mit „name“ wählen); der Skill wird der Verbindung "
+              "zugeordnet. Die Person sieht die Änderung und muss sie bestätigen.",
               obj({"name": {"type": "string"}, "beschreibung": {"type": "string", "description": "Wann der Skill gilt (≤1024 Zeichen)"},
                    "anleitung": {"type": "string", "description": "Vollständige Anleitung (Markdown); keine Geheimnisse, auf den "
                                                                   "Zugang mit seinem Namen verweisen"}},

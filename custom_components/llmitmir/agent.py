@@ -3278,9 +3278,8 @@ class ToolContext:
         if self.external:
             base = {sid for sid, s in skills.items()
                     if not s.get("internal_only") and (base is None or sid in base)}
-        # der Skill einer Konnektor-Verbindung gilt nur, solange ihr Zugang hier nutzbar ist (connectors.py)
-        creds = self.creds
-        hidden = {sid for sid, s in skills.items() if s.get("connection_id") and s["connection_id"] not in creds}
+        # ein Skill mit Verbindungen gilt nur, solange mindestens eine davon hier nutzbar ist (connectors.py, ADR-0021)
+        hidden = CN.hidden_skills(skills, self.store.meta["credentials"], self.creds)
         if hidden:
             base = (set(skills) if base is None else set(base)) - hidden
         return base
@@ -3485,8 +3484,8 @@ class ToolContext:
             if k and k.get("enabled", True):
                 cred = self.store.meta["credentials"].get(setup.get("credential_id") or "")
                 cred = cred if cred and cred.get("connector_id") == k["id"] else None
-                skill = CN.skill_of(self.store.meta["skills"], cred["id"]) if cred else None
-                parts.append(CN.setup_prompt(k, cred, skill, name))
+                skills = CN.skills_of(self.store.meta["skills"], cred["id"]) if cred else []
+                parts.append(CN.setup_prompt(k, cred, skills, name))
             else:
                 parts.append("## Einrichtung eines Konnektors\nDer Konnektor dieses Einrichtungs-Chats ist ausgeschaltet "
                              "oder gelöscht – sag der Person, dass sie sich an den Admin wenden muss.")

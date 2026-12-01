@@ -145,18 +145,34 @@ async def test_several_connections_options_skill_and_disconnect(hass, llmitmir, 
     bad = await _ws(admin, "connector/options", credential_id=a["id"], valid_until="morgen")
     assert not bad["success"]
 
-    skill = await M.save_skill(m, hass_admin_user.id, st, {"name": "Projekt A", "description": "GitLab A", "body": "# A"},
-                               connection=st.meta["credentials"][a["id"]])
-    assert skill["connection_id"] == a["id"] and skill["credentials"] == [a["id"]]
-    for typ, kw in (("skill/save", {"skill": dict(skill, body="# anders")}), ("skill/delete", {"skill_id": skill["id"]})):
-        bad = await _ws(admin, typ, **kw)
-        assert not bad["success"] and "Konnektoren" in bad["error"]["message"]
-    saved = await _ok(admin, "skill/save", skill=dict(skill, body="# anders", credentials=[]), via_connector=True)
+    # Skills und Verbindungen sind frei zugeordnet (n:n, ADR-0021): ein Skill an zwei Verbindungen, eine Verbindung mit
+    # zwei Skills; die Skills bleiben normale, änderbare Skills
+    skill = await M.save_skill(m, hass_admin_user.id, st, {"name": "Projekt A", "description": "GitLab A", "body": "# A",
+                                                           "credentials": [a["id"]]})
+    both = await M.save_skill(m, hass_admin_user.id, st, {"name": "Beide", "description": "A und B", "body": "# AB",
+                                                          "credentials": [a["id"], b["id"]]})
+    assert "connection_id" not in skill and "connector_id" not in skill
+    saved = await _ok(admin, "skill/save", skill=dict(skill, body="# anders"))   # kein Konnektor-Umweg mehr nötig
     assert saved["body"] == "# anders" and saved["credentials"] == [a["id"]]
+    free = await _ok(admin, "skill/save", skill={"name": "Vorhanden", "description": "d", "body": "# v"})
+    r = await _ok(admin, "connector/skills", credential_id=b["id"], add=[free["id"], skill["id"]])
+    assert {x["name"] for x in r["skills"]} == {"Beide", "Vorhanden", "Projekt A"}
+    assert st.meta["skills"][free["id"]]["credentials"] == [b["id"]] and st.meta["skills"][free["id"]]["rev"] > (free.get("rev") or 0)
+    r = await _ok(admin, "connector/skills", credential_id=b["id"], remove=[skill["id"], both["id"]])
+    assert {x["name"] for x in r["skills"]} == {"Vorhanden"}
+    assert st.meta["skills"][both["id"]]["credentials"] == [a["id"]]   # die andere Verbindung bleibt
+    bad = await _ws(admin, "connector/skills", credential_id=b["id"], add=["gibt-es-nicht"])
+    assert not bad["success"]
+    free_cred = await _ok(admin, "credential/save", credential={"name": "Frei", "type": "bearer", "scope": "dedicated",
+                                                                "fields": {"url": "https://api.example.org", "token": "x" * 24}})
+    bad = await _ws(admin, "connector/skills", credential_id=free_cred["id"], add=[free["id"]])
+    assert not bad["success"]   # nur Verbindungen von Konnektoren
 
-    # Trennen löscht Zugang und Skill der Verbindung
-    await _ok(admin, "connector/disconnect", credential_id=a["id"])
-    assert a["id"] not in st.meta["credentials"] and skill["id"] not in st.meta["skills"]
+    # Trennen löscht nur den Zugang: die Skills bleiben, die Zuordnung fällt weg (ADR-0021)
+    gone = await _ok(admin, "connector/disconnect", credential_id=a["id"])
+    assert set(gone["skills"]) == {"Projekt A", "Beide"}
+    assert a["id"] not in st.meta["credentials"] and {skill["id"], both["id"]} <= set(st.meta["skills"])
+    assert a["id"] not in st.meta["skills"][both["id"]]["credentials"] and st.meta["skills"][skill["id"]]["credentials"] == []
     assert b["id"] in st.meta["credentials"]
 
 
@@ -206,7 +222,9 @@ async def test_setup_chat_guides_with_the_admin_instructions(hass, llmitmir, has
 
 
 async def test_connect_form_in_the_setup_chat_reports_without_secrets(hass, llmitmir, hass_ws_client, hass_admin_user):
+    from custom_components.llmitmir import connectors as CN
     from custom_components.llmitmir import credcheck as CK
+    from custom_components.llmitmir import manage as M
     from custom_components.llmitmir.agent import Run, ToolContext
     from custom_components.llmitmir.tools import REGISTRY
 
@@ -235,10 +253,24 @@ async def test_connect_form_in_the_setup_chat_reports_without_secrets(hass, llmi
     assert chat["connector_setup"]["credential_id"] == cred["id"]
     # danach: Skill der Verbindung mit Bestätigung
     ch = await REGISTRY["konnektor_skill"].preview(ctx, {"name": "Wetter Haus nutzen", "anleitung": "# Nur Vorhersagen"})
-    assert ch["felder"] and "Konnektoren" in ch["hinweis"]
+    assert ch["felder"] and "zugeordnet" in ch["hinweis"]
     await REGISTRY["konnektor_skill"].handler(ctx, {"name": "Wetter Haus nutzen", "anleitung": "# Nur Vorhersagen"})
     skill = next(s for s in st.meta["skills"].values() if s["name"] == "Wetter Haus nutzen")
-    assert skill["connection_id"] == cred["id"] and skill["connector_id"] == kid
+    assert skill["credentials"] == [cred["id"]] and "connection_id" not in skill
+    # mehrere Skills je Verbindung: ohne Namen ist das nicht eindeutig, mit Namen entsteht ein zweiter
+    await REGISTRY["konnektor_skill"].handler(ctx, {"name": "Wetter Haus schreiben", "anleitung": "# Nur mit Rückfrage"})
+    assert len(CN.skills_of(st.meta["skills"], cred["id"])) == 2
+    try:
+        await REGISTRY["konnektor_skill"].preview(ctx, {"anleitung": "# egal"})
+        raise AssertionError("ohne Namen bei mehreren Skills muss das Werkzeug nachfragen")
+    except ValueError as e:
+        assert "mehrere Skills" in str(e)
+    # ein vorhandener Skill wird mit skill_save (Feld zugaenge) zugeordnet – auch außerhalb des Einrichtungs-Chats
+    other = await M.save_skill(m, hass_admin_user.id, st, {"name": "Notizen", "description": "d", "body": "# n"})
+    ch = await REGISTRY["skill_save"].preview(ctx, {"name": "Notizen", "zugaenge": [cred["name"]]})
+    assert any(f["feld"] == "Zugänge" and cred["name"] in str(f) for f in ch["felder"])
+    await REGISTRY["skill_save"].handler(ctx, {"name": "Notizen", "zugaenge": [cred["name"]]})
+    assert st.meta["skills"][other["id"]]["credentials"] == [cred["id"]]
 
 
 async def test_new_connectors_are_for_nobody_until_the_admin_picks_people(hass, llmitmir, hass_ws_client, hass_admin_user):

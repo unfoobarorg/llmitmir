@@ -4,6 +4,19 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Skills und Konnektor-Verbindungen frei zuordnen (n:n, ADR-0021)
+- **Ein Skill an mehreren Konnektoren, ein Konnektor mit mehreren Skills:** z. B. ein Kontext-Skill, ein Schreib-Skill und ein Skill je Aufgabe
+  an derselben Verbindung. Bisher gab es höchstens einen Skill je Verbindung, fest verbunden und gesperrt.
+- **Plugins → Konnektoren:** Jede Verbindung zeigt ihre Skills mit *Bearbeiten* und *Lösen* (der Skill bleibt unter *Skills*). *Skill hinzufügen* ordnet
+  vorhandene Skills zu (Mehrfachauswahl) oder legt einen neuen an, der gleich zugeordnet ist. Bei Matrix steht dafür *Verwalten* in der Karte.
+- **Plugins → Skills:** Zugeordnete Skills sind normale Skills (änderbar, löschbar) mit einem Chip für den Konnektor; „gesperrt“, wenn keine ihrer
+  Verbindungen nutzbar ist. Die Verbindungen stehen bei „Zugänge, die dieser Skill nutzt“ und lassen sich dort anhaken.
+- **Trennen löscht keine Skills mehr:** Der Zugang geht, die Skills bleiben, nur die Zuordnung fällt weg. Die Rückfrage nennt sie.
+- **Im Chat:** `skill_save` mit `zugaenge` (auch Namen von Verbindungen) ordnet zu oder löst, mit Änderungskarte; `konnektor_skill` kennt `name` für
+  mehrere Skills je Verbindung.
+- **Sichtbarkeit:** Das Modell sieht einen Skill mit Verbindungen, solange mindestens eine davon nutzbar ist. Bestehende Skills werden beim Laden
+  umgestellt (`connection_id` entfällt), nichts geht verloren.
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner

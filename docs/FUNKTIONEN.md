@@ -550,10 +550,17 @@
   LLMitMir vorher, geplante Aufgaben lehnen ab. Weiterleitungen auf fremde Server bekommen keine Zugangsdaten.
   Alle erlaubten Server auf einen Blick, nach Zugang, mit Entfernen und Hinzufügen: *Einstellungen → Datenschutz & Freigaben → Erlaubte Server*.
 - **Plugins** (Hauptmenü und *Einstellungen → Plugins*, wie in der Claude-Desktop-App): eine Seite mit den Reitern
-  *Konnektoren*, *Skills* und *Zugänge*. Skills und Zugänge, die zu einer Konnektor-Verbindung gehören, stehen in ihren
-  Listen ausgegraut unter „… von Konnektoren“ mit dem Namen des Konnektors; öffnen, ändern oder löschen lassen sie sich
-  nur über den Reiter *Konnektoren* (Backend: `via_connector`, im Chat lehnen `credential_*` und `skill_*` sie ab). So
-  bleiben Verbindung, Zugang und Skill zusammen. Die alten Adressen `/skills`, `/credentials` und `/connectors` führen auf
+  *Konnektoren*, *Skills* und *Zugänge*. Zugänge, die zu einer Konnektor-Verbindung gehören, stehen in der Liste ausgegraut
+  unter „… von Konnektoren“; öffnen, ändern oder löschen lassen sie sich nur über den Reiter *Konnektoren* (Backend:
+  `via_connector`, im Chat lehnen `credential_*` sie ab). **Skills und Verbindungen sind frei zugeordnet (n:n, ADR-0021):**
+  Ein Skill kann an mehreren Konnektor-Verbindungen hängen, eine Verbindung mehrere Skills haben (z. B. ein Kontext-Skill und
+  ein Schreib-Skill). Zugeordnete Skills sind normale Skills: Sie stehen in der Liste *Skills* (Chip mit dem Konnektor, bei
+  mehreren „n Konnektoren“) und lassen sich dort und im Chat ändern. Zuordnen geht von der Verbindung aus (*Plugins →
+  Konnektoren → Skill hinzufügen*: vorhandene Skills mit Mehrfachauswahl oder ein neuer Skill, der gleich zugeordnet ist;
+  *Lösen* nimmt den Skill von der Verbindung, er bleibt unter *Skills*), vom Skill aus (Verbindungen unter „Zugänge, die
+  dieser Skill nutzt“ anhaken) und im Chat (`skill_save` mit `zugaenge`). Das Modell sieht einen Skill mit Verbindungen nur,
+  solange mindestens eine davon nutzbar ist; sonst steht an ihm „gesperrt“. *Trennen* einer Verbindung löscht nur den Zugang,
+  ihre Skills bleiben (nur die Zuordnung fällt weg). Die alten Adressen `/skills`, `/credentials` und `/connectors` führen auf
   die passenden Reiter.
 - **Menü ⋯ je Zugang** (Reiter *Zugänge*, beide Ansichten): ganz rechts in jeder Kachel drei Punkte (`lm-menu`) mit
   *Umbenennen* (direkt in der Kachel, Enter speichert, Escape bricht ab), *Duplizieren* und *Löschen*. Ein Klick auf die Kachel
@@ -587,7 +594,8 @@
     **„Wofür darf der Zugang verwendet werden?“**: bei GWDG/EWS je Dienst „nur lesen“ oder „lesen und schreiben“, bei
     anderen Typen „nur lesen“ (empfohlen) oder „lesen und schreiben“, dazu die Freigabe für externe Modelle und ein
     Ablaufdatum. Anschließend fragt das Modell, ob ein **Skill** hinterlegt werden soll, und legt ihn mit
-    `konnektor_skill` an (mit Bestätigung) – er gehört fest zu dieser Verbindung. Dasselbe Formular gibt es auf der Seite
+    `konnektor_skill` an (mit Bestätigung) – er wird dieser Verbindung zugeordnet; mit `name` entstehen weitere Skills, ein
+    vorhandener lässt sich mit `skill_save` zuordnen. Dasselbe Formular gibt es auf der Seite
     ohne Chat („Ohne Chat“) und für bestehende Verbindungen („Anmeldedaten“, „Rechte“, „Im Chat ändern“).
   - Bei Nextcloud geht die Anmeldung per **Login Flow v2**: Die Person meldet sich im Browser bei der Nextcloud an und
     erlaubt den Zugriff, LLMitMir bekommt ein eigenes App-Passwort in ihrem Nutzerkontext (das eigentliche Passwort sieht es

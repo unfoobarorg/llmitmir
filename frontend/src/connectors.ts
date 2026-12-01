@@ -9,6 +9,8 @@ import { store, navigate } from "./api";
 import { t, tb } from "./i18n";
 import { ext } from "./external";
 import { isMatrix } from "./matrix";
+import { flipped, skillsOf } from "./skillconn";
+import "./skilllinks";
 
 const LABELS: Record<string, string> = { url: "Adresse", username: "Benutzername", password: "Passwort", token: "Token",
   share_token: "Freigabe-Token", header: "Header-Name", key: "Schlüssel", chat_ids: "Chat-IDs", imap_host: "IMAP-Server",
@@ -241,7 +243,6 @@ const styles = css`:host { display: block; }
   .conn .row { flex-wrap: wrap; row-gap: 4px; }
   .conn .acts { display: flex; flex-wrap: wrap; gap: 4px; }
   .conn .acts .btn, .kn .more .btn { padding: 4px 10px; font-size: 12.5px; min-height: 30px; }
-  .sk { display: flex; gap: 6px; align-items: center; font-size: 13px; }
   .btn.tiny { padding: 2px 9px; font-size: 12px; border-radius: 8px; min-height: 26px; }`;
 
 @safeElement("lm-connectors")
@@ -250,18 +251,20 @@ export class ConnectorsPage extends StoreElement {
   @property({ type: Boolean }) embedded = false;
   /** Offenes Formular: "<connector>:new" (ohne Chat einrichten), "<credential>" (Anmeldedaten) oder "<credential>:opts" (Rechte). */
   @state() private open = "";
+  /** Matrix-Verbindungen, bei denen die Skill-Zuordnung unter der Karte offen ist (die anderen zeigen sie immer). */
+  @state() private skillsOpen: ReadonlySet<string> = new Set();
   static styles = [base, styles];
 
   private async disconnect(k: any, c: any) {
-    const sk = (store.data?.skills || []).find((s: any) => s.connection_id === c.id);
+    const sk = skillsOf(store.data?.skills || [], c.id);
     if (!(await confirmDialog(t("Verbindung {name} trennen? Der Zugang wird gelöscht; Aufgaben und Skills, die ihn nutzen, gehen dann nicht mehr.", { name: `„${c.name}“` })
-      + (sk ? " " + t("Der Skill {name} dieser Verbindung wird ebenfalls gelöscht.", { name: `„${sk.name}“` }) : ""), t("Trennen")))) return;
+      + (sk.length ? " " + t("Die Skills {names} bleiben erhalten, sind dann aber keiner Verbindung mehr zugeordnet.", { names: sk.map((s: any) => `„${s.name}“`).join(", ") }) : ""), t("Trennen")))) return;
     try { await store.api.ws("connector/disconnect", { credential_id: c.id }); await store.load(); store.notify(t("Getrennt")); } catch (e: any) { store.notify(e.message); }
   }
 
   private connection(k: any, c: any) {
     const bad = c.check && !c.check.ok;
-    const sk = (store.data?.skills || []).find((s: any) => s.connection_id === c.id);
+    const sk = skillsOf(store.data?.skills || [], c.id);
     if (this.open === c.id || this.open === `${c.id}:opts`) {
       const form = html`<lm-connector-form .connector=${k} .credential=${c} ?optionsOnly=${this.open === `${c.id}:opts`}
         @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form>`;
@@ -270,9 +273,12 @@ export class ConnectorsPage extends StoreElement {
     }
     if (isMatrix(c)) {
       // Variante B (Nutzer, 30.11.2026): Verbindung als Schlüsselanhänger, eigene Karte in matrix.ts
-      return html`<lm-matrix-card .credential=${c} .skill=${sk} .rights=${rightsText(c) + (c.external ? ` · ${t("extern frei")}` : ` · ${t("externe Modelle gesperrt")}`)}
+      const manage = this.skillsOpen.has(c.id);
+      return html`<lm-matrix-card .credential=${c} .skills=${sk} .rights=${rightsText(c) + (c.external ? ` · ${t("extern frei")}` : ` · ${t("externe Modelle gesperrt")}`)}
         @matrix-reconnect=${() => (this.open = c.id)} @matrix-rights=${() => (this.open = `${c.id}:opts`)}
-        @matrix-new=${() => (this.open = `${k.id}:new`)} @matrix-disconnect=${() => this.disconnect(k, c)}></lm-matrix-card>`;
+        @matrix-skills=${() => (this.skillsOpen = flipped(this.skillsOpen, c.id))}
+        @matrix-new=${() => (this.open = `${k.id}:new`)} @matrix-disconnect=${() => this.disconnect(k, c)}></lm-matrix-card>
+        ${manage ? html`<div class="conn"><lm-skill-links .credential=${c}></lm-skill-links></div>` : nothing}`;
     }
     return html`<div class="conn">
       <div class="row"><b class="grow ellipsis">${c.name}</b>
@@ -280,10 +286,7 @@ export class ConnectorsPage extends StoreElement {
           : bad ? html`<span class="chip err" title=${tb(c.check.message)}>${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : html`<span class="chip ok">${icon("check", 13)} ${t("verbunden")}</span>`}</div>
       <div class="hint">${icon("shield", 13)} ${rightsText(c)}${c.external ? ` · ${t("extern frei")}` : ""}${c.valid_until ? ` · ${t("bis")} ${c.valid_until.split("-").reverse().join(".")}` : ""}</div>
       ${bad ? html`<div class="hint" style="color:var(--lm-err)">${tb(c.check.message)}</div>` : nothing}
-      <div class="sk">${icon("skill", 15)} ${sk ? html`<span class="grow ellipsis">${t("Skill")}: ${sk.name}</span>
-          <button class="btn ghost tiny" @click=${() => navigate(`/skill/${sk.id}/connector`)}>${t("Bearbeiten")}</button>`
-        : html`<span class="grow hint">${t("Kein Skill")}</span>
-          <button class="btn ghost tiny" @click=${() => navigate(`/skill/new/connector/${c.id}`)}>${icon("plus", 14)} ${t("Skill hinterlegen")}</button>`}</div>
+      <lm-skill-links .credential=${c}></lm-skill-links>
       <div class="acts">
         <button class="btn" @click=${() => (this.open = c.id)}>${icon("edit", 14)} ${isMatrix(c) ? t("Neu anmelden") : t("Anmeldedaten")}</button>
         <button class="btn" @click=${() => (this.open = `${c.id}:opts`)}>${icon("shield", 14)} ${t("Rechte")}</button>

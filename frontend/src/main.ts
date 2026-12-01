@@ -1138,7 +1138,7 @@ export class LLMitMirPanel extends LitElement {
       case "plugins": return this.wrap(html`<lm-plugins .tab=${id || ""}></lm-plugins>`);
       case "skills": case "credentials": case "connectors": return this.wrap(html`<lm-plugins .tab=${p}></lm-plugins>`);
       case "skill": if (this.path[2] === "central") return this.wrap(html`<lm-central-skill .skillId=${id}></lm-central-skill>`);
-        return this.wrap(html`<lm-skill .skillId=${id} ?viaConnector=${this.path[2] === "connector"}
+        return this.wrap(html`<lm-skill .skillId=${id}
         .connectionId=${this.path[2] === "connector" ? this.path[3] || "" : ""}></lm-skill>`);
       case "credential": return this.wrap(html`<lm-credential .credId=${id} ?viaConnector=${this.path[2] === "connector"}></lm-credential>`);
       default: return this.wrap(html`<lm-home initialMode=${this.mode}></lm-home>`);
