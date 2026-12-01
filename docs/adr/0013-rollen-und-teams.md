@@ -1,7 +1,7 @@
 ---
 # Vorlage nach MADR (Markdown Architectural Decision Records), deutsch.
-status: vorgeschlagen   # vorgeschlagen | angenommen | abgelehnt | ersetzt durch ADR-NNNN | veraltet
-datum: 2026-11-29       # letzte Statusänderung (Europe/Berlin)
+status: angenommen
+datum: 2026-12-01
 entscheidung: Projektinhaber
 ---
 
