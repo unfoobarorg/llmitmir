@@ -158,7 +158,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Neu auch in der einfachen Ansicht bei Freigaben und in der Zeile „Teilaufgabe … wartet auf dich“.
 
 ### Modellmenü im Chat: meistgenutzte Modelle oben, Gruppen als Untermenü
-- **Oben die vier meistgenutzten Modelle** der Person (Chats und Coworks, jüngere Nutzung zählt mehr), nur solche, die sie
+- **Oben die vier meistgenutzten Modelle** der Person (Chats und Code-Sessions, jüngere Nutzung zählt mehr), nur solche, die sie
   gerade wählen kann. Neue Personen sehen aktives Modell, Standard und Empfehlung.
 - **Gruppen als Zeilen mit ›:** Überfahren, Tippen oder Pfeil rechts öffnet rechts daneben (ohne Platz links) ein Untermenü
   mit den Modellen der Gruppe. Abschnitte trennen eingerückte Linien.
@@ -168,7 +168,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Effort je Chat:** Unter den meistgenutzten Modellen steht „Effort“ mit Untermenü (Standard des Modells, niedrig,
   mittel, hoch) – nur bei Modellen, die ihn kennen: Claude ab 4.6 sowie GPT-OSS, GPT-5 und o3 beim Hauptanbieter (`reasoning_effort`).
   Lehnt der Server den Parameter ab, lernt LLMitMir das je Modell und bietet ihn dort nicht mehr an. Den Standard je Modell
-  setzt der Admin im Modell-Popup; bei Claude bleiben ohne Wahl Chat mittel, Cowork und Aufgaben hoch.
+  setzt der Admin im Modell-Popup; bei Claude bleiben ohne Wahl Chat mittel, Code und Aufgaben hoch.
 
 ### Admin → Modelle und Auto-Save: Rückmeldungen vom 30.11.2026
 - **Modelle in der Gruppe sortieren:** Ein Modell auf ein anderes gezogen landet davor, auf den freien Platz der Gruppe am
