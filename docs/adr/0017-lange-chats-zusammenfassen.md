@@ -40,12 +40,28 @@ Gewählt: **Option 1, automatisch ab einer einstellbaren Schwelle, ein Mechanism
 Projektinhaber hat die Fragen am 30.11.2026 beantwortet (1: Schwelle nach Recherche vorschlagen, einstellbar;
 3b; sonst die Empfehlungen).
 
-- **Schwelle:** 70 % des Kontexts, im Admin einstellbar 50–75 % (*Admin → Kontextauslastung → Lange Chats*). Grund:
-  Claude Code (je nach Version ca. 75–95 %, inzwischen einstellbar), Codex (90 %) und Roo Code (100 %) fassen spät
-  zusammen, aber mit großen Fenstern. Lokale Werkzeuge (LM Studio, Ollama) schneiden standardmäßig nur ab. Messungen
-  (NoLiMa, RULER, „Context Rot“) zeigen, dass viele Modelle schon bei 32k Tokens deutlich nachlassen. Über 75 % kürzt
-  LLMitMir ohnehin, und Antwort und Werkzeugergebnisse brauchen Platz. Die Monitoring-Schwelle „wird dümmer“ (Standard
-  60 %) bleibt eine eigene Einstellung.
+- **Schwelle:** 80 % des Kontexts, im Admin einstellbar 60–85 % oder *Standard* (*Admin → Kontextauslastung → Lange
+  Chats*). Der erste Entwurf (30.11.2026) hatte 70 % bei 50–75 %. Am 01.12.2026 wollte der Projektinhaber den Wert „ein
+  bisschen höher“, weil Claude viel später zusammenfasst. Stand der Recherche (Dezember 2026, Quellen im MR):
+  - Claude Code bei rund 83 %. Gemeint ist das Fenster abzüglich eines Puffers für die Antwort; eine Variable kann den
+    Wert nur senken.
+  - Codex bei 90 % (die eigene Grenze kann ihn nur senken), Cursor laut Team bei 90 %.
+  - Roo Code bei 100 % (einstellbar 5–100 %). Cline fasst „nahe am Limit“ zusammen.
+
+  Alle arbeiten mit großen Fenstern und halten Platz für die Antwort in Tokens frei. NoLiMa (11 von 13 Modellen bei 32k
+  nur noch halb so gut) und Chromas „Context Rot“ (18 Modelle) zeigen, dass die Qualität mit der Länge sinkt. Das
+  Cursor-Team rät, bei 60–70 % von Hand zusammenzufassen. 80 % liegt zwischen beidem: deutlich später als vorher, aber
+  vor dem Bereich, in dem die Werkzeuge erst bei vollem Fenster eingreifen. Die Monitoring-Schwelle „wird dümmer“
+  (Standard 60 %) bleibt eine eigene Einstellung.
+- **Kürzungsgrenze je Modell (ab 01.12.2026):** Statt fester 75 % bleibt für Antwort und nächstes Werkzeugergebnis
+  15 % des Kontexts frei, mindestens 2.048 und höchstens 16.384 Tokens. Die Grenze liegt dabei zwischen 75 und 90 %
+  (`modelswitch.budget_share`). Ein 8k-Modell kürzt wie bisher ab 75 %, 32k ab 85 %, 128k ab 88 %.
+- **Zusammenfassen vor dem Kürzen:** Zusammengefasst wird mindestens 5 Prozentpunkte vor der Kürzungsgrenze
+  (`compact_pct`). Kleine Modelle (SAIA) fassen deshalb früher zusammen, ein 8k-Modell ab 70 %; ab 16k gilt die
+  Schwelle des Admins.
+- **Standard folgt Änderungen:** Gespeichert wird nur eine bewusst gewählte Zahl, *Standard* bleibt leer. Bis
+  01.12.2026 stand immer eine Zahl in der Einstellung. Die alte Vorgabe 70 % in diesem alten Format gilt deshalb als
+  *Standard*; jeder andere Wert war gewählt und bleibt.
 - **Auslöser:** Vor jedem Modellaufruf eines Laufs (wo `maybe_summarize` prüft), höchstens einmal je Lauf. Gerechnet
   wird mit dem Verlauf, so wie er mitgehen würde (mit vorhandener Zusammenfassung), plus Systemprompt und Werkzeugen
   vom letzten Aufruf (Session Rail). Ein Wechsel auf ein kleineres Modell fasst wie bisher sofort zusammen (ADR 0010).
@@ -80,7 +96,8 @@ Damit gilt der Satz aus ADR 0010 „Automatisch wird nur direkt nach einem Wechs
 ### Überprüfung
 
 - `tests/test_modelswitch.py`: Schwelle, Systemprompt und Werkzeuge mitgerechnet, wann eine Zusammenfassung gilt, Bitte
-  ans Modell. `tests/test_ctxstats.py`: Einstellung.
+  ans Modell, Kürzungsgrenze und Schwelle je Modellgröße. `tests/test_ctxstats.py`: Einstellung, *Standard* und
+  alte gespeicherte 70 %. `frontend/test/modelswitch.test.ts`: dieselben Grenzen im Frontend.
 - `tests_ha/test_modelswitch.py`: Ein langer Chat ohne Wechsel bekommt eine Zusammenfassung vom eigenen Modell, das
   Modell sieht Zusammenfassung und neuere Runden, das Monitoring zählt „auto“, der nächste Lauf nutzt sie ohne neuen
   Aufruf. Ausgeschaltet wird gekürzt wie bisher.

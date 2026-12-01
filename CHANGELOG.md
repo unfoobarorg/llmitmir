@@ -66,6 +66,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   ist markiert). Vollständig auch in großen Räumen, die der Abgleich nur teilweise kennt (bis 1000, Admins zuerst).
   Nur lesen, es gelten dieselben Regeln wie für `matrix_read`.
 
+### Lange Chats: Zusammenfassen ab 80 % statt 70 %, Platz für die Antwort in Tokens
+- **Standard 80 %** (vorher 70 %), im Admin 60–85 % oder *Standard*. Wer bisher nichts gewählt hatte (gespeichert war
+  dann 70 %), bekommt den neuen Standard; andere gewählte Werte bleiben. *Standard* folgt künftigen Änderungen.
+- **Kürzungsgrenze je Modell**: Frei bleiben 15 % des Kontexts für Antwort und Werkzeugergebnis, mindestens 2.048 und
+  höchstens 16.384 Tokens. Ein 8k-Modell kürzt wie bisher ab 75 %, 32k ab 85 %, 128k ab 88 %, ganz große ab 90 %.
+- Zusammengefasst wird mindestens 5 Prozentpunkte vor der Kürzungsgrenze. Kleine Modelle fassen deshalb früher
+  zusammen (8k ab 70 %), statt erst zu kürzen.
+- Session Rail und Modellmenü (*zu klein für diesen Chat*) rechnen mit denselben Grenzen.
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner

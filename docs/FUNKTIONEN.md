@@ -414,7 +414,8 @@
   während ein Modell hängt.
 - **Kontextgröße je Modell**: SAIA nennt in der Modellliste keine Kontextgröße. LLMitMir rechnet deshalb mit den
   Angaben aus der GWDG-Modellliste (`KNOWN_CONTEXT` in `const.py`, unbekannte Modelle 128.000 Tokens) oder mit dem Wert,
-  den der Admin unter *Admin → Modelle* einträgt, und hält den Verlauf bei etwa 75 % davon. Lehnt der Server eine Anfrage
+  den der Admin unter *Admin → Modelle* einträgt, und hält den Verlauf je nach Größe bei 75–90 % davon: frei bleiben 15 % für Antwort und Werkzeugergebnis,
+  mindestens 2.048 und höchstens 16.384 Tokens (`modelswitch.budget_share`). Lehnt der Server eine Anfrage
   als zu lang ab, liest LLMitMir die echte Grenze aus der Fehlermeldung (vLLM, SGLang, OpenAI), merkt sie sich 30 Tage
   (auch unter einem Admin-Wert), kürzt und fragt bis zu dreimal je Lauf neu (`ctxlimit.py`). Nennt der Server keine Zahl,
   kürzt LLMitMir bei jedem Versuch stärker.
@@ -836,8 +837,8 @@
   nutzen. Fehlt der Schlüssel, startet kein Lauf, und das Ergebnis nennt den Grund. Unter *Geplant* steht, wie viele Anfragen
   und Tokens alle Aufgaben auf diesem Schlüssel je Tag verbrauchen; Läufe auf einem eigenen Aufgaben-Schlüssel zählen nicht zum
   persönlichen Tageskontingent.
-- **Lange Chats zusammenfassen** (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 70 %,
-  50–75 %), fasst das Modell des Chats den älteren Verlauf zusammen; danach gehen Zusammenfassung und neuere Runden
+- **Lange Chats zusammenfassen** (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 80 %,
+  60–85 %; mindestens 5 Prozentpunkte vor der Kürzungsgrenze, ein 8k-Modell also ab 70 %), fasst das Modell des Chats den älteren Verlauf zusammen; danach gehen Zusammenfassung und neuere Runden
   mit, die Originale bleiben im Chat. Gleiche Technik wie beim Modellwechsel (Nachricht `summary`, `why: "auto"`).
   Scheitert es oder ist es ausgeschaltet, kürzt LLMitMir wie bisher.
 - **Kontextauslastung** (*Admin → Kontextauslastung*, nur für Admins, `ctxstats.py`): Bei jedem

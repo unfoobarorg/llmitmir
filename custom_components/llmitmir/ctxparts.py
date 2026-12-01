@@ -172,13 +172,14 @@ def _items(entries: list[tuple[str, dict, int]], total: int) -> list[dict]:
 
 
 def snapshot(m: dict, prompt_tokens: int, completion_tokens: int, model: str, at: float,
-             resolve: Any = None, compact_at: int | None = None) -> dict:
+             resolve: Any = None, compact_at: int | None = None, trim_at: int | None = None) -> dict:
     """Ergebnis für die Oberfläche: Tokens je Gruppe (absteigend) mit Einzelheiten, Skills und Kürzungen.
 
     Die Zeichen werden auf ``prompt_tokens`` hochgerechnet; meldet der Anbieter keine, gilt die Schätzung
     (Zeichen / 3,2). Die Antwort des Modells (``completion_tokens``) steht ab der nächsten Anfrage im Verlauf und
     zählt deshalb schon jetzt zu den Nachrichten. ``resolve(name)`` liefert zu einem geladenen Skill ``(id, zentral)``.
-    ``compact_at``: ab wie viel Prozent lange Chats zusammengefasst werden (None = aus; die Rail zeigt den Puffer).
+    ``compact_at``: ab wie viel Prozent lange Chats bei diesem Modell zusammengefasst werden (None = aus; die Rail zeigt
+    den Puffer). ``trim_at``: ab wie viel Prozent gekürzt wird (modelswitch.trim_pct).
     """
     chars = {k: int(v) for k, v in (m.get("chars") or {}).items()}
     if "history" in chars:  # Messung von vor der Gliederung C3
@@ -240,6 +241,7 @@ def snapshot(m: dict, prompt_tokens: int, completion_tokens: int, model: str, at
         "parts": parts,
         "overhead": sum(per.get(k, 0) for k in OVERHEAD),
         "compact_at": int(compact_at) if compact_at else None,
+        "trim_at": int(trim_at) if trim_at else None,
         "skills": skills,
         "trimmed": dict(m.get("trimmed") or {"shortened": 0, "dropped": 0}),
     }
