@@ -1591,7 +1591,7 @@ class Manager:
                 except Exception:  # noqa: BLE001 - ein Chat darf den Lauf nicht aufhalten
                     _LOGGER.warning("Abgelaufener Chat %s ließ sich nicht löschen", cid, exc_info=True)
             if ids:
-                _LOGGER.info("%s: %s abgelaufene Chats und Coworks gelöscht", st.user_id, len(ids))
+                _LOGGER.info("%s: %s abgelaufene Chats und Code-Sessions gelöscht", st.user_id, len(ids))
         return total
 
     def active_run(self, chat_id: str) -> Run | None:

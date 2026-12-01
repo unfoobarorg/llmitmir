@@ -4,6 +4,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Code statt Cowork: letzte alte Texte (ADR-0016)
+- Sichtbare Texte sagen jetzt überall *Code* bzw. *Code-Session*: Hinweis vor einem Neustart, Nachtzugriffe im
+  Protokoll-Bericht, Denkaufwand „Wie bisher“, ältere Einträge im Zugriffsprotokoll, Werkzeugbeschreibungen für die
+  Modelle, Werkbank-Anleitung und Doku. Veraltete englische Übersetzungen mit „Cowork“ sind entfernt.
+- Interne Schlüssel bleiben (`cowork` als frühere Art, `KIND_COWORK`, `COWORK_GROUPS`), damit alte Chats und
+  Protokolleinträge weiter gelten. „Claude Cowork“ (Produkt von Anthropic) in der Anleitung für den Claude-Prompt bleibt.
+- Neuer Test `tests/test_cowork_texte.py` meldet neue sichtbare „Cowork“-Texte.
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner
