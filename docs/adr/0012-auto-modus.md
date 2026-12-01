@@ -46,8 +46,8 @@ Regeln:
   Kacheln), Server-Freigaben, Datenregeln, „nur lesen“ und „nicht erlaubt“ bleiben unverändert.
 - **Zugänge einmal je Art** (Nutzer, 30.11.2026: auch ohne Auto-Modus): Die Zugangskarte fragt je Zugang und Art der
   Nutzung (Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben …; Konnektor- und MCP-Werkzeuge je
-  Werkzeug) und merkt sich „Für diesen Chat erlauben“ am Hauptchat, nicht dauerhaft. „Zugang ganz erlauben“ gibt es
-  weiter. Schreibendes fragt außerhalb des Auto-Modus weiter einzeln.
+  Werkzeug) und merkt sich „Nur „{Art}“ erlauben“ am Hauptchat, nicht dauerhaft. „Alles mit „{Zugang}“ erlauben“ gibt
+  es weiter (beide für Chat und Unterchats; Knopftexte seit 01.12.2026). Schreibendes fragt außerhalb des Auto-Modus weiter einzeln.
 - **Harmlose Werkbank-Befehle** (nur Programme, die lesen, rechnen oder umwandeln, ohne Umleitung in Dateien, ohne
   Befehlsersetzung und Zugänge) laufen ohne Wächter.
 - **Sperrliste (immer fragen):** Mail senden, Termine mit Einladungen oder Absagen (`ews_save` mit Einladungen,

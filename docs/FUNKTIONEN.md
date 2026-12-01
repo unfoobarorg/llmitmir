@@ -365,9 +365,10 @@
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
   statt die Aufgabe abzulehnen. Ein **Zugang fragt einmal je Art der Nutzung** („Darf ich mit „Exchange“: Kontakte
-  suchen?“ → *Für diesen Chat erlauben*): danach nicht bei jeder Suche wieder, im Chat und seinen Teilaufgaben, nicht
-  dauerhaft. Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben … sind getrennte Arten, Konnektor- und
-  MCP-Werkzeuge zählen je Werkzeug; *Zugang ganz erlauben* gilt für alles. Schreibende Aktionen fragen trotzdem einzeln.
+  suchen?“ → *Nur „Kontakte suchen“ erlauben*): danach nicht bei jeder Suche wieder, im Chat und seinen Unterchats,
+  nicht dauerhaft. Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben … sind getrennte Arten, Konnektor- und
+  MCP-Werkzeuge zählen je Werkzeug; *Alles mit „Exchange“ erlauben* gilt für jede Art, ebenfalls nur für Chat und
+  Unterchats. Schreibende Aktionen fragen trotzdem einzeln.
 - **Kennt sich selbst**: Wie LLMitMir funktioniert und wie man Home Assistant gezielt abfragt, steht fest im Systemprompt
   und in `llmitmir_info` – das Modell sucht dafür nie im Web.
 - **Skills, Aufgaben und Zugänge im Chat verwalten**: Das Modell legt sie an, ändert oder löscht sie; jede Änderung

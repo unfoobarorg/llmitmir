@@ -153,9 +153,10 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ### Zugänge einmal je Art, Auto-Modus ohne Gruppenkarte, harmlose Werkbank-Befehle ohne Rückfrage
 - **Zugänge, Konnektoren, Plugins (mit und ohne Auto-Modus):** Die Zugangskarte fragt einmal je Art der Nutzung („Darf
-  ich mit „Exchange“: Kontakte suchen?“). *Für diesen Chat erlauben* gilt für diese Art im ganzen Chat samt
-  Teilaufgaben, nicht dauerhaft; Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben usw. sind getrennt,
-  Konnektor- und MCP-Werkzeuge je Werkzeug. *Zugang ganz erlauben* bleibt. Schreibende Aktionen fragen außerhalb des
+  ich mit „Exchange“: Kontakte suchen?“). *Nur „Kontakte suchen“ erlauben* gilt für diese Art im ganzen Chat samt
+  Unterchats, nicht dauerhaft; Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben usw. sind getrennt,
+  Konnektor- und MCP-Werkzeuge je Werkzeug. *Alles mit „Exchange“ erlauben* gilt für jede Art, ebenfalls für Chat und
+  Unterchats. Die Knöpfe nennen seit Fix-Runde 5 (01.12.2026) das *Was* statt des *Wo*. Schreibende Aktionen fragen außerhalb des
   Auto-Modus weiter einzeln. Neue Antwort `category` an `permission/answer`, Protokoll „für diese Art erlaubt“;
   *Freigaben entziehen* im Admin nimmt auch diese zurück.
 - **Keine Gruppenkarte mehr im Auto-Modus:** Werkzeuge, die im Chat nicht eingeschaltet sind, laufen ohne „Werkzeuge

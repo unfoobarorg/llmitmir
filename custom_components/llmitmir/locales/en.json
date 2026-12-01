@@ -3566,7 +3566,6 @@
   "{n} weitere Bilder": "{n} more images",
   "Vorschau des Bildes, das an dieser Stelle gelesen wurde. Das Original liegt dort, woher das Werkzeug es geholt hat.": "Preview of the image that was read at this point. The original stays where the tool got it from.",
   "Darf ich mit {name}: {what}?": "May I use {name} to: {what}?",
-  "Zugang ganz erlauben": "Allow the credential completely",
   "für diese Art erlaubt": "allowed for this kind",
   "Mails lesen": "read mails",
   "Mails senden": "send mails",
@@ -3580,7 +3579,6 @@
   "Daten senden": "send data",
   "in der Werkbank nutzen": "use it in the workbench",
   "Harmloser Befehl: liest, rechnet oder wandelt nur um.": "Harmless command: only reads, computes or converts.",
-  "Einmal erlaubt, fragt LLMitMir für diese Art der Nutzung in diesem Chat und seinen Teilaufgaben nicht mehr. Schreibende Aktionen fragen weiter einzeln (im Auto-Modus prüft sie der Wächter).": "Once allowed, LLMitMir does not ask again for this kind of use in this chat and its subtasks. Writing actions still ask one by one (in auto mode the guard checks them).",
   "Läuft bei einem kommerziellen Anbieter – keine sensiblen Daten eingeben": "Runs at a commercial provider – don't enter sensitive data",
   "Erst wählbar, wenn die Anbieter davor gerade nicht nutzbar sind": "Only selectable when the providers before it can't be used right now",
   "Extern: keine sensiblen Daten eingeben": "External: don't enter sensitive data",
@@ -3645,5 +3643,9 @@
   "Diese Freigabe ist nicht mehr offen – das Modell hat inzwischen ohne sie weitergemacht.": "This approval is no longer open – the model has carried on without it.",
   "Freigegeben – LLMitMir sendet die Nachricht jetzt.": "Approved – LLMitMir is sending the message now.",
   "LLMitMir möchte diese Nachricht senden. Du kannst sie ändern – „Annehmen + Versenden“ gilt als Freigabe, „Ablehnen“ lehnt ab.": "LLMitMir wants to send this message. You can change it – “Accept + send” counts as approval, “Reject” declines.",
-  "Diese Aktion lässt sich nicht bearbeiten.": "This action cannot be edited."
+  "Diese Aktion lässt sich nicht bearbeiten.": "This action cannot be edited.",
+  "Nur „{what}“ erlauben": "Allow only “{what}”",
+  "Alles mit {name} erlauben": "Allow everything with {name}",
+  "Gilt für diesen Chat und seine Unterchats. Schreibende Aktionen fragen weiter einzeln.": "Applies to this chat and its subchats. Writing actions still ask one by one.",
+  "Gilt für diese Code-Session und ihre Unterchats. Schreibende Aktionen fragen weiter einzeln.": "Applies to this code session and its subchats. Writing actions still ask one by one."
 }

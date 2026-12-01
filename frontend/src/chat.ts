@@ -20,6 +20,7 @@ import "./sessionrail";  // erster Reiter: Session Rail
 import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
 import { hasFolder, inModeItems, isCodeKind } from "./codemode";
+import { credCardTexts } from "./credcard";
 import { chatContext, mailContext, permissionContext } from "./messagelogic";
 import { openSide } from "./splitview";
 
@@ -887,16 +888,16 @@ export class ChatView extends LitElement {
         <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Ablehnen")}</button>
         <button class="btn ghost" title=${t("Ohne diese Änderung weiterarbeiten")} @click=${() => answer(p, "skip")}>${t("Ohne sie weitermachen")}</button>
       </div><div class="hint">${t("Jede Änderung an Skills, Aufgaben und Zugängen fragt einzeln nach. Danach lässt sie sich jederzeit auf der Seite „{page}“ anpassen.", { page: t((CHANGE_ART[p.change.art] || [])[2] || "") })}</div></div>`
-    : p.cred && p.cred_cat ? html`<div class="perm">${this.permFrom(p)}
-      <div class="row">${icon("key")}<b class="grow">${t("Darf ich mit {name}: {what}?", { name: `„${p.cred}“`, what: tb(p.cred_cat_label) })}</b>
+    : p.cred && p.cred_cat ? ((ct) => html`<div class="perm">${this.permFrom(p)}
+      <div class="row">${icon("key")}<b class="grow">${ct.title}</b>
         ${p.connector ? html`<span class="chip accent">${icon("share", 12)} ${p.connector}</span>` : nothing}</div>
-      <div class="hint">${t("Einmal erlaubt, fragt LLMitMir für diese Art der Nutzung in diesem Chat und seinen Teilaufgaben nicht mehr. Schreibende Aktionen fragen weiter einzeln (im Auto-Modus prüft sie der Wächter).")}</div>
+      <div class="hint">${ct.hint}</div>
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
       <div class="row">
-        <button class="btn primary" @click=${() => answer(p, "category")}>${isCodeKind(this.chat?.kind) ? t("Für diese Code-Session erlauben") : t("Für diesen Chat erlauben")}</button>
-        <button class="btn" @click=${() => answer(p, "always")}>${t("Zugang ganz erlauben")}</button>
+        <button class="btn primary" @click=${() => answer(p, "category")}>${ct.onlyThis}</button>
+        <button class="btn" @click=${() => answer(p, "always")}>${ct.all}</button>
         <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Nicht erlauben")}</button>
-      </div></div>`
+      </div></div>`)(credCardTexts({ cred: p.cred, what: tb(p.cred_cat_label), code: isCodeKind(this.chat?.kind) }))
     : p.cred ? html`<div class="perm">${this.permFrom(p)}
       <div class="row">${icon("key")}<b class="grow">${t("Zugang {name} verwenden?", { name: `„${p.cred}“` })}</b>
         ${p.connector ? html`<span class="chip accent">${icon("share", 12)} ${p.connector}</span>` : nothing}</div>
