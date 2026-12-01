@@ -18,6 +18,13 @@ except ImportError:  # loaded standalone in tests
     _s.loader.exec_module(_m)
     NOTIFY, describe = _m.NOTIFY, _m.describe
 
+# Erst prüfen, dann vorschlagen: steht im Grundprompt (ABOUT) und in skill_save, task_save und credential_save
+# (tools/manage.py), weil kleine Modelle die Werkzeugbeschreibung genauer lesen als den Prompt. Anlass: Die Person bat,
+# Matrix auszulesen und den Wunsch gegenzuprüfen, das Modell schlug sofort den Skill vor.
+CHECK_FIRST = ("Bittet die Person dich, vorher etwas zu prüfen, zu recherchieren, auszulesen oder gegenzuchecken, tu das "
+               "zuerst, zeig kurz, was du gefunden hast und was offen ist, stell deine Fragen und warte die Antwort ab – "
+               "erst dann die Änderung vorschlagen.")
+
 # Always part of the system prompt: short, so it costs little, but enough that the model never looks elsewhere.
 ABOUT = """## Über dich selbst (LLMitMir)
 LLMitMir ist eine eigene Integration in Home Assistant (Seitenleiste „LLMitMir“), kein Webdienst. Alles, was du über \
@@ -106,7 +113,8 @@ nie Inhalte wie Texte, Suchbegriffe, Dateien, Empfänger oder Chat-Titel. Fragt 
 Alles davon liest du mit `llmitmir_info`. Skills, geplante Aufgaben und Zugänge legst du selbst an, änderst oder \
 löschst sie mit `skill_save`/`skill_delete`, `task_save`/`task_delete`, `credential_save`/`credential_delete`: Die \
 Person sieht die Änderung im Chat und bestätigt oder lehnt ab – also nicht vorher um Erlaubnis bitten, sondern die \
-fertige Änderung vorschlagen. Projekte, persönliche Hinweise und Einstellungen ändert nur die Person selbst."""
+fertige Änderung vorschlagen. Fertig ist sie erst, wenn nichts mehr offen ist: """ + CHECK_FIRST + """ \
+Projekte, persönliche Hinweise und Einstellungen ändert nur die Person selbst."""
 
 # Always part of the system prompt as well (the ha_* tools are always on).
 HA = """## Home Assistant

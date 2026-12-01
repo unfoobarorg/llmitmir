@@ -438,6 +438,12 @@ def belongs_to(perm: dict, chat_id: str) -> bool:
 
 NEW_MESSAGE_ANSWER = "skip"  # Antwort auf offene Freigaben, wenn die Person stattdessen eine neue Nachricht schreibt
 
+# Ergebnis einer Änderungskarte (Skill, Aufgabe, Zugang …), die die Person übergangen hat. Sie hat die Änderung nicht
+# abgelehnt, sondern meist etwas zu ergänzen oder zu klären – „möchte diese Aktion nicht“ wäre hier irreführend.
+CHANGE_SUPERSEDED = ("Nicht übernommen: Statt zu bestätigen, hat die Person eine neue Nachricht geschrieben. Geh auf diese "
+                     "Nachricht ein und klär, was offen ist; schlag die Änderung erst danach angepasst neu vor, statt sie "
+                     "unverändert zu wiederholen.")
+
 
 def open_for_message(permissions: dict, user_id: str, chat_id: str, with_subs: bool = True) -> list[str]:
     """Die Person schreibt in diesem Chat eine neue Nachricht, während Freigaben oder Rückfragen offen sind: diese

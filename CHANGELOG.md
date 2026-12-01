@@ -70,6 +70,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Abwechselnde Wiederholungen zählen über den ganzen Lauf. Abfragen, bei denen Warten normal ist (Zustände, Befehle,
   Teilaufgaben), haben doppelt so viel Spielraum. Gilt auch für Teilaufgaben, geplante Aufgaben und den Auto-Modus.
 
+### Skills, Aufgaben und Zugänge: erst prüfen, dann vorschlagen
+- Bat die Person, vor einem neuen Skill erst etwas auszulesen und gegenzuprüfen, schlug das Modell den Skill trotzdem
+  sofort vor. Jetzt steht im Grundprompt und in den Beschreibungen von `skill_save`, `task_save` und `credential_save`:
+  Was die Person prüfen, recherchieren, auslesen oder gegenchecken lassen will, zuerst tun, Ergebnis und Offenes zeigen,
+  Fragen stellen und die Antwort abwarten – erst dann die fertige Änderung vorschlagen. Um Erlaubnis bitten muss das
+  Modell weiterhin nicht.
+- Schreibt die Person weiter, statt eine Änderungskarte zu bestätigen, hört das Modell nicht mehr „Die Person möchte
+  diese Aktion nicht“, sondern: Nachricht aufgreifen, Offenes klären und die Änderung danach angepasst neu vorschlagen.
+  Der Knopf „Ohne sie weitermachen“ bleibt, wie er ist.
 
 ### Seitenleiste: breiter ziehen, Chat | Code als Symbole
 - **Breite per Ziehen**: Am rechten Rand der Seitenleiste lässt sich die Breite ziehen (220 bis 480 Pixel, Pfeiltasten
