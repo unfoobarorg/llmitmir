@@ -4,6 +4,12 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Matrix: Wer ist im Raum?
+- Neues Lesewerkzeug **`matrix_members`**: Mitglieder eines freigegebenen Raums mit Anzeigename, Matrix-ID und Rolle
+  (Admin, Moderator, Mitglied – aus den Power-Levels des Raums; eigene Stufen stehen als Zahl dabei, das eigene Konto
+  ist markiert). Vollständig auch in großen Räumen, die der Abgleich nur teilweise kennt (bis 1000, Admins zuerst).
+  Nur lesen, es gelten dieselben Regeln wie für `matrix_read`.
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner

@@ -81,7 +81,8 @@ TYPES: dict[str, dict[str, Any]] = {
                      "Exchange-Konten beschreibt. Weitere Adressen brauchst du nicht."},
 }
 
-MATRIX_USAGE = ("matrix_rooms (freigegebene Räume), matrix_read, matrix_search; matrix_send nur nach Freigabe und nicht "
+MATRIX_USAGE = ("matrix_rooms (freigegebene Räume), matrix_read, matrix_search, matrix_members (wer ist im Raum, mit "
+                "welcher Rolle); matrix_send nur nach Freigabe und nicht "
                 "bei „nur lesen“. Nur die freigegebenen Räume, auch verschlüsselte. Ist der Zugang gesperrt, ohne ihn "
                 "weiterarbeiten und die Person bitten, ihn zu entsperren. Tokens gibt LLMitMir nicht heraus.")
 MATRIX_NO_SECRET = "Die Anmeldedaten eines Matrix-Zugangs gibt LLMitMir nicht heraus. Nutze die matrix_*-Werkzeuge."

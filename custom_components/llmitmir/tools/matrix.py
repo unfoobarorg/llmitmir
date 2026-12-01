@@ -179,6 +179,20 @@ async def matrix_read(ctx, a: dict):
     return out
 
 
+async def matrix_members(ctx, a: dict):
+    """Wer ist im Raum, mit welcher Rolle – nur lesen (zwei GET-Anfragen, nichts am Server ändern)."""
+    cred, client = await _open(ctx, a.get("zugang", ""))
+    room = _room(client, cred, a.get("raum", ""))
+    api = MX.Api(ctx.session, client.homeserver, client.access_token)
+    joined = await api.joined_members(room.room_id)
+    power = await api.power_levels(room.room_id)
+    rows = MX.member_rows(joined, power, client.user_id)
+    out = {"raum": room.display_name, "id": room.room_id, "anzahl": len(rows), "mitglieder": rows[:MX.MEMBERS_MAX]}
+    if len(rows) > MX.MEMBERS_MAX:
+        out["hinweis"] = f"Nur die ersten {MX.MEMBERS_MAX} (Admins und Moderatoren zuerst) – der Raum hat {len(rows)}."
+    return out
+
+
 async def matrix_search(ctx, a: dict):
     cred, client = await _open(ctx, a.get("zugang", ""))
     words = MX.search_words(a.get("suche", ""))
@@ -313,6 +327,11 @@ register(Tool("matrix_read", "matrix",
                    "anzahl": {"type": "integer", "description": f"ohne Zeitraum 1–{MX.RANGE_MAX}, Standard {MX.READ_DEFAULT}"},
                    "weiter": {"type": "string", "description": "Token aus dem letzten Ergebnis für ältere Nachrichten"}},
                   ["zugang", "raum"]), _safe(matrix_read), label="Matrix lesen", icon="mdi:message-text-outline"))
+register(Tool("matrix_members", "matrix",
+              "Listet die Mitglieder eines freigegebenen Matrix-Raums: Anzeigename, Matrix-ID und Rolle (Admin, Moderator, "
+              "Mitglied – aus den Power-Levels des Raums; „ich“ markiert das eigene Konto). Ändert nichts.",
+              obj({"zugang": Z, "raum": R}, ["zugang", "raum"]), _safe(matrix_members), label="Matrix-Mitglieder",
+              icon="mdi:account-group-outline"))
 register(Tool("matrix_search", "matrix",
               "Sucht Text in den freigegebenen Matrix-Räumen (alle Wörter müssen vorkommen; auch in verschlüsselten "
               "Räumen). Ohne Zeitraum je Raum die letzten Nachrichten (tiefe), mit seit/bis/tage im ganzen Zeitraum. "

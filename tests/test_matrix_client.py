@@ -274,6 +274,47 @@ def test_tools_read_search_send():
     assert tools.REGISTRY["matrix_send"].write is True and not tools.REGISTRY["matrix_read"].write
 
 
+def test_member_rows_roles_from_power_levels():
+    joined = {"@a:x": {"display_name": "Anna"}, "@b:x": {"display_name": "bert"}, "@c:x": {}, "@d:x": {"display_name": "Dora"},
+              "@me:x": {"display_name": "Ich"}}
+    power = {"users": {"@a:x": 100, "@d:x": 50, "@c:x": 20, "@me:x": "kaputt"}, "users_default": 0}
+    rows = MX.member_rows(joined, power, "@me:x")
+    assert [(r["name"], r["rolle"]) for r in rows] == [("Anna", "Admin"), ("Dora", "Moderator"), ("@c:x", "Mitglied"),
+                                                       ("bert", "Mitglied"), ("Ich", "Mitglied")]
+    assert rows[2]["stufe"] == 20 and "stufe" not in rows[0] and rows[4]["ich"] is True
+    # ohne Power-Levels (404): alle Mitglied; users_default zählt
+    assert {r["rolle"] for r in MX.member_rows(joined, {})} == {"Mitglied"}
+    assert MX.member_rows({"@e:x": {}}, {"users_default": 50})[0]["rolle"] == "Moderator"
+
+
+def test_matrix_members_tool_only_reads_allowed_rooms(monkeypatch):
+    calls = []
+
+    class FakeApi:
+        def __init__(self, session, base, token):
+            pass
+
+        async def joined_members(self, room_id):
+            calls.append(("joined", room_id))
+            return {"@a:x": {"display_name": "Anna"}, USER: {"display_name": "Test"}}
+
+        async def power_levels(self, room_id):
+            calls.append(("power", room_id))
+            return {"users": {"@a:x": 100}}
+
+    monkeypatch.setattr(MX, "Api", FakeApi)
+    cred = {**_cred(), "rooms": [{"id": "!a:example.org", "name": "Team"}]}
+    client = _Client(_rooms())
+    client.homeserver, client.access_token, client.user_id = "https://matrix.example.org", "tok", USER
+    ctx = _Ctx(cred, client)
+    out = asyncio.run(T.matrix_members(ctx, {"zugang": "Matrix Arbeit", "raum": "Team"}))
+    assert out["anzahl"] == 2 and out["mitglieder"][0] == {"name": "Anna", "id": "@a:x", "rolle": "Admin"}
+    assert out["mitglieder"][1].get("ich") is True and calls == [("joined", "!a:example.org"), ("power", "!a:example.org")]
+    assert "nicht freigegeben" in asyncio.run(T._safe(T.matrix_members)(ctx, {"zugang": "Matrix Arbeit", "raum": "Privat"}))
+    assert len(calls) == 2  # nicht freigegebener Raum: keine Anfrage
+    assert not load("tools").REGISTRY["matrix_members"].write
+
+
 # ------------------------------------------------------------------ Konnektor, Zugangstyp, Formular
 def test_matrix_connector_and_credential_rules():
     CN = load("connectors")

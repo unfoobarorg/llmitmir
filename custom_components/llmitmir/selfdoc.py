@@ -251,7 +251,8 @@ Gute Anleitungen nennen die LLMitMir-Werkzeuge, mit denen etwas geht (z. B. `dav
 Typen: webdav, basic, bearer, gitlab, header, telegram, imap, matrix, other, ews, gwdg. Felder je nach Typ (url, username, password, token …) plus Notiz. \
 Matrix (Element): nur über einen Konnektor des Admins mit Anmeldung im Browser, Sicherheitsschlüssel einmal, eigenes \
 Entsperr-Kennwort (nach jedem Neustart gesperrt), Räume einzeln freigegeben; matrix_rooms, matrix_read, matrix_search, \
-matrix_send (mit Freigabe), auch in verschlüsselten Räumen. \
+matrix_members (Mitglieder mit Rolle: Admin, Moderator, Mitglied), matrix_send (mit Freigabe), auch in verschlüsselten \
+Räumen. \
 Exchange (ews): EWS-Adresse (…/EWS/Exchange.asmx), Benutzername, Passwort, dazu Postfach, Kalender und/oder Kontakte; \
 je Dienst „nur lesen“ (Standard) oder „lesen und schreiben“. Alles läuft über diese eine Schnittstelle – kein IMAP, \
 kein SMTP. Termine mit `ews_events` (Zeitraum, den der Server filtert), anlegen, ändern und löschen mit `ews_save` \

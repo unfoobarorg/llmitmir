@@ -719,7 +719,8 @@
     Liste stehen auf *Alle Personen*. Menü ⋯ an der Verbindung: Umbenennen, „Weiteres Gerät
     verbinden“ und Trennen. Kopieren lässt sich ein Matrix-Zugang nie – Konto, Gerät und Tresor gehören zusammen.
   - Werkzeuge `matrix_rooms`, `matrix_read`, `matrix_search` (durchsucht je Raum die letzten Nachrichten, auch
-    verschlüsselte) und `matrix_send`* (Freigabe, bei „nur lesen“ gesperrt). Lesen setzt keine Lesebestätigung und keine
+    verschlüsselte), `matrix_members` (Mitglieder eines Raums mit Anzeigename, Matrix-ID und Rolle: Admin, Moderator,
+    Mitglied aus den Power-Levels) und `matrix_send`* (Freigabe, bei „nur lesen“ gesperrt). Lesen setzt keine Lesebestätigung und keine
     Anwesenheit. Entschlüsselte Nachrichten werden nicht zwischengespeichert. Anhänge erscheinen nur als Dateiname.
   - Standardmäßig für externe Modelle gesperrt (wie jeder Zugang). Nachrichten Dritter gehen nur an erlaubte Modelle.
   - Bekannte Grenzen: matrix-nio prüft die Kreuzsignierung anderer Personen nicht – beim Senden bekommen alle Geräte

@@ -9,7 +9,7 @@
 | Nextcloud / WebDAV | `dav_list`, `dav_read`, `dav_write`*, `dav_request` (PROPFIND/REPORT frei, sonst*), `caldav_events`, `caldav_entry` (Termin über UID lesen; ändern/löschen*), `caldav_changes` (nur Änderungen seit dem letzten Abruf) |
 | Exchange (EWS) | `ews_events`, `ews_contacts`, `ews_save`* |
 | E-Mail (Exchange über EWS, sonst IMAP/SMTP) | `mail_folders`, `mail_list`, `mail_read` (markiert nichts als gelesen; Exchange: mehrere auf einmal, nur der neue Teil, `verlauf` = ganzer Mailverlauf), `mail_send`*, `mail_change`* (gelesen/markiert, verschieben, in den Papierkorb) |
-| Matrix (Element, auch verschlüsselte Räume) | `matrix_rooms`, `matrix_read` (setzt keine Lesebestätigung; mit `seit`/`bis`/`tage` ein ganzer Zeitraum in einem Aufruf), `matrix_search` (auch im Zeitraum), `matrix_send`* (Text und Dateien aus dem Arbeitsbereich) – nur freigegebene Räume, nur entsperrt (nach jedem Neustart gesperrt) |
+| Matrix (Element, auch verschlüsselte Räume) | `matrix_rooms`, `matrix_read` (setzt keine Lesebestätigung; mit `seit`/`bis`/`tage` ein ganzer Zeitraum in einem Aufruf), `matrix_search` (auch im Zeitraum), `matrix_members` (Mitglieder mit Anzeigename, Matrix-ID und Rolle aus den Power-Levels), `matrix_send`* (Text und Dateien aus dem Arbeitsbereich) – nur freigegebene Räume, nur entsperrt (nach jedem Neustart gesperrt) |
 | HTTP | `http_request` (GET frei, sonst*; Zugänge nur an ihre Server, sonst Rückfrage) |
 | Dateien | `file_list`, `file_read` (Textebene oder Bildmodell), `file_write` |
 | Sonstiges | `notify`*, `skill_load`, `skill_file`, `progress_update`, `credentials_list`; in geplanten Aufgaben `task_result` (was die Benachrichtigung meldet) |
