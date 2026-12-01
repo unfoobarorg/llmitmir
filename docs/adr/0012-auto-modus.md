@@ -46,13 +46,20 @@ Regeln:
   Kacheln), Server-Freigaben, Datenregeln, „nur lesen“ und „nicht erlaubt“ bleiben unverändert.
 - **Zugänge einmal je Art** (Nutzer, 30.11.2026: auch ohne Auto-Modus): Die Zugangskarte fragt je Zugang und Art der
   Nutzung (Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben …; Konnektor- und MCP-Werkzeuge je
-  Werkzeug) und merkt sich „Für diesen Chat erlauben“ am Hauptchat, nicht dauerhaft. „Zugang ganz erlauben“ gibt es
-  weiter. Schreibendes fragt außerhalb des Auto-Modus weiter einzeln.
+  Werkzeug) und merkt sich „Nur „{Art}“ erlauben“ am Hauptchat, nicht dauerhaft. „Alles mit „{Zugang}“ erlauben“ gibt
+  es weiter (beide für Chat und Unterchats; Knopftexte seit 01.12.2026). Schreibendes fragt außerhalb des Auto-Modus weiter einzeln.
 - **Harmlose Werkbank-Befehle** (nur Programme, die lesen, rechnen oder umwandeln, ohne Umleitung in Dateien, ohne
   Befehlsersetzung und Zugänge) laufen ohne Wächter.
-- **Sperrliste (immer fragen):** Mail senden, Termine mit Einladungen oder Absagen (`ews_save` mit Einladungen,
-  CalDAV mit `ATTENDEE`), in der Werkbank `git push` und Historie umschreiben, MCP-Werkzeuge ohne Freigabe des
-  Admins für Auto. Home Assistant bekommt keine eigene Liste.
+- **Sperrliste (immer fragen):** alles, was als Nachricht an Menschen geht – Mail senden, Matrix-Nachrichten,
+  Benachrichtigungs- und Messenger-Dienste in Home Assistant (`notify`, `telegram_bot` …), Termine mit Einladungen oder
+  Absagen (`ews_save` mit Einladungen, CalDAV mit `ATTENDEE`). Dazu in der Werkbank Force-Push (`--force`,
+  `--force-with-lease`, `-f`, `+refspec`, Löschen entfernter Branches) und Historie umschreiben (`rebase`, `reset --hard`,
+  `commit --amend`, `filter-branch` …) sowie MCP-Werkzeuge ohne Freigabe des Admins für Auto.
+- **Git push** (Nutzer, 01.12.2026: „Im Auto-Modus soll er einfach Sachen pushen dürfen“): Ein normales Push ist
+  rückholbar (ein Commit lässt sich zurücknehmen) und geht über den Wächter wie andere Befehle. Force-Push und
+  Umschreiben der Historie bleiben auf der Sperrliste, weil sie fremde oder alte Commits unwiederbringlich ersetzen
+  können (Nutzer, 01.12.2026: „Ein Force-Push soll immer noch mal nachfragen.“). Die Werkzeuge von LLMitMir Code (`code_*`) schreiben in GitLab direkt als Commit und hatten nie ein eigenes
+  Push-Verbot. Nachrichten über E-Mail oder Chat nimmt die Person dagegen immer selbst ab.
 - **Rückholbarkeit:** Für jedes Schreibwerkzeug ohne Änderungskarte steht in `automode.py`, was verloren gehen kann:
   `kein_verlust`, `versioniert`, `papierkorb`, `verloren`, `unbekannt`. Die letzten beiden fragen. Löschen umfasst
   Überschreiben und Verschieben auf Bestehendes. Ausnahme: Was LLMitMir im selben Chat in der Nextcloud selbst
@@ -104,7 +111,7 @@ Regeln:
 - Schnappschüsse der Werkbank-Sandbox vor einem Befehl (Infrastruktur), damit Löschen dort rückholbar wird.
 - Papierkorb für Nextcloud-Kalender: am Server prüfen; bis dahin „unbekannt“.
 - „Standard für neue Code-Sessions“: bis LLMM Code da ist, gilt die Einstellung „Neue Coworks im Auto-Modus starten“.
-- LLMM Code: Regeln für Git-Ordner (committet und unverändert = versioniert) und Push nach der Code-Einstellung.
+- LLMM Code: Regeln für Git-Ordner (committet und unverändert = versioniert).
 - Rückgängig-Knöpfe später: zuerst Nextcloud (Version/Papierkorb), dann Git, dann Mail.
 
 ## Weitere Informationen

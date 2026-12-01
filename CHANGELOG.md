@@ -38,6 +38,13 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Assistant abgebrochen. Bitte die Nachricht noch einmal senden.“ Kam der Lauf nicht mehr zum Aufräumen (Absturz), trägt
   LLMitMir den Hinweis beim nächsten Laden nach, genau einmal (`interrupted.py`).
 
+### Auto-Modus: normales `git push` ohne Rückfrage, Nachrichten immer abnehmen
+- **`git push` in der Werkbank** fällt im Auto-Modus aus der Sperrliste und geht über den Wächter (Nutzer, 01.12.2026).
+  Force-Push und Historie umschreiben fragen weiter.
+- **Nachrichten an Menschen fragen immer:** neben Mail, Matrix und Einladungen jetzt auch Benachrichtigungs- und
+  Messenger-Dienste über Home Assistant (`notify`, `telegram_bot` …); der Wächter fragt bei Nachrichten an andere
+  Menschen grundsätzlich nach. Die Push-Nachricht an die Person selbst (`notify`) bleibt erlaubt.
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner
@@ -187,11 +194,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ### Zugänge einmal je Art, Auto-Modus ohne Gruppenkarte, harmlose Werkbank-Befehle ohne Rückfrage
 - **Zugänge, Konnektoren, Plugins (mit und ohne Auto-Modus):** Die Zugangskarte fragt einmal je Art der Nutzung („Darf
-  ich mit „Exchange“: Kontakte suchen?“). *Für diesen Chat erlauben* gilt für diese Art im ganzen Chat samt
-  Teilaufgaben, nicht dauerhaft; Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben usw. sind getrennt,
-  Konnektor- und MCP-Werkzeuge je Werkzeug. *Zugang ganz erlauben* bleibt. Schreibende Aktionen fragen außerhalb des
+  ich mit „Exchange“: Kontakte suchen?“). *Nur „Kontakte suchen“ erlauben* gilt für diese Art im ganzen Chat samt
+  Unterchats, nicht dauerhaft; Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben usw. sind getrennt,
+  Konnektor- und MCP-Werkzeuge je Werkzeug. *Alles mit „Exchange“ erlauben* gilt für jede Art, ebenfalls für Chat und
+  Unterchats. Die Knöpfe nennen seit Fix-Runde 5 (01.12.2026) das *Was* statt des *Wo*. Schreibende Aktionen fragen außerhalb des
   Auto-Modus weiter einzeln. Neue Antwort `category` an `permission/answer`, Protokoll „für diese Art erlaubt“;
   *Freigaben entziehen* im Admin nimmt auch diese zurück.
+- **Anführungszeichen je Sprache:** Namen von Zugängen, Konnektoren und Änderungen auf den Freigabe-Karten stehen im
+  Englischen in “…”, im Deutschen in „…“ (vorher immer „…“).
 - **Keine Gruppenkarte mehr im Auto-Modus:** Werkzeuge, die im Chat nicht eingeschaltet sind, laufen ohne „Werkzeuge
   nutzen?“; Schreibendes prüft weiter der Auto-Modus.
 - **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` …) laufen ohne Wächter. Löschen,
@@ -462,7 +472,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Platzhalter für den späteren Standard neuer Code-Sessions).
 - **Wächter:** Statt der Karte „LLMitMir möchte …“ prüft ein Modell des Hauptanbieters, ob die Aktion zum Auftrag passt.
   Er sieht nur die Nachrichten der Person und den geplanten Aufruf – keine Werkzeug-Ergebnisse. Keine Antwort heißt fragen.
-- **Immer gefragt:** Mails, Termine mit Einladungen/Absagen, Änderungen an LLMitMir selbst, `git push` und Historie
+- **Immer gefragt:** Mails, Termine mit Einladungen/Absagen, Änderungen an LLMitMir selbst, Force-Push und Historie
   umschreiben, MCP-Werkzeuge ohne Freigabe für Auto (neues Feld `auto` am Werkzeug des Konnektors), neue Zugänge,
   fremde Server, Regeln (nur lesen, Datenregeln) – und alles, was nicht Zurückholbares löscht oder überschreibt.
   Nextcloud: Papierkorb und Versionen werden beim Server abgefragt; selbst Angelegtes darf Auto wieder löschen.

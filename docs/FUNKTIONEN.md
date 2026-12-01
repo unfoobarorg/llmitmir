@@ -365,9 +365,10 @@
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
   statt die Aufgabe abzulehnen. Ein **Zugang fragt einmal je Art der Nutzung** („Darf ich mit „Exchange“: Kontakte
-  suchen?“ → *Für diesen Chat erlauben*): danach nicht bei jeder Suche wieder, im Chat und seinen Teilaufgaben, nicht
-  dauerhaft. Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben … sind getrennte Arten, Konnektor- und
-  MCP-Werkzeuge zählen je Werkzeug; *Zugang ganz erlauben* gilt für alles. Schreibende Aktionen fragen trotzdem einzeln.
+  suchen?“ → *Nur „Kontakte suchen“ erlauben*): danach nicht bei jeder Suche wieder, im Chat und seinen Unterchats,
+  nicht dauerhaft. Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben … sind getrennte Arten, Konnektor- und
+  MCP-Werkzeuge zählen je Werkzeug; *Alles mit „Exchange“ erlauben* gilt für jede Art, ebenfalls nur für Chat und
+  Unterchats. Schreibende Aktionen fragen trotzdem einzeln.
 - **Kennt sich selbst**: Wie LLMitMir funktioniert und wie man Home Assistant gezielt abfragt, steht fest im Systemprompt
   und in `llmitmir_info` – das Modell sucht dafür nie im Web.
 - **Skills, Aufgaben und Zugänge im Chat verwalten**: Das Modell legt sie an, ändert oder löscht sie; jede Änderung
@@ -475,9 +476,11 @@
   gleich im Auto-Modus. Ein MCP-Werkzeug fragt im Auto-Modus nur dann nicht, wenn der Admin am Konnektor *Auto* anhakt.
   Im Auto-Modus fragt eine schreibende Aktion, die sonst eine Karte bekäme, nicht mehr – ein **Wächter** (Modell des
   Hauptanbieters, wie bei den Datenregeln) prüft, ob sie zum Auftrag passt. Er sieht nur die Nachrichten der Person und
-  den geplanten Aufruf, nie Inhalte von Webseiten, Mails oder Dateien. **Immer gefragt** wird weiter: Mails senden,
-  Termine mit Einladungen oder Absagen, Änderungen an Skills, Aufgaben, Zugängen, Dashboards und Kacheln, `git push`
-  und Historie umschreiben in der Werkbank, MCP-Werkzeuge ohne Freigabe des Admins für Auto, neue Zugänge und fremde
+  den geplanten Aufruf, nie Inhalte von Webseiten, Mails oder Dateien. **Immer gefragt** wird weiter bei allem, was
+  als Nachricht an Menschen geht: Mails senden, Matrix- und andere Chatnachrichten (auch Benachrichtigungen über Home
+  Assistant), Termine mit Einladungen oder Absagen. Ebenso Änderungen an Skills, Aufgaben, Zugängen, Dashboards und
+  Kacheln, in der Werkbank Force-Push und Historie umschreiben (ein normales `git push` geht über den Wächter),
+  MCP-Werkzeuge ohne Freigabe des Admins für Auto, neue Zugänge und fremde
   Server – und **alles, was etwas löscht oder überschreibt, das sich nicht zurückholen lässt**. Zurückholbar heißt:
   Papierkorb (Mail, Exchange, Nextcloud mit Papierkorb) oder Version (Nextcloud mit Versionen); was LLMitMir im selben
   Chat selbst in der Nextcloud angelegt hat, darf es ohne Frage wieder löschen. Die Werkbank-Sandbox gilt als

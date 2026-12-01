@@ -26,7 +26,7 @@ const AUTO_OK = "llmitmir.automodeExplained";
 /** Auto-Modus einschalten (ADR 0012): beim ersten Mal in diesem Browser mit Erklärung und Bestätigung. */
 export async function confirmAutomode(): Promise<boolean> {
   try { if (localStorage.getItem(AUTO_OK) === "1") return true; } catch { /* storage blocked */ }
-  const ok = await confirmDialog(t("Im Auto-Modus handelt LLMitMir, ohne zu fragen. Ein Wächter prüft jede schreibende Aktion, ob sie zu deinem Auftrag passt. Gefragt wird weiter bei Mails und Einladungen, bei Änderungen an Skills, Aufgaben und Zugängen, bei Git-Push und bei allem, was sich nicht zurückholen lässt. Jede Entscheidung steht im Protokoll."), t("Auto-Modus einschalten"));
+  const ok = await confirmDialog(t("Im Auto-Modus handelt LLMitMir, ohne zu fragen. Ein Wächter prüft jede schreibende Aktion, ob sie zu deinem Auftrag passt. Gefragt wird weiter bei Mails, Chatnachrichten und Einladungen, bei Änderungen an Skills, Aufgaben und Zugängen, beim Umschreiben der Git-Historie und bei allem, was sich nicht zurückholen lässt. Jede Entscheidung steht im Protokoll."), t("Auto-Modus einschalten"));
   if (ok) { try { localStorage.setItem(AUTO_OK, "1"); } catch { /* ignore */ } }
   return ok;
 }
