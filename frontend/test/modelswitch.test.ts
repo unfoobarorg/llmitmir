@@ -1,7 +1,16 @@
 // Modellwechsel: Welches Popup zeigt das Panel nach der Prüfung (frontend/src/modelswitch.ts, Q2–Q4, Q7)?
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { firstCallCost, roundTokens, switchPlan, tooSmall, type SwitchCheck } from "../src/modelswitch";
+import { budgetShare, compactPct, firstCallCost, roundTokens, switchPlan, tooSmall, trimPct, type SwitchCheck } from "../src/modelswitch";
+
+test("Kürzungsgrenze und Schwelle je Modellgröße wie modelswitch.py", () => {
+  assert.equal(budgetShare(8_192), 0.75);
+  assert.ok(Math.abs(budgetShare(32_768) - 0.85) < 1e-9);
+  assert.equal(budgetShare(1_000_000), 0.9);
+  assert.deepEqual([8_192, 32_768, 131_072, 1_000_000].map(trimPct), [75, 85, 88, 90]);
+  assert.deepEqual([8_192, 16_384, 32_768, 131_072].map(n => compactPct(n, 80)), [70, 80, 80, 80]);
+  assert.equal(compactPct(131_072, 85), 82);
+});
 
 const check = (over: Partial<SwitchCheck> = {}): SwitchCheck => ({
   model: "b", tokens: 5_000, context: 128_000, source: "known", fits: true, fits_full: true, summarized: false,
@@ -33,8 +42,10 @@ test("Kosten des ersten Aufrufs und gerundete Tokens", () => {
 });
 
 test("Modellmenü markiert Modelle, in die der bisherige Verlauf nicht passt (Q10)", () => {
-  assert.equal(tooSmall(60_000, 128_000), false);  // 69 000 ≤ 96 000
-  assert.equal(tooSmall(90_000, 128_000), true);   // 103 500 > 96 000
+  assert.equal(tooSmall(90_000, 128_000), false);  // 103 500 ≤ 111 616 (128k − 16.384 frei)
+  assert.equal(tooSmall(100_000, 128_000), true);  // 115 000 > 111 616
+  assert.equal(tooSmall(5_000, 8_192), false);     // 5 750 ≤ 6 144 (8k: ein Viertel bleibt frei)
+  assert.equal(tooSmall(5_400, 8_192), true);      // 6 210 > 6 144
   assert.equal(tooSmall(0, 8_000), false);         // neuer Chat oder noch keine Zahl
   assert.equal(tooSmall(90_000, 0), false);        // Größe unbekannt: kein Hinweis
 });

@@ -773,7 +773,7 @@ class Manager:
         return True
 
     async def _summarize_long(self, run: Run, ctx: "ToolContext", st: UserStore, chat: dict) -> None:
-        """Langer Chat (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 70 %), fasst das
+        """Langer Chat (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 80 %, bei kleinen Modellen früher), fasst das
         Modell des Chats den älteren Verlauf zusammen, statt dass später still gekürzt wird. Höchstens einmal je Lauf."""
         cfg = self.ctx_monitor()
         if not cfg["compact"] or run.compacted:
@@ -788,7 +788,7 @@ class Manager:
         if not (found and MW.use_summary(found[1], size, full, MW.budget(size, run.ctx_factor))):
             found = None
         tokens = MW.compact_tokens(msgs, found, keep, snap) if found else full
-        if not MW.should_compact(tokens, size, cfg["compact_at"], MW.verbatim_tokens(msgs, found, keep)):
+        if not MW.should_compact(tokens, size, CS.compact_at(cfg), MW.verbatim_tokens(msgs, found, keep)):
             return
         run.compacted = True
         try:
@@ -2223,7 +2223,9 @@ class Manager:
                     cm = self.ctx_monitor()
                     chat["ctx"] = CP.snapshot(ctx.ctx_measure, int(usage.get("prompt_tokens") or 0),
                                                int(usage.get("completion_tokens") or 0), chat["model"], now(), ctx.skill_ref,
-                                               compact_at=cm["compact_at"] if cm["compact"] else None)
+                                               compact_at=MW.compact_pct(self.context_size(chat["model"]), CS.compact_at(cm))
+                                               if cm["compact"] else None,
+                                               trim_at=MW.trim_pct(self.context_size(chat["model"])))
                 self.note_ctx_call(run, chat, task, ctx, usage)  # Monitoring: nur Zahlen je Modell (ctxstats.py)
                 content = re.sub(r"<think>(.*?)</think>", "", acc.content, flags=re.S).strip()
                 think = acc.reasoning or "".join(re.findall(r"<think>(.*?)</think>", acc.content, flags=re.S))
@@ -4528,11 +4530,11 @@ def _estimate(msgs: list[dict]) -> int:
 
 
 def _fit_context(msgs: list[dict], ctx_size: int, factor: float = 1.0, stats: dict | None = None) -> list[dict]:
-    """Keep the conversation within ~75 % of the context window (less after the server called a request too long).
+    """Keep the conversation within 75–90 % of the context window (MW.budget; less after the server called a request too long).
     ``stats`` zählt mit, wie viele alte Werkzeugergebnisse gekürzt und Nachrichten weggelassen wurden."""
     stats = stats if stats is not None else {}
     stats.update(shortened=0, dropped=0)
-    budget = int(ctx_size * 0.75 * factor)
+    budget = MW.budget(ctx_size, factor)  # frei bleibt Platz für Antwort und Werkzeugergebnis (modelswitch.budget_share)
     if _estimate(msgs) <= budget:
         return msgs
     msgs = [dict(m) for m in msgs]
