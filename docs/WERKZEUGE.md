@@ -1,6 +1,6 @@
 # Werkzeuge
 
-*Was die Modelle in Chats, Coworks und geplanten Aufgaben benutzen können. Zurück zur [README](../README.md).*
+*Was die Modelle in Chats, Code-Sessions und geplanten Aufgaben benutzen können. Zurück zur [README](../README.md).*
 
 | Gruppe | Werkzeuge |
 |---|---|

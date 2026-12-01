@@ -37,8 +37,8 @@ def message(state: dict, now_ts: float | None = None) -> str:
     reason = f" ({state['reason']})" if state.get("reason") else ""
     if s == ANNOUNCED:
         mins = max(1, round((state["restart_at"] - now_ts) / 60))
-        return (f"Home Assistant startet in etwa {mins} Minute{'n' if mins != 1 else ''} neu{reason}. Laufende Chats, Coworks "
-                "und Aufgaben dürfen fertig werden; danach startet bis zum Neustart nichts Neues.")
+        return (f"Home Assistant startet in etwa {mins} Minute{'n' if mins != 1 else ''} neu{reason}. Laufende Chats, "
+                "Code-Sessions und Aufgaben dürfen fertig werden; danach startet bis zum Neustart nichts Neues.")
     if s in (DRAINING, READY):
         return f"Home Assistant startet gleich neu{reason}. Neue Nachrichten und Aufgaben warten bis danach."
     return ""
