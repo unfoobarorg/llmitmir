@@ -80,6 +80,8 @@ export {
   mdiInformationOutline,
   mdiKeyOutline,
   mdiConnection,
+  mdiFolderPlusOutline,
+  mdiFolderKeyOutline,
   mdiShieldCheckOutline,
   mdiLightningBoltOutline,   // Auto-Modus
   mdiHandBackRightOutline,
@@ -87,6 +89,8 @@ export {
   mdiLockOutline,
   mdiMagnify,
   mdiPaletteOutline,
+  mdiFolderMoveOutline,
+  mdiViewAgendaOutline,
   mdiMenu,
   mdiMicrophoneOff,
   mdiMicrophoneOutline,

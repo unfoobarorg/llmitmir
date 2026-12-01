@@ -111,7 +111,11 @@ export interface RunState { run_id: string; status: string; detail: any; started
   /** Modellaufrufe dieses Laufs: {used, limit} */
   steps?: { used: number; limit: number } }
 
-/** Global reactive store; components re-render on "change". */
+/** Ereignis des Stores für neue Textstücke einer laufenden Antwort (statt "change"). */
+export const DELTA = "delta";
+const EARLY_MAX = 500;
+
+/** Global reactive store; components re-render on "change" (Textstücke: DELTA). */
 export class Store extends EventTarget {
   api!: Api;
   data: any = null;
@@ -135,7 +139,20 @@ export class Store extends EventTarget {
   /** Auf dem Server läuft inzwischen eine andere Version als in diesem Fenster (version.ts): diese Version. */
   newVersion = "";
   private firstVersion = "";
-  async load() {
+  private loading: Promise<void> | null = null;
+  private loadAgain = false;
+  /** Alles neu laden (Bootstrap). Läuft schon ein Neuladen, kommt kein zweites gleichzeitig dazu: Das laufende
+   *  wird danach genau einmal wiederholt (es könnte den neuen Stand verpasst haben), und alle Aufrufer warten auf
+   *  das Ende. Vorher lösten mehrere „meta“-Ereignisse kurz hintereinander je einen vollen Bootstrap aus. */
+  load(): Promise<void> {
+    if (this.loading) { this.loadAgain = true; return this.loading; }
+    this.loading = (async () => {
+      try { do { this.loadAgain = false; await this.loadOnce(); } while (this.loadAgain); }
+      finally { this.loading = null; }
+    })();
+    return this.loading;
+  }
+  private async loadOnce() {
     this.data = await this.api.ws("bootstrap");
     // Der Hell/Dunkel-Zustand gehört nicht zum Bootstrap, aber Dialoge (confirmDialog u. a.) lesen ihn hier: nach jedem Neuladen
     // neu setzen, sonst erscheinen sie im Dunkelmodus hell (sonst käme er nur mit einer Änderung von `hass` zurück).
@@ -154,8 +171,13 @@ export class Store extends EventTarget {
     this.runs = this.data.runs || {};
     this.permissions = this.data.permissions || [];
     this.inbox = this.data.inbox || [];
+    // Ereignisse, die vor dem ersten Bootstrap kamen (Abo und Bootstrap starten gleichzeitig), jetzt in Reihenfolge
+    const early = this.early; this.early = [];
+    for (const e of early) this.handle(e);
     this.changed();
   }
+  /** Ereignisse vor dem ersten Bootstrap (höchstens EARLY_MAX). */
+  private early: any[] = [];
   /** Dashboards, Kacheln und Kachel-Aufgaben neu holen – ohne den ganzen Bootstrap. */
   async loadBoards() {
     if (this.boardsLoading) return this.boardsLoading;
@@ -172,17 +194,43 @@ export class Store extends EventTarget {
     for (const k of want) this.tileData.set(k, r.records?.[k] ?? null);
     this.changed();
   }
-  async loadChat(id: string, force = false) {
-    if (!force && this.chats.has(id)) return this.chats.get(id);
-    const r = await this.api.ws("chat/get", { chat_id: id });
-    this.chats.set(id, r.chat);
-    this.chatFiles.set(id, r.files);
-    this.changed();
-    return r.chat;
+  private chatLoads = new Map<string, Promise<any>>();
+  /** Stand je geladenem Chat (`rev` von chat/get). */
+  private chatRevs = new Map<string, string>();
+  /** Einen Chat holen. Derselbe Chat wird nicht zweimal gleichzeitig angefragt (Öffnen, Seitenbereich, Karte …). */
+  loadChat(id: string, force = false): Promise<any> {
+    if (!force && this.chats.has(id)) return Promise.resolve(this.chats.get(id));
+    const running = this.chatLoads.get(id);
+    if (running) return running;
+    const p = (async () => {
+      try {
+        // Stand, den dieses Fenster schon hat: Ist er unverändert, schickt der Server nicht den ganzen Verlauf
+        const known = this.chats.has(id) ? this.chatRevs.get(id) : undefined;
+        const r = await this.api.ws("chat/get", known ? { chat_id: id, rev: known } : { chat_id: id });
+        if (r.rev) this.chatRevs.set(id, r.rev);
+        if (!r.unchanged) this.chats.set(id, r.chat);
+        this.chatFiles.set(id, r.files);
+        this.changed();
+        return this.chats.get(id);
+      } finally { this.chatLoads.delete(id); }
+    })();
+    this.chatLoads.set(id, p);
+    return p;
+  }
+  /** Chat geöffnet = gelesen. Der Server speichert dabei `last_seen` und zählt den Stand hoch; kannte dieses Fenster
+   *  den Stand davor, übernimmt es den neuen samt `last_seen`. Sonst würde chat/get nie „unchanged“ antworten. */
+  async markSeen(id: string): Promise<void> {
+    const r = await this.api.ws("chat/seen", { chat_id: id });
+    await this.chatLoads.get(id)?.catch(() => undefined);   // ein laufendes chat/get setzt den Stand gleich selbst
+    const chat = this.chats.get(id);
+    if (chat && r?.rev && r.rev_before && this.chatRevs.get(id) === r.rev_before) {
+      chat.last_seen = r.last_seen;
+      this.chatRevs.set(id, r.rev);
+    }
   }
   handle(e: any) {
     const d = this.data;
-    if (!d) return;
+    if (!d) { if (this.early.length < EARLY_MAX) this.early.push(e); return; }
     switch (e.type) {
       case "chat": {
         const i = d.chats.findIndex((c: any) => c.id === e.chat.id);
@@ -190,7 +238,7 @@ export class Store extends EventTarget {
         d.chats.sort((a: any, b: any) => (b.updated || 0) - (a.updated || 0));
         const full = this.chats.get(e.chat.id);
         if (full) {
-          Object.assign(full, { title: e.chat.title, status: e.chat.status, model: e.chat.model, model_auto: e.chat.model_auto, pinned: e.chat.pinned, project_id: e.chat.project_id, tools: e.chat.tools, internal_only: e.chat.internal_only, env: e.chat.env });
+          Object.assign(full, { title: e.chat.title, status: e.chat.status, model: e.chat.model, model_auto: e.chat.model_auto, pinned: e.chat.pinned, project_id: e.chat.project_id, tools: e.chat.tools, internal_only: e.chat.internal_only, env: e.chat.env, env_extra: e.chat.env_extra });
           if (e.chat.automode) full.automode = { ...(full.automode || {}), on: e.chat.automode.mode === "auto", paused: !!e.chat.automode.paused };
           // Teilaufgabe: ihr Stand kommt mit der Zusammenfassung (die Karte im Hauptchat und die Leiste lesen ihn)
           if (full.sub && e.chat.sub_status) full.sub.status = e.chat.sub_status;
@@ -248,7 +296,10 @@ export class Store extends EventTarget {
           m.content = (m.content || "") + (e.content || "");
           m.reasoning = (m.reasoning || "") + (e.reasoning || "");
         }
-        break;
+        // Textstücke wecken nur, wer den laufenden Text zeigt (Chat, Gespräch) – nicht Seitenleiste und Seiten,
+        // die sonst rund zwölfmal je Sekunde komplett neu zeichneten
+        this.dispatchEvent(new Event(DELTA));
+        return;
       }
       case "run":
         if (["done", "error", "stopped"].includes(e.status)) {

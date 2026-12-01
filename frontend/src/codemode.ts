@@ -68,3 +68,28 @@ export function parentPath(p: string): string {
   parts.pop();
   return parts.join("/");
 }
+
+/**
+ * Wartet in einem der beiden Modi etwas auf eine Eingabe von dir (eine Freigabe)? Daran hängt der farbige Punkt am
+ * Symbol des Schalters. Eine Freigabe gehört zu einem Chat oder zu einer seiner Teilaufgaben (`chain`): Maßgeblich ist
+ * der erste dieser Chats, den es noch gibt.
+ */
+export function modeWaiting(chats: any[], permissions: any[]): Record<SideMode, boolean> {
+  const out: Record<SideMode, boolean> = { chat: false, code: false };
+  const byId = new Map((chats || []).map((c: any) => [c.id, c]));
+  for (const p of permissions || []) {
+    const c = [p.chat_id, ...(p.chain || []), p.root_chat_id].map((id: string) => byId.get(id)).find(Boolean);
+    if (!c || c.kind === "task_run") continue;
+    out[isCodeKind(c.kind) ? "code" : "chat"] = true;
+  }
+  return out;
+}
+
+/** Modus eines Projekts oder einer Sektion (Feld `mode`): ohne Angabe Chat. */
+export const itemMode = (item: any): SideMode => (item?.mode === "code" ? "code" : "chat");
+
+/** Gehört ein Projekt oder eine Sektion in den Modus? */
+export const itemInMode = (item: any, mode: SideMode): boolean => itemMode(item) === mode;
+
+/** Projekte und Sektionen eines Modus. */
+export const inModeItems = (items: any[] | undefined, mode: SideMode): any[] => (items || []).filter(x => itemInMode(x, mode));

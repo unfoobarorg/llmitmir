@@ -21,6 +21,28 @@ _DIR = os.path.join(os.path.dirname(__file__), "locales")
 PROMPT_NAMES = {"de": "Deutsch", "en": "Englisch"}
 
 
+def answer_language_prompt(ui_lang: str, task: bool = False) -> str:
+    """Abschnitt „Sprache“ im Systemprompt: Geantwortet wird in der Sprache der letzten Nachricht der Person.
+
+    Die Oberflächensprache gilt nur für Texte ohne Nachricht der Person, auf die geantwortet wird – kleine Modelle
+    folgten sonst der Oberfläche und antworteten auf eine deutsche Frage englisch (Rückmeldung 30.11.2026).
+    """
+    ui = PROMPT_NAMES.get(ui_lang, "Englisch")
+    text = (
+        "## Sprache der Antwort\nAntworte immer in der Sprache der letzten Nachricht der Person – egal, in welcher "
+        "Sprache die Oberfläche, diese Anweisungen, Werkzeugergebnisse oder frühere Nachrichten sind. Beispiel: Fragt "
+        "sie auf Deutsch, antwortest du auf Deutsch, auch wenn die Oberfläche auf Englisch steht; schreibt sie auf "
+        "Englisch, antwortest du auf Englisch. Das gilt auch für Schrittlisten, Code-Sessions, Teilaufgaben und nach "
+        "einem Modellwechsel.\n"
+        f"Die Oberfläche ist auf {ui} eingestellt. Diese Sprache nimmst du nur für Texte, die nicht auf eine Nachricht "
+        "der Person antworten: Berichte geplanter Aufgaben und Benachrichtigungen.")
+    if ui_lang != BASE:
+        text += " Diese Anweisungen sind nur deshalb deutsch, weil LLMitMir in Deutsch entwickelt wird."
+    if task:
+        text += f"\nDies ist ein Lauf einer geplanten Aufgabe: Schreib den Bericht auf {ui}."
+    return text
+
+
 def _load() -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
     try:

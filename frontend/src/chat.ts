@@ -2,7 +2,8 @@
 import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
 import { base, icon, md, fmtNum, fmtTime, fmtDuration, copyText, menuItemStyles, confirmDialog, safeElement } from "./ui";
-import { store, navigate, isSimple, permHere } from "./api";
+import { chatSkeleton, skeletonStyles } from "./skeleton";
+import { store, navigate, isSimple, permHere, DELTA } from "./api";
 import { stepSummary, stepTitle } from "./websearch";
 import { t, tb, lang, dateLocale } from "./i18n";
 import { modelById, modelName } from "./modelpick";
@@ -18,8 +19,8 @@ import "./splitview";    // Seitenbereich rechts (Split-Screen)
 import "./sessionrail";  // erster Reiter: Session Rail
 import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
-import { chatContext, mailContext } from "./messagelogic";
-import { hasFolder, isCodeKind } from "./codemode";
+import { hasFolder, inModeItems, isCodeKind } from "./codemode";
+import { chatContext, mailContext, permissionContext } from "./messagelogic";
 import { openSide } from "./splitview";
 
 /** Datei eines Code-Werkzeugs (lesen, schreiben, ändern, verschieben), die sich im Editor öffnen lässt – sonst "". */
@@ -160,7 +161,7 @@ export class ChatView extends LitElement {
     }, 16);
   };
 
-  static styles = [base, menuItemStyles, externalCss, stepBannerCss, css`
+  static styles = [base, menuItemStyles, externalCss, stepBannerCss, skeletonStyles, css`
     :host { display: flex; height: 100%; min-height: 0; }
     .offer { display: grid; gap: 8px; font-size: 13.5px; margin-top: 4px; }
     .offer svg { vertical-align: -3px; color: var(--lm-warn); }
@@ -367,25 +368,23 @@ export class ChatView extends LitElement {
     .subsum { padding-left: 28px; max-height: 420px; overflow-y: auto; }
     .btn.tiny { padding: 2px 9px; font-size: 12px; border-radius: 8px; min-height: 26px; }
     .taskinfo { font-size: 13px; color: var(--lm-muted); background: var(--lm-side); border-radius: 12px; padding: 10px 12px; display: flex; gap: 8px; }
-    /* Gespräch: der Weg vom getippten Chat zur Sprachansicht – zurückhaltend, aber immer da */
-    .btn.talk { color: var(--lm-accent); }
-    .btn.talk:hover { background: var(--lm-accent-soft); }
     @media (max-width: 640px) { .thread { padding: 8px 14px 24px; gap: 18px; } .foot { padding: 0 10px 10px; } header { padding: 6px 6px; } }
   `];
 
   connectedCallback() {
     super.connectedCallback();
     store.addEventListener("change", this._onChange);
+    store.addEventListener(DELTA, this._onChange);   // laufender Text
     this._tick = setInterval(() => { if (store.runs[this.chatId]) this.now = Date.now(); }, 1000);
   }
-  disconnectedCallback() { super.disconnectedCallback(); store.removeEventListener("change", this._onChange); clearInterval(this._tick); }
+  disconnectedCallback() { super.disconnectedCallback(); store.removeEventListener("change", this._onChange); store.removeEventListener(DELTA, this._onChange); clearInterval(this._tick); }
 
   updated(ch: Map<string, any>) {
     if (ch.has("chatId") && this.chatId) {
       this.stick = true;
       store.loadChat(this.chatId, true).then(() => this.updateComplete.then(() => this.autoscroll(true))).catch(e => store.notify(String(e.message || e)));
       // geöffnet heißt gelesen: der Punkt in der Seitenleiste verschwindet
-      store.api.ws("chat/seen", { chat_id: this.chatId }).catch(() => undefined);
+      store.markSeen(this.chatId).catch(() => undefined);
     }
   }
 
@@ -834,10 +833,25 @@ export class ChatView extends LitElement {
 
   /** Ergebnis des Commits am Ende einer Antwort (Code mit GitLab-Ordner). */
   private commitLine(c: any) {
+    if (c.weitere?.length) return html`${this.commitLine({ ...c, weitere: undefined })}${c.weitere.map((w: any) => this.commitLine(w))}`;
     if (c.fehler) return html`<div class="commit err">${icon("alert", 15)}<span>${tb(c.fehler)}</span></div>`;
     return html`<div class="commit">${icon("commit", 15)}<span class="ellipsis">${t("Commit {id} auf {branch}: {text}", { id: c.id || "", branch: c.branch || "", text: c.text || "" })}</span>
       ${c.url ? html`<a href=${c.url} target="_blank" rel="noopener noreferrer">${t("Ansehen")}</a>` : nothing}
       ${(c.kopien || []).length ? html`<span class="chip warn">${t("{n} Konfliktkopie(n)", { n: c.kopien.length })}</span>` : nothing}</div>`;
+  }
+
+  /** Das Modell bittet um einen Ordner außerhalb der Session (ADR 0018): lesen, lesen und schreiben oder ablehnen. */
+  private folderCard(p: any, answer: (p: any, d: string) => any) {
+    const a = p.args || {};
+    return html`<div class="perm">${this.permFrom(p)}
+      <div class="row">${icon("mdi:folder-key-outline")}<b class="grow">${t("Zugriff auf einen weiteren Ordner?")}</b></div>
+      <div class="hint">${t("LLMitMir möchte außerhalb der Ordner dieser Session arbeiten:")} <b>${tb(a.ordner || "")}</b></div>
+      ${a.grund ? html`<div class="hint">${t("Grund: {why}", { why: a.grund })}</div>` : nothing}
+      <div class="row">
+        <button class="btn ${a.recht === "schreiben" ? "" : "primary"}" @click=${() => answer(p, "once")}>${t("Lesen erlauben")}</button>
+        <button class="btn ${a.recht === "schreiben" ? "primary" : ""}" @click=${() => answer(p, "always")}>${t("Lesen und schreiben")}</button>
+        <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Ablehnen")}</button>
+      </div><div class="hint">${t("Gilt für diese Session. Der Ordner steht dann unten neben dem Hauptordner und lässt sich dort wieder entfernen. Schreiben fragt weiter wie eingestellt.")}</div></div>`;
   }
 
   /** Eine Datei im Ordner hat sich seit dem Lesen geändert (tools/code.py): die Person entscheidet. */
@@ -852,10 +866,19 @@ export class ChatView extends LitElement {
       </div><div class="hint">${t("Überschreiben ersetzt die fremde Änderung – sie bleibt in der Git-Historie bzw. den Versionen der Nextcloud.")}</div></div>`;
   }
 
+  /** „Bearbeiten“ an Karten für Nachrichtenwerkzeuge (mail_send, matrix_send): öffnet das Popup „Nachricht schreiben“
+   *  mit dem Entwurf des Modells. Senden dort beantwortet die Karte (Backend: Entscheidung „edit“). Auch für Karten aus
+   *  Teilaufgaben im Hauptchat – die Karte trägt ihre eigene ID. */
+  private editButton(p: any) {
+    const ctx = store.data?.messages?.enabled === false ? null : permissionContext(p, this.chat?.title || "");
+    return ctx ? html`<button class="btn" @click=${() => openMessage(ctx)}>${icon("edit", 16)} ${t("Bearbeiten")}</button>` : nothing;
+  }
+
   private permCards() {
     const answer = (p: any, decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision });
     return this.myPerms().map(p => p.connector_form ? this.connectorFormCard(p)
     : p.tool === "code_conflict" ? this.conflictCard(p, answer)
+    : p.tool === "code_ordner" ? this.folderCard(p, answer)
     : p.change ? html`<div class="perm">${this.permFrom(p)}
       <div class="row">${icon("edit")}<b class="grow">${t("LLMitMir schlägt diese Änderung vor")}</b></div>
       ${changeView(p.change)}
@@ -902,6 +925,7 @@ export class ChatView extends LitElement {
       <div class="row">
         <button class="btn primary" @click=${() => answer(p, "once")}>${t("Einmal erlauben")}</button>
         <button class="btn" @click=${() => answer(p, "always")}>${t("Für diesen Chat einschalten")}</button>
+        ${this.editButton(p)}
         <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Ablehnen")}</button>
         <button class="btn ghost" title=${t("Ohne dieses Werkzeug weiterarbeiten")} @click=${() => answer(p, "skip")}>${t("Ohne es weitermachen")}</button>
       </div><div class="hint">${p.root_chat_id ? t("„Für diesen Chat einschalten“ gilt nur für diese Teilaufgabe.") : this.chat?.kind === "chat" ? t("„Für diesen Chat einschalten“ gilt nur hier und lässt sich im Werkzeug-Menü wieder abwählen; schreibende Aktionen fragen weiterhin nach.")
@@ -914,6 +938,7 @@ export class ChatView extends LitElement {
       <div class="row">
         <button class="btn primary" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "once" })}>${t("Einmal erlauben")}</button>
         <button class="btn" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "always" })}>${t("Immer erlauben")}</button>
+        ${this.editButton(p)}
         <button class="btn ghost danger" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "deny" })}>${t("Ablehnen")}</button>
         <button class="btn ghost" title=${t("Ohne diese Aktion weiterarbeiten")} @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "skip" })}>${t("Ohne sie weitermachen")}</button>
       </div><div class="hint">${p.root_chat_id ? t("„Immer erlauben“ gilt nur für diese Teilaufgabe – auch wenn du hier im Hauptchat antwortest.")
@@ -1078,7 +1103,7 @@ export class ChatView extends LitElement {
 
   render() {
     const chat = this.chat;
-    if (!chat) return html`<div class="main"><div class="empty"><lm-spark></lm-spark><p>${t("Laden …")}</p></div></div>`;
+    if (!chat) return html`<div class="main">${chatSkeleton()}</div>`;   // Verlauf lädt: Platzhalter (skeleton.ts)
     const run = store.runs[chat.id];
     const isWork = chat.kind !== "chat";
     const task = chat.task_id ? (store.data?.tasks || []).find((x: any) => x.id === chat.task_id) : null;
@@ -1098,19 +1123,17 @@ export class ChatView extends LitElement {
         ${proj && !this.narrow ? html`<span class="chip" style="cursor:pointer" @click=${() => navigate(`/project/${proj.id}`)}>${icon("project", 14)} ${proj.name}</span>` : nothing}
         ${isExternal(chat.model) ? html`<span class="chip ext" title=${runsAt(chat.model)}>${icon(isBilled(chat.model) ? "euro" : "external", 14)} ${simple && isBilled(chat.model) ? t("Ersatz-KI") : t("extern")}</span>` : nothing}
         <span class="grow"></span>
-        ${chat.kind !== "task_run" ? html`<button class="btn ghost talk" title=${t("Im Gespräch sprechen")}
-          @click=${() => navigate(`/voice/${chat.id}`)}>${icon("voice", 18)}${this.narrow ? "" : ` ${t("Gespräch")}`}</button>` : nothing}
         ${files.length ? html`<lm-menu direction="down" align="right"><button slot="trigger" class="btn ghost" title=${t("Dateien")}>${icon("file", 18)}${this.narrow ? "" : ` ${t("Dateien")}`} <span class="chip">${files.length}</span></button>
           <div class="mh">${t("Dateien in diesem Chat")}</div>
           ${files.map((f: any) => html`<button class="mi" data-close @click=${() => this.openFile(f.name)}>${icon("file", 18)}<span class="grow ellipsis">${f.name}</span>${icon("download", 16)}</button>`)}</lm-menu>` : nothing}
         ${simple ? nothing : html`<lm-side-buttons .chat=${chat}></lm-side-buttons>`}
         <lm-menu direction="down" align="right"><button slot="trigger" class="iconbtn">${icon("dots")}</button>
-          ${chat.kind !== "task_run" ? html`<button class="mi" data-close @click=${() => navigate(`/voice/${chat.id}`)}>${icon("voice", 18)} ${t("Im Gespräch sprechen")}</button>` : nothing}
+          ${chat.kind !== "task_run" ? html`<button class="mi" data-close @click=${() => navigate(`/voice/${chat.id}`)}>${icon("voice", 18)} ${t("Gespräch")}</button>` : nothing}
           <button class="mi" data-close @click=${() => (this.editTitle = true)}>${icon("edit", 18)} ${t("Umbenennen")}</button>
           ${chat.parent_id ? nothing : html`<button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, pinned: !chat.pinned })}>${icon(chat.pinned ? "pinOff" : "pin", 18)} ${chat.pinned ? t("Lösen") : t("Anheften")}</button>
           <div class="mh">${t("In Projekt verschieben")}</div>
           <button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, project_id: null })}>${icon("chat", 18)} ${t("Ohne Projekt")}</button>
-          ${(store.data?.projects || []).map((p: any) => html`<button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, project_id: p.id })}>${icon("project", 18)} ${p.name}</button>`)}`}
+          ${inModeItems(store.data?.projects, isCodeKind(chat.kind) ? "code" : "chat").map((p: any) => html`<button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, project_id: p.id })}>${icon("project", 18)} ${p.name}</button>`)}`}
           <div class="msep"></div>
           <button class="mi" style="color:var(--lm-err)" data-close @click=${async () => { if (await confirmDialog(t("Diesen Chat endgültig löschen?"))) { await store.api.ws("chat/delete", { chat_id: chat.id }); navigate(chat.parent_id ? `/chat/${chat.parent_id}` : "/"); } }}>${icon("trash", 18)} ${t("Löschen")}</button>
         </lm-menu>
@@ -1129,7 +1152,7 @@ export class ChatView extends LitElement {
         ${this.stick ? nothing : html`<div class="jump"><button class="btn" @click=${() => this.jumpDown()}>${icon("arrowDown", 16)} ${t("Nach unten")}</button></div>`}
         ${this.stepBanner(chat, run)}
         <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .chatId=${chat.id} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "code"} .model=${chat.model}
-          .env=${chat.env || null} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
+          .env=${chat.env || null} .envExtra=${chat.env_extra || []} @envextra=${(e: CustomEvent) => { chat.env_extra = e.detail; }} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
           .draftKey=${chat.id}
           .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .effort=${chat.effort || ""} .lockText=${chatLock(chat)}
           .automode=${this.autoChoice(chat, simple)} .autoPaused=${!!chat.automode?.paused} @automode=${(e: CustomEvent) => this.setAutomode(chat, e.detail)}

@@ -12,8 +12,10 @@
   oder „Automatisch“ (folgt der Sprache ihres Profils in Home Assistant; eine Sprache, die LLMitMir nicht kennt, wird
   Englisch). Nach dem Speichern lädt die Seite einmal neu. Die Wahl gilt für die ganze Oberfläche samt Datum und Zahlen,
   für Fehlermeldungen und Hinweise des Servers, Push-Nachrichten (Freigaben, Ergebnisse geplanter Aufgaben) und die
-  Stimme im Sprachgespräch; die Modelle antworten in dieser Sprache, solange die Person nicht selbst in einer
-  anderen schreibt. **Sprache beim Sprechen** ist eine eigene Einstellung daneben, unabhängig von der Oberfläche:
+  Stimme im Sprachgespräch, außerdem für Chat-Titel und Berichte geplanter Aufgaben. Im Chat antworten die Modelle
+  dagegen immer in der Sprache der letzten Nachricht der Person: Eine deutsche Frage bekommt eine deutsche Antwort,
+  auch bei englischer Oberfläche (`i18n.answer_language_prompt`). Das gilt auch für Code-Sessions, Teilaufgaben (in der
+  Sprache des Auftrags) und nach einem Modellwechsel. **Sprache beim Sprechen** ist eine eigene Einstellung daneben, unabhängig von der Oberfläche:
   „Automatisch erkennen“ (Standard; die Spracherkennung hört selbst, welche Sprache gesprochen wird) oder eine feste
   Sprache (Deutsch, English, Français, Español, Italiano, Nederlands, Polski, Türkçe). Sie gilt für die Spracheingabe,
   das Gespräch mit dem Roboter und Tonaufnahmen als Anhang. Die Anleitung zur Werkbank gibt es auf Englisch in [WERKBANK.en.md](WERKBANK.en.md). Inhalte, die
@@ -116,7 +118,9 @@
   sie werden mit derselben Spracherkennung wie die Spracheingabe abgeschrieben; zwei Anhänge mit demselben Namen
   bleiben beide erhalten, der zweite heißt dann `image (2).png`) und **Spracheingabe**
   (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; lange Diktate gehen in Stücken von
-  höchstens 4 Minuten an den Anbieter, ein kurzes Limit des Anbieters wird abgewartet). Stehen in der Seitenleiste mehr als
+  höchstens 4 Minuten an den Anbieter, ein kurzes Limit des Anbieters wird abgewartet; das Mikrofon bleibt auch während
+  einer Antwort neben dem Stopp-Knopf). Das **„+“** links im Eingabefeld fügt Dateien oder Fotos hinzu, wählt in Code
+  den Ordner und schaltet im Chat die Werkzeuge (einfache Ansicht: nur Dateien). Stehen in der Seitenleiste mehr als
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.
 - **Globale Suche** (ersetzt die frühere Seite *Chats*): *Suchen* in der Seitenleiste oder **Strg+K** (am Mac ⌘K) öffnet ein
   Popup, auf dem Handy bildschirmfüllend. Es sucht standardmäßig in **allem** – Chats samt **Inhalt** (auch Werkzeug-Eingaben
@@ -154,6 +158,13 @@
   Direktnachrichten legt LLMitMir nicht an. Ist der Zugang nach einem Neustart gesperrt, entsperrt man ihn direkt im Popup
   mit dem Entsperr-Kennwort; der Entwurf bleibt. Es gelten die Regeln von `matrix_send` („nur lesen“ sperrt), das
   Zugriffsprotokoll nennt Zugang und Raum, nie den Text. Der zuletzt genutzte Raum ist vorgewählt.
+  **„Bearbeiten“ an der Freigabe-Karte** (Expertenansicht): Will das Modell im Chat selbst eine Mail (`mail_send`) oder
+  Matrix-Nachricht (`matrix_send`) senden, hat die Karte neben *Erlauben* und *Ablehnen* den Knopf *Bearbeiten*. Er öffnet
+  dieses Popup mit dem Entwurf des Modells; Kanal und Zugang bleiben fest, Empfänger bzw. Raum, Betreff und Text lassen
+  sich ändern, *Neu generieren* verbessert den Entwurf mit dem Prompt. *Annehmen + Versenden* (nach 10 Sekunden mit
+  *Rückgängig*) beantwortet die Karte: Das Werkzeug sendet genau einmal mit den geänderten Feldern, und das Modell erfährt,
+  was wirklich gesendet wurde. *Ablehnen* lehnt die Karte ab. Das gilt auch im Auto-Modus (Nachrichten fragen dort immer)
+  und für Karten aus Teilaufgaben im Hauptchat. Mit Anhängen bleibt es bei *Erlauben*/*Ablehnen*.
 - **Schreibstil lernen**: Im Chat „Lerne meinen Schreibstil“ sagen. Das Modell sammelt mit `style_collect` eigene Texte –
   gesendete Mails (bis 300 je Zugang aus 12 Monaten, nur der eigene Text), eigene Matrix-Nachrichten aus freigegebenen
   Räumen (bis 500, nur entsperrt; ältere verschlüsselte nur mit Schlüsselsicherung), Dateien, Nextcloud-Ordner, eingefügte Texte –,
@@ -167,7 +178,7 @@
   Chat, in dem `style_analyze` das Profil ohne neue Texte anpasst, bestätigt über die Änderungskarte. Der Admin schaltet
   unter *Admin → Weitere Dienste → Nachrichten* beides getrennt ab („Nachrichten generieren“, „Schreibstil lernen“).
 - **Chats ordnen in der Seitenleiste**: Das Menü eines Chats (drei Punkte) bietet *Anheften*, *Umbenennen* (der Titel wird
-  direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Im Gespräch sprechen*, *Farbe*, *In Projekt verschieben* und *Löschen*.
+  direkt in der Zeile bearbeitet, Enter speichert, Escape verwirft), *Gespräch*, *Farbe*, *In Projekt verschieben* und *Löschen*.
   *In Projekt verschieben* ist ein Untermenü mit den Projekten: Mit der Maus klappt es beim Überfahren rechts auf (links,
   wenn rechts kein Platz ist), auf dem Handy per Tippen; liegt der Chat schon in einem Projekt, gibt es dort auch *Aus Projekt
   entfernen*. Pfeiltasten, Pfeil rechts/links und Escape bedienen das Menü ohne Maus. Alternativ lässt sich ein Chat (in beiden Ansichten) mit der Maus
@@ -336,6 +347,11 @@
     mit `If-None-Match: *`.
   - **Wie Claude Code**: Die `CLAUDE.md` des gewählten Ordners und aller Ordner darüber gelten von selbst, die eines
     Unterordners kommt dazu, sobald dort gearbeitet wird. Geschrieben wird nur im gewählten Ordner.
+  - **Mehrere Ordner** (ADR 0018): Über „+“ → *Weiteren Ordner hinzufügen* bekommt eine Session bis zu fünf weitere Ordner
+    (auch schon vor dem Start) – gleichwertig mit dem Hauptordner; sie stehen als Chips neben dem Ordner-Chip und lassen
+    sich dort entfernen. Braucht das Modell unterwegs einen anderen Ordner, fragt es mit einer Karte: *Lesen erlauben*,
+    *Lesen und schreiben* oder *Ablehnen* (immer, auch im Auto-Modus; geplante Aufgaben fragen nie). Nextcloud- und
+    HTTP-Werkzeuge bleiben mit dem Zugang eines Ordners in den Ordnern der Session (bei GitLab in deren Projekten).
   - **Konflikte**: Eine vorhandene Datei überschreibt das Modell nur, wenn es sie gelesen hat. Hat sie sich seitdem
     geändert, fragt eine Karte: *Neu lesen und Änderung neu anwenden*, *Als Kopie speichern* oder *Überschreiben*.
     Geplante Aufgaben speichern immer eine Kopie (`Name (Konflikt LLMitMir JJJJ-MM-TT HH-MM).ext`).
@@ -772,6 +788,13 @@
   (noch 15, das Modell fasst dann zusammen) und *Stopp* (noch 2: der Bericht) – die Zahlen sieht die Person nicht. Ohne
   Antwort bringt LLMitMir die Arbeit in den letzten Aufrufen zu Ende. Endet eine Antwort am Limit, bietet eine rote
   Meldung *Weitermachen* an. Im Sprachgespräch heißt Ja „Weitermachen“, Nein „Zum Ende kommen“.
+- **Schleifenschutz** (`loopguard.py`): Ruft ein Modell dasselbe Werkzeug mit denselben Argumenten immer wieder auf,
+  führt LLMitMir den Aufruf ab dem dritten gleichen Schritt hintereinander nicht mehr aus und antwortet dem Modell
+  „Du wiederholst dich …“. Beim fünften endet die Antwort mit einer verständlichen Meldung und *Erneut versuchen*.
+  Derselbe Aufruf zählt auch über den ganzen Lauf, wenn er abwechselnd mit anderen kommt (Hinweis ab 6, Abbruch bei
+  10). Steht derselbe Aufruf mehrfach in einem Schritt, läuft nur der erste; die Kopien bekommen „Nicht ausgeführt:
+  steht in diesem Schritt schon“. Bei Abfragen, auf deren Änderung man wartet (z. B. `ha_states`, `shell`, `unterchat_warten`), sind die Grenzen
+  doppelt so hoch. Gilt für Chats, Code-Sessions, Teilaufgaben, geplante Aufgaben und den Auto-Modus.
 - **Ablaufdatum bei Zugängen** (optional): LLMitMir warnt zwei Wochen vorher in der Liste und nennt den Grund, wenn ein
   Werkzeug scheitert, weil der Token abgelaufen ist. Ohne Ablaufdatum ändert sich nichts.
 - **Freigaben ohne Warten**: Bleibt eine Freigabe unbeantwortet, lässt sich einstellen, dass LLMitMir nach 5, 15 oder 60

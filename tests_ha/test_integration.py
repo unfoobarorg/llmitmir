@@ -5,6 +5,7 @@ Tests mit ``xfail(strict=True)`` beschreiben bekannte Befunde aus der Prüfung v
 from __future__ import annotations
 
 import json
+import re
 from http import HTTPStatus
 from unittest.mock import patch
 
@@ -58,8 +59,10 @@ async def test_setup_registers_panel_for_everybody_and_unloads(hass, llmitmir):
 
     kw = llmitmir["register_panel"].call_args.kwargs
     assert kw["frontend_url_path"] == DOMAIN and kw["require_admin"] is False
-    # die Version im Skript-Link sorgt dafür, dass Browser nach einem Update das neue Panel laden
-    assert kw["module_url"].endswith(f"llmitmir-panel.js?v={VERSION}")
+    # Version und Inhalts-Hash im Skript-Link sorgen dafür, dass Browser nach einem Update das neue Panel laden
+    url = kw["module_url"]
+    assert f"llmitmir-panel.js?v={VERSION}&h=" in url
+    assert re.search(r"&h=[0-9a-f]+$", url)
 
 
 # ------------------------------------------------------------------ wer darf
@@ -511,6 +514,15 @@ async def test_sections_group_projects_and_chats_and_belong_to_one_person(
     assert next(p for p in boot["projects"] if p["id"] == proj["id"]).get("section_id") in ("", None)
     assert not any(c.get("section_id") for c in boot["chats"])
     assert len(boot["chats"]) == 3
+    # Modus Chat | Code: Eintrag und Sektion müssen zusammenpassen; ein Wechsel nimmt das Projekt aus der Sektion
+    codesec = await _ok(admin, "section/save", section={"name": "Code-Kram", "mode": "code"})
+    assert codesec["mode"] == "code" and proj.get("mode", "chat") == "chat"
+    assert not (await _ws(admin, "section/assign", kind="project", item_id=proj["id"], section_id=codesec["id"]))["success"]
+    res = await _ok(admin, "mode/set", kind="project", item_id=proj["id"], mode="code")
+    assert res["mode"] == "code"
+    assert (await _ok(admin, "section/assign", kind="project", item_id=proj["id"], section_id=codesec["id"]))["section_id"] == codesec["id"]
+    res = await _ok(admin, "mode/set", kind="section", item_id=codesec["id"], mode="chat")
+    assert res["mode"] == "chat" and next(p for p in (await _ok(admin, "bootstrap"))["projects"] if p["id"] == proj["id"])["mode"] == "chat"
 
 
 async def test_backgrounds_patterns_emoji_and_own_images_stay_private(
@@ -526,18 +538,19 @@ async def test_backgrounds_patterns_emoji_and_own_images_stay_private(
     proj = await _ok(admin, "project/save", project={"name": "Haus"})
     chat = await _ok(admin, "chat/create", kind="chat")
     sec = await _ok(admin, "section/save", section={"name": "Arbeit"})
-    # Muster ohne Farbe geht nicht; mit Farbe setzt es die Farbmarke gleich mit
+    # Muster ohne eigene Farbe braucht eine Farbmarke am Eintrag; mit eigener Farbe ändert es die Farbmarke nicht
     pat = {"kind": "pattern", "pattern": "dots"}
     assert not (await _ws(admin, "background/set", kind="project", item_id=proj["id"], bg=pat))["success"]
-    res = await _ok(admin, "background/set", kind="project", item_id=proj["id"], bg=pat, color="green")
-    assert res["bg"] == pat and res["color"] == "green"
+    pat = {"kind": "pattern", "pattern": "dots", "color": "green"}
+    res = await _ok(admin, "background/set", kind="project", item_id=proj["id"], bg=pat)
+    assert res["bg"] == pat and not res.get("color")
     # Emoji auf Chat und Sektion, Unsinn wird abgelehnt
     emo = {"kind": "emoji", "emoji": "🌿"}
     assert (await _ok(admin, "background/set", kind="chat", item_id=chat["id"], bg=emo))["bg"] == emo
     assert (await _ok(admin, "background/set", kind="section", item_id=sec["id"], bg=emo))["bg"] == emo
     for bad in ({"kind": "emoji", "emoji": "abc"}, {"kind": "pattern", "pattern": "../x"}, {"kind": "url", "url": "http://x"},
                 {"kind": "image", "image": "0123456789ab"}):
-        assert not (await _ws(admin, "background/set", kind="chat", item_id=chat["id"], bg=bad, color="red"))["success"]
+        assert not (await _ws(admin, "background/set", kind="chat", item_id=chat["id"], bg=bad))["success"]
     # eigenes Bild: Quatsch und SVG werden abgelehnt, ein echtes Bild wird verkleinert abgelegt
     for junk in (base64.b64encode(b"<svg><script>alert(1)</script></svg>").decode(), "###", ""):
         assert not (await _ws(admin, "background/add", name="x", data=junk))["success"]

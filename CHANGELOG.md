@@ -22,6 +22,24 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Anleitung für das Modell: erst den Verlauf lesen, mehrere Mails auf einmal, wenige gezielte Suchen. Das Stilprofil
   liest gesendete Mails ebenfalls zu zehnt und nur den selbst geschriebenen Teil. ADR 0019.
 
+### Schnellere Oberfläche
+- **Panel-Skript wird zwischengespeichert und komprimiert**: Die Adresse trägt einen Hash des Inhalts, der Browser behält
+  das Skript deshalb, bis es sich ändert. Beim Start legt LLMitMir eine gzip- (und, wenn vorhanden, Brotli-)Fassung
+  daneben: rund 0,45 MB bzw. 0,32 MB statt 1,4 MB über die Leitung.
+- **Keine doppelten Abrufe**: Mehrere Änderungen kurz hintereinander laden die Oberfläche nicht mehr mehrfach
+  gleichzeitig neu, sondern höchstens einmal danach; derselbe Chat wird nicht zweimal gleichzeitig geholt.
+- **Seitenleiste ruhiger beim Schreiben**: Neue Textstücke einer Antwort zeichnen nur noch den Chat (und das Gespräch)
+  neu, nicht mehr die ganze Seitenleiste rund zwölfmal je Sekunde. „Zuletzt“ zeigt erst die 50 neuesten Einträge
+  (der offene Chat immer), „Alle anzeigen“ klappt den Rest auf.
+- **Platzhalter beim Laden**: Beim Start zeigt LLMitMir schon Seitenleiste und Chat als graue Platzhalter statt nur des
+  Roboters; ein Chat, der noch lädt, zeigt angedeutete Nachrichten statt „Laden …“.
+- **Chat öffnen ohne erneuten Download**: Hat das Fenster einen Chat schon im aktuellen Stand, schickt der Server den
+  Verlauf nicht noch einmal (Kennung je gespeichertem Stand, nie während eines Laufs).
+- **Schnellerer Start**: Abo und Startdaten werden gleichzeitig angefragt; Ereignisse dazwischen gehen nicht verloren.
+- **Speichern hält Home Assistant kürzer an**: Chats und Einstellungen werden einmal statt zweimal in JSON umgewandelt.
+- **Langsame Befehle im Log**: Braucht ein Befehl der Oberfläche länger als 0,5 s, steht er mit Dauer im Debug-Log
+  (`custom_components.llmitmir.ws`).
+
 ### Exchange: weniger Anfragen, Drosselung wird abgewartet
 - **Mailsuche ohne Probe-Anfragen**: Die Feld-Schreibweise des Servers wurde vor jeder Suche neu geprüft (11 zusätzliche
   Anfragen je `mail_list`, 3 je `ews_contacts`). Jetzt nur noch, wenn nichts gemerkt ist oder der Server die gemerkte
@@ -35,6 +53,61 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - `mail_change`: der ChangeKey wird nur noch neu geholt, wenn die Aushandlung die Nachricht tatsächlich angefasst hat.
 - **Suche mit `suche`, `von`, `bis` oder `ungelesen`**: Filter und Sortierung standen in der falschen Reihenfolge –
   Exchange verlangt laut Schema erst die Bedingung, dann die Sortierung.
+
+### Antworten in der Sprache der Frage
+- Mit englischer Oberfläche antworteten kleine Modelle (z. B. DeepSeek V4.1 Flash) auf deutsche Fragen oft auf
+  Englisch. Jetzt steht gleich nach der Einleitung des Systemprompts: Antworte immer in der Sprache der letzten
+  Nachricht der Person, mit Beispiel. Das gilt auch für Code-Sessions, Teilaufgaben (Sprache des Auftrags, auch im
+  Ergebnis) und nach einem Modellwechsel.
+- Die Sprache der Oberfläche gilt nur, wo es keine Nachricht gibt, auf die geantwortet wird: Chat-Titel, Berichte
+  geplanter Aufgaben und Benachrichtigungen.
+
+### Schleifenschutz: kein endloses Wiederholen desselben Werkzeugaufrufs
+- Ein kleines Modell rief in einer Messung über 100-mal hintereinander dasselbe Werkzeug mit denselben Argumenten auf.
+  Jetzt führt LLMitMir den Aufruf ab dem dritten gleichen Schritt nicht mehr aus und sagt dem Modell „Du wiederholst
+  dich …“. Beim fünften endet die Antwort mit einer Meldung, die erklärt, was passiert ist.
+- Schickt ein Modell denselben Aufruf mehrfach in einem Schritt, läuft nur der erste.
+- Abwechselnde Wiederholungen zählen über den ganzen Lauf. Abfragen, bei denen Warten normal ist (Zustände, Befehle,
+  Teilaufgaben), haben doppelt so viel Spielraum. Gilt auch für Teilaufgaben, geplante Aufgaben und den Auto-Modus.
+
+
+### Seitenleiste: breiter ziehen, Chat | Code als Symbole
+- **Breite per Ziehen**: Am rechten Rand der Seitenleiste lässt sich die Breite ziehen (220 bis 480 Pixel, Pfeiltasten
+  gehen auch, Doppelklick setzt zurück). Sie wird je Gerät im Browser gespeichert. Auf dem Handy und eingeklappt gibt es den Griff nicht.
+- **Chat | Code als Symbole**, mit farbigem Punkt oben rechts, wenn im jeweiligen Modus eine Freigabe auf dich wartet.
+- **Behoben:** Die Untermenüs „In Projekt verschieben“ und „In Sektion verschieben“ stehen nicht mehr kurz beide
+  übereinander (ein Untermenü schließt das andere sofort, das Schließen dauert kürzer).
+- **Der Knopf „Gespräch“ oben rechts im Chat entfällt**: Er doppelte den Eintrag im ⋯-Menü, der jetzt einfach „Gespräch“ heißt (vorher „Im Gespräch sprechen“).
+- **Hintergrund-Wähler**: Wechselt man oben die Farbe, bleibt die gewählte Art (z. B. Verlauf); eine andere Art gilt erst nach Klick darauf.
+- **Ein Muster hat seine eigene Farbe** (`bg.color`) und setzt die Farbmarke des Eintrags nicht mehr mit. Ältere Muster ohne eigene Farbe nutzen weiter die Farbmarke.
+- **Farbe im Menü** auch für Projekte (setzen und entfernen); Chats, Projekte und Sektionen haben dieselbe Reihenfolge der Einträge
+  (Anheften · Umbenennen · Farbe · Hintergrund · Verschieben · Löschen). „Hintergrund“ ohne Punkte, „In Projekt“ und „In Sektion verschieben“ haben verschiedene Symbole.
+- **„Gespräch“ steht nicht mehr im ⋯-Menü der Seitenleiste**, nur noch im ⋯-Menü oben rechts im Chat.
+- **Projekte und Sektionen per Ziehen ordnen** (nicht mehr nach zuletzt benutzt): Sektion auf eine andere Sektion ziehen, Projekt auf ein anderes Projekt oder in eine Sektion.
+  „Sektion nach oben/unten“ im Menü gibt es nur noch auf Geräten ohne Maus (dort mit „Projekt nach oben/unten“).
+- **Projekte und Sektionen gehören genau einem Modus (Chat oder Code).** Die Seitenleiste, die Projektseite und die Auswahl im
+  Eingabefeld zeigen nur die des aktiven Modus; neue Einträge bekommen den Modus des Schalters. Im ⋯-Menü steht
+  „In Code verschieben“ bzw. „In Chat verschieben“ (der Inhalt zieht mit). Beim ersten Laden werden bestehende Einträge einmal
+  zugeordnet: Projekte mit nur Code-Sessions nach Code, alles andere nach Chat; Sektionen folgen ihrem Inhalt. Nichts wird
+  gelöscht oder umgehängt. Ein Chat, dessen Projekt in einem anderen Modus liegt, steht lose in der Liste „Zuletzt“.
+- **Status-Punkte** in einer senkrechten Linie ganz rechts jeder Zeile (Chat, Projekt, Sektion; Projekt und Sektion fassen
+  zusammen): grau blinkend = arbeitet, blau = Antwort ungelesen, gelb = wartet auf deine Eingabe, rot = Fehler. Beim Überfahren wird der Punkt zum ⋯.
+- **Gestaltung**: Sektionen sind leicht hinterlegte Gruppen mit 16 px Abstand; die Zeilenhöhen fallen von groß nach klein
+  (Sektion 40, Projekt 36, Chat 32, Teilaufgabe 28 px).
+- **Rechtsklick** auf Chats, Projekte und Sektionen öffnet das ⋯-Menü an der Mauszeigerstelle (Umschalt+Rechtsklick: Menü des Browsers).
+- Technik: `frontend/src/sidebarwidth.ts` (Breite), `status.ts` (Punkte), `modeWaiting()` und `itemMode()` in `codemode.ts`,
+  WebSocket `project/order` und `mode/set`, Felder `order` und `mode` am Projekt, `mode` an der Sektion, `bg.color` am Muster.
+
+### Freigabe-Karte für Nachrichten: „Bearbeiten“
+- Will das Modell im Chat selbst eine Mail oder Matrix-Nachricht senden, hat die Freigabe-Karte (Expertenansicht) den Knopf
+  **Bearbeiten**. Er öffnet das Popup *Nachricht schreiben* mit dem Entwurf des Modells – Kanal und Zugang fest,
+  Empfänger bzw. Raum, Betreff und Text änderbar, *Neu generieren* mit Prompt.
+- **Annehmen + Versenden** (10 s *Rückgängig*) beantwortet die Karte: Das Werkzeug sendet genau einmal mit den geänderten
+  Feldern, das Modell bekommt zurück, was wirklich gesendet wurde. **Ablehnen** lehnt ab. Starke Änderungen fließen ins
+  Lernen aus Korrekturen.
+- Gilt auch im Auto-Modus und für Karten aus Teilaufgaben; mit Anhängen bleibt es bei Erlauben/Ablehnen.
+- Technik: Entscheidung `edit` in `permission/answer` (mit `edit`, `draft`), `messages.edit_form` / `apply_edit` /
+  `edit_note`, `Run.last_edit`.
 
 ### „Erstelle einen Unterchat“ wird verstanden
 - Teilaufgabe, Unterchat und Subagent (englisch subtask, subchat, sub-agent) gelten als dasselbe. Bittet die Person
@@ -97,7 +170,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Neu auch in der einfachen Ansicht bei Freigaben und in der Zeile „Teilaufgabe … wartet auf dich“.
 
 ### Modellmenü im Chat: meistgenutzte Modelle oben, Gruppen als Untermenü
-- **Oben die vier meistgenutzten Modelle** der Person (Chats und Coworks, jüngere Nutzung zählt mehr), nur solche, die sie
+- **Oben die vier meistgenutzten Modelle** der Person (Chats und Code-Sessions, jüngere Nutzung zählt mehr), nur solche, die sie
   gerade wählen kann. Neue Personen sehen aktives Modell, Standard und Empfehlung.
 - **Gruppen als Zeilen mit ›:** Überfahren, Tippen oder Pfeil rechts öffnet rechts daneben (ohne Platz links) ein Untermenü
   mit den Modellen der Gruppe. Abschnitte trennen eingerückte Linien.
@@ -107,7 +180,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Effort je Chat:** Unter den meistgenutzten Modellen steht „Effort“ mit Untermenü (Standard des Modells, niedrig,
   mittel, hoch) – nur bei Modellen, die ihn kennen: Claude ab 4.6 sowie GPT-OSS, GPT-5 und o3 beim Hauptanbieter (`reasoning_effort`).
   Lehnt der Server den Parameter ab, lernt LLMitMir das je Modell und bietet ihn dort nicht mehr an. Den Standard je Modell
-  setzt der Admin im Modell-Popup; bei Claude bleiben ohne Wahl Chat mittel, Cowork und Aufgaben hoch.
+  setzt der Admin im Modell-Popup; bei Claude bleiben ohne Wahl Chat mittel, Code und Aufgaben hoch.
 
 ### Admin → Modelle und Auto-Save: Rückmeldungen vom 30.11.2026
 - **Modelle in der Gruppe sortieren:** Ein Modell auf ein anderes gezogen landet davor, auf den freien Platz der Gruppe am
@@ -133,6 +206,25 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   500, Zeitraum in Monaten, nur entsperrt); kurze Chatnachrichten zählen mit.
 - Technik: `messages.matrix_accounts`, `check_room`, `remember_room`; `message/options` liefert `matrix`, `message/send`
   mit `channel=matrix` und `raum`; `styleprofile.own_matrix_texts`. ADR 0015 ergänzt.
+
+### Mehrere Ordner je Code-Session, weitere Ordner nur nach Freigabe (ADR 0018)
+- **Weitere Ordner:** „+“ → *Weiteren Ordner hinzufügen* gibt einer Code-Session bis zu fünf weitere GitLab- oder
+  Nextcloud-Ordner, auch schon vor dem Start. Sie sind gleichwertig mit dem Hauptordner und stehen als Chips neben dem
+  Ordner-Chip (dort entfernen). Die Code-Werkzeuge wählen sie mit `ordner`; bei GitLab gibt es einen Commit je Projekt
+  und Antwort.
+- **Rückfrage für andere Ordner:** Neues Werkzeug `code_ordner_anfragen`. Die Person entscheidet per Karte: *Lesen
+  erlauben*, *Lesen und schreiben* oder *Ablehnen* – immer, auch im Auto-Modus. Geplante Aufgaben fragen nie.
+- **Ordnergrenze auch für Nextcloud und HTTP:** In einer Code-Session mit Ordner bleiben `dav_*` und `http_request` mit
+  dem Zugang eines Ordners in den Ordnern der Session (GitLab: in deren Projekten). Bisher reichte die Freigabe des
+  Zugangs für alles, was der Token darf.
+
+### Eingabefeld: „+“-Menü und Mikrofon während einer Antwort
+- **„+“ statt Büroklammer** links unten: *Dateien oder Fotos hinzufügen*. In Code steht dort zusätzlich *Ordner wählen
+  oder anlegen* (dieselbe Ordnerwahl wie der Chip), im Chat das Untermenü *Werkzeuge im Chat* (die Werkzeuggruppen
+  dieses Chats ein- und ausschalten, wie bisher über das eigene Werkzeug-Symbol). Dazu der Weg zu *Konnektoren und
+  Zugänge*. Die einfache Ansicht hat kein Menü: Das „+“ öffnet gleich die Dateiauswahl.
+- **Mikrofon bleibt sichtbar**, während eine Antwort läuft – rechts neben dem Stopp- bzw. Senden-Knopf. So lässt sich
+  die nächste Nachricht schon diktieren.
 
 ### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
 - **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
@@ -237,6 +329,16 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Kennung galt eine zwischendurch geänderte Datei als unverändert. Header werden jetzt ohne Rücksicht auf Groß- und
   Kleinschreibung gelesen, und ohne Versionskennung erscheint die Konfliktkarte statt stillem Überschreiben.
 - **Behoben – Englisch:** Der Schalter heißt *Code* statt *code*; die Hinweise der Ordnerwahl sind übersetzt.
+- **Behoben – GitLab-Zugänge vom Typ „GitLab“ fehlten in der Ordnerwahl:** Code kannte nur Bearer-Tokens. Jetzt stehen
+  alle GitLab-Zugänge da, gruppiert und sortiert nach Server (z. B. Projekt-GitLab und GitLab der Arbeit).
+- **Fehlendes Recht „api“ wird gleich gemeldet:** Code liest und schreibt über die GitLab-API; read_repository und
+  write_repository gelten nur für git selbst. Kennt die Prüfung des Zugangs die Rechte und fehlt „api“, steht der Zugang
+  in der Ordnerwahl als *nur lesen*, und Schreiben wird sofort mit Erklärung abgelehnt – nicht erst beim Commit am Ende
+  der Antwort. Ein abgelehnter Commit (HTTP 403) nennt den Grund im Klartext; der Hinweis beim Anlegen eines
+  GitLab-Zugangs erwähnt „api“.
+- **Neuer Ordner und neues Projekt direkt aus der Ordnerwahl:** *Neues Projekt* legt ein privates GitLab-Projekt mit
+  README im eigenen Namensraum an, *Neuer Ordner* einen Unterordner (Nextcloud sofort, GitLab beim ersten Schreiben);
+  beides ist gleich der Ordner der Session.
 
 ### Zugänge: Menü ⋯ in jeder Kachel
 - **Drei Punkte ganz rechts in jeder Kachel** der Zugangsliste (beide Ansichten) öffnen ein kleines Menü: *Umbenennen*

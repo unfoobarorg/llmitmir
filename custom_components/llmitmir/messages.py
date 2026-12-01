@@ -193,3 +193,62 @@ def suggestions(context: dict, recent: list | None) -> list[str]:
     """Empfänger-Vorschläge: erst aus dem Kontext (z. B. Absender der Mail), dann die zuletzt benutzten."""
     first = split_addrs((context or {}).get("an") or "")
     return remember_recipients(recent, first)
+
+
+# ------------------------------------------------------------------ Freigabe-Karte „Bearbeiten“
+# Will das Modell im Chat selbst eine Nachricht senden, zeigt die Freigabe-Karte zusätzlich „Bearbeiten“: Das Popup
+# öffnet sich mit dem Entwurf des Modells. Was die Person dort sendet, ist die Antwort auf die Karte – das Werkzeug
+# selbst sendet (einmal), mit den geänderten Feldern. Kanal und Zugang bleiben fest, damit keine Zugangsfreigabe umgangen
+# wird; ändern lassen sich nur Empfänger bzw. Raum, Betreff und Text.
+EDITABLE = {"mail_send": MAIL, "matrix_send": MATRIX}
+EDIT_FIELDS = {MAIL: ("an", "cc", "bcc", "betreff", "text"), MATRIX: ("raum", "text")}
+
+
+def edit_form(tool: str, args: dict) -> dict | None:
+    """Vorbelegung des Popups aus dem Werkzeugaufruf des Modells (None = kein Nachrichtenwerkzeug oder mit Anhängen)."""
+    channel = EDITABLE.get(tool)
+    args = args if isinstance(args, dict) else {}
+    if channel is None or args.get("anhaenge"):
+        return None  # Anhänge kann das Popup (noch) nicht – dann bleibt es bei Erlauben/Ablehnen
+    form = {"channel": channel, "zugang": str(args.get("zugang") or "")}
+    for k in EDIT_FIELDS[channel]:
+        form[k] = str(args.get(k) or "")
+    if channel == MAIL and isinstance(args.get("antwort_auf"), dict):
+        form["antwort_auf"] = True  # bleibt beim Senden erhalten (Antwort-Bezug der Mail)
+    return form
+
+
+def apply_edit(tool: str, args: dict, edited) -> dict:
+    """Argumente des Werkzeugaufrufs mit dem, was die Person im Popup geändert hat. Nur Empfänger/Raum, Betreff und Text;
+    alles andere (Zugang, Antwort-Bezug, Kopie in Gesendet) bleibt, wie das Modell es wollte. ValueError bei Unsinn."""
+    channel = EDITABLE.get(tool)
+    if channel is None or not isinstance(edited, dict):
+        raise ValueError("Diese Aktion lässt sich nicht bearbeiten.")
+    out = dict(args)
+    for k in EDIT_FIELDS[channel]:
+        if k in edited:
+            out[k] = str(edited[k] or "").strip()[:MAX_TEXT] if k == "text" else str(edited[k] or "").strip()[:2000]
+    if not out.get("text"):
+        raise ValueError("Der Text ist leer.")
+    if channel == MAIL:
+        check_addrs(out.get("an", ""), required=True)
+        check_addrs(out.get("cc", ""))
+        check_addrs(out.get("bcc", ""))
+    elif not out.get("raum"):
+        raise ValueError("Bitte einen Raum wählen.")
+    return out
+
+
+def edit_note(tool: str, before: dict, after: dict) -> str:
+    """Hinweis für das Modell im Ergebnis: Die Person hat bearbeitet – das wurde wirklich gesendet."""
+    channel = EDITABLE.get(tool, MAIL)
+    changed = [k for k in EDIT_FIELDS.get(channel, ()) if str(before.get(k) or "").strip() != str(after.get(k) or "").strip()]
+    if not changed:
+        return "Die Person hat die Nachricht im Popup geprüft und unverändert gesendet."
+    names = {"an": "Empfänger", "cc": "Cc", "bcc": "Bcc", "betreff": "Betreff", "text": "Text", "raum": "Raum"}
+    lines = [f"Die Person hat die Nachricht vor dem Senden bearbeitet ({', '.join(names[k] for k in changed)}). "
+             "Gesendet wurde genau das:"]
+    for k in EDIT_FIELDS.get(channel, ()):
+        if after.get(k):
+            lines.append(f"{names[k]}: {after[k]}")
+    return "\n".join(lines)

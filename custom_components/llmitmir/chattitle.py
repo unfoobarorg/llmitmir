@@ -117,17 +117,34 @@ def _transcript(chat: dict) -> str:
     return "\n".join(head + ["[…]"] + tail)
 
 
-def request(chat: dict) -> list[dict]:
-    """Bitte an ein sparsames Modell, einen kurzen, aussagekräftigen Titel für den Chat zu schreiben."""
-    return [{"role": "system", "content": (
+# Die Sprachvorgabe zusätzlich in der Zielsprache (Schlüssel: Name wie in i18n.PROMPT_NAMES)
+TARGET_LINE = {"Englisch": "Write the title in English. If the conversation is in German or another language, "
+                           "translate the title into English (e.g. „Brandenburger Tor Baujahr“ → "
+                           "„Brandenburg Gate construction date“).\n"}
+TARGET_ASK = {"Englisch": "Title in English:"}
+
+
+def request(chat: dict, lang_name: str | None = None) -> list[dict]:
+    """Bitte an ein sparsames Modell, einen kurzen, aussagekräftigen Titel für den Chat zu schreiben.
+
+    ``lang_name`` ist die Sprache der Oberfläche (i18n.PROMPT_NAMES): Titel stehen in der Seitenleiste und folgen ihr,
+    auch wenn das Gespräch eine andere Sprache hat. Ohne Angabe die Sprache des Gesprächs.
+    """
+    # Vorn und am Ende genannt, für andere Sprachen auch in der Zielsprache selbst: Kleine Modelle (DeepSeek V4.1
+    # Flash) folgten sonst dem deutschen Gespräch und den deutschen Beispielen
+    where = f"auf {lang_name}" if lang_name else "in der Sprache des Gesprächs"
+    first = (f"Schreib den Titel auf {lang_name} – das ist die Sprache der Oberfläche. Ist das Gespräch in einer "
+             "anderen Sprache, übersetze den Titel.\n" + TARGET_LINE.get(lang_name, "")) if lang_name else ""
+    ask = TARGET_ASK.get(lang_name or "", f"Titel auf {lang_name}:" if lang_name else "Titel:")
+    return [{"role": "system", "content": first + (
         "Du benennst Chats für eine Seitenleiste. Lies den Verlauf und schreib einen Titel, an dem man später sofort "
         "erkennt, worum es ging: das konkrete Thema oder Ergebnis, nicht die Form der Frage.\n"
-        f"Regeln: 2 bis 5 Wörter, höchstens {MAX_CHARS} Zeichen, in der Sprache des Gesprächs. Substantivisch wie eine "
+        f"Regeln: 2 bis 5 Wörter, höchstens {MAX_CHARS} Zeichen, {where}. Substantivisch wie eine "
         "Überschrift (z. B. „Heizungsautomation Wohnzimmer“, „Kündigung Fitnessstudio“, „Python: CSV nach Excel“, "
         "„Urlaubsplanung Südtirol Juli“). Eigennamen, Geräte, Orte und Fachbegriffe aus dem Gespräch übernehmen. "
         "Keine Floskeln wie „Frage zu“, „Hilfe bei“, „Gespräch über“, keine Anführungszeichen, kein Punkt am Ende, "
         "keine Emojis. Antworte nur mit dem Titel.")},
-        {"role": "user", "content": f"Verlauf:\n{_transcript(chat)}\n\nTitel:"}]
+        {"role": "user", "content": f"Verlauf:\n{_transcript(chat)}\n\n{ask}"}]
 
 
 def clean(answer: Any) -> str:

@@ -1,7 +1,7 @@
 // Schalter Chat | Code und Anzeige der Umgebung (LLMitMir Code) ohne Browser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { envLabel, hasFolder, inMode, isCodeKind, parentPath, toggleCode } from "../src/codemode";
+import { envLabel, hasFolder, inMode, inModeItems, isCodeKind, itemMode, modeWaiting, parentPath, toggleCode } from "../src/codemode";
 
 test("Chats stehen unter Chat, Code-Sessions (auch frühere Coworks) unter Code, Aufgabenläufe in keinem", () => {
   assert.ok(isCodeKind("code") && isCodeKind("cowork") && !isCodeKind("chat"));
@@ -34,4 +34,25 @@ test("Seitenbereich: Ordner erkennen und eine Ebene höher", () => {
   assert.equal(parentPath("a/b/c"), "a/b");
   assert.equal(parentPath("a"), "");
   assert.equal(parentPath(""), "");
+});
+
+test("Punkt am Schalter: wartet im Chat- oder im Code-Modus eine Freigabe?", () => {
+  const chats = [{ id: "c1", kind: "chat" }, { id: "k1", kind: "code" }, { id: "k2", kind: "cowork" }, { id: "t1", kind: "task_run" }];
+  assert.deepEqual(modeWaiting(chats, []), { chat: false, code: false });
+  assert.deepEqual(modeWaiting(chats, [{ chat_id: "c1" }]), { chat: true, code: false });
+  assert.deepEqual(modeWaiting(chats, [{ chat_id: "k1" }]), { chat: false, code: true });
+  assert.deepEqual(modeWaiting(chats, [{ chat_id: "k2" }, { chat_id: "c1" }]), { chat: true, code: true });
+  // Teilaufgabe, die es nicht mehr gibt: es zählt der Hauptchat in der Kette
+  assert.deepEqual(modeWaiting(chats, [{ chat_id: "weg", chain: ["k1"], root_chat_id: "k1" }]), { chat: false, code: true });
+  // Läufe geplanter Aufgaben und unbekannte Chats gehören zu keinem Modus
+  assert.deepEqual(modeWaiting(chats, [{ chat_id: "t1" }, { chat_id: "unbekannt" }]), { chat: false, code: false });
+});
+
+test("Projekte und Sektionen gehören genau einem Modus, ohne Angabe Chat", () => {
+  assert.equal(itemMode({ mode: "code" }), "code");
+  for (const x of [{}, { mode: "chat" }, { mode: "irgendwas" }, null, undefined]) assert.equal(itemMode(x), "chat");
+  const items = [{ id: "a" }, { id: "b", mode: "code" }, { id: "c", mode: "chat" }];
+  assert.deepEqual(inModeItems(items, "chat").map(x => x.id), ["a", "c"]);
+  assert.deepEqual(inModeItems(items, "code").map(x => x.id), ["b"]);
+  assert.deepEqual(inModeItems(undefined, "code"), []);
 });

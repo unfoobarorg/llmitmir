@@ -64,18 +64,17 @@ export class BgPicker extends StoreElement {
 
   willUpdate(ch: Map<string, any>) {
     if (ch.has("item") && this.item) {
-      this.color = isColor(this.item.color) ? this.item.color : (this.color || "blue");
+      const own = this.cur?.kind === "pattern" ? this.cur.color : "";
+      this.color = isColor(own) ? own : isColor(this.item.color) ? this.item.color : (this.color || "blue");
       this.tab = this.cur?.kind === "emoji" ? "emoji" : this.cur?.kind === "image" ? "image" : "pattern";
       this.emoji = ""; this.error = "";
     }
   }
 
-  private async set(bg: any, color?: string) {
+  private async set(bg: any) {
     this.error = ""; this.busy = true;
     try {
-      const msg: any = { kind: this.kind, item_id: this.item.id, bg };
-      if (color !== undefined) msg.color = color;
-      const res = await store.api.ws("background/set", msg);
+      const res = await store.api.ws("background/set", { kind: this.kind, item_id: this.item.id, bg });
       this.item = { ...this.item, ...res };   // die Vorschau folgt gleich, der Store zieht nach
     } catch (e: any) { this.error = String(e?.message || e); }
     this.busy = false;
@@ -83,10 +82,16 @@ export class BgPicker extends StoreElement {
 
   private close() { this.dispatchEvent(new CustomEvent("close", { bubbles: true, composed: true })); }
 
+  /** Farbe wählen: Ist schon ein Muster gewählt, bleibt die Art (z. B. Verlauf) und nur die Farbe wechselt. */
+  private pickColor(c: string) {
+    this.color = c;
+    if (this.cur?.kind === "pattern") this.set({ kind: "pattern", pattern: this.cur.pattern, color: c });
+  }
+
   private swatch(p: Pattern) {
-    const a = bgAttrs({ bg: { kind: "pattern", pattern: p }, color: this.color });
-    const on = this.cur?.kind === "pattern" && this.cur.pattern === p && this.item?.color === this.color;
-    return html`<button class="sw ${a.cls} ${on ? "on" : ""}" style=${a.style} ?disabled=${this.busy} @click=${() => this.set({ kind: "pattern", pattern: p }, this.color)}>
+    const a = bgAttrs({ bg: { kind: "pattern", pattern: p, color: this.color } });
+    const on = this.cur?.kind === "pattern" && this.cur.pattern === p && (this.cur.color || this.item?.color) === this.color;
+    return html`<button class="sw ${a.cls} ${on ? "on" : ""}" style=${a.style} ?disabled=${this.busy} @click=${() => this.set({ kind: "pattern", pattern: p, color: this.color })}>
       <span>${patternName(p)}</span></button>`;
   }
 
@@ -102,9 +107,8 @@ export class BgPicker extends StoreElement {
       <div class="tabs">${tabs.map(([k, label]) => html`<button class="btn ${this.tab === k ? "on" : ""}" @click=${() => (this.tab = k)}>${label}</button>`)}</div>
       <div class="body">${this.tab === "pattern" ? html`
           <div class="colors">${COLORS.map(c => html`<button class="btn ${this.color === c ? "on" : ""}" title=${colorLabel(c)} style="background:var(--lm-c-${c})"
-            @click=${() => (this.color = c)}></button>`)}</div>
-          <div class="grid">${PATTERNS.map(p => this.swatch(p))}</div>
-          <div class="hint" style="margin-top:10px">${t("Das Muster nutzt die Farbe des Eintrags – wer es wählt, setzt damit auch seine Farbmarke.")}</div>`
+            @click=${() => this.pickColor(c)}></button>`)}</div>
+          <div class="grid">${PATTERNS.map(p => this.swatch(p))}</div>`
         : this.tab === "emoji" ? html`
           <div class="em">${EMOJIS.map(e => html`<button class="btn ${this.cur?.kind === "emoji" && this.cur.emoji === e ? "on" : ""}" ?disabled=${this.busy}
             @click=${() => this.set({ kind: "emoji", emoji: e })}>${e}</button>`)}</div>

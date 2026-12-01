@@ -156,11 +156,36 @@ def describe(env: dict, cred_name: str = "") -> str:
 
 
 def is_gitlab_cred(cred: dict) -> bool:
-    """GitLab-Zugang: Bearer-Token mit Haken „GitLab“ oder einem Token, das mit ``glpat-`` beginnt."""
+    """GitLab-Zugang: Typ „GitLab“ oder ein Bearer-Token mit Haken „GitLab“ bzw. einem Token, das mit ``glpat-`` beginnt."""
+    if cred.get("type") == "gitlab":
+        return True
     if cred.get("type") != "bearer":
         return False
     token = str((cred.get("fields") or {}).get("token") or "")
     return bool(cred.get("gitlab")) or token.startswith("glpat-")
+
+
+# Code liest und schreibt über die GitLab-API: Schreiben braucht das Recht „api“. read_repository und write_repository
+# gelten nur für git selbst (clone, push), nicht für die API – read_api reicht nur zum Lesen.
+GITLAB_WRITE_SCOPE = "api"
+GITLAB_SCOPE_HINT = ("Dem GitLab-Token fehlt das Recht „api“ – damit kann Code nur lesen. read_repository und "
+                     "write_repository gelten nur für git clone/push, nicht für die GitLab-API. Bitte in GitLab einen "
+                     "Token mit „api“ erzeugen und im Zugang eintragen.")
+
+
+def gitlab_write_missing(cred: dict) -> bool:
+    """True, wenn die letzte Prüfung des Zugangs die Rechte des Tokens kennt und „api“ fehlt (credcheck.py)."""
+    scopes = (cred.get("check") or {}).get("scopes")
+    return isinstance(scopes, list) and bool(scopes) and GITLAB_WRITE_SCOPE not in scopes
+
+
+def gitlab_server(cred: dict) -> str:
+    """Server eines GitLab-Zugangs (``gitlab.example.org``) – zum Gruppieren in der Ordnerwahl."""
+    url = str((cred.get("fields") or {}).get("url") or "").strip()
+    try:
+        return (urllib.parse.urlparse(url).hostname or "").lower()
+    except ValueError:
+        return ""
 
 
 def gitlab_api(cred: dict) -> str:
@@ -186,15 +211,24 @@ def env_options(creds: dict, disabled: set[str] | None = None, read_only=None) -
     ``read_only(cred)`` sagt, ob ein Zugang nur lesen darf (credentials.read_only)."""
     disabled = disabled or set()
     read_only = read_only or (lambda _c: False)
-    gl = sorted((c for c in creds.values() if is_gitlab_cred(c)), key=lambda c: str(c.get("name") or "").lower())
+    # GitLab: gruppiert nach Server (mehrere GitLabs, z. B. Projekt und Arbeit), darin nach Name
+    gl = sorted((c for c in creds.values() if is_gitlab_cred(c)),
+                key=lambda c: (gitlab_server(c), str(c.get("name") or "").lower()))
     nc = sorted((c for c in creds.values() if c.get("type") == "webdav" and not c.get("disabled")),
                 key=lambda c: str(c.get("name") or "").lower())
     out = [{"art": ART_WORKSPACE, "label": LABELS[ART_WORKSPACE], "ok": True, "zugaenge": []}]
-    for art, lst, hint in ((ART_GITLAB, gl, "Noch kein GitLab-Zugang – unter Plugins → Zugänge einen Bearer-Token mit "
-                                             "GitLab-Adresse anlegen."),
+    for art, lst, hint in ((ART_GITLAB, gl, "Noch kein GitLab-Zugang – unter Plugins → Zugänge einen Zugang vom Typ "
+                                             "„GitLab“ anlegen (Token mit dem Recht „api“)."),
                            (ART_NEXTCLOUD, nc, "Noch kein Nextcloud-Zugang – unter Plugins → Konnektoren oder Zugänge anlegen.")):
-        item = {"art": art, "label": LABELS[art], "ok": bool(lst) and art not in disabled,
-                "zugaenge": [{"id": c["id"], "name": c.get("name") or "", "nur_lesen": bool(read_only(c))} for c in lst]}
+        zs = []
+        for c in lst:
+            z = {"id": c["id"], "name": c.get("name") or "", "nur_lesen": bool(read_only(c))}
+            if art == ART_GITLAB:
+                z["server"] = gitlab_server(c)
+                if gitlab_write_missing(c):
+                    z["nur_lesen"], z["hinweis"] = True, "nur lesen – dem Token fehlt das Recht „api“"
+            zs.append(z)
+        item = {"art": art, "label": LABELS[art], "ok": bool(lst) and art not in disabled, "zugaenge": zs}
         if art in disabled:
             item["grund"] = "Vom Admin für dich gesperrt."
         elif not lst:
@@ -244,6 +278,156 @@ def clean_config(value: Any) -> dict:
         if entry:
             users[str(uid)[:64]] = entry  # nur Abweichungen speichern
     return {"max_file_mb": mb, "users": users}
+
+
+# ------------------------------------------------------------------ weitere Ordner (ADR 0018)
+# Neben dem Hauptordner (``chat["env"]``) kann eine Code-Session weitere Ordner haben (``chat["env_extra"]``): von der
+# Person hinzugefügt – gleichwertig mit dem Hauptordner – oder nach einer Rückfrage des Modells freigegeben (Recht
+# „lesen“ oder „schreiben“). Die Code-Werkzeuge wählen ihn mit ``ordner`` (Kurzname); ohne gilt der Hauptordner.
+MAX_EXTRA = 5
+RIGHT_READ, RIGHT_WRITE = "lesen", "schreiben"
+SOURCE_PERSON, SOURCE_GRANT = "person", "freigabe"
+FOLDER_TOOL = "code_ordner"          # Freigabekarte „Zugriff auf einen weiteren Ordner“
+
+
+def backend_key(env: dict) -> str:
+    """Welcher Speicher hinter einem Ordner steht: gleiches GitLab-Projekt und Branch bzw. gleiche Nextcloud = ein
+    gemeinsamer Stand (ein Commit je Projekt und Antwort)."""
+    if env.get("art") == ART_GITLAB:
+        return f"gitlab|{env.get('zugang')}|{env.get('projekt')}|{env.get('branch') or ''}"
+    return f"{env.get('art')}|{env.get('zugang')}"
+
+
+def same_folder(a: dict, b: dict) -> bool:
+    return backend_key(a) == backend_key(b) and (a.get("ordner") or "") == (b.get("ordner") or "")
+
+
+def _short_name(env: dict) -> str:
+    base = (env.get("ordner") or "").rsplit("/", 1)[-1] or (env.get("projekt") or "").rsplit("/", 1)[-1] or env.get("art") or "ordner"
+    name = re.sub(r"[^\w.\- ]", "", base, flags=re.UNICODE).strip()[:40]
+    return name or "ordner"
+
+
+def clean_name(value: Any) -> str:
+    name = re.sub(r"[^\w.\- ]", "", str(value or ""), flags=re.UNICODE).strip()[:40]
+    if not name:
+        raise ValueError("Name des Ordners fehlt (Buchstaben, Ziffern, Punkt, Minus, Leerzeichen)")
+    return name
+
+
+def add_extra(main: dict, extras: list[dict], env: Any, creds: dict | None, source: str = SOURCE_PERSON,
+              right: str = RIGHT_WRITE, name: Any = None) -> dict:
+    """Einen weiteren Ordner aufnehmen (geprüft wie der Hauptordner). Gibt den Eintrag zurück; ``extras`` wird ergänzt.
+
+    Einen Ordner, den es schon gibt, nimmt LLMitMir nicht doppelt auf – eine neue Freigabe „schreiben“ hebt das Recht an."""
+    e = clean_env(env, creds)
+    if not active(e):
+        raise ValueError("Ein weiterer Ordner liegt in GitLab oder in der Nextcloud")
+    if right not in (RIGHT_READ, RIGHT_WRITE):
+        raise ValueError("Recht ist „lesen“ oder „schreiben“")
+    if active(main) and same_folder(main, e):
+        raise ValueError("Das ist schon der Hauptordner dieser Session")
+    for x in extras:
+        if same_folder(x, e):
+            if right == RIGHT_WRITE:
+                x["recht"] = RIGHT_WRITE
+            return x
+    if len(extras) >= MAX_EXTRA:
+        raise ValueError(f"Höchstens {MAX_EXTRA} weitere Ordner je Session")
+    taken = {x.get("name") for x in extras}
+    base = clean_name(name) if name else _short_name(e)
+    n, i = base, 2
+    while n in taken:
+        n, i = f"{base}-{i}", i + 1
+    item = {**e, "name": n, "recht": right if source == SOURCE_GRANT else RIGHT_WRITE, "quelle": source}
+    extras.append(item)
+    return item
+
+
+def clean_extras(value: Any, creds: dict | None = None) -> list[dict]:
+    """Gespeicherte bzw. übergebene Liste weiterer Ordner prüfen (unbekannte Felder fallen weg)."""
+    out: list[dict] = []
+    for v in value if isinstance(value, list) else []:
+        if isinstance(v, dict):
+            add_extra({}, out, v, creds, v.get("quelle") if v.get("quelle") in (SOURCE_PERSON, SOURCE_GRANT) else SOURCE_PERSON,
+                      v.get("recht") if v.get("recht") in (RIGHT_READ, RIGHT_WRITE) else RIGHT_READ, v.get("name"))
+    return out
+
+
+def extras_of(chat: dict, parent: dict | None = None) -> list[dict]:
+    """Weitere Ordner eines Chats; Teilaufgaben arbeiten in denen ihres Hauptchats."""
+    ex = chat.get("env_extra")
+    if ex is None and parent is not None:
+        ex = parent.get("env_extra")
+    return [x for x in ex or [] if isinstance(x, dict) and active(x)]
+
+
+def pick_folder(main: dict, extras: list[dict], name: Any) -> dict:
+    """Ordner für einen Werkzeugaufruf: ``ordner`` leer = Hauptordner, sonst der weitere Ordner mit diesem Namen."""
+    n = str(name or "").strip()
+    if not n or (active(main) and n in ("haupt", "hauptordner")):
+        return main
+    for x in extras:
+        if x.get("name") == n:
+            return x
+    names = ", ".join(f"„{x.get('name')}“" for x in extras) or "keine"
+    raise ValueError(f"Keinen weiteren Ordner „{n}“ – vorhanden: {names}. Für einen anderen Ordner code_ordner_anfragen nutzen.")
+
+
+def can_write(env: dict) -> bool:
+    """Hauptordner und von der Person hinzugefügte Ordner: ja; per Rückfrage freigegebene nur mit Recht „schreiben“."""
+    return env.get("quelle") != SOURCE_GRANT or env.get("recht") == RIGHT_WRITE
+
+
+def _within(path: str, base: str) -> bool:
+    return not base or path == base or path.startswith(base + "/")
+
+
+def folder_guard(tool: str, args: dict, cred_id: str, folders: list[dict]) -> str | None:
+    """Nextcloud- und HTTP-Werkzeuge in einer Code-Session mit Ordnern: Mit dem Zugang eines Ordners nur innerhalb der
+    freigegebenen Ordner (ADR 0018). Liefert den Grund der Ablehnung oder None.
+
+    Kalender und Kontakte (``dav_request`` außerhalb von ``files/``) und Zugänge, die zu keinem Ordner gehören, prüft
+    das nicht – dort gilt wie bisher die Freigabe je Zugang."""
+    mine = [f for f in folders if f.get("zugang") == cred_id and active(f)]
+    if not mine:
+        return None
+    nc = [f for f in mine if f.get("art") == ART_NEXTCLOUD]
+    gl = [f for f in mine if f.get("art") == ART_GITLAB]
+    path: str | None = None
+    if tool in ("dav_list", "dav_read", "dav_write") and nc:
+        path = urllib.parse.unquote(str(args.get("pfad") or ""))
+    elif tool in ("dav_request", "http_request") and nc:
+        raw = str(args.get("pfad") or args.get("url") or "")
+        p = urllib.parse.unquote(urllib.parse.urlparse(raw).path if "://" in raw else raw)
+        if "/remote.php/dav/" in p:
+            p = p.split("/remote.php/dav/", 1)[1]
+        elif tool == "http_request":
+            p = ""
+        p = p.lstrip("/")
+        if p.startswith("files/"):
+            path = "/".join(p.split("/")[2:])
+    if path is not None:
+        try:
+            path = clean_path(path)
+        except ValueError:
+            return "Pfade mit „..“ sind nicht erlaubt."
+        if any(_within(path, f.get("ordner") or "") for f in nc):
+            return None
+        where = ", ".join(f"/{f.get('ordner') or ''}" for f in nc)
+        return (f"/{path} liegt außerhalb der Ordner dieser Code-Session ({where}). Für einen anderen Ordner mit "
+                "code_ordner_anfragen um Zugriff bitten.")
+    if tool == "http_request" and gl:
+        url = str(args.get("url") or "")
+        p = urllib.parse.urlparse(url).path
+        refs = {f"/projects/{project_ref(f['projekt'])}" for f in gl} | {f"/projects/{f['projekt']}" for f in gl}
+        cands = {p, urllib.parse.unquote(p)}
+        if any(c.endswith(r) or f"{r}/" in c for c in cands for r in refs):
+            return None
+        names = ", ".join(sorted({f["projekt"] for f in gl}))
+        return (f"Mit diesem GitLab-Zugang sind in dieser Code-Session nur die Projekte der Ordner erlaubt ({names}). "
+                "Für ein anderes Projekt mit code_ordner_anfragen um Zugriff bitten.")
+    return None
 
 
 # ------------------------------------------------------------------ Pfade

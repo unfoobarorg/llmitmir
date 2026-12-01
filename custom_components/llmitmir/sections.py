@@ -16,6 +16,48 @@ from typing import Any
 MAX_SECTIONS = 30      # je Person
 NAME_MAX = 60          # Zeichen
 KEYS = ("name", "color", "open")
+MODES = ("chat", "code")
+CODE_KINDS = ("code", "cowork")
+
+
+def clean_mode(value: Any) -> str:
+    """``"code"`` oder ``"chat"`` (alles andere, auch fehlend, ist Chat)."""
+    return "code" if value == "code" else "chat"
+
+
+def mode_of(item: dict | None) -> str:
+    """Modus eines Projekts oder einer Sektion: ohne Feld gilt Chat."""
+    return clean_mode((item or {}).get("mode"))
+
+
+def chat_mode(chat: dict | None) -> str:
+    """Modus eines Chats: Code-Sessions (auch frühere Coworks) gehören zu Code, alles andere zu Chat."""
+    return "code" if (chat or {}).get("kind") in CODE_KINDS else "chat"
+
+
+def migrate_modes(meta: dict) -> int:
+    """Einmal beim Laden: jedem Projekt und jeder Sektion einen Modus geben (Chat | Code, ADR-0016).
+
+    Ein Projekt, in dem nur Code-Sessions liegen, geht nach Code, alles andere (auch leere) nach Chat. Eine Sektion folgt
+    ihrem Inhalt: Liegen nur Code-Projekte und Code-Sessions darin, geht sie nach Code, sonst nach Chat. Es wird nur das
+    Feld ``mode`` gesetzt; nichts wird gelöscht oder umgehängt. Gibt die Zahl der Änderungen zurück (``modes_done`` merkt sich den Lauf).
+    """
+    if meta.get("modes_done"):
+        return 0
+    chats = [c for c in (meta.get("chats") or {}).values() if c.get("kind") != "task_run" and not c.get("parent_id")]
+    projects, sections = meta.get("projects") or {}, meta.get("sections") or {}
+    n = 0
+    for pid, p in projects.items():
+        mine = [c for c in chats if c.get("project_id") == pid]
+        p["mode"] = "code" if mine and all(chat_mode(c) == "code" for c in mine) else "chat"
+        n += 1
+    for sid, s in sections.items():
+        modes = {mode_of(p) for p in projects.values() if p.get("section_id") == sid}
+        modes |= {chat_mode(c) for c in chats if c.get("section_id") == sid and not c.get("project_id")}
+        s["mode"] = "code" if modes == {"code"} else "chat"
+        n += 1
+    meta["modes_done"] = True
+    return n + 1
 
 
 def clean_name(value: Any) -> str:
@@ -55,6 +97,8 @@ def save(sections: dict[str, dict], data: dict, new_id: str, now: float, color_c
         sec["color"] = color_clean(data.get("color"))
     if "open" in data:
         sec["open"] = bool(data.get("open"))
+    if is_new:
+        sec["mode"] = clean_mode(data.get("mode"))   # später ändert nur ``mode/set`` den Modus (der Inhalt zieht mit)
     sec["updated"] = now
     sections[sec["id"]] = sec
     return sec
@@ -81,6 +125,24 @@ def reorder(sections: dict[str, dict], ids: list[str]) -> list[dict]:
     for n, sid in enumerate(seen, 1):
         sections[sid]["order"] = n
     return ordered(sections)
+
+
+def order_projects(projects: dict[str, dict], ids: list[str]) -> list[str]:
+    """Reihenfolge der Projekte in der Seitenleiste von Hand setzen (Ziehen). Ein Projekt ohne ``order`` steht hinter allen
+    mit; ``ids`` bekommen die Plätze 1, 2, 3 …, Unbekanntes und Doppeltes fällt weg. Gibt die gesetzten IDs zurück."""
+    seen: list[str] = []
+    for i in ids:
+        if i in projects and i not in seen:
+            seen.append(i)
+    for n, pid in enumerate(seen, 1):
+        projects[pid]["order"] = n
+    return seen
+
+
+def check_assign(sections: dict[str, dict], sid: str, item_mode: str) -> None:
+    """Ein Eintrag gehört nur in eine Sektion seines Modus."""
+    if sid and mode_of(sections.get(sid)) != item_mode:
+        raise ValueError("Die Sektion gehört zum anderen Modus – wähle eine Sektion aus dem aktuellen Modus")
 
 
 def valid(sections: dict[str, dict], sid: Any) -> str:

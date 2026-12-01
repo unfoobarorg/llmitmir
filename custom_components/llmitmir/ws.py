@@ -5,6 +5,7 @@ import asyncio
 import base64
 import binascii
 import functools
+import logging
 import secrets
 import time
 from typing import Any
@@ -70,6 +71,13 @@ def _mgr(hass: HomeAssistant):
     return hass.data[DOMAIN]["manager"]
 
 
+_LOGGER = logging.getLogger(__name__)
+
+# Langsame Befehle landen mit Dauer im Debug-Log (logger: custom_components.llmitmir.ws) – leichtes Nachverfolgen,
+# wo die Oberfläche wartet, ohne zusätzliche Messwerkzeuge.
+SLOW_COMMAND = 0.5
+
+
 def command(schema: dict, admin: bool = False):
     """Register helper: access check, user store, error handling."""
 
@@ -90,6 +98,7 @@ def command(schema: dict, admin: bool = False):
                 connection.send_error(msg["id"], "unauthorized", "Kein Zugriff auf LLMitMir")
                 return
             st = await m.user_store(user.id)
+            started = time.monotonic()
             try:
                 res = await func(hass, connection, msg, m, user, st)
             except CR.Conflict as e:  # Auto-Save: jemand hat inzwischen gespeichert (configrev.py)
@@ -101,6 +110,10 @@ def command(schema: dict, admin: bool = False):
             except (ValueError, KeyError, PermissionError) as e:
                 connection.send_error(msg["id"], "invalid", str(e))
                 return
+            finally:
+                took = time.monotonic() - started
+                if took > SLOW_COMMAND:
+                    _LOGGER.debug("Langsamer Befehl %s: %.2f s", msg.get("type"), took)
             if res is not _NO_RESULT:
                 connection.send_result(msg["id"], res)
 
@@ -444,14 +457,19 @@ async def _chat_for(m, user, chat_id: str) -> tuple[Any, dict]:
     raise ValueError("Chat nicht gefunden")
 
 
-@command(_t("chat/get") | {vol.Required("chat_id"): str})
+@command(_t("chat/get") | {vol.Required("chat_id"): str, vol.Optional("rev"): str})
 async def ws_chat_get(hass, conn, msg, m, user, st):
     cst, chat = await _chat_for(m, user, msg["chat_id"])
     if cst is st:
         await m.ensure_lock(st, chat)  # alter Verlauf: einmal nach internen Daten durchsuchen (Schloss im Modellmenü)
     # eine Teilaufgabe zeigt die Dateien ihres Hauptchats (gemeinsamer Arbeitsbereich)
     files = await cst.async_list_files("chat", SC.root_id(chat))
-    return {"chat": chat, "files": files}
+    rev = cst.chat_rev(chat["id"])
+    # Die Oberfläche hat genau diesen Stand schon: nicht den ganzen Verlauf noch einmal schicken. Nie während eines
+    # Laufs – dann ändert sich der Chat im Speicher, bevor er gespeichert wird.
+    if msg.get("rev") == rev and not any(r.chat_id == chat["id"] for r in m.runs.values()):
+        return {"unchanged": True, "rev": rev, "files": files}
+    return {"chat": chat, "files": files, "rev": rev}
 
 
 @command(_t("chat/sub_report") | {vol.Required("chat_id"): str})
@@ -478,13 +496,21 @@ async def ws_chat_branch(hass, conn, msg, m, user, st):
 @command(_t("chat/create") | {vol.Optional("kind", default=KIND_CHAT): vol.In([KIND_CHAT, KIND_CODE, KIND_COWORK]),
                                vol.Optional("project_id"): vol.Any(str, None), vol.Optional("model"): vol.Any(str, None),
                                vol.Optional("tools"): vol.Any([str], None), vol.Optional("voice", default=False): bool,
-                               vol.Optional("env"): vol.Any(dict, None)})
+                               vol.Optional("env"): vol.Any(dict, None), vol.Optional("env_extra"): vol.Any([dict], None)})
 async def ws_chat_create(hass, conn, msg, m, user, st):
     env = None
     if msg["kind"] in (KIND_CODE, KIND_COWORK):
         env = _code_env_check(m, user.id, st, msg.get("env") or _project_env(st, msg.get("project_id")))
+    extra: list[dict] = []
+    for x in (msg.get("env_extra") or []) if env is not None else []:
+        _code_extra_add(m, user.id, st, env, extra, x)
     chat = await m.create_chat(user.id, msg["kind"], msg.get("project_id"), msg.get("model"), tools=msg.get("tools"),
                                voice=msg["voice"], env=env)
+    if extra:
+        chat["env_extra"] = extra
+        for x in extra:
+            P.grant(chat, x["zugang"])  # selbst hinzugefügt = für diese Session erlaubt
+        await st.async_save_chat(chat, keep_updated=True)
     return st.chat_summary(chat)
 
 
@@ -531,6 +557,44 @@ async def ws_code_browse(hass, conn, msg, m, user, st):
                  {cred["id"]: cred})
     try:
         return await CODE.browse(m.session, cred, msg["art"], msg["projekt"], msg["ordner"], msg["branch"])
+    except CODE.CodeError as e:
+        raise ValueError(str(e)) from e
+
+
+def _code_write_cred(m, user, st, zugang: str, art: str) -> dict:
+    """Zugang für „Neuer Ordner“ bzw. „Neues Projekt“: nutzbar, passende Art, nicht auf „nur lesen“."""
+    rules = CE.rules(m.config.data, user.id)
+    if rules["off"] or art in rules["arts_off"]:
+        raise PermissionError("Code bzw. diese Art von Ordner ist für dich gesperrt – bitte den Admin fragen.")
+    cred = _code_creds(m, st).get(zugang)
+    if not cred:
+        raise ValueError("Zugang unbekannt")
+    CE.clean_env({"art": art, "zugang": cred["id"], "projekt": "x"}, {cred["id"]: cred})
+    if C.read_only(cred):
+        raise PermissionError(f"Der Zugang „{cred.get('name')}“ ist auf „nur lesen“ gestellt.")
+    return cred
+
+
+@command(_t("code/mkdir") | {vol.Required("zugang"): str, vol.Optional("ordner", default=""): str, vol.Required("name"): str})
+async def ws_code_mkdir(hass, conn, msg, m, user, st):
+    """Ordnerwahl → „Neuer Ordner“ in der Nextcloud (bei GitLab entsteht er beim ersten Schreiben)."""
+    from .tools import code as CODE
+
+    cred = _code_write_cred(m, user, st, msg["zugang"], CE.ART_NEXTCLOUD)
+    try:
+        return await CODE.mkdir(m.session, cred, msg["ordner"], msg["name"])
+    except CODE.CodeError as e:
+        raise ValueError(str(e)) from e
+
+
+@command(_t("code/new_project") | {vol.Required("zugang"): str, vol.Required("name"): str})
+async def ws_code_new_project(hass, conn, msg, m, user, st):
+    """Ordnerwahl → „Neues Projekt“: ein privates GitLab-Projekt im eigenen Namensraum."""
+    from .tools import code as CODE
+
+    cred = _code_write_cred(m, user, st, msg["zugang"], CE.ART_GITLAB)
+    try:
+        return await CODE.new_project(m.session, cred, msg["name"])
     except CODE.CodeError as e:
         raise ValueError(str(e)) from e
 
@@ -596,6 +660,51 @@ async def ws_code_file_put(hass, conn, msg, m, user, st):
         raise ValueError(str(e)) from e
 
 
+def _code_extra_add(m, user_id: str, st, main: dict, extra: list[dict], env: Any) -> dict:
+    """Weiteren Ordner aufnehmen – mit denselben Prüfungen wie der Hauptordner (Admin-Regeln, Zugang, Art)."""
+    rules = CE.rules(m.config.data, user_id)
+    if rules["off"]:
+        raise PermissionError("Code ist für dich ausgeschaltet – bitte den Admin fragen.")
+    creds = _code_creds(m, st)
+    art = (env or {}).get("art") if isinstance(env, dict) else None
+    if art in rules["arts_off"]:
+        raise PermissionError(f"{CE.LABELS[art]} ist für dich gesperrt – bitte den Admin fragen.")
+    return CE.add_extra(main, extra, env, creds, CE.SOURCE_PERSON, CE.RIGHT_WRITE, (env or {}).get("name"))
+
+
+@command(_t("chat/env_extra") | {vol.Required("chat_id"): str, vol.Optional("add"): vol.Any(dict, None),
+                                 vol.Optional("remove"): vol.Any(str, None)})
+async def ws_chat_env_extra(hass, conn, msg, m, user, st):
+    """Weitere Ordner einer Code-Session (ADR 0018): hinzufügen (gleichwertig mit dem Hauptordner) oder entfernen –
+    auch per Rückfrage freigegebene. Teilaufgaben übernehmen die Liste des Hauptchats."""
+    chat = await st.async_get_chat(msg["chat_id"])
+    if not chat or not CE.is_code_kind(chat.get("kind")):
+        raise ValueError("Nur Code-Sessions haben Ordner")
+    if SC.is_sub(chat):
+        raise ValueError("Eine Teilaufgabe arbeitet in den Ordnern ihres Hauptchats")
+    if m.active_run(chat["id"]):
+        raise ValueError("Während eine Antwort läuft, lassen sich die Ordner nicht ändern")
+    extra = [dict(x) for x in CE.extras_of(chat)]
+    if msg.get("add"):
+        item = _code_extra_add(m, user.id, st, CE.env_of(chat), extra, msg["add"])
+        P.grant(chat, item["zugang"])
+    if msg.get("remove"):
+        gone = next((x for x in extra if x.get("name") == msg["remove"]), None)
+        if gone is None:
+            raise ValueError("Diesen Ordner gibt es hier nicht")
+        extra.remove(gone)
+        (chat.get("code_seen_extra") or {}).pop(CE.backend_key(gone), None)
+    chat["env_extra"] = extra
+    await st.async_save_chat(chat, keep_updated=True)
+    for sub_id in SC.descendants(st.meta["chats"], chat["id"]):
+        sub = await st.async_get_chat(sub_id)
+        if sub is not None:
+            sub["env_extra"] = [dict(x) for x in extra]
+            await st.async_save_chat(sub, keep_updated=True)
+    m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+    return {"env_extra": extra}
+
+
 @command(_t("chat/env") | {vol.Required("chat_id"): str, vol.Required("env"): vol.Any(dict, None)})
 async def ws_chat_env(hass, conn, msg, m, user, st):
     """Ordner einer Code-Session wählen oder wechseln (beim Start und während der Arbeit)."""
@@ -633,6 +742,9 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
         raise ValueError("Chat nicht gefunden")
     if SC.is_sub(chat) and ("pinned" in msg or "project_id" in msg):
         raise ValueError("Eine Teilaufgabe gehört zu ihrem Hauptchat – anheften oder verschieben lässt sich nur der Hauptchat")
+    target = st.meta["projects"].get(msg.get("project_id") or "")
+    if target and SEC.mode_of(target) != SEC.chat_mode(chat):
+        raise ValueError("Das Projekt gehört zum anderen Modus – Chats stehen in Chat-Projekten, Code-Sessions in Code-Projekten")
     for k in ("title", "pinned", "project_id", "model", "tools", "no_thinking"):
         if k in msg:
             chat[k] = msg[k][:120] if k == "title" else msg[k]
@@ -687,9 +799,12 @@ async def ws_chat_seen(hass, conn, msg, m, user, st):
     if not chat:
         raise ValueError("Chat nicht gefunden")
     chat["last_seen"] = now()
-    await st.async_save_chat(chat, keep_updated=True)  # ansehen macht einen Chat nicht "neu"
+    before = st.chat_rev(chat["id"])
+    after = await st.async_save_chat(chat, keep_updated=True)  # ansehen macht einen Chat nicht "neu"
     m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
-    return {"ok": True, "last_seen": chat["last_seen"]}
+    # Stand davor und danach: Kannte die Oberfläche den Stand davor, hat sie mit last_seen auch den danach. So bleibt
+    # chat/get beim nächsten Öffnen "unchanged", obwohl das Ansehen selbst gespeichert hat.
+    return {"ok": True, "last_seen": chat["last_seen"], "rev_before": before, "rev": after}
 
 
 async def _delete_chat(m, user, st, chat_id: str) -> None:
@@ -871,9 +986,17 @@ async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
     return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
 
 
-@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "category", "lots", "wrap", "stop", "deny", "skip", *CE.CONFLICT_ANSWERS])})
+@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "category", "lots", "wrap", "stop", "deny", "skip", "edit", *CE.CONFLICT_ANSWERS]),
+                                    vol.Optional("edit"): dict, vol.Optional("draft", default=""): str})
 async def ws_permission(hass, conn, msg, m, user, st):
-    return {"ok": m.answer_permission(user.id, msg["permission_id"], msg["decision"])}
+    # „edit“: Antwort aus dem Popup „Nachricht schreiben“ (Knopf „Bearbeiten“ an der Karte) – das Werkzeug sendet mit den
+    # geänderten Feldern. Weicht der Text stark vom Entwurf des Modells ab, lernt das Stilprofil daraus (wie im Popup).
+    ok = m.answer_permission(user.id, msg["permission_id"], msg["decision"], msg.get("edit"))
+    if ok and msg["decision"] == "edit":
+        from . import ws_messages as WM
+
+        WM._maybe_learn(hass, m, user, st, {"draft": msg["draft"]}, str((msg.get("edit") or {}).get("text") or ""))
+    return {"ok": ok}
 
 
 @command(_t("files") | {vol.Required("scope"): vol.In(["chat", "project", "skill"]), vol.Required("owner"): str})
@@ -924,6 +1047,8 @@ async def ws_project_save(hass, conn, msg, m, user, st):
         raise ValueError("Name fehlt")
     if "color" in proj:
         proj["color"] = CO.clean(proj.get("color"))   # Farbmarke (colors.py), "" = keine
+    # Modus (Chat | Code): ein neues Projekt bekommt den gewählten, ein bestehendes behält seinen (Wechsel: mode/set)
+    proj["mode"] = SEC.mode_of(old) if "mode" in old else SEC.clean_mode(p.get("mode"))
     # Lebensdauer der Chats und Coworks dieses Projekts (0 = unbegrenzt, ohne Angabe 7 Tage)
     proj["retention_days"] = RT.clean_days(proj.get("retention_days"))
     CR.obj_bump(proj, old, user.id)
@@ -974,6 +1099,50 @@ async def ws_section_move(hass, conn, msg, m, user, st):
     return {"sections": SEC.ordered(st.meta["sections"])}
 
 
+@command(_t("project/order") | {vol.Required("ids"): [str]})
+async def ws_project_order(hass, conn, msg, m, user, st):
+    """Reihenfolge der Projekte in der Seitenleiste setzen (Ziehen; ``ids`` = die Projekte einer Gruppe in neuer Folge)."""
+    ids = SEC.order_projects(st.meta["projects"], msg["ids"])
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "projects"})
+    return {"ids": ids}
+
+
+@command(_t("mode/set") | {vol.Required("kind"): vol.In(["project", "section"]), vol.Required("item_id"): str,
+                           vol.Required("mode"): vol.In(list(SEC.MODES))})
+async def ws_mode_set(hass, conn, msg, m, user, st):
+    """Ein Projekt oder eine Sektion in den anderen Modus (Chat | Code) verschieben. Der Inhalt zieht mit: Ein Projekt
+    verlässt eine Sektion des alten Modus, eine Sektion nimmt ihre Projekte mit und entlässt Chats des anderen Modus."""
+    mode = SEC.clean_mode(msg["mode"])
+    if msg["kind"] == "project":
+        proj = st.meta["projects"].get(msg["item_id"])
+        if not proj:
+            raise ValueError("Projekt nicht gefunden")
+        proj["mode"] = mode
+        if proj.get("section_id") and SEC.mode_of(st.meta["sections"].get(proj["section_id"])) != mode:
+            proj["section_id"] = ""
+        proj["updated"] = now()
+        await st.async_save_meta()
+        m.emit(user.id, {"type": "meta", "section": "projects"})
+        return proj
+    sec = st.meta["sections"].get(msg["item_id"])
+    if not sec:
+        raise ValueError("Sektion nicht gefunden")
+    sec["mode"] = mode
+    sec["updated"] = now()
+    for proj in st.meta["projects"].values():
+        if proj.get("section_id") == sec["id"]:
+            proj["mode"] = mode
+    for cid in SEC.members(st.meta["chats"], sec["id"]):
+        chat = await st.async_get_chat(cid)
+        if chat and SEC.chat_mode(chat) != mode:
+            chat["section_id"] = ""
+            await st.async_save_chat(chat, keep_updated=True)
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "all"})
+    return sec
+
+
 @command(_t("section/delete") | {vol.Required("section_id"): str})
 async def ws_section_delete(hass, conn, msg, m, user, st):
     """Sektion löschen. Projekte und Chats darin bleiben erhalten und werden lose."""
@@ -1003,6 +1172,7 @@ async def ws_section_assign(hass, conn, msg, m, user, st):
         proj = st.meta["projects"].get(msg["item_id"])
         if not proj:
             raise ValueError("Projekt nicht gefunden")
+        SEC.check_assign(st.meta["sections"], sid, SEC.mode_of(proj))
         proj["section_id"] = sid
         proj["updated"] = now()
         await st.async_save_meta()
@@ -1015,6 +1185,7 @@ async def ws_section_assign(hass, conn, msg, m, user, st):
         raise ValueError("Eine Teilaufgabe steht bei ihrem Hauptchat – nur der Hauptchat lässt sich einer Sektion zuordnen")
     if chat.get("project_id"):
         raise ValueError("Dieser Chat liegt in einem Projekt und steht in dessen Sektion – ordne das Projekt zu")
+    SEC.check_assign(st.meta["sections"], sid, SEC.chat_mode(chat))
     chat["section_id"] = sid
     await st.async_save_chat(chat, keep_updated=True)  # Einsortieren macht einen Chat nicht „neu“
     m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
@@ -1028,20 +1199,17 @@ def _bg_limit(m) -> int:
 
 
 @command(_t("background/set") | {vol.Required("kind"): vol.In(["project", "chat", "section"]), vol.Required("item_id"): str,
-                                 vol.Optional("bg"): vol.Any(dict, None), vol.Optional("color"): vol.Any(str, None)})
+                                 vol.Optional("bg"): vol.Any(dict, None)})
 async def ws_background_set(hass, conn, msg, m, user, st):
-    """Hintergrund eines Projekts, Chats oder einer Sektion setzen (``bg`` leer = keiner). Ein Muster nutzt die Farbmarke
-    des Eintrags; mit ``color`` wird sie gleich mitgesetzt, damit Punkt, Filter und Hintergrund dieselbe Farbe zeigen."""
+    """Hintergrund eines Projekts, Chats oder einer Sektion setzen (``bg`` leer = keiner). Ein Muster hat seine eigene Farbe
+    (``bg.color``) und ändert die Farbmarke des Eintrags nicht; ohne eigene Farbe braucht der Eintrag eine Farbmarke."""
     bg = BG.clean(msg.get("bg"))
     BG.check_image_known(bg, st.meta["backgrounds"])
     if bg and bg["kind"] == "image" and not _bg_limit(m):
         raise ValueError("Eigene Bilder sind ausgeschaltet")
-    color = CO.clean(msg["color"]) if "color" in msg else None
 
     def apply(item: dict) -> None:
-        if color is not None:
-            item["color"] = color
-        if bg and bg["kind"] == "pattern" and not CO.clean(item.get("color")):
+        if bg and bg["kind"] == "pattern" and not bg.get("color") and not CO.clean(item.get("color")):
             raise ValueError("Ein Muster braucht eine Farbe")
         item["bg"] = bg
 

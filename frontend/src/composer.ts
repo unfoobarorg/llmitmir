@@ -1,4 +1,5 @@
 // The message composer: textarea, attachments, voice, mode, tools, model picker and usage meters.
+import { inModeItems } from "./codemode";
 import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
 import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeElement, confirmDialog } from "./ui";
@@ -13,12 +14,13 @@ import { confirmSwitch } from "./switchdialog";
 import { tooSmall } from "./modelswitch";
 import "./envpick";
 import { favorites, menuSections, type Section } from "./modelgroups";
+import { hasFolder } from "./codemode";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
 const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen", "Entziffert Genuschel", "Setzt Satzzeichen",
   "Bringt es zu Papier"];
 
-export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "code"; tools: string[] | null; project_id: string | null; automode?: boolean; env?: any; }
+export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "code"; tools: string[] | null; project_id: string | null; automode?: boolean; env?: any; env_extra?: any[]; }
 
 const AUTO_OK = "llmitmir.automodeExplained";
 /** Auto-Modus einschalten (ADR 0012): beim ersten Mal in diesem Browser mit Erklärung und Bestätigung. */
@@ -46,6 +48,8 @@ export class Composer extends LitElement {
   /** Code: Umgebung (Ordner) der Session; mit `envChat` wechselt der Chip sie im laufenden Chat. */
   @property({ type: Object }) env: any = null;
   @property() envChat = "";
+  /** Code: weitere Ordner der Session (ADR 0018) – neben dem Hauptordner, über „+“ hinzufügen. */
+  @property({ type: Array }) envExtra: any[] = [];
   /** Ordner steht fest (Lauf einer Aufgabe, Teilaufgabe): der Chip zeigt ihn nur an. */
   @property({ type: Boolean }) envFixed = false;
   @property({ type: Boolean }) showProject = false;
@@ -105,6 +109,14 @@ export class Composer extends LitElement {
     .send:hover { background: var(--lm-accent-2); } .send:active { transform: scale(.94); }
     .send[disabled] { opacity: .35; cursor: default; }
     .send.stop { background: var(--lm-text); color: var(--lm-bg); }
+    .send.mic { background: var(--lm-hover); color: var(--lm-text); }
+    .envmain { flex: 0 1 auto; min-width: 44px; }   /* Ordner-Chip schrumpft zuerst, Modell und Mikrofon bleiben sichtbar */
+    .xlist { display: contents; } .xmenu { display: none; } .xcount { cursor: pointer; padding: 2px 8px; background: transparent; }
+    .xchip { display: inline-flex; align-items: center; gap: 4px; max-width: 160px; border: 1px dashed var(--lm-line); border-radius: 999px;
+      padding: 2px 4px 2px 9px; font-size: 12.5px; color: var(--lm-muted); flex: none; }
+    .xchip button { border: 0; background: none; color: inherit; cursor: pointer; display: grid; padding: 1px; border-radius: 50%; }
+    .xchip button:hover { background: var(--lm-hover); color: var(--lm-text); }
+    .send + .send { margin-left: 4px; }
     .seg { display: inline-flex; background: var(--lm-hover); border-radius: 10px; padding: 3px; gap: 2px; }
     .seg button { border: 0; background: none; padding: 5px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--lm-muted);
       display: inline-flex; gap: 5px; align-items: center; }
@@ -188,6 +200,7 @@ export class Composer extends LitElement {
       .box { border-radius: 18px; padding: 10px 10px 6px 12px; }
       .model { max-width: 96px; padding: 6px 4px; } .hide-s { display: none; }
       .bar { gap: 1px; } .iconbtn { width: 32px; } .seg button { padding: 5px 7px; } .meter { padding: 4px; }
+      .xlist { display: none; } .xmenu { display: inline-block; }   /* schmal: weitere Ordner als „+N“ mit Liste */
     }
   `];
 
@@ -213,7 +226,8 @@ export class Composer extends LitElement {
     const text = this.text.trim();
     if (!text && !this.files.length) return;
     const d: SendDetail = { text, files: this.files, model: this.model, mode: this.mode, tools: this.tools, project_id: this.projectId,
-      ...(this.automode === "auto" ? { automode: true } : {}), ...(this.mode === "code" ? { env: this.env } : {}) };
+      ...(this.automode === "auto" ? { automode: true } : {}),
+      ...(this.mode === "code" ? { env: this.env, ...(this.envExtra.length && !this.envChat ? { env_extra: this.envExtra } : {}) } : {}) };
     this.dispatchEvent(new CustomEvent<SendDetail>("send", { detail: d }));
     this.text = ""; this.files = [];
     if (this.draftKey) DRAFTS.delete(this.draftKey);
@@ -473,9 +487,11 @@ export class Composer extends LitElement {
       <button class="iconbtn" title=${t("Schließen")} @click=${() => { this.dismissed = new Set([...this.dismissed, m.id]); }}>${icon("close", 16)}</button></div>`;
   }
 
+  private chatTools() { return new Set<string>(this.tools ?? store.data?.settings?.chat_tools ?? ["web", "files", "skills"]); }
+
   private toolsMenu() {
     const groups = store.data?.tool_groups || {};
-    const sel = new Set<string>(this.tools ?? store.data?.settings?.chat_tools ?? ["web", "files", "skills"]);
+    const sel = this.chatTools();
     const avail = ["web", "files", "skills", "dav", "ews", "http", ...(store.data?.werkbank?.configured ? ["werkbank"] : [])];
     return html`<div class="mh">${t("Werkzeuge im Chat")}</div>
       ${avail.map(g => html`<button class="mi" @click=${() => {
@@ -486,7 +502,7 @@ export class Composer extends LitElement {
   }
 
   private projectMenu() {
-    const ps = store.data?.projects || [];
+    const ps = inModeItems(store.data?.projects, this.mode);   // nur Projekte des Modus (Chat | Code)
     return html`<div class="mh">${t("Projekte")}</div>
       <button class="mi ${!this.projectId ? "sel" : ""}" data-close @click=${() => { this.projectId = null; this.dispatchEvent(new CustomEvent("project", { detail: null })); }}>
         ${icon("chat", 18)} ${t("Ohne Projekt")}</button>
@@ -516,11 +532,22 @@ export class Composer extends LitElement {
           @input=${(e: any) => { this.text = e.target.value; this.autosize(); }} @keydown=${this.key}
           @paste=${(e: ClipboardEvent) => { const f = e.clipboardData?.files; if (f?.length) { e.preventDefault(); this.addFiles(f); } }}></textarea>`}
       <div class="bar">
-        <label class="iconbtn" title=${t("Anhängen")}>${icon("attach")}<input type="file" multiple hidden
-          @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}></label>
-        ${this.mode === "chat" && !this.simple ? html`<lm-menu direction="up"><button slot="trigger" class="iconbtn ${this.tools?.length ? "" : ""}" title=${t("Werkzeuge")}>${icon("tools")}</button>${this.toolsMenu()}</lm-menu>` : nothing}
-        ${this.mode === "code" && !this.simple ? html`<lm-env-pick .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed || (busy && !!this.envChat)}
-          @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>` : nothing}
+        <input class="pick" type="file" multiple hidden @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}>
+        ${this.plusMenu()}
+        ${this.mode === "code" && !this.simple ? html`<lm-env-pick class="envmain" .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed || (busy && !!this.envChat)}
+          @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>
+          <span class="xlist">${this.envExtra.map(x => html`<span class="xchip" title=${this.extraTitle(x)}>
+            ${icon(x.art === "gitlab" ? "gitlab" : "cloud", 13)}<span class="ellipsis">${x.name}</span>
+            ${this.envFixed ? nothing : html`<button title=${t("Ordner entfernen")} ?disabled=${busy && !!this.envChat} @click=${() => this.removeExtra(x.name)}>${icon("close", 13)}</button>`}</span>`)}</span>
+          ${this.envExtra.length ? html`<lm-menu class="xmenu" direction="up"><button slot="trigger" class="xchip xcount" title=${this.envExtra.map(x => x.name).join(", ")}>
+              ${icon("folder", 13)}+${this.envExtra.length}</button>
+            <div class="mh">${t("Weitere Ordner")}</div>
+            ${this.envExtra.map(x => html`<div class="mi">${icon(x.art === "gitlab" ? "gitlab" : "cloud", 18)}<span class="grow ellipsis">${x.name}
+                <div class="hint">${this.extraTitle(x)}</div></span>
+              ${this.envFixed ? nothing : html`<button class="iconbtn" title=${t("Ordner entfernen")} ?disabled=${busy && !!this.envChat} @click=${() => this.removeExtra(x.name)}>${icon("close", 16)}</button>`}</div>`)}
+          </lm-menu>` : nothing}
+          <lm-env-pick addMode .chatId=${this.envChat} @extra=${(e: CustomEvent) => this.setExtra(e.detail)}
+            @extra-add=${(e: CustomEvent) => this.setExtra([...this.envExtra, { ...e.detail, name: this.extraName(e.detail) }])}></lm-env-pick>` : nothing}
         ${this.showProject ? html`<lm-menu direction="up"><button slot="trigger" class="model" title=${t("Projekte")}>${icon("project", 16)}<span class="ellipsis hide-s">${proj?.name || t("Projekt")}</span></button>${this.projectMenu()}</lm-menu>` : nothing}
         <span class="grow"></span>
         ${this.simple ? nothing : html`<lm-menu direction="up" align="right"><button slot="trigger" class="meter" @click=${() => this.requestUpdate()} title=${[ctx ? t("Kontext: {p} belegt", { p: fmtPct(ctx.frac) }) : "", t("Nutzungslimits: {p} verbraucht", { p: fmtPct(qf) })].filter(Boolean).join(" · ") + (limitsTip(ulims) ? "\n" + limitsTip(ulims) : "")}>
@@ -528,12 +555,76 @@ export class Composer extends LitElement {
           ${this.usageMenu()}</lm-menu>
         ${this.automode ? this.autoMenu() : nothing}
         <lm-menu class="mmenu" direction="up" align="right"><button slot="trigger" class="model" title=${t("Modell")}>${(this.modelInfo as any).billed ? icon("euro", 14) : (this.modelInfo as any).external ? icon("external", 14) : loadDot(this.modelInfo, 7)}<span class="ellipsis">${this.modelInfo.name || t("Modell wählen")}</span>${icon("down", 16)}</button>${this.modelMenu()}</lm-menu>`}
-        ${!busy && !this.rec && (this.transcribing || (!this.text.trim() && !this.files.length)) ? html`<button class="send" title=${t("Spracheingabe")} style="background:var(--lm-hover);color:var(--lm-text)"
-            @click=${this.toggleRec} ?disabled=${this.transcribing}>${icon("mic")}</button>`
-          : !this.rec ? (busy && !this.canQueue
-            ? html`<button class="send stop" title=${t("Stopp")} @click=${this.stopRun}>${icon("stop")}</button>`
-            : html`<button class="send" title=${busy ? t("Senden – kommt nach der laufenden Antwort dran") : t("Senden")} @click=${this.send}>${icon("send")}</button>`) : nothing}
+        ${this.actionButtons()}
       </div></div>`;
+  }
+
+  /** Rechts unten: Senden, Stopp und Spracheingabe. Läuft eine Antwort, steht das Mikrofon rechts neben dem Stopp-
+   *  bzw. Senden-Knopf – so lässt sich die nächste Nachricht schon diktieren. */
+  private actionButtons() {
+    const mic = html`<button class="send mic" title=${t("Spracheingabe")} @click=${this.toggleRec}
+      ?disabled=${this.transcribing}>${icon("mic")}</button>`;
+    const sendBtn = html`<button class="send" title=${this.busy ? t("Senden – kommt nach der laufenden Antwort dran") : t("Senden")}
+      @click=${this.send}>${icon("send")}</button>`;
+    if (this.busy) {
+      const first = this.canQueue && !this.rec ? sendBtn
+        : html`<button class="send stop" title=${t("Stopp")} @click=${this.stopRun}>${icon("stop")}</button>`;
+      return html`${first}${this.rec ? nothing : mic}`;
+    }
+    if (this.rec) return nothing;
+    return this.transcribing || (!this.text.trim() && !this.files.length) ? mic : sendBtn;
+  }
+
+  private pickFiles() { (this.renderRoot.querySelector("input.pick") as HTMLInputElement | null)?.click(); }
+
+  /** „+“ links unten (wie in Claude): Dateien oder Fotos, in Code der Ordner der Session, im Chat die Werkzeuge.
+   *  Einfache Ansicht: nur Dateien – das „+“ öffnet gleich die Dateiauswahl. */
+  private plusMenu() {
+    if (this.simple) {
+      return html`<button class="iconbtn" title=${t("Dateien oder Fotos hinzufügen")} @click=${() => this.pickFiles()}>${icon("plus")}</button>`;
+    }
+    const envOk = this.mode === "code" && !this.envFixed && !(this.busy && !!this.envChat);
+    const on = this.mode === "chat" ? this.chatTools().size : 0;
+    return html`<lm-menu direction="up"><button slot="trigger" class="iconbtn" title=${t("Hinzufügen")}>${icon("plus")}</button>
+      <button class="mi" data-close @click=${() => this.pickFiles()}>${icon("attach", 18)}<span class="grow">${t("Dateien oder Fotos hinzufügen")}</span></button>
+      ${this.mode === "code" ? html`<button class="mi" data-close ?disabled=${!envOk} @click=${() => this.openEnv()}>${icon("folder", 18)}
+        <span class="grow">${t("Ordner wählen oder anlegen")}<div class="hint">${t("Arbeitsbereich, GitLab oder Nextcloud")}</div></span></button>
+        <button class="mi" data-close ?disabled=${!envOk || !hasFolder(this.env) || this.envExtra.length >= 5} @click=${() => this.openExtra()}>${icon("mdi:folder-plus-outline", 18)}
+          <span class="grow">${t("Weiteren Ordner hinzufügen")}<div class="hint">${hasFolder(this.env) ? t("Die Session arbeitet dann in mehreren Ordnern") : t("Erst einen GitLab- oder Nextcloud-Ordner wählen")}</div></span></button>` : nothing}
+      <div class="msep"></div>
+      ${this.mode === "chat" ? html`<lm-submenu><button slot="trigger" class="mi">${icon("tools", 18)}<span class="grow">${t("Werkzeuge im Chat")}</span>
+          <span class="hint">${on}</span>${icon("right", 16)}</button>${this.toolsMenu()}</lm-submenu>`
+        : html`<div class="hint" style="padding:4px 10px 6px">${t("In Code stehen alle Werkzeuge zur Verfügung; schreibende Aktionen fragen nach.")}</div>`}
+      <button class="mi" data-close @click=${() => navigate("/plugins/connectors")}>${icon("mdi:connection", 18)}<span class="grow">${t("Konnektoren und Zugänge")}</span>${icon("right", 16)}</button>
+    </lm-menu>`;
+  }
+
+  private openEnv() { (this.renderRoot.querySelector("lm-env-pick:not([addMode])") as any)?.show?.(); }
+  private openExtra() { (this.renderRoot.querySelector("lm-env-pick[addMode]") as any)?.show?.(); }
+
+  private extraTitle(x: any): string {
+    const where = `${x.art === "gitlab" ? `${x.projekt} ` : ""}/${x.ordner || ""}`;
+    return `${x.name}: ${where}${x.recht === "lesen" && x.quelle === "freigabe" ? ` · ${t("nur lesen")}` : ""}`;
+  }
+
+  private setExtra(list: any[]) {
+    this.envExtra = list;
+    this.dispatchEvent(new CustomEvent("envextra", { detail: list }));
+  }
+
+  /** Kurzname wie im Backend (codeenv.add_extra) – für eine neue Session, bevor es sie gibt. */
+  private extraName(e: any): string {
+    const base = String(e.ordner || "").split("/").pop() || String(e.projekt || "").split("/").pop() || e.art || "ordner";
+    const taken = new Set(this.envExtra.map(x => x.name));
+    let n = base, i = 2;
+    while (taken.has(n)) n = `${base}-${i++}`;
+    return n;
+  }
+
+  private async removeExtra(name: string) {
+    if (!this.envChat) { this.setExtra(this.envExtra.filter(x => x.name !== name)); return; }
+    try { const r = await store.api.ws("chat/env_extra", { chat_id: this.envChat, remove: name }); this.setExtra(r.env_extra || []); }
+    catch (e: any) { store.notify(tb(String(e.message || e))); }
   }
 
   /** Moduswahl „Fragen / Auto“ neben dem Modell (nur Expertenansicht, nur wenn der Admin es erlaubt). */

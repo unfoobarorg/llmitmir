@@ -27,7 +27,9 @@ TYPES: dict[str, dict[str, Any]] = {
                "labels": {"url": "Adresse des GitLab-Servers", "token": "Access Token"},
                "placeholders": {"url": "https://gitlab.example.org"},
                "hint": "Adresse deines GitLab-Servers und ein eigener Access Token (GitLab: Profil → Access Tokens, mindestens "
-                       "das Recht read_api, mit Ablaufdatum). LLMitMir prüft den Token selbst: Gültigkeit, Ablaufdatum und Rechte."},
+                       "das Recht read_api, mit Ablaufdatum). Soll LLMitMir Code damit Dateien anlegen und ändern, braucht der "
+                       "Token das Recht api – read_repository und write_repository gelten nur für git selbst, nicht für die "
+                       "GitLab-API. LLMitMir prüft den Token selbst: Gültigkeit, Ablaufdatum und Rechte."},
     "header": {"label": "API-Key im Header", "fields": ["url", "header", "key"], "secret": {"key"}},
     "telegram": {"label": "Telegram-Bot", "fields": ["token", "chat_ids"], "secret": {"token"}},
     "imap": {"label": "E-Mail (IMAP/SMTP)", "fields": ["imap_host", "smtp_host", "username", "password"], "secret": {"password"}},

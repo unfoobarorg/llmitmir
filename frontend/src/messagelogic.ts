@@ -10,6 +10,15 @@ export interface MsgContext {
   betreff?: string;
   chat_id?: string;
   antwort_auf?: { uid: string; ordner: string; zugang?: string };
+  /** Geöffnet über „Bearbeiten“ an einer Freigabe-Karte: Senden beantwortet die Karte, das Werkzeug sendet. */
+  freigabe?: Freigabe;
+}
+
+/** Vorbelegung einer Freigabe-Karte (Backend: messages.edit_form). */
+export interface Freigabe {
+  id: string;
+  tool: string;
+  form: { channel: string; zugang: string; an?: string; cc?: string; bcc?: string; betreff?: string; text?: string; raum?: string };
 }
 
 export interface MsgForm {
@@ -83,6 +92,7 @@ export function prefillTo(current: string, suggestions: string[], ctx: MsgContex
 /** Schlüssel, unter dem der Entwurf im Browser liegt – je Stelle, damit sich Entwürfe nicht mischen. */
 export function draftKey(ctx: MsgContext | null): string {
   if (!ctx) return "lm-message:frei";
+  if (ctx.freigabe) return `lm-message:perm:${ctx.freigabe.id}`;
   const id = ctx.antwort_auf?.uid ? `mail:${ctx.antwort_auf.uid}` : ctx.chat_id ? `chat:${ctx.chat_id}` : "frei";
   return `lm-message:${id}`;
 }
@@ -114,4 +124,19 @@ export function pickMatrix(accounts: any[], zugang: string, raum: string): { zug
 /** Hat die Person noch nichts eingegeben, was beim Schließen verloren ginge? */
 export function isEmpty(f: Partial<MsgForm> & { prompt?: string }): boolean {
   return !String(f.text || "").trim() && !String(f.prompt || "").trim();
+}
+
+/** Kontext für „Bearbeiten“ an einer Freigabe-Karte – nur bei Nachrichtenwerkzeugen mit Vorbelegung, sonst null. */
+export function permissionContext(p: any, chatTitle = ""): MsgContext | null {
+  const f = p?.editable;
+  if (!p?.id || !f || !["mail", "matrix"].includes(f.channel)) return null;
+  const titel = String(chatTitle || "").slice(0, 200);
+  return { art: "chat", titel, bezug: "", chat_id: p.chat_id || undefined,
+    freigabe: { id: String(p.id), tool: String(p.tool || ""), form: { ...f } } };
+}
+
+/** Was „Annehmen + Versenden“ im Freigabe-Modus an die Karte schickt: nur die Felder, die sich bearbeiten lassen. */
+export function editAnswer(channel: string, f: { an?: string; cc?: string; betreff?: string; text: string; raum?: string; bcc?: string }) {
+  return channel === "matrix" ? { raum: f.raum || "", text: f.text }
+    : { an: f.an || "", cc: f.cc || "", bcc: f.bcc || "", betreff: f.betreff || "", text: f.text };
 }

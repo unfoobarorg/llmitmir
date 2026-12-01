@@ -145,3 +145,32 @@ def test_credential_hints_shown_in_the_panel_have_an_english_version():
              **{f"SCOPE_LABELS[{k}]": v for k, v in P.SCOPE_LABELS.items()}}
     missing = [name for name, text in texts.items() if text not in EN]
     assert not missing, f"Ohne Übersetzung in locales/en.json: {missing}"
+
+
+# ---------------------------------------------------------------- Sprache der Antwort (Rückmeldung 30.11.2026)
+def test_answers_follow_the_last_message_not_the_interface():
+    """Mit englischer Oberfläche antwortete ein kleines Modell auf deutsche Fragen englisch: Die Regel „Sprache der
+    letzten Nachricht“ steht vorn und eindeutig, die Oberflächensprache gilt nur ohne Nachricht der Person."""
+    en = I18N.answer_language_prompt("en")
+    assert en.startswith("## Sprache der Antwort\nAntworte immer in der Sprache der letzten Nachricht der Person")
+    assert "Fragt sie auf Deutsch, antwortest du auf Deutsch, auch wenn die Oberfläche auf Englisch steht" in en
+    # keine Anweisung mehr, grundsätzlich in der Oberflächensprache zu schreiben
+    assert "Schreib deshalb auf" not in en and "Standard: Englisch" not in en
+    assert "Die Oberfläche ist auf Englisch eingestellt" in en and "Berichte geplanter Aufgaben" in en
+    assert "Teilaufgaben" in en and "Modellwechsel" in en and "Code-Sessions" in en
+    assert "nur deshalb deutsch" in en and "nur deshalb deutsch" not in I18N.answer_language_prompt("de")
+    # geplante Aufgabe: keine Nachricht der Person, auf die geantwortet wird – Bericht in der Oberflächensprache
+    assert "Schreib den Bericht auf Englisch" in I18N.answer_language_prompt("en", task=True)
+    assert "Schreib den Bericht auf Deutsch" in I18N.answer_language_prompt("de", task=True)
+    assert "Schreib den Bericht" not in en
+
+
+def test_agent_puts_the_language_rule_right_after_the_introduction():
+    src = (BASE / "agent.py").read_text(encoding="utf-8")
+    intro = src.index("Du bist LLMitMir, ein hilfreicher")
+    rule = src.index("I18N.answer_language_prompt(self.lang", intro)
+    assert rule < src.index("SD.ABOUT,", intro)  # vor allem anderen Wissen
+    assert "Antworte in der Sprache der Person (Standard:" not in src
+    # Teilaufgaben und ihre Zusammenfassung bleiben in der Sprache des Auftrags
+    assert "Schreib in der Sprache des Auftrags" in src
+    assert "in der Sprache des Auftrags" in (BASE / "subchats.py").read_text(encoding="utf-8")

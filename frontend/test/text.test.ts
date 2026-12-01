@@ -55,6 +55,7 @@ test("fmtNumber schreibt deutsch und fängt Unsinn ab", () => {
 
 test("Versionsvergleich bietet nur bei echter Abweichung das Neuladen an", () => {
   assert.equal(builtVersion("/llmitmir_static/llmitmir-panel.js?v=1.0.0"), "1.0.0");
+  assert.equal(builtVersion("/llmitmir_static/llmitmir-panel.js?v=1.0.0&h=0a1b2c3d4e5f"), "1.0.0");  // Inhalts-Hash (panelfiles.py) stört nicht
   assert.equal(builtVersion(undefined), "");
   assert.ok(isStale("0.41.0", "", "1.0.0"));
   assert.ok(!isStale("1.0.0", "", "1.0.0"));
