@@ -2,7 +2,8 @@
 
 Ein Hintergrund (Feld ``bg``) ist eines von dreien:
 
-- ``{"kind": "pattern", "pattern": "dots"}`` – ein Muster in der **Farbmarke** des Eintrags (``colors.py``, zwölf Grundfarben);
+- ``{"kind": "pattern", "pattern": "dots", "color": "blue"}`` – ein Muster in einer eigenen Farbe (``colors.py``, zwölf
+  Grundfarben), unabhängig von der Farbmarke des Eintrags. Fehlt ``color`` (ältere Muster), gilt die Farbmarke des Eintrags;
 - ``{"kind": "emoji", "emoji": "🌿"}`` – ein Emoji, das schwach gekachelt wird;
 - ``{"kind": "image", "image": "<id>"}`` – ein eigenes Bild aus der Bildablage der Person.
 
@@ -19,6 +20,8 @@ import io
 import re
 import unicodedata
 from typing import Any
+
+from .colors import clean as clean_color
 
 PATTERNS = ("solid", "dots", "stripes", "checks", "grid", "waves", "zigzag", "gradient")
 
@@ -79,7 +82,11 @@ def clean(bg: Any) -> dict | None:
     if kind == "pattern":
         if bg.get("pattern") not in PATTERNS:
             raise ValueError("Unbekanntes Muster")
-        return {"kind": "pattern", "pattern": bg["pattern"]}
+        out = {"kind": "pattern", "pattern": bg["pattern"]}
+        color = clean_color(bg.get("color"))
+        if color:
+            out["color"] = color
+        return out
     if kind == "emoji":
         e = clean_emoji(bg.get("emoji"))
         if not e:

@@ -724,6 +724,9 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
         raise ValueError("Chat nicht gefunden")
     if SC.is_sub(chat) and ("pinned" in msg or "project_id" in msg):
         raise ValueError("Eine Teilaufgabe gehört zu ihrem Hauptchat – anheften oder verschieben lässt sich nur der Hauptchat")
+    target = st.meta["projects"].get(msg.get("project_id") or "")
+    if target and SEC.mode_of(target) != SEC.chat_mode(chat):
+        raise ValueError("Das Projekt gehört zum anderen Modus – Chats stehen in Chat-Projekten, Code-Sessions in Code-Projekten")
     for k in ("title", "pinned", "project_id", "model", "tools", "no_thinking"):
         if k in msg:
             chat[k] = msg[k][:120] if k == "title" else msg[k]
@@ -1015,6 +1018,8 @@ async def ws_project_save(hass, conn, msg, m, user, st):
         raise ValueError("Name fehlt")
     if "color" in proj:
         proj["color"] = CO.clean(proj.get("color"))   # Farbmarke (colors.py), "" = keine
+    # Modus (Chat | Code): ein neues Projekt bekommt den gewählten, ein bestehendes behält seinen (Wechsel: mode/set)
+    proj["mode"] = SEC.mode_of(old) if "mode" in old else SEC.clean_mode(p.get("mode"))
     # Lebensdauer der Chats und Coworks dieses Projekts (0 = unbegrenzt, ohne Angabe 7 Tage)
     proj["retention_days"] = RT.clean_days(proj.get("retention_days"))
     CR.obj_bump(proj, old, user.id)
@@ -1065,6 +1070,50 @@ async def ws_section_move(hass, conn, msg, m, user, st):
     return {"sections": SEC.ordered(st.meta["sections"])}
 
 
+@command(_t("project/order") | {vol.Required("ids"): [str]})
+async def ws_project_order(hass, conn, msg, m, user, st):
+    """Reihenfolge der Projekte in der Seitenleiste setzen (Ziehen; ``ids`` = die Projekte einer Gruppe in neuer Folge)."""
+    ids = SEC.order_projects(st.meta["projects"], msg["ids"])
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "projects"})
+    return {"ids": ids}
+
+
+@command(_t("mode/set") | {vol.Required("kind"): vol.In(["project", "section"]), vol.Required("item_id"): str,
+                           vol.Required("mode"): vol.In(list(SEC.MODES))})
+async def ws_mode_set(hass, conn, msg, m, user, st):
+    """Ein Projekt oder eine Sektion in den anderen Modus (Chat | Code) verschieben. Der Inhalt zieht mit: Ein Projekt
+    verlässt eine Sektion des alten Modus, eine Sektion nimmt ihre Projekte mit und entlässt Chats des anderen Modus."""
+    mode = SEC.clean_mode(msg["mode"])
+    if msg["kind"] == "project":
+        proj = st.meta["projects"].get(msg["item_id"])
+        if not proj:
+            raise ValueError("Projekt nicht gefunden")
+        proj["mode"] = mode
+        if proj.get("section_id") and SEC.mode_of(st.meta["sections"].get(proj["section_id"])) != mode:
+            proj["section_id"] = ""
+        proj["updated"] = now()
+        await st.async_save_meta()
+        m.emit(user.id, {"type": "meta", "section": "projects"})
+        return proj
+    sec = st.meta["sections"].get(msg["item_id"])
+    if not sec:
+        raise ValueError("Sektion nicht gefunden")
+    sec["mode"] = mode
+    sec["updated"] = now()
+    for proj in st.meta["projects"].values():
+        if proj.get("section_id") == sec["id"]:
+            proj["mode"] = mode
+    for cid in SEC.members(st.meta["chats"], sec["id"]):
+        chat = await st.async_get_chat(cid)
+        if chat and SEC.chat_mode(chat) != mode:
+            chat["section_id"] = ""
+            await st.async_save_chat(chat, keep_updated=True)
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "all"})
+    return sec
+
+
 @command(_t("section/delete") | {vol.Required("section_id"): str})
 async def ws_section_delete(hass, conn, msg, m, user, st):
     """Sektion löschen. Projekte und Chats darin bleiben erhalten und werden lose."""
@@ -1094,6 +1143,7 @@ async def ws_section_assign(hass, conn, msg, m, user, st):
         proj = st.meta["projects"].get(msg["item_id"])
         if not proj:
             raise ValueError("Projekt nicht gefunden")
+        SEC.check_assign(st.meta["sections"], sid, SEC.mode_of(proj))
         proj["section_id"] = sid
         proj["updated"] = now()
         await st.async_save_meta()
@@ -1106,6 +1156,7 @@ async def ws_section_assign(hass, conn, msg, m, user, st):
         raise ValueError("Eine Teilaufgabe steht bei ihrem Hauptchat – nur der Hauptchat lässt sich einer Sektion zuordnen")
     if chat.get("project_id"):
         raise ValueError("Dieser Chat liegt in einem Projekt und steht in dessen Sektion – ordne das Projekt zu")
+    SEC.check_assign(st.meta["sections"], sid, SEC.chat_mode(chat))
     chat["section_id"] = sid
     await st.async_save_chat(chat, keep_updated=True)  # Einsortieren macht einen Chat nicht „neu“
     m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
@@ -1119,20 +1170,17 @@ def _bg_limit(m) -> int:
 
 
 @command(_t("background/set") | {vol.Required("kind"): vol.In(["project", "chat", "section"]), vol.Required("item_id"): str,
-                                 vol.Optional("bg"): vol.Any(dict, None), vol.Optional("color"): vol.Any(str, None)})
+                                 vol.Optional("bg"): vol.Any(dict, None)})
 async def ws_background_set(hass, conn, msg, m, user, st):
-    """Hintergrund eines Projekts, Chats oder einer Sektion setzen (``bg`` leer = keiner). Ein Muster nutzt die Farbmarke
-    des Eintrags; mit ``color`` wird sie gleich mitgesetzt, damit Punkt, Filter und Hintergrund dieselbe Farbe zeigen."""
+    """Hintergrund eines Projekts, Chats oder einer Sektion setzen (``bg`` leer = keiner). Ein Muster hat seine eigene Farbe
+    (``bg.color``) und ändert die Farbmarke des Eintrags nicht; ohne eigene Farbe braucht der Eintrag eine Farbmarke."""
     bg = BG.clean(msg.get("bg"))
     BG.check_image_known(bg, st.meta["backgrounds"])
     if bg and bg["kind"] == "image" and not _bg_limit(m):
         raise ValueError("Eigene Bilder sind ausgeschaltet")
-    color = CO.clean(msg["color"]) if "color" in msg else None
 
     def apply(item: dict) -> None:
-        if color is not None:
-            item["color"] = color
-        if bg and bg["kind"] == "pattern" and not CO.clean(item.get("color")):
+        if bg and bg["kind"] == "pattern" and not bg.get("color") and not CO.clean(item.get("color")):
             raise ValueError("Ein Muster braucht eine Farbe")
         item["bg"] = bg
 

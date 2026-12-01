@@ -51,6 +51,34 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Abwechselnde Wiederholungen zählen über den ganzen Lauf. Abfragen, bei denen Warten normal ist (Zustände, Befehle,
   Teilaufgaben), haben doppelt so viel Spielraum. Gilt auch für Teilaufgaben, geplante Aufgaben und den Auto-Modus.
 
+
+### Seitenleiste: breiter ziehen, Navigation mit Text unter dem Symbol, Chat | Code als Symbole
+- **Breite per Ziehen**: Am rechten Rand der Seitenleiste lässt sich die Breite ziehen (220 bis 480 Pixel, Pfeiltasten
+  gehen auch, Doppelklick setzt zurück). Sie wird je Gerät im Browser gespeichert. Auf dem Handy und eingeklappt gibt es den Griff nicht.
+- **Navigation als Kacheln**: Der Text steht eine Zeile unter dem Symbol; wie viele Kacheln nebeneinander stehen, richtet sich nach der Breite.
+- **Chat | Code als Symbole**, mit farbigem Punkt oben rechts, wenn im jeweiligen Modus eine Freigabe auf dich wartet.
+- **Behoben:** Die Untermenüs „In Projekt verschieben“ und „In Sektion verschieben“ stehen nicht mehr kurz beide
+  übereinander (ein Untermenü schließt das andere sofort, das Schließen dauert kürzer).
+- **Der Knopf „Gespräch“ oben rechts im Chat entfällt**: Er doppelte den Eintrag im ⋯-Menü, der jetzt einfach „Gespräch“ heißt (vorher „Im Gespräch sprechen“).
+- **Hintergrund-Wähler**: Wechselt man oben die Farbe, bleibt die gewählte Art (z. B. Verlauf); eine andere Art gilt erst nach Klick darauf.
+- **Ein Muster hat seine eigene Farbe** (`bg.color`) und setzt die Farbmarke des Eintrags nicht mehr mit. Ältere Muster ohne eigene Farbe nutzen weiter die Farbmarke.
+- **Farbe im Menü** auch für Projekte (setzen und entfernen); Chats, Projekte und Sektionen haben dieselbe Reihenfolge der Einträge
+  (Anheften · Umbenennen · Farbe · Hintergrund · Verschieben · Löschen). „Hintergrund“ ohne Punkte, „In Projekt“ und „In Sektion verschieben“ haben verschiedene Symbole.
+- **„Gespräch“ steht nicht mehr im ⋯-Menü der Seitenleiste**, nur noch im ⋯-Menü oben rechts im Chat.
+- **Projekte und Sektionen per Ziehen ordnen** (nicht mehr nach zuletzt benutzt): Sektion auf eine andere Sektion ziehen, Projekt auf ein anderes Projekt oder in eine Sektion.
+  „Sektion nach oben/unten“ im Menü gibt es nur noch auf Geräten ohne Maus (dort mit „Projekt nach oben/unten“).
+- **Projekte und Sektionen gehören genau einem Modus (Chat oder Code).** Die Seitenleiste, die Projektseite und die Auswahl im
+  Eingabefeld zeigen nur die des aktiven Modus; neue Einträge bekommen den Modus des Schalters. Im ⋯-Menü steht
+  „In Code verschieben“ bzw. „In Chat verschieben“ (der Inhalt zieht mit). Beim ersten Laden werden bestehende Einträge einmal
+  zugeordnet: Projekte mit nur Code-Sessions nach Code, alles andere nach Chat; Sektionen folgen ihrem Inhalt. Nichts wird
+  gelöscht oder umgehängt. Ein Chat, dessen Projekt in einem anderen Modus liegt, steht lose in der Liste „Zuletzt“.
+- **Status-Punkte** in einer senkrechten Linie ganz rechts jeder Zeile (Chat, Projekt, Sektion; Projekt und Sektion fassen
+  zusammen): grau blinkend = arbeitet, blau = Antwort ungelesen, gelb = wartet auf deine Eingabe, rot = Fehler. Beim Überfahren wird der Punkt zum ⋯.
+- **Gestaltung**: Sektionen sind leicht hinterlegte Gruppen mit 16 px Abstand; die Zeilenhöhen fallen von groß nach klein
+  (Sektion 40, Projekt 36, Chat 32, Teilaufgabe 28 px).
+- **Rechtsklick** auf Chats, Projekte und Sektionen öffnet das ⋯-Menü an der Mauszeigerstelle (Umschalt+Rechtsklick: Menü des Browsers).
+- Technik: `frontend/src/sidebarwidth.ts` (Breite), `status.ts` (Punkte), `modeWaiting()` und `itemMode()` in `codemode.ts`,
+  WebSocket `project/order` und `mode/set`, Felder `order` und `mode` am Projekt, `mode` an der Sektion, `bg.color` am Muster.
 ### „Erstelle einen Unterchat“ wird verstanden
 - Teilaufgabe, Unterchat und Subagent (englisch subtask, subchat, sub-agent) gelten als dasselbe. Bittet die Person
   darum, startet das Modell eine Teilaufgabe, statt nachzufragen, was gemeint ist. Ebenso versteht es „Routine“ oder

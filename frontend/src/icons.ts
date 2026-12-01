@@ -89,6 +89,8 @@ export {
   mdiLockOutline,
   mdiMagnify,
   mdiPaletteOutline,
+  mdiFolderMoveOutline,
+  mdiViewAgendaOutline,
   mdiMenu,
   mdiMicrophoneOff,
   mdiMicrophoneOutline,

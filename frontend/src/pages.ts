@@ -16,7 +16,7 @@ import { COLORS, colorDot, colorLabel } from "./colors";
 import { bgAttrs } from "./backgrounds";
 import { bgCss } from "./bgstyle";
 import { imageUrl } from "./bgimages";
-import { isCodeKind, sideMode } from "./codemode";
+import { inModeItems, isCodeKind, sideMode } from "./codemode";
 
 export async function startChat(d: SendDetail) {
   const kind = d.mode === "code" ? "code" : "chat";
@@ -132,7 +132,7 @@ export class Projects extends StoreElement {
     .item.pc.new { display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; border-style: dashed; color: var(--lm-muted); }`];
   private create() { navigate("/project/new"); }
   render() {
-    const ps = store.data?.projects || [];
+    const ps = inModeItems(store.data?.projects, codeVisible() ? sideMode(store.data?.user?.id || "") : "chat");   // nur Projekte des Modus
     const count = (id: string) => (store.data?.chats || []).filter((c: any) => c.project_id === id && !c.parent_id).length;
     return html`<div class="page"><div class="row"><h1 class="grow">${t("Projekte")}</h1>
       <button class="btn primary" @click=${this.create}>${icon("plus", 18)} ${t("Neues Projekt")}</button></div>
@@ -189,6 +189,7 @@ export class ProjectPage extends StoreElement {
   private async reload() {
     if (this.projectId === "new") {
       this.draft = { name: "", description: "", instructions: "", credentials: [], skills: [],
+        mode: codeVisible() ? sideMode(store.data?.user?.id || "") : "chat",   // neue Projekte gehören zum gewählten Modus
         retention_days: store.data?.retention?.default ?? 0 }; this.dirty = false; this.files = [];
       this.updateComplete.then(() => (this.renderRoot.querySelector("input.title") as HTMLInputElement | null)?.focus());
       return;

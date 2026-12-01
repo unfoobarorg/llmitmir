@@ -11,6 +11,12 @@ NOW = 1_800_000_000.0
 
 
 # ---------------------------------------------------------------- Beschreibung
+def test_pattern_has_its_own_color_and_ignores_unknown_ones():
+    assert BG.clean({"kind": "pattern", "pattern": "dots", "color": "Blue"}) == {"kind": "pattern", "pattern": "dots", "color": "blue"}
+    assert BG.clean({"kind": "pattern", "pattern": "dots", "color": "#ff0000"}) == {"kind": "pattern", "pattern": "dots"}
+    assert BG.clean({"kind": "pattern", "pattern": "dots", "color": None}) == {"kind": "pattern", "pattern": "dots"}
+
+
 def test_pattern_needs_a_known_name_and_keeps_only_its_fields():
     assert BG.clean({"kind": "pattern", "pattern": "dots", "extra": 1}) == {"kind": "pattern", "pattern": "dots"}
     for name in BG.PATTERNS:

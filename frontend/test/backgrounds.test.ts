@@ -57,6 +57,12 @@ test("ein Muster nutzt die Farbmarke, ohne Farbe grau", () => {
   assert.match(bgAttrs({ bg: { kind: "pattern", pattern: "grid" }, color: "#ff0000" }).style, /--lm-c-gray/);   // nur die zwölf Farben
 });
 
+test("ein Muster hat seine eigene Farbe, unabhängig von der Farbmarke des Eintrags", () => {
+  assert.match(bgAttrs({ bg: { kind: "pattern", pattern: "dots", color: "green" }, color: "blue" }).style, /--lm-c-green/);
+  assert.match(bgAttrs({ bg: { kind: "pattern", pattern: "dots", color: "green" } }).style, /--lm-c-green/);
+  assert.match(bgAttrs({ bg: { kind: "pattern", pattern: "dots", color: "nope" }, color: "blue" }).style, /--lm-c-blue/);
+});
+
 test("alle Muster haben eine Klasse; Unbekanntes und kaputte Werte ergeben keinen Hintergrund", () => {
   for (const p of PATTERNS) assert.equal(bgAttrs({ bg: { kind: "pattern", pattern: p }, color: "red" }).cls, `bg bg-${p}`);
   for (const bad of [undefined, null, {}, { bg: null }, { bg: "dots" }, { bg: { kind: "pattern", pattern: "x\" onload=\"y" } },

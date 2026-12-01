@@ -1,7 +1,7 @@
 // Sektionen in der Seitenleiste: Einteilung und Ziehen-Regeln (reine Logik).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { group, dropRule, secTarget, secOf, isSecTarget, type Section } from "../src/sections";
+import { group, dropRule, moveTo, byActivity, secTarget, secOf, isSecTarget, type Section } from "../src/sections";
 
 const S: Section[] = [{ id: "s2", name: "Privat", order: 2 }, { id: "s1", name: "Arbeit", order: 1 }];
 const chats = [
@@ -49,12 +49,32 @@ test("Projekte: zuletzt aktive zuerst", () => {
   assert.deepEqual(g.projects.map(p => p.id), ["p3", "p2", "p1"]);
 });
 
-test("Ziehen: Projekte nur in Sektionen", () => {
+test("Ziehen: Projekte in Sektionen oder auf den Platz eines anderen Projekts", () => {
   assert.equal(dropRule("project", null, secTarget("s1")), "ok");
   assert.equal(dropRule("project", null, "sec:none"), "ok");
-  assert.equal(dropRule("project", null, "p2"), "no");
+  assert.equal(dropRule("project", null, "p2"), "ok");
   assert.equal(dropRule("project", null, "none"), "no");
   assert.equal(dropRule("project", null, null), "no");
+});
+
+test("Ziehen: Sektionen tauschen nur den Platz mit anderen Sektionen", () => {
+  assert.equal(dropRule("section", null, secTarget("s2")), "ok");
+  assert.equal(dropRule("section", null, "sec:none"), "no");
+  for (const t of ["p1", "none", null]) assert.equal(dropRule("section", null, t), "no");
+});
+
+test("Reihenfolge von Hand: moveTo nimmt den Platz des Ziels, Unbekanntes ändert nichts", () => {
+  assert.deepEqual(moveTo(["a", "b", "c", "d"], "a", "c"), ["b", "c", "a", "d"]);
+  assert.deepEqual(moveTo(["a", "b", "c", "d"], "d", "b"), ["a", "d", "b", "c"]);
+  assert.deepEqual(moveTo(["a", "b"], "a", "a"), ["a", "b"]);
+  assert.deepEqual(moveTo(["a", "b"], "x", "a"), ["a", "b"]);
+  assert.deepEqual(moveTo(["a", "b"], "a", "x"), ["a", "b"]);
+});
+
+test("Projekte: erst die von Hand geordneten, dahinter nach Aktivität", () => {
+  const ps = [{ id: "p1", updated: 1 }, { id: "p2", updated: 9 }, { id: "p3", updated: 5, order: 2 }, { id: "p4", updated: 0, order: 1 }];
+  assert.deepEqual(byActivity(ps, []).map(p => p.id), ["p4", "p3", "p2", "p1"]);
+  assert.deepEqual(byActivity(ps.map(p => ({ ...p, order: undefined })), []).map(p => p.id), ["p2", "p3", "p1", "p4"]);
 });
 
 test("Ziehen: Chats ohne Projekt überall, Chats im Projekt nicht in Sektionen", () => {
@@ -72,4 +92,10 @@ test("Ziele lassen sich erkennen und zerlegen", () => {
   assert.equal(isSecTarget(null), false);
   assert.equal(secOf("sec:abc"), "abc");
   assert.equal(secOf("sec:none"), "");
+});
+
+test("ein Chat, dessen Projekt in diesem Modus fehlt, steht lose da (nichts geht verloren)", () => {
+  const chats = [{ id: "a", updated: 9, project_id: "anderer-modus" }, { id: "b", updated: 8, project_id: "p1" }];
+  const g = group(chats, [{ id: "p1", updated: 1 }], [], true);
+  assert.deepEqual(g.recent.map(c => c.id), ["a"]);   // b liegt in seinem Projekt p1
 });
