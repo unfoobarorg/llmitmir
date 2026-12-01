@@ -159,6 +159,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Unterchats. Die Knöpfe nennen seit Fix-Runde 5 (01.12.2026) das *Was* statt des *Wo*. Schreibende Aktionen fragen außerhalb des
   Auto-Modus weiter einzeln. Neue Antwort `category` an `permission/answer`, Protokoll „für diese Art erlaubt“;
   *Freigaben entziehen* im Admin nimmt auch diese zurück.
+- **Anführungszeichen je Sprache:** Namen von Zugängen, Konnektoren und Änderungen auf den Freigabe-Karten stehen im
+  Englischen in “…”, im Deutschen in „…“ (vorher immer „…“).
 - **Keine Gruppenkarte mehr im Auto-Modus:** Werkzeuge, die im Chat nicht eingeschaltet sind, laufen ohne „Werkzeuge
   nutzen?“; Schreibendes prüft weiter der Auto-Modus.
 - **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` …) laufen ohne Wächter. Löschen,

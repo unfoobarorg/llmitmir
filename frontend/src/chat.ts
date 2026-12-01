@@ -20,7 +20,7 @@ import "./sessionrail";  // erster Reiter: Session Rail
 import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
 import { hasFolder, inModeItems, isCodeKind } from "./codemode";
-import { credCardTexts } from "./credcard";
+import { credCardTexts, quoted, quotedList } from "./credcard";
 import { chatContext, mailContext, permissionContext } from "./messagelogic";
 import { openSide } from "./splitview";
 
@@ -827,7 +827,7 @@ export class ChatView extends LitElement {
     if (!k) return html`<div class="perm">${icon("alert")} ${t("Diesen Konnektor gibt es nicht mehr.")}
       <button class="btn ghost" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "deny" })}>${t("Schließen")}</button></div>`;
     return html`<div class="perm kform">
-      <div class="row">${icon("mdi:connection")}<b class="grow">${c ? t("Verbindung {name} ändern", { name: `„${c.name}“` }) : t("{name} verbinden", { name: k.name })}</b></div>
+      <div class="row">${icon("mdi:connection")}<b class="grow">${c ? t("Verbindung {name} ändern", { name: quoted(c.name) }) : t("{name} verbinden", { name: k.name })}</b></div>
       <div class="hint">${icon("lock", 13)} ${t("Was du hier einträgst, geht direkt an LLMitMir – die KI sieht dein Passwort oder deinen Token nie.")}</div>
       <lm-connector-form .connector=${k} .credential=${c || null} .permissionId=${p.id} .suggested=${f.name || ""} .hint=${f.hint || ""}></lm-connector-form></div>`;
   }
@@ -899,7 +899,7 @@ export class ChatView extends LitElement {
         <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Nicht erlauben")}</button>
       </div></div>`)(credCardTexts({ cred: p.cred, what: tb(p.cred_cat_label), code: isCodeKind(this.chat?.kind) }))
     : p.cred ? html`<div class="perm">${this.permFrom(p)}
-      <div class="row">${icon("key")}<b class="grow">${t("Zugang {name} verwenden?", { name: `„${p.cred}“` })}</b>
+      <div class="row">${icon("key")}<b class="grow">${t("Zugang {name} verwenden?", { name: quoted(p.cred) })}</b>
         ${p.connector ? html`<span class="chip accent">${icon("share", 12)} ${p.connector}</span>` : nothing}</div>
       <div class="hint">${t("LLMitMir möchte für „{label}“ deinen Zugang nutzen. Ein Zugang braucht in jedem Chat und jeder Code-Session deine Freigabe.", { label: tb(p.label) })}</div>
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
@@ -910,7 +910,7 @@ export class ChatView extends LitElement {
       </div><div class="hint">${p.root_chat_id ? t("„Für diesen Chat erlauben“ gilt für den Hauptchat und alle seine Teilaufgaben.")
         : t("„Nicht erlauben“: LLMitMir macht ohne diesen Zugang weiter. Für alle Chats eines Projekts erlaubst du Zugänge vorab auf der Projektseite.")}</div></div>`
     : p.host ? html`<div class="perm">${this.permFrom(p)}
-      <div class="row">${icon("shield")}<b class="grow">${t("Zugang {name} an {host} senden?", { name: (p.creds || []).map((n: string) => `„${n}“`).join(", "), host: p.host })}</b></div>
+      <div class="row">${icon("shield")}<b class="grow">${t("Zugang {name} an {host} senden?", { name: quotedList(p.creds || []), host: p.host })}</b></div>
       <div class="hint">${t("Dieser Server gehört bisher nicht zu den erlaubten Servern des Zugangs. Erlaube das nur, wenn du ihm die Zugangsdaten anvertraust.")}</div>
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
       <div class="row">
@@ -1063,20 +1063,20 @@ export class ChatView extends LitElement {
         const del = p.change.aktion === "loeschen";
         const ask = CHANGE_ASK[p.change.aktion] || "Soll ich {what} {name} ändern?";
         return html`<div class="bubble ai ask">${from}
-          <div>${t(ask, { what: t(CHANGE_WHAT[p.change.art] || p.change.art), name: `„${p.change.name}“` })}</div>
+          <div>${t(ask, { what: t(CHANGE_WHAT[p.change.art] || p.change.art), name: quoted(p.change.name) })}</div>
           ${p.change.hinweis ? html`<div class="hint">${icon("alert", 15)} ${tb(p.change.hinweis)}</div>` : nothing}
           <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary>${changeView(p.change)}</details>
           <div class="brow"><button class="btn primary ${del ? "danger" : ""}" @click=${() => answer(p, "once")}>${icon("check", 16)} ${del ? t("Ja, löschen") : t("Ja, übernehmen")}</button>
             <button class="btn" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
       }
       if (p.cred) return html`<div class="bubble ai ask">${from}
-        <div>${t("Darf ich dafür deinen Zugang {name} verwenden?", { name: `„${p.cred}“` })}</div>
+        <div>${t("Darf ich dafür deinen Zugang {name} verwenden?", { name: quoted(p.cred) })}</div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary><div class="hint" style="margin-bottom:6px">${tb(p.label)}</div><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja, diesmal")}</button>
           <button class="btn" @click=${() => answer(p, "always")}>${t("Ja, in diesem Chat immer")}</button>
           <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
       if (p.host) return html`<div class="bubble ai ask">${from}
-        <div>${t("Darf ich deine Zugangsdaten {name} an {host} schicken?", { name: (p.creds || []).map((n: string) => `„${n}“`).join(", "), host: p.host })}</div>
+        <div>${t("Darf ich deine Zugangsdaten {name} an {host} schicken?", { name: quotedList(p.creds || []), host: p.host })}</div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja, diesmal")}</button>
           <button class="btn" @click=${() => answer(p, "always")}>${t("Diesem Server immer")}</button>

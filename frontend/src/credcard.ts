@@ -3,8 +3,13 @@
 // ist nur, ob diese eine Art der Nutzung oder alles mit dem Zugang erlaubt wird (Fix-Runde 5, Nutzer 01.12.2026).
 import { t } from "./i18n";
 
+/** Ein Name in den Anführungszeichen der Oberflächensprache: Deutsch „…“, Englisch “…”. */
+export const quoted = (name: string) => t("„{name}“", { name });
+/** Mehrere Namen, jeder in Anführungszeichen, mit Komma getrennt. */
+export const quotedList = (names: string[]) => names.map(quoted).join(", ");
+
 export function credCardTexts(o: { cred: string; what: string; code: boolean }) {
-  const name = `„${o.cred}“`;
+  const name = quoted(o.cred);
   return {
     title: t("Darf ich mit {name}: {what}?", { name, what: o.what }),
     onlyThis: t("Nur „{what}“ erlauben", { what: o.what }),

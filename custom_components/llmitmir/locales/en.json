@@ -3647,5 +3647,6 @@
   "Nur „{what}“ erlauben": "Allow only “{what}”",
   "Alles mit {name} erlauben": "Allow everything with {name}",
   "Gilt für diesen Chat und seine Unterchats. Schreibende Aktionen fragen weiter einzeln.": "Applies to this chat and its subchats. Writing actions still ask one by one.",
-  "Gilt für diese Code-Session und ihre Unterchats. Schreibende Aktionen fragen weiter einzeln.": "Applies to this code session and its subchats. Writing actions still ask one by one."
+  "Gilt für diese Code-Session und ihre Unterchats. Schreibende Aktionen fragen weiter einzeln.": "Applies to this code session and its subchats. Writing actions still ask one by one.",
+  "„{name}“": "“{name}”"
 }
