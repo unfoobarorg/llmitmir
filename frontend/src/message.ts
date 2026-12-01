@@ -8,7 +8,7 @@ import { property, state } from "lit/decorators.js";
 import { StoreElement, base, copyText, icon, safeElement } from "./ui";
 import { store } from "./api";
 import { t, tb } from "./i18n";
-import { UNDO_SECONDS, draftKey, isEmpty, pickMatrix, prefillTo, problems, readDraft, replySubject, writeDraft, type MsgContext } from "./messagelogic";
+import { UNDO_SECONDS, editAnswer, draftKey, isEmpty, pickMatrix, prefillTo, problems, readDraft, replySubject, writeDraft, type MsgContext } from "./messagelogic";
 
 export const MESSAGE_EVENT = "lm-message-open";
 
@@ -94,10 +94,20 @@ export class MessagePopup extends StoreElement {
       if (saved.channel === "matrix") { this.mxZugang = saved.zugang; this.zugang = ""; }
     }
     if (!saved && ctx?.art === "mail") this.betreff = replySubject(ctx.betreff || "");
+    const fg = ctx?.freigabe;
+    if (fg) {
+      // Entwurf des Modells; Kanal und Zugang bleiben fest (sonst ginge die Nachricht an der Zugangsfreigabe vorbei)
+      const f = fg.form;
+      if (!saved) Object.assign(this, { an: f.an || "", cc: f.cc || "", betreff: f.betreff || "", text: f.text || "", raum: f.raum || "" });
+      this.draft = f.text || "";
+      this.channel = f.channel;
+      if (f.channel === "matrix") { this.mxZugang = f.zugang; this.zugang = ""; } else { this.zugang = f.zugang; }
+    }
     try {
       const o = await store.api.ws("message/options", { context: ctx || {} });
       if (my !== this.seq) return;
       this.apply(o);
+      if (fg) { this.useStyle = !!o.stil?.nutzbar; return; }
       if (!this.zugang || !o.zugaenge.some((z: any) => z.name === this.zugang)) {
         const reply = ctx?.antwort_auf?.zugang;
         this.zugang = (o.zugaenge.find((z: any) => z.name === reply) || o.zugaenge[0])?.name || "";
@@ -113,6 +123,7 @@ export class MessagePopup extends StoreElement {
   private apply(o: any) {
     this.opts = o;
     const mx = pickMatrix(o.matrix || [], this.mxZugang, this.raum);
+    if (this.context?.freigabe?.form.channel === "matrix" && mx.zugang !== this.mxZugang) return;  // Konto der Karte bleibt
     this.mxZugang = mx.zugang; this.raum = mx.raum;
   }
 
@@ -156,7 +167,7 @@ export class MessagePopup extends StoreElement {
     this.busy = "gen"; this.err = "";
     try {
       const r = await store.api.ws("message/generate", { channel: this.channel, context: this.context || {}, prompt: this.prompt,
-        style: this.useStyle, reference: this.reference });
+        style: this.useStyle, reference: this.reference, ...(this.context?.freigabe ? { previous: this.text } : {}) });
       this.text = r.text || "";
       this.draft = this.text;
       if (r.betreff && !this.betreff.trim()) this.betreff = r.betreff;
@@ -169,6 +180,8 @@ export class MessagePopup extends StoreElement {
   /** Ablehnen: Entwurf verwerfen und schließen. */
   private reject() {
     this.cancelSend();
+    const fg = this.context?.freigabe;
+    if (fg) store.api.ws("permission/answer", { permission_id: fg.id, decision: "deny" }).catch(() => { /* Karte schon weg */ });
     this.text = ""; this.prompt = ""; this.draft = "";
     this.forget();
     this.close();
@@ -185,7 +198,7 @@ export class MessagePopup extends StoreElement {
     this.countdown = UNDO_SECONDS;
     this.timer = setInterval(() => {
       this.countdown -= 1;
-      if (this.countdown <= 0) { this.cancelSend(); void this.send(); }
+      if (this.countdown <= 0) { this.cancelSend(); void (this.context?.freigabe ? this.answerCard() : this.send()); }
     }, 1000);
   }
 
@@ -193,6 +206,24 @@ export class MessagePopup extends StoreElement {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.countdown = 0;
+  }
+
+  /** Freigabe-Modus: „Annehmen + Versenden“ beantwortet die Karte – das Werkzeug des Modells sendet genau einmal. */
+  private async answerCard() {
+    const fg = this.context?.freigabe;
+    if (!fg) return;
+    this.busy = "send";
+    const mx = this.channel === "matrix";
+    try {
+      const r = await store.api.ws("permission/answer", { permission_id: fg.id, decision: "edit", draft: this.draft,
+        edit: editAnswer(this.channel, { an: this.an, cc: this.cc, betreff: this.betreff, text: this.text, raum: mx ? this.raum : "" }) });
+      this.busy = "";
+      if (!r?.ok) { this.err = t("Diese Freigabe ist nicht mehr offen – das Modell hat inzwischen ohne sie weitergemacht."); return; }
+      this.forget();
+      this.text = ""; this.prompt = ""; this.draft = "";
+      store.notify(t("Freigegeben – LLMitMir sendet die Nachricht jetzt."));
+      this.close();
+    } catch (e: any) { this.err = tb(String(e.message || e)); this.busy = ""; }
   }
 
   private async send() {
@@ -219,7 +250,7 @@ export class MessagePopup extends StoreElement {
   private mailFields(o: any, noSender: boolean, locked: boolean) {
     return html`<span>${t("Zugang")}</span>
           ${noSender ? html`<div class="hint">${t("Kein Zugang darf Mails senden. Unter „Plugins → Zugänge“ einen E-Mail-Zugang mit „lesen und schreiben“ einrichten – oder den Text kopieren.")}</div>`
-            : html`<select .value=${this.zugang} ?disabled=${locked} @change=${(e: any) => { this.zugang = e.target.value; this.save(); }}>
+            : html`<select .value=${this.zugang} ?disabled=${locked || !!this.context?.freigabe} @change=${(e: any) => { this.zugang = e.target.value; this.save(); }}>
               ${(o?.zugaenge || []).map((z: any) => html`<option value=${z.name} ?selected=${z.name === this.zugang}>${z.name}</option>`)}</select>`}
           <span>${t("An")}</span>
           <div class="row"><input class="grow" list="lm-msg-to" .value=${this.an} ?disabled=${locked} placeholder=${t("name@beispiel.de")}
@@ -237,7 +268,7 @@ export class MessagePopup extends StoreElement {
   private matrixFields(acc: any, locked: boolean) {
     const accounts: any[] = this.opts?.matrix || [];
     return html`<span>${t("Konto")}</span>
-      ${accounts.length > 1 ? html`<select ?disabled=${locked} @change=${(e: any) => { this.mxZugang = e.target.value; this.raum = ""; this.apply(this.opts); this.save(); }}>
+      ${accounts.length > 1 ? html`<select ?disabled=${locked || !!this.context?.freigabe} @change=${(e: any) => { this.mxZugang = e.target.value; this.raum = ""; this.apply(this.opts); this.save(); }}>
           ${accounts.map(a => html`<option value=${a.name} ?selected=${a.name === this.mxZugang}>${a.name}</option>`)}</select>`
         : html`<div class="ellipsis">${acc?.name || ""}</div>`}
       <span>${t("Raum")}</span>
@@ -267,11 +298,12 @@ export class MessagePopup extends StoreElement {
     return html`<div class="head">${icon("compose", 20)}<b class="grow">${t("Nachricht schreiben")}</b>
         <button class="iconbtn" title=${t("Schließen")} aria-label=${t("Schließen")} @click=${() => { this.save(); this.close(); }}>${icon("close")}</button></div>
       <div class="body">
+        ${ctx?.freigabe ? html`<div class="ctx">${icon("lock", 14)} ${t("LLMitMir möchte diese Nachricht senden. Du kannst sie ändern – „Annehmen + Versenden“ gilt als Freigabe, „Ablehnen“ lehnt ab.")}</div>` : nothing}
         ${o && !o.enabled ? html`<div class="hint">${t("Der Admin hat „Nachrichten generieren“ ausgeschaltet.")}</div>` : nothing}
         ${ctx?.bezug ? html`<div class="ctx ellipsis">${ctx.art === "mail" ? t("Antwort auf: {x}", { x: ctx.bezug }) : t("Bezug: {x}", { x: ctx.bezug })}</div>` : nothing}
         <div class="fields">
           <span>${t("Kanal")}</span>
-          <select .value=${this.channel} ?disabled=${locked} @change=${(e: any) => { this.channel = e.target.value; this.err = ""; this.save(); }}>
+          <select .value=${this.channel} ?disabled=${locked || !!ctx?.freigabe} @change=${(e: any) => { this.channel = e.target.value; this.err = ""; this.save(); }}>
             ${(o?.channels?.length ? o.channels : [{ id: "mail", label: "E-Mail" }]).map((c: any) => html`<option value=${c.id} ?selected=${c.id === this.channel}>${t(c.label)}</option>`)}</select>
           ${mx ? this.matrixFields(acc, locked) : this.mailFields(o, noSender, locked)}
         </div>

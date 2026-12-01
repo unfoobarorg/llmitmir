@@ -3641,5 +3641,9 @@
   "Bitte einen Namen ohne Schrägstrich angeben (höchstens 100 Zeichen).": "Please enter a name without a slash (at most 100 characters).",
   "Ein Projekt mit diesem Namen gibt es in deinem GitLab schon.": "A project with this name already exists in your GitLab.",
   "Commit abgelehnt (HTTP 401): GitLab hat den Token abgelehnt (abgelaufen, zurückgezogen oder falsch kopiert?)": "Commit rejected (HTTP 401): GitLab rejected the token (expired, revoked or copied wrongly?)",
-  "Ohne Adresse": "No address"
+  "Ohne Adresse": "No address",
+  "Diese Freigabe ist nicht mehr offen – das Modell hat inzwischen ohne sie weitergemacht.": "This approval is no longer open – the model has carried on without it.",
+  "Freigegeben – LLMitMir sendet die Nachricht jetzt.": "Approved – LLMitMir is sending the message now.",
+  "LLMitMir möchte diese Nachricht senden. Du kannst sie ändern – „Annehmen + Versenden“ gilt als Freigabe, „Ablehnen“ lehnt ab.": "LLMitMir wants to send this message. You can change it – “Accept + send” counts as approval, “Reject” declines.",
+  "Diese Aktion lässt sich nicht bearbeiten.": "This action cannot be edited."
 }

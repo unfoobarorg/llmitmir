@@ -19,8 +19,8 @@ import "./splitview";    // Seitenbereich rechts (Split-Screen)
 import "./sessionrail";  // erster Reiter: Session Rail
 import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
-import { chatContext, mailContext } from "./messagelogic";
 import { hasFolder, inModeItems, isCodeKind } from "./codemode";
+import { chatContext, mailContext, permissionContext } from "./messagelogic";
 import { openSide } from "./splitview";
 
 /** Datei eines Code-Werkzeugs (lesen, schreiben, ändern, verschieben), die sich im Editor öffnen lässt – sonst "". */
@@ -866,6 +866,14 @@ export class ChatView extends LitElement {
       </div><div class="hint">${t("Überschreiben ersetzt die fremde Änderung – sie bleibt in der Git-Historie bzw. den Versionen der Nextcloud.")}</div></div>`;
   }
 
+  /** „Bearbeiten“ an Karten für Nachrichtenwerkzeuge (mail_send, matrix_send): öffnet das Popup „Nachricht schreiben“
+   *  mit dem Entwurf des Modells. Senden dort beantwortet die Karte (Backend: Entscheidung „edit“). Auch für Karten aus
+   *  Teilaufgaben im Hauptchat – die Karte trägt ihre eigene ID. */
+  private editButton(p: any) {
+    const ctx = store.data?.messages?.enabled === false ? null : permissionContext(p, this.chat?.title || "");
+    return ctx ? html`<button class="btn" @click=${() => openMessage(ctx)}>${icon("edit", 16)} ${t("Bearbeiten")}</button>` : nothing;
+  }
+
   private permCards() {
     const answer = (p: any, decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision });
     return this.myPerms().map(p => p.connector_form ? this.connectorFormCard(p)
@@ -917,6 +925,7 @@ export class ChatView extends LitElement {
       <div class="row">
         <button class="btn primary" @click=${() => answer(p, "once")}>${t("Einmal erlauben")}</button>
         <button class="btn" @click=${() => answer(p, "always")}>${t("Für diesen Chat einschalten")}</button>
+        ${this.editButton(p)}
         <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Ablehnen")}</button>
         <button class="btn ghost" title=${t("Ohne dieses Werkzeug weiterarbeiten")} @click=${() => answer(p, "skip")}>${t("Ohne es weitermachen")}</button>
       </div><div class="hint">${p.root_chat_id ? t("„Für diesen Chat einschalten“ gilt nur für diese Teilaufgabe.") : this.chat?.kind === "chat" ? t("„Für diesen Chat einschalten“ gilt nur hier und lässt sich im Werkzeug-Menü wieder abwählen; schreibende Aktionen fragen weiterhin nach.")
@@ -929,6 +938,7 @@ export class ChatView extends LitElement {
       <div class="row">
         <button class="btn primary" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "once" })}>${t("Einmal erlauben")}</button>
         <button class="btn" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "always" })}>${t("Immer erlauben")}</button>
+        ${this.editButton(p)}
         <button class="btn ghost danger" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "deny" })}>${t("Ablehnen")}</button>
         <button class="btn ghost" title=${t("Ohne diese Aktion weiterarbeiten")} @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "skip" })}>${t("Ohne sie weitermachen")}</button>
       </div><div class="hint">${p.root_chat_id ? t("„Immer erlauben“ gilt nur für diese Teilaufgabe – auch wenn du hier im Hauptchat antwortest.")

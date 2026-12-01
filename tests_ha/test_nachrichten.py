@@ -188,3 +188,79 @@ async def test_matrix_channel_locked_then_sent(hass, llmitmir, hass_ws_client, h
     assert st.meta["messages"]["rooms"] == {"k9": "!team:example.org"}
     again = (await _ws(client, "message/options"))["result"]["matrix"][0]
     assert again["zuletzt"] == "!team:example.org" and again["gesperrt"] is False
+
+
+async def _card(m, uid: str) -> tuple[str, dict]:
+    """Nächste offene Karte; die Frage „Zugang in diesem Chat verwenden?“ wird vorher einmal erlaubt."""
+    for _ in range(300):
+        await asyncio.sleep(0.02)
+        for pid, (_u, _f, info) in list(m.permissions.items()):
+            if info.get("cred") and not info.get("editable"):
+                m.answer_permission(uid, pid, "once")
+            else:
+                return pid, info
+    raise AssertionError("keine Karte")
+
+
+def _call(name: str, args: dict, cid: str = "t1") -> dict:
+    return {"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
+
+
+async def test_edit_on_the_permission_card_sends_once_with_the_changed_text(hass, llmitmir, hass_ws_client,
+                                                                            hass_admin_user, monkeypatch):
+    """Karte „LLMitMir möchte: Mail senden“ → „Bearbeiten“ → Popup sendet: Antwort „edit“, das Werkzeug sendet einmal."""
+    from custom_components.llmitmir.agent import Run, ToolContext
+    from custom_components.llmitmir.tools import mail as ML
+
+    m = llmitmir["manager"]
+    uid = hass_admin_user.id
+    await _creds(m, uid)
+    sent: list[dict] = []
+
+    async def fake_deliver(ctx, acc, a, files):
+        sent.append(a)
+        return {"ok": True, "an": a["an"], "betreff": a["betreff"]}
+
+    monkeypatch.setattr(ML, "deliver", fake_deliver)
+    st = await m.user_store(uid)
+    client = await hass_ws_client(hass)
+    for tools, cid in ((["web", "files", "skills", "ha", "mail"], "w1"), (["web", "files"], "g1")):  # Schreib- und Gruppenkarte
+        chat = {"id": f"ec-{cid}", "kind": "chat", "model": MODEL, "title": "Planung", "messages": [], "tools": tools}
+        ctx = ToolContext(m, hass_admin_user, st, chat, Run(id=f"r-{cid}", user_id=uid, chat_id=chat["id"], kind="chat"), None)
+        draft = "Sehr geehrte Frau Muster, gerne bestätige ich den Termin am Montag um zehn Uhr. Mit freundlichen Grüßen"
+        job = asyncio.create_task(ctx.execute(_call("mail_send", {"zugang": "Testpostfach", "an": "kim@example.org",
+                                                                   "betreff": "Termin", "text": draft}, cid)))
+        pid, info = await _card(m, uid)
+        assert info["editable"] == {"channel": "mail", "zugang": "Testpostfach", "an": "kim@example.org", "cc": "",
+                                    "bcc": "", "betreff": "Termin", "text": draft}
+        ans = await _ws(client, "permission/answer", permission_id=pid, decision="edit", draft=draft,
+                        edit={"an": "kim@example.org", "betreff": "Termin Montag", "text": "Hi Kim, Montag 10 passt!",
+                              "zugang": "Nextcloud"})
+        assert ans["success"] and ans["result"]["ok"], ans
+        res = await job
+        assert res["status"] == "ok" and res["args"]["text"] == "Hi Kim, Montag 10 passt!"
+        assert "Gesendet wurde genau das" in res["content"] and "Hi Kim, Montag 10 passt!" in res["content"]
+    assert [s["text"] for s in sent] == ["Hi Kim, Montag 10 passt!"] * 2      # genau einmal je Karte
+    assert all(s["zugang"] == "Testpostfach" and s["betreff"] == "Termin Montag" for s in sent)  # Zugang bleibt
+
+
+async def test_edit_is_refused_on_other_cards(hass, llmitmir, hass_ws_client, hass_admin_user):
+    from custom_components.llmitmir.agent import Run, ToolContext
+
+    m = llmitmir["manager"]
+    uid = hass_admin_user.id
+    st = await m.user_store(uid)
+    chat = {"id": "ec-h", "kind": "chat", "model": MODEL, "title": "x", "messages": [], "tools": ["web", "files"]}
+    ctx = ToolContext(m, hass_admin_user, st, chat, Run(id="r-h", user_id=uid, chat_id="ec-h", kind="chat"), None)
+    job = asyncio.create_task(ctx.execute(_call("http_request", {"methode": "POST", "url": "https://api.example.org/x"})))
+    for _ in range(100):
+        await asyncio.sleep(0.02)
+        if m.permissions:
+            break
+    (pid, (_u, _f, info)), = m.permissions.items()
+    assert "editable" not in info
+    client = await hass_ws_client(hass)
+    ans = await _ws(client, "permission/answer", permission_id=pid, decision="edit", edit={"text": "x"})
+    assert ans["success"] and ans["result"]["ok"] is False and pid in m.permissions   # Karte bleibt offen
+    assert m.answer_permission(uid, pid, "deny")
+    assert (await job)["status"] == "denied"
