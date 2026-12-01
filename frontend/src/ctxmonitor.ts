@@ -11,8 +11,11 @@ import { group, row, switchRow, choices, more, empty, settingsCss } from "./setu
 import { band, bucketLabel, dayMax, level, pct, segments, splitRows, BUCKETS } from "./ctxstatsview";
 import "./popup";
 
-export type CtxCfg = { enabled: boolean; warn: number; compact: boolean; compact_at: number };
-export const CTX_DEFAULT: CtxCfg = { enabled: true, warn: 60, compact: true, compact_at: 70 };
+/** compact_at: gewählte Schwelle oder null = Standard (ctxstats.COMPACT_DEFAULT, folgt späteren Änderungen). v: Format (ctxstats.CONFIG_V). */
+export type CtxCfg = { enabled: boolean; warn: number; compact: boolean; compact_at: number | null; v?: number };
+export const CTX_DEFAULT: CtxCfg = { enabled: true, warn: 60, compact: true, compact_at: null, v: 2 };
+/** Wie ctxstats.py: Standard und Auswahl für „Zusammenfassen ab“. */
+export const COMPACT_DEFAULT = 80, COMPACT_CHOICES = [60, 65, 70, 75, 80, 85];
 
 const KIND_LABEL: Record<string, string> = { chat: "Chats", code: "Code", task: "Geplante Aufgaben", sub: "Teilaufgaben" };
 
@@ -174,9 +177,11 @@ export class CtxMonitor extends StoreElement {
       ${group(t("Lange Chats"), html`
         ${switchRow(t("Lange Chats zusammenfassen"), t("Wird ein Chat zu lang, fasst das Modell des Chats den älteren Verlauf zusammen, statt ihn später still wegzulassen. Die Nachrichten bleiben im Chat sichtbar. Der Aufruf zählt zum Kontingent der Person; bei einem kostenpflichtigen Modell kostet er Geld."),
           c.compact !== false, (on) => this.change({ ...c, compact: on }))}
-        ${row(t("Zusammenfassen ab"), t("Füllung des Kontexts, ab der LLMitMir zusammenfasst. Über 75 % kürzt LLMitMir ohnehin, und Antwort und Werkzeugergebnisse brauchen Platz."), html`<select ?disabled=${c.compact === false}
-          @change=${(e: any) => this.change({ ...c, compact_at: Number(e.target.value) })}>${[50, 55, 60, 65, 70, 75].map(v => html`<option value=${v} ?selected=${(c.compact_at || 70) === v}>${v} %${v === 70 ? ` (${t("Empfohlen")})` : ""}</option>`)}</select>`, { dim: c.compact === false })}
-        ${more(t("Claude Code, Codex und Roo Code fassen erst bei 90–100 % zusammen – mit großen Kontextfenstern. Kleine lokale Modelle werden nach Messungen (NoLiMa, RULER) schon deutlich früher schlechter, und das Zusammenfassen braucht selbst Platz. 70 % ist deshalb die Vorgabe; wer möglichst nie im Bereich „wird dümmer“ arbeiten will, stellt die Schwelle darauf."))}`)}
+        ${row(t("Zusammenfassen ab"), t("Füllung des Kontexts, ab der LLMitMir zusammenfasst. Kleine Modelle fassen früher zusammen, weil Antwort und Werkzeugergebnisse dort einen größeren Teil brauchen."), html`<select ?disabled=${c.compact === false}
+          @change=${(e: any) => this.change({ ...c, v: 2, compact_at: e.target.value ? Number(e.target.value) : null })}>
+          <option value="" ?selected=${!c.compact_at}>${t("Standard ({p})", { p: `${COMPACT_DEFAULT} %` })}</option>
+          ${COMPACT_CHOICES.map(v => html`<option value=${v} ?selected=${c.compact_at === v}>${v} %</option>`)}</select>`, { dim: c.compact === false })}
+        ${more(t("Claude Code fasst bei rund 83 % zusammen, Codex und Cursor bei 90 %, Roo Code erst bei 100 % – alle mit großen Kontextfenstern und eigenem Platz für die Antwort. Lokale Modelle werden nach Messungen (NoLiMa, „Context Rot“) schon früher schlechter. Deshalb 80 % als Standard. LLMitMir kürzt je nach Modell ab 75–90 % und fasst mindestens 5 Prozentpunkte davor zusammen – bei einem Modell mit 8.000 Tokens also schon ab 70 %. Wer möglichst nie im Bereich „wird dümmer“ arbeiten will, stellt die Schwelle darauf."))}`)}
       ${group(t("Lokale Modelle (Hauptanbieter)"), !r ? html`<lm-spark></lm-spark>` : html`
         <div class="filters"><select @change=${(e: any) => { this.days = Number(e.target.value); void this.load(); }}>
           ${(RANGES as [number, string][]).map(([d, l]) => html`<option value=${d} ?selected=${this.days === d}>${t(l)}</option>`)}</select>

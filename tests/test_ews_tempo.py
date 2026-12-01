@@ -47,7 +47,7 @@ def _clean():
 # ------------------------------------------------------------------ Takt
 def test_takt_learns_a_budget_below_the_throttle_point():
     t = T.Takt()
-    assert t.wait_needed(1000) == 0  # nichts gelernt: kein Warten
+    assert t.wait_needed(1000) == 0  # nichts gelernt, Fenster leer: kein Warten
     for i in range(10):
         t.record(1000 + i, 2.0)          # 20 s Serverzeit im Fenster
     t.busy(1010, None)
@@ -69,6 +69,31 @@ def test_takt_blocks_relaxes_and_survives_a_restart():
     assert again.budget == pytest.approx(t.budget) and again.blocked_until == t.blocked_until
     assert T.Takt.load({"budget": "kaputt"}).budget is None   # Unsinn auf der Platte: Ausgangszustand
     assert T.Takt.load({"budget": 0.1}).budget == T.MIN_BUDGET
+
+
+def test_takt_start_budget_paces_before_the_first_throttle():
+    """Ohne gelerntes Budget gilt das Startbudget: normale Aufgaben laufen durch, eine Schleife wird gebremst."""
+    t = T.Takt()
+    for i in range(40):
+        t.record(1000 + i, 0.25)          # eine normale Aufgabe: 40 Anfragen, 10 s Serverzeit
+    assert t.budget is None and t.wait_needed(1040) == 0
+    for i in range(100):
+        t.record(1040 + i, 1.0)           # Schleife: 100 s Serverzeit dazu, über dem Startbudget
+    assert t.limit == T.START_BUDGET
+    assert t.wait_needed(1140) > 0
+    assert t.wait_needed(1140 + T.WINDOW) == 0   # nach dem Fenster wieder frei
+
+
+def test_takt_never_paces_above_the_start_budget():
+    t = T.Takt()
+    for i in range(200):
+        t.record(1000 + i, 1.0)           # 200 s im Fenster – der Server bremst erst hier
+    t.busy(1200, None)
+    assert t.budget == T.START_BUDGET     # 140 s gelernt, aber nicht mehr als das Startbudget
+    assert T.Takt.load({"budget": 500}).limit == T.START_BUDGET   # alter, größerer Wert auf der Platte
+    # Hochtasten endet beim Startbudget und kehrt in den Ausgangszustand zurück (nichts mehr zu speichern)
+    t.budget = T.START_BUDGET / T.GROW + 1
+    assert t.relax(1200 + T.RELAX + 1) and t.budget is None
 
 
 def test_takt_store_roundtrip_keeps_only_learned_accounts():
@@ -358,6 +383,35 @@ def test_mail_list_fulltext_per_folder_when_the_server_cannot_do_many(monkeypatc
     asyncio.run(EW.list_messages(ctx, CRED, {"suche": "Haushalt"}))
     finds = [b for b in bodies if "<m:FindItem" in b]
     assert len(finds) == 2, "kein erneuter Fehlversuch über alle Ordner"
+
+
+def test_manual_tells_how_to_search_and_summarise_mails():
+    """Die versteckte Anleitung für Exchange: 0 Treffer sind belastbar, lange Zusammenfassungen haben eine feste Form."""
+    text = " ".join(_pkg("selfdoc").MANUAL.split())
+    assert "0 Treffer der Volltextsuche sind belastbar" in text
+    assert "Zusammenfassungen vieler Mails: oben zwei, drei Sätze zum Stand" in text
+    assert "eine Zeile je Ereignis (Datum – wer – was)" in text and "Offenes und nächste Schritte" in text
+
+
+EMPTY = FOUND.replace('TotalItemsInView="2"', 'TotalItemsInView="0"').split("<t:Items>")[0] + \
+    "<t:Items></t:Items>" + FOUND.split("</t:Items>")[1]
+
+
+@pytest.mark.parametrize("spread", [False, True])
+def test_mail_list_zero_fulltext_hits_say_stop_searching(monkeypatch, spread):
+    """0 Treffer im Volltext: das Ergebnis sagt dem Modell, dass es nicht weitersuchen soll (auch je Ordner)."""
+    def answer(body):
+        if "<m:FindItem" in body:
+            if spread and "<m:QueryString>" in body and body.count("<t:FolderId") > 1:
+                raise EW.MailEwsError("Shared folder search cannot be performed on multiple folders.")
+            return {"ok": True, "total": 0, "raw": EMPTY}
+        return _answer(body)
+
+    _fake(monkeypatch, answer)
+    out = asyncio.run(EW.list_messages(_ctx(), CRED, {"suche": "Gibtsnicht"}))
+    assert out["treffer"] == 0 and out["nachrichten"] == []
+    assert out["hinweis"] == EW.NO_HITS and "belastbar" in out["hinweis"]
+    assert ("volltext" in out) == spread
 
 
 def test_mail_read_batch_cache_and_thread(monkeypatch):

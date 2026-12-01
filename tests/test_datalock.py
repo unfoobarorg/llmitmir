@@ -130,3 +130,17 @@ def test_placeholder_names_are_found_as_they_are_resolved():
         msg = _tool("http_request", {"url": "https://x.example/", "header": {"A": value}})
         assert DL.creds_in_args(msg["args"]) and [c["id"] for c in DL.closed_creds(msg, CREDS)] == ["c1"]
         assert DL.hits(msg, CREDS, SKILLS) == [(DL.KIND_CRED, "Nextcloud")]
+
+
+def test_assigning_a_skill_to_a_connection_changes_nothing_about_the_lock():
+    """ADR-0021: Die Zuordnung (Verbindung in der Zugangsliste des Skills) gibt keine Rechte und sperrt keinen Chat. Gesperrt wird
+    weiter nur durch „Nur für interne Modelle“ am Skill und durch Aufrufe mit einem für externe Modelle geschlossenen Zugang."""
+    skills = {"s1": {"id": "s1", "name": "Kontext", "credentials": ["c1"]},                       # an eine geschlossene Verbindung geordnet
+              "s2": {"id": "s2", "name": "Intern", "credentials": ["c1"], "internal_only": True}}
+    load_ctx = _tool("skill_load", {"name": "Kontext"})
+    assert DL.hits(load_ctx, CREDS, skills) == []                                                  # Skill laden sperrt nicht
+    assert DL.hits(_tool("skill_load", {"name": "Intern"}), CREDS, skills) == [(DL.KIND_SKILL, "Intern")]
+    # ein Aufruf mit dem geschlossenen Zugang sperrt wie vorher, mit oder ohne Skill dazu
+    assert DL.hits(_tool("dav_list", {"zugang": "Nextcloud"}), CREDS, skills) == [(DL.KIND_CRED, "Nextcloud")]
+    plain = {"s1": {"id": "s1", "name": "Kontext"}}
+    assert DL.hits(_tool("dav_list", {"zugang": "Nextcloud"}), CREDS, plain) == [(DL.KIND_CRED, "Nextcloud")]

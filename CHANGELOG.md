@@ -4,6 +4,98 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Code statt Cowork: letzte alte Texte (ADR-0016)
+- Sichtbare Texte sagen jetzt überall *Code* bzw. *Code-Session*: Hinweis vor einem Neustart, Nachtzugriffe im
+  Protokoll-Bericht, Denkaufwand „Wie bisher“, ältere Einträge im Zugriffsprotokoll, Werkzeugbeschreibungen für die
+  Modelle, Werkbank-Anleitung und Doku. Veraltete englische Übersetzungen mit „Cowork“ sind entfernt.
+- Interne Schlüssel bleiben (`cowork` als frühere Art, `KIND_COWORK`, `COWORK_GROUPS`), damit alte Chats und
+  Protokolleinträge weiter gelten. „Claude Cowork“ (Produkt von Anthropic) in der Anleitung für den Claude-Prompt bleibt.
+- Neuer Test `tests/test_cowork_texte.py` meldet neue sichtbare „Cowork“-Texte.
+
+### Exchange: Takt schon vor der ersten Bremse, 0 Treffer sind eine Antwort
+- **Startbudget je Konto**: Bis Exchange zum ersten Mal bremst, gelten 105 s Serverzeit je 5 Minuten (aus den Werten
+  eines gemessenen Servers: Vorrat 300 s, Aufladung 0,5 s je Sekunde, 30 % Puffer). Normale Aufgaben brauchen 5–10 s
+  und merken nichts; eine Schleife wird gebremst, bevor der Vorrat leer ist und Exchange das Konto sperrt. Gelerntes
+  Budget bleibt darunter und tastet sich höchstens bis zum Startbudget wieder hoch.
+- **0 Treffer in der Volltextsuche**: Das Ergebnis sagt dem Modell, dass das belastbar ist und es nicht mit anderen
+  Schreibweisen weitersuchen soll (auch im Systemprompt). ADR 0019 ist um die Werte und die Rechnung ergänzt.
+- **Zusammenfassungen vieler Mails** haben eine feste Form: oben zwei, drei Sätze zum Stand, dann eine Zeile je
+  Ereignis (Datum – wer – was), am Ende Offenes und nächste Schritte.
+
+### Matrix: Einrichtung schneller, mit Fortschritt
+- **Schlüssel aus der Sicherung in einem Rutsch**: LLMitMir speichert die Raumschlüssel jetzt in einer Transaktion statt
+  jeden einzeln. Ohne Netz gemessen: 3000 Schlüssel brauchen 1 s statt 35 s. Das läuft in einem eigenen Thread,
+  Home Assistant bleibt währenddessen bedienbar. Schlägt das Speichern fehl, bleibt nichts halb übernommen.
+- **Fortschritt statt nur „Richte ein …“**: Die Einrichtung zeigt ihre Schritte (Tresor anlegen, Gerät bestätigen,
+  Schlüsselsicherung laden, Schlüssel übernehmen mit „n von N“).
+
+### Freigabe „Bearbeiten“ nachgebessert, Hinweis nach einem Neustart
+- **Popup im Freigabe-Modus**: Kanal und Zugang (bei Matrix das Konto) stehen als feste Werte mit Schloss und „fest“
+  da statt als graue Auswahl, darunter der Grund („gehören zu dieser Freigabe“).
+- Englisch: Der Hinweis im Popup nennt den Knopf jetzt wie Karte und Popup „Deny“ statt „Reject“.
+- **Neustart mitten im Auftrag**: Bricht ein Neustart von Home Assistant (oder das Neuladen von LLMitMir) einen
+  laufenden Auftrag ab – auch einen, der auf eine Freigabe wartet –, steht im Chat „Durch einen Neustart von Home
+  Assistant abgebrochen. Bitte die Nachricht noch einmal senden.“ Kam der Lauf nicht mehr zum Aufräumen (Absturz), trägt
+  LLMitMir den Hinweis beim nächsten Laden nach, genau einmal (`interrupted.py`).
+
+### Auto-Modus: normales `git push` ohne Rückfrage, Nachrichten immer abnehmen
+- **`git push` in der Werkbank** fällt im Auto-Modus aus der Sperrliste und geht über den Wächter (Nutzer, 01.12.2026).
+  Force-Push und Historie umschreiben fragen weiter.
+- **Nachrichten an Menschen fragen immer:** neben Mail, Matrix und Einladungen jetzt auch Benachrichtigungs- und
+  Messenger-Dienste über Home Assistant (`notify`, `telegram_bot` …); der Wächter fragt bei Nachrichten an andere
+  Menschen grundsätzlich nach. Die Push-Nachricht an die Person selbst (`notify`) bleibt erlaubt.
+
+### Zugangsprobleme im Chat sichtbar
+- **Hinweisleiste über dem Eingabefeld**: Scheitert ein Werkzeug an einem Zugang, sagt eine Leiste, welcher Zugang
+  betroffen ist und was los ist, mit einem Knopf zur Lösung. Das gilt für vier Fälle:
+  - Matrix gesperrt: „Entsperren“ direkt in der Leiste
+  - Anmeldung abgelaufen oder abgelehnt: „Anmeldung prüfen“ führt zu Konnektoren bzw. Zugängen
+  - Server drosselt: „wieder ab etwa …“
+  - Zugang oder Konnektor vom Admin gesperrt
+
+  Die Leiste lässt sich schließen und verschwindet von selbst, wenn das Problem gelöst ist (entsperrt, Prüfung
+  erfolgreich, Wartezeit vorbei). Das gilt in beiden Ansichten.
+- **Eingeklappte Schritte zeigen den Grund** („gesperrt“, „gedrosselt“ …) statt nur des roten Ausrufezeichens.
+- Technik: Fehlgeschlagene Schritte tragen das Feld `problem` mit Art und Zugang (neues Modul `credproblem.py`).
+  Tresor, Token-Erneuerung und Exchange-Drosselung melden die Ursache direkt. Die Fehlertexte für das Modell bleiben
+  unverändert.
+
+### Matrix: Wer ist im Raum?
+- Neues Lesewerkzeug **`matrix_members`**: Mitglieder eines freigegebenen Raums mit Anzeigename, Matrix-ID und Rolle
+  (Admin, Moderator, Mitglied – aus den Power-Levels des Raums; eigene Stufen stehen als Zahl dabei, das eigene Konto
+  ist markiert). Vollständig auch in großen Räumen, die der Abgleich nur teilweise kennt (bis 1000, Admins zuerst).
+  Nur lesen, es gelten dieselben Regeln wie für `matrix_read`.
+
+### Lange Chats: Zusammenfassen ab 80 % statt 70 %, Platz für die Antwort in Tokens
+- **Standard 80 %** (vorher 70 %), im Admin 60–85 % oder *Standard*. Wer bisher nichts gewählt hatte (gespeichert war
+  dann 70 %), bekommt den neuen Standard; andere gewählte Werte bleiben. *Standard* folgt künftigen Änderungen.
+- **Kürzungsgrenze je Modell**: Frei bleiben 15 % des Kontexts für Antwort und Werkzeugergebnis, mindestens 2.048 und
+  höchstens 16.384 Tokens. Ein 8k-Modell kürzt wie bisher ab 75 %, 32k ab 85 %, 128k ab 88 %, ganz große ab 90 %.
+- Zusammengefasst wird mindestens 5 Prozentpunkte vor der Kürzungsgrenze. Kleine Modelle fassen deshalb früher
+  zusammen (8k ab 70 %), statt erst zu kürzen.
+- Session Rail und Modellmenü (*zu klein für diesen Chat*) rechnen mit denselben Grenzen.
+
+### Skills und Konnektor-Verbindungen frei zuordnen (n:n, ADR-0021)
+- **Ein Skill an mehreren Konnektoren, ein Konnektor mit mehreren Skills:** z. B. ein Kontext-Skill, ein Schreib-Skill und ein Skill je Aufgabe
+  an derselben Verbindung. Bisher gab es höchstens einen Skill je Verbindung, fest verbunden und gesperrt.
+- **Plugins → Konnektoren:** Jede Verbindung zeigt ihre Skills mit *Bearbeiten* und *Lösen* (der Skill bleibt unter *Skills*). *Skill hinzufügen* ordnet
+  vorhandene Skills zu (Mehrfachauswahl) oder legt einen neuen an, der gleich zugeordnet ist. Bei Matrix steht dafür *Verwalten* in der Karte.
+- **Plugins → Skills:** Zugeordnete Skills sind normale Skills (änderbar, löschbar) mit einem Chip für den Konnektor; „gesperrt“, wenn keine ihrer
+  Verbindungen nutzbar ist. Die Verbindungen stehen bei „Zugänge, die dieser Skill nutzt“ und lassen sich dort anhaken.
+- **Trennen löscht keine Skills mehr:** Der Zugang geht, die Skills bleiben, nur die Zuordnung fällt weg. Die Rückfrage nennt sie.
+- **Im Chat:** `skill_save` mit `zugaenge` (auch Namen von Verbindungen) ordnet zu oder löst, mit Änderungskarte; `konnektor_skill` kennt `name` für
+  mehrere Skills je Verbindung.
+- **Sichtbarkeit:** Das Modell sieht einen Skill mit Verbindungen, solange mindestens eine davon nutzbar ist. Bestehende Skills werden beim Laden
+  umgestellt (`connection_id` entfällt), nichts geht verloren.
+
+### Plugins → Konnektoren: eingerichtete Konnektoren eingeklappt
+- **Standardmäßig zu:** Konnektoren mit Verbindungen (z. B. „Matrix GWDG“, „Exchange GWDG“) zeigen nur die Kopfzeile mit Name und „1 Verbindung“.
+  Ein Klick darauf (oder Enter/Leertaste) klappt die Karte auf, ein zweiter zu; ein Pfeil zeigt den Zustand (für Bildschirmleser `aria-expanded`).
+  Aufgeklappt sieht alles aus wie bisher. Der Zustand wird nicht gespeichert: Beim nächsten Öffnen der Seite sind die Karten wieder zu.
+- **Bleibt offen, wo es nötig ist:** Ein Konnektor ohne Verbindung ist immer aufgeklappt (dort steht „Verbinden“). Wer ein Formular öffnet
+  (verbinden, Anmeldedaten, Rechte), hat die Karte offen, und sie bleibt es danach. Gibt es bei einer zugeklappten Karte ein Problem
+  („Anmeldung prüfen“, Einrichtung nicht abgeschlossen), steht der Hinweis in der Kopfzeile.
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner
@@ -70,6 +162,20 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Abwechselnde Wiederholungen zählen über den ganzen Lauf. Abfragen, bei denen Warten normal ist (Zustände, Befehle,
   Teilaufgaben), haben doppelt so viel Spielraum. Gilt auch für Teilaufgaben, geplante Aufgaben und den Auto-Modus.
 
+### Skills, Aufgaben und Zugänge: erst prüfen, dann vorschlagen
+- Bat die Person, vor einem neuen Skill erst etwas auszulesen und gegenzuprüfen, schlug das Modell den Skill trotzdem
+  sofort vor. Jetzt steht im Grundprompt und in den Beschreibungen von `skill_save`, `task_save` und `credential_save`:
+  Was die Person prüfen, recherchieren, auslesen oder gegenchecken lassen will, zuerst tun, Ergebnis und Offenes zeigen,
+  Fragen stellen und die Antwort abwarten – erst dann die fertige Änderung vorschlagen. Um Erlaubnis bitten muss das
+  Modell weiterhin nicht.
+- Schreibt die Person weiter, statt eine Änderungskarte zu bestätigen, hört das Modell nicht mehr „Die Person möchte
+  diese Aktion nicht“, sondern: Nachricht aufgreifen, Offenes klären und die Änderung danach angepasst neu vorschlagen.
+  Der Knopf „Ohne sie weitermachen“ bleibt, wie er ist.
+- Scheitert eine Quelle, die dafür gebraucht wird (Zugang gesperrt, Anmeldung abgelaufen, gedrosselt, keine Rechte),
+  hält das Modell an: Es sagt, was fehlt und was die Person tun kann, und schlägt nichts vor, was auf dem fehlenden
+  Inhalt aufbaut. Anlass: Matrix war nach einem Neustart gesperrt, und das Modell legte den Skill trotzdem an. Die
+  Matrix-Meldung sagte bisher „Ohne Entsperren weiterarbeiten“; jetzt hängen die Matrix-Werkzeuge bei Sperre und
+  abgelaufener Anmeldung „Halt hier an …“ an.
 
 ### Seitenleiste: breiter ziehen, Chat | Code als Symbole
 - **Breite per Ziehen**: Am rechten Rand der Seitenleiste lässt sich die Breite ziehen (220 bis 480 Pixel, Pfeiltasten
@@ -153,11 +259,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ### Zugänge einmal je Art, Auto-Modus ohne Gruppenkarte, harmlose Werkbank-Befehle ohne Rückfrage
 - **Zugänge, Konnektoren, Plugins (mit und ohne Auto-Modus):** Die Zugangskarte fragt einmal je Art der Nutzung („Darf
-  ich mit „Exchange“: Kontakte suchen?“). *Für diesen Chat erlauben* gilt für diese Art im ganzen Chat samt
-  Teilaufgaben, nicht dauerhaft; Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben usw. sind getrennt,
-  Konnektor- und MCP-Werkzeuge je Werkzeug. *Zugang ganz erlauben* bleibt. Schreibende Aktionen fragen außerhalb des
+  ich mit „Exchange“: Kontakte suchen?“). *Nur „Kontakte suchen“ erlauben* gilt für diese Art im ganzen Chat samt
+  Unterchats, nicht dauerhaft; Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben usw. sind getrennt,
+  Konnektor- und MCP-Werkzeuge je Werkzeug. *Alles mit „Exchange“ erlauben* gilt für jede Art, ebenfalls für Chat und
+  Unterchats. Die Knöpfe nennen seit Fix-Runde 5 (01.12.2026) das *Was* statt des *Wo*. Schreibende Aktionen fragen außerhalb des
   Auto-Modus weiter einzeln. Neue Antwort `category` an `permission/answer`, Protokoll „für diese Art erlaubt“;
   *Freigaben entziehen* im Admin nimmt auch diese zurück.
+- **Anführungszeichen je Sprache:** Namen von Zugängen, Konnektoren und Änderungen auf den Freigabe-Karten stehen im
+  Englischen in “…”, im Deutschen in „…“ (vorher immer „…“).
 - **Keine Gruppenkarte mehr im Auto-Modus:** Werkzeuge, die im Chat nicht eingeschaltet sind, laufen ohne „Werkzeuge
   nutzen?“; Schreibendes prüft weiter der Auto-Modus.
 - **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` …) laufen ohne Wächter. Löschen,
@@ -428,7 +537,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Platzhalter für den späteren Standard neuer Code-Sessions).
 - **Wächter:** Statt der Karte „LLMitMir möchte …“ prüft ein Modell des Hauptanbieters, ob die Aktion zum Auftrag passt.
   Er sieht nur die Nachrichten der Person und den geplanten Aufruf – keine Werkzeug-Ergebnisse. Keine Antwort heißt fragen.
-- **Immer gefragt:** Mails, Termine mit Einladungen/Absagen, Änderungen an LLMitMir selbst, `git push` und Historie
+- **Immer gefragt:** Mails, Termine mit Einladungen/Absagen, Änderungen an LLMitMir selbst, Force-Push und Historie
   umschreiben, MCP-Werkzeuge ohne Freigabe für Auto (neues Feld `auto` am Werkzeug des Konnektors), neue Zugänge,
   fremde Server, Regeln (nur lesen, Datenregeln) – und alles, was nicht Zurückholbares löscht oder überschreibt.
   Nextcloud: Papierkorb und Versionen werden beim Server abgefragt; selbst Angelegtes darf Auto wieder löschen.

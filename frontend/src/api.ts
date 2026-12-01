@@ -123,6 +123,7 @@ export class Store extends EventTarget {
   chatFiles = new Map<string, any[]>();
   runs: Record<string, RunState> = {};
   permissions: any[] = [];
+  matrixUnlocked: Record<string, boolean> = {};  // Matrix-Zugänge: zuletzt gemeldet entsperrt/gesperrt (Hinweis im Chat)
   inbox: any[] = [];        // Benachrichtigungen auf der Startseite (inbox.ts)
   inboxPing = 0;            // Zähler: steigt, wenn eine neue Karte kam (die Startseite spielt dann einen Ton)
   tileData = new Map<string, any>();   // Kacheldaten (key "owner:id" -> record), geladen für sichtbare Dashboards
@@ -323,6 +324,7 @@ export class Store extends EventTarget {
           c.ext_uses = e.ext_uses; c.ext_uses_since = e.ext_uses_since; c.ext_last = e.ext_last; }
         break;
       }
+      case "matrix_lock": this.matrixUnlocked[e.id] = !!e.unlocked; break;
       case "cred_check": {
         const c = (d.credentials || []).find((x: any) => x.id === e.id);
         if (c) c.check = e.check;

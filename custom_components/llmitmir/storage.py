@@ -29,6 +29,7 @@ from . import usagemodels as UM
 from . import subchats as SC
 from . import policy as P
 from . import codeenv as CE
+from . import connectors as CN
 from . import sections as SEC
 from .const import (BILLING_STORE_KEY, CONFIG_STORE_KEY, CTXSTATS_STORE_KEY, EWS_STORE_KEY, KEY_SHARED, STORAGE_VERSION,
                     TASK_KEY_SAME, TILE_PARALLEL, TILE_RUN_BUDGET)
@@ -273,6 +274,8 @@ class UserStore:
         migrated += CE.migrate_meta(meta)
         # Projekte und Sektionen gehören genau einem Modus, Chat oder Code (sections.migrate_modes)
         migrated += SEC.migrate_modes(meta)
+        # Skills und Verbindungen sind frei zugeordnet (ADR-0021): connection_id/connector_id am Skill entfallen
+        migrated += CN.migrate_skills(meta)
         self.meta = meta
         if migrated:
             self.schedule_save(5)

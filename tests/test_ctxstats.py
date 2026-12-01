@@ -104,9 +104,16 @@ def test_aufraeumen():
 
 
 def test_einstellung():
-    assert CS.clean_config(None) == {"enabled": True, "warn": 60, "compact": True, "compact_at": 70}
-    assert CS.clean_config({"enabled": False, "warn": "70", "compact": False, "compact_at": 55}) == {
-        "enabled": False, "warn": 70, "compact": False, "compact_at": 55}
-    assert CS.clean_config({"compact_at": 90})["compact_at"] == 70  # über 75 % kürzt LLMitMir schon
+    assert CS.clean_config(None) == {"enabled": True, "warn": 60, "compact": True, "compact_at": None, "v": 2}
+    assert CS.compact_at(CS.clean_config(None)) == 80  # Standard seit 01.12.2026
+    assert CS.clean_config({"enabled": False, "warn": "70", "compact": False, "compact_at": 65}) == {
+        "enabled": False, "warn": 70, "compact": False, "compact_at": 65, "v": 2}
+    assert CS.clean_config({"compact_at": 90})["compact_at"] is None  # nicht wählbar: Standard
+    assert CS.clean_config({"compact_at": ""})["compact_at"] is None
+    # Bis 01.12.2026 wurde immer eine Zahl gespeichert: die alte Vorgabe 70 % gilt als Standard, alles andere bleibt
+    assert CS.clean_config({"compact_at": 70})["compact_at"] is None
+    assert CS.clean_config({"compact_at": 75})["compact_at"] == 75
+    assert CS.clean_config({"compact_at": 70, "v": 2})["compact_at"] == 70  # jetzt bewusst gewählt
+    assert CS.compact_at({"compact_at": 70, "v": 2}) == 70
     assert CS.clean_config({"warn": 90})["warn"] == 60
     assert CS.clean_days(30) == 30 and CS.clean_days(12) == 7 and CS.clean_days("x") == 7

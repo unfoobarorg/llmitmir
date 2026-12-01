@@ -558,7 +558,7 @@ export class AdminPage extends StoreElement {
             @input=${(e: any) => set("models", { ...a.models, context: { ...(a.models.context || {}), [m.key]: e.target.value ? Number(e.target.value) : undefined } })}>`)}
       ${(a.effort_levels?.[m.key] || []).length ? row(t("Effort (Standard)"), t("Gilt, bis jemand im Chat etwas anderes wählt."),
         html`<select @change=${(e: any) => set("models", { ...a.models, effort: { ...(a.models.effort || {}), [m.key]: e.target.value || undefined } })}>
-          <option value="" ?selected=${!a.models.effort?.[m.key]}>${m.billed ? t("Wie bisher (Chat mittel, Cowork hoch)") : t("Vom Anbieter")}</option>
+          <option value="" ?selected=${!a.models.effort?.[m.key]}>${m.billed ? t("Wie bisher (Chat mittel, Code hoch)") : t("Vom Anbieter")}</option>
           ${a.effort_levels[m.key].map((v: string) => html`<option value=${v} ?selected=${a.models.effort?.[m.key] === v}>${({ low: t("Niedrig"), medium: t("Mittel"), high: t("Hoch") } as Record<string, string>)[v] || v}</option>`)}</select>`) : nothing}
       <div><div class="sl1">${t("Wer darf es nutzen?")}</div><div class="acc" style="margin-top:6px">${users.map((u: any) => html`<label>${toggle(allowed(acc, m.key, u.id, m.external),
         (on) => set("model_access", setAccess(acc, m.key, u.id, on, m.external, everyone)), { label: `${u.name}: ${m.name}` })}${u.name}</label>`)}</div></div>

@@ -22,11 +22,14 @@ BUCKETS = 11               # 0–10 %, 10–20 %, …, 90–100 %, ab 100 % (üb
 HIGH = 80                  # ab hier warnt auch das Eingabefeld (composer.ts)
 WARN_DEFAULT = 60          # „wird dümmer“ ab hier (Nutzer, 30.11.2026)
 WARN_CHOICES = (50, 60, 70)
-# Lange Chats zusammenfassen (ADR 0017): ab dieser Füllung. Über 75 % kürzt LLMitMir schon (agent._fit_context), und
-# Antwort und Werkzeugergebnisse brauchen Platz. Claude Code, Codex und Roo Code fassen erst bei 90–100 % zusammen –
-# für große Fenster; kleine lokale Modelle werden nach NoLiMa/RULER früher schlechter. Deshalb 70 % als Vorgabe.
-COMPACT_DEFAULT = 70
-COMPACT_CHOICES = (50, 55, 60, 65, 70, 75)
+# Lange Chats zusammenfassen (ADR 0017): ab dieser Füllung. Claude Code (~83 %), Codex und Cursor (90 %), Roo Code
+# (100 %) fassen später zusammen, alle mit großen Fenstern und eigenem Puffer für die Antwort. LLMitMir kürzt je nach
+# Modell ab 75–90 % (modelswitch.budget_share) und fasst mindestens 5 Punkte davor zusammen (compact_pct) – kleine
+# Modelle also früher. 80 % seit 01.12.2026 (Nutzer: „ein bisschen höher“), vorher 70 %.
+COMPACT_DEFAULT = 80
+COMPACT_CHOICES = (60, 65, 70, 75, 80, 85)
+COMPACT_OLD_DEFAULT = 70   # bis 01.12.2026 gespeichert, auch ohne bewusste Wahl → gilt als „Standard“
+CONFIG_V = 2               # Format der Einstellung: ab 2 heißt compact_at None „Standard“, eine Zahl ist gewählt
 KEEP_DAYS = 400            # so lange bleiben die Tageszähler (danach stündlich gelöscht)
 RANGES = (1, 7, 30, 90, 365)
 
@@ -238,19 +241,34 @@ def clean_warn(v: Any) -> int:
     return n if n in WARN_CHOICES else WARN_DEFAULT
 
 
-def clean_compact(v: Any) -> int:
+def clean_compact(v: Any) -> int | None:
+    """Gewählte Schwelle oder None (= Standard, folgt ``COMPACT_DEFAULT``, auch wenn sich der ändert)."""
+    if v in (None, "", "default"):
+        return None
     try:
         n = int(v)
     except (TypeError, ValueError):
-        return COMPACT_DEFAULT
-    return n if n in COMPACT_CHOICES else COMPACT_DEFAULT
+        return None
+    return n if n in COMPACT_CHOICES else None
 
 
 def clean_config(c: Any) -> dict:
-    """Admin → Kontextauslastung: Zählen an/aus, ab wann „wird dümmer“, lange Chats zusammenfassen an/aus und ab wann."""
+    """Admin → Kontextauslastung: Zählen an/aus, ab wann „wird dümmer“, lange Chats zusammenfassen an/aus und ab wann.
+
+    ``compact_at`` ist die gewählte Schwelle oder None (Standard). Gespeichert wurde bis 01.12.2026 immer eine Zahl,
+    auch wenn niemand etwas gewählt hatte; die alte Vorgabe 70 % in diesem Format gilt deshalb als Standard. Jede andere
+    Zahl hat der Admin bewusst gewählt und bleibt."""
     c = c if isinstance(c, dict) else {}
+    at = clean_compact(c.get("compact_at"))
+    if int(c.get("v") or 0) < CONFIG_V and at == COMPACT_OLD_DEFAULT:
+        at = None
     return {"enabled": c.get("enabled", True) is not False, "warn": clean_warn(c.get("warn", WARN_DEFAULT)),
-            "compact": c.get("compact", True) is not False, "compact_at": clean_compact(c.get("compact_at", COMPACT_DEFAULT))}
+            "compact": c.get("compact", True) is not False, "compact_at": at, "v": CONFIG_V}
+
+
+def compact_at(cfg: dict) -> int:
+    """Schwelle in Prozent, mit der gerechnet wird (gewählt oder Standard)."""
+    return int(cfg.get("compact_at") or COMPACT_DEFAULT)
 
 
 def clean_days(v: Any) -> int:

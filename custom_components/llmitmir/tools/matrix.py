@@ -20,12 +20,23 @@ from . import Tool, obj, register
 from .dav import _cred
 
 
+# Zugang gesperrt oder Anmeldung abgelaufen: Der Inhalt fehlt, bis die Person etwas tut. Ohne diesen Satz las ein Modell
+# „weiterarbeiten“ und legte einen Skill ohne den Kontext an, den es auslesen sollte (selfdoc.SOURCE_FAILED).
+STOP = " Halt hier an: Sag der Person, was fehlt und was sie tun kann, und schlag nichts vor, was auf diesem Inhalt aufbaut."
+
+
 def _safe(fn):
     """Fehler als Klartext für das Modell statt als Ausnahme."""
     async def run(ctx, a: dict):
         try:
             return await fn(ctx, a)
-        except (MX.MatrixError, MV.Locked, MA.AuthError, MK.MatrixKeyError) as e:
+        except (MV.Locked, MA.AuthError) as e:
+            return f"Fehler: {e}{STOP}"
+        except PermissionError as e:
+            # z. B. Zugang „…“ ist hier nicht verfügbar (falscher Name): Text weitergeben. PermissionError ist ein
+            # OSError und landete sonst unten als „Keine Verbindung zum Matrix-Server“ – das Modell riet dann weiter.
+            return f"Fehler: {e}"
+        except (MX.MatrixError, MK.MatrixKeyError) as e:
             return f"Fehler: {e}"
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
             return f"Fehler: Keine Verbindung zum Matrix-Server ({type(e).__name__})"
@@ -179,6 +190,20 @@ async def matrix_read(ctx, a: dict):
     return out
 
 
+async def matrix_members(ctx, a: dict):
+    """Wer ist im Raum, mit welcher Rolle – nur lesen (zwei GET-Anfragen, nichts am Server ändern)."""
+    cred, client = await _open(ctx, a.get("zugang", ""))
+    room = _room(client, cred, a.get("raum", ""))
+    api = MX.Api(ctx.session, client.homeserver, client.access_token)
+    joined = await api.joined_members(room.room_id)
+    power = await api.power_levels(room.room_id)
+    rows = MX.member_rows(joined, power, client.user_id)
+    out = {"raum": room.display_name, "id": room.room_id, "anzahl": len(rows), "mitglieder": rows[:MX.MEMBERS_MAX]}
+    if len(rows) > MX.MEMBERS_MAX:
+        out["hinweis"] = f"Nur die ersten {MX.MEMBERS_MAX} (Admins und Moderatoren zuerst) – der Raum hat {len(rows)}."
+    return out
+
+
 async def matrix_search(ctx, a: dict):
     cred, client = await _open(ctx, a.get("zugang", ""))
     words = MX.search_words(a.get("suche", ""))
@@ -313,6 +338,11 @@ register(Tool("matrix_read", "matrix",
                    "anzahl": {"type": "integer", "description": f"ohne Zeitraum 1–{MX.RANGE_MAX}, Standard {MX.READ_DEFAULT}"},
                    "weiter": {"type": "string", "description": "Token aus dem letzten Ergebnis für ältere Nachrichten"}},
                   ["zugang", "raum"]), _safe(matrix_read), label="Matrix lesen", icon="mdi:message-text-outline"))
+register(Tool("matrix_members", "matrix",
+              "Listet die Mitglieder eines freigegebenen Matrix-Raums: Anzeigename, Matrix-ID und Rolle (Admin, Moderator, "
+              "Mitglied – aus den Power-Levels des Raums; „ich“ markiert das eigene Konto). Ändert nichts.",
+              obj({"zugang": Z, "raum": R}, ["zugang", "raum"]), _safe(matrix_members), label="Matrix-Mitglieder",
+              icon="mdi:account-group-outline"))
 register(Tool("matrix_search", "matrix",
               "Sucht Text in den freigegebenen Matrix-Räumen (alle Wörter müssen vorkommen; auch in verschlüsselten "
               "Räumen). Ohne Zeitraum je Raum die letzten Nachrichten (tiefe), mit seit/bis/tage im ganzen Zeitraum. "

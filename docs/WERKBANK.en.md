@@ -9,7 +9,7 @@ This is the English version of [WERKBANK.md](WERKBANK.md); the panel shows it wh
 
 | | Without workbench | With workbench |
 |---|---|---|
-| Chats, coworks, scheduled tasks | ✓ | ✓ |
+| Chats, code sessions, scheduled tasks | ✓ | ✓ |
 | Searching the web, fetching pages | ✓ | ✓ |
 | Reading and controlling Home Assistant | ✓ | ✓ |
 | Nextcloud files, calendars, contacts | ✓ | ✓ |
@@ -73,7 +73,7 @@ In Home Assistant open **LLMitMir → Admin → Workbench**, enter URL and token
 
 ### 4. Try it out
 
-Start a **cowork** and write, for example: *“Use Python to create a chart of the numbers 3, 7, 4, 9 and save it as
+Start a **code session** and write, for example: *“Use Python to create a chart of the numbers 3, 7, 4, 9 and save it as
 chart.png.”* The model asks for your approval before the first command.
 
 ## Security

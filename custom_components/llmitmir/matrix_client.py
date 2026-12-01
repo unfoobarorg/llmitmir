@@ -17,6 +17,7 @@ import urllib.parse
 from datetime import datetime
 from typing import Any, Awaitable, Callable
 
+from . import credproblem as CP
 from . import matrix_auth as MA
 from . import matrix_keys as MK
 from . import matrix_vault as MV
@@ -169,6 +170,39 @@ def search_words(query: str) -> list[str]:
     return words
 
 
+MEMBERS_MAX = 1000        # Mitglieder je Aufruf (große öffentliche Räume) – darüber ein Hinweis
+ROLE_ADMIN, ROLE_MOD = 100, 50   # Power-Level wie in Element: ab 100 Admin, ab 50 Moderator
+
+
+def role(level: int) -> str:
+    return "Admin" if level >= ROLE_ADMIN else "Moderator" if level >= ROLE_MOD else "Mitglied"
+
+
+def member_rows(joined: dict, power: dict, me: str = "") -> list[dict]:
+    """Mitglieder eines Raums aus ``GET …/joined_members`` und dem Zustand ``m.room.power_levels`` → je Mitglied
+    Anzeigename, Matrix-ID und Rolle. Sortiert: Admins, Moderatoren, Mitglieder, je nach Name. ``stufe`` nur, wenn sie
+    von 0/50/100 abweicht (eigene Stufen mancher Räume)."""
+    users = (power or {}).get("users") or {}
+    try:
+        default = int((power or {}).get("users_default") or 0)
+    except (TypeError, ValueError):
+        default = 0
+    rows = []
+    for uid, info in (joined or {}).items():
+        try:
+            level = int(users.get(uid, default))
+        except (TypeError, ValueError):
+            level = default
+        name = str((info or {}).get("display_name") or "").strip() or uid
+        row = {"name": name, "id": uid, "rolle": role(level)}
+        if level not in (0, ROLE_MOD, ROLE_ADMIN):
+            row["stufe"] = level
+        if uid == me:
+            row["ich"] = True
+        rows.append((-level, name.casefold(), row))
+    return [r for *_, r in sorted(rows, key=lambda x: (x[0], x[1]))]
+
+
 def clamp(value: Any, default: int, maximum: int) -> int:
     try:
         n = int(value)
@@ -189,6 +223,48 @@ def message_content(text: str, reply_to: str | None = None) -> dict:
 
 # ------------------------------------------------------------------ Verbindung
 SaveFn = Callable[[], Awaitable[None]]
+# Fortschritt der Einrichtung: (Schritt, erledigt, gesamt). Schritte in dieser Reihenfolge; die Oberfläche zeigt sie an.
+ProgressFn = Callable[[str, int, int], None]
+SETUP_STEPS = ("vault", "device", "backup", "keys")
+PROGRESS_EVERY = 100      # Schlüssel – so oft meldet die Übernahme aus der Sicherung ihren Stand
+
+
+def _no_progress(step: str, done: int = 0, total: int = 0) -> None:
+    pass
+
+
+def import_sessions(store, olm, sessions: list[dict], progress: ProgressFn = _no_progress) -> tuple[int, int]:
+    """Entschlüsselte Einträge der Sicherung in nio übernehmen – alle in **einer** Transaktion.
+
+    nio speichert jeden Raumschlüssel sonst mit zwei eigenen Commits (je ein fsync): bei 3000 Schlüsseln 35 s statt
+    1 s (Messung 01.12.2026, ohne Netz). Läuft in einem Hilfs-Thread (``asyncio.to_thread``), damit Home Assistant
+    währenddessen weiterläuft; dessen Datenbankverbindung wird am Ende geschlossen. Schlägt das Speichern fehl, rollt
+    die Transaktion zurück – halb übernommen gibt es nicht. Ergebnis: (übernommen, kaputt).
+    """
+    from nio.crypto.sessions import InboundGroupSession
+
+    imported = failed = 0
+    total = len(sessions)
+    db = store.database
+    try:
+        with db.bind_ctx(store.models), db.atomic():
+            for i, s in enumerate(sessions, 1):
+                try:
+                    ses = InboundGroupSession.import_session(
+                        s["session_key"], (s.get("sender_claimed_keys") or {}).get("ed25519", ""), s["sender_key"],
+                        s["room_id"], s.get("forwarding_curve25519_key_chain") or [])
+                except Exception:  # noqa: BLE001 – ein kaputter Eintrag hält die anderen nicht auf
+                    failed += 1
+                else:
+                    if olm.inbound_group_store.add(ses):
+                        olm.save_inbound_group_session(ses)
+                    imported += 1
+                if i % PROGRESS_EVERY == 0:
+                    progress("keys", i, total)
+    finally:
+        db.close()  # nur die Verbindung dieses Threads (peewee hält je Thread eine eigene)
+    progress("keys", total, total)
+    return imported, failed
 
 
 class Hub:
@@ -290,7 +366,11 @@ class Hub:
         if force or MA.needs_refresh(data):
             f = cred.get("fields") or {}
             meta = await self.auth_meta(session, f["url"])
-            new = await MA.refresh(session, meta, f.get("client_id") or "", data)
+            try:
+                new = await MA.refresh(session, meta, f.get("client_id") or "", data)
+            except MA.AuthError:
+                CP.report(CP.AUTH, cred["id"])  # Anmeldung abgelaufen oder widerrufen: Hinweis im Chat
+                raise
             data.update(new)
             salt, params = MV.salt_of(f["vault"])
             f["vault"] = MV.seal(v["key"], salt, data, bind(user_id, cred["id"]), params)
@@ -361,13 +441,15 @@ class Hub:
 
     # -------------------------------------------------------------- Einrichtung
     async def setup(self, user_id: str, cred: dict, session, base: str, tokens: dict, passphrase: str,
-                    recovery: str) -> dict:
+                    recovery: str, progress: ProgressFn = _no_progress) -> dict:
         """Nach der Geräte-Anmeldung: Tresor anlegen, Schlüssel hochladen, Gerät kreuzsignieren, Sicherung einlesen.
 
         ``cred`` hat schon url, user_id, device_id, client_id. Der Sicherheitsschlüssel (``recovery``) bleibt nur in
         dieser Funktion. Ergebnis: {"verified": bool, "imported": n, "failed": n}; ``cred["fields"]["vault"]`` ist gesetzt.
+        ``progress`` meldet die Schritte (``SETUP_STEPS``) – die Oberfläche zeigt sie statt nur „Wird eingerichtet“.
         """
         MV.check_passphrase(passphrase)
+        progress("vault", 0, 0)
         salt, pickle_key = MV.new_secrets()
         key = await asyncio.to_thread(MV.derive, passphrase, salt)
         data = {**tokens, "pickle_key": pickle_key}
@@ -376,6 +458,7 @@ class Hub:
         try:
             client = await asyncio.to_thread(self._new_client, user_id, cred, base, data)
             self._clients[(user_id, cred["id"])] = client
+            progress("device", 0, 0)
             await self._keys(client)
             api = Api(session, cred["fields"]["url"], data["access_token"])
             uid, did = cred["fields"]["user_id"], cred["fields"]["device_id"]
@@ -387,7 +470,8 @@ class Hub:
             await api.upload_signatures(body)
             imported = failed = 0
             if secrets_.get(MK.SECRET_BACKUP):
-                imported, failed = await self._import_backup(client, api, secrets_[MK.SECRET_BACKUP])
+                progress("backup", 0, 0)
+                imported, failed = await self._import_backup(client, api, secrets_[MK.SECRET_BACKUP], progress)
             verified = MK.device_cross_signed(await api.keys_query(uid), uid, did)
             await api.set_device_name(did, DEVICE_NAME)  # sonst „… auf unbekanntem Gerät“ in Element
             return {"verified": verified, "imported": imported, "failed": failed}
@@ -397,25 +481,15 @@ class Hub:
             raise
 
     @staticmethod
-    async def _import_backup(client, api: "Api", private_b64: str) -> tuple[int, int]:
-        from nio.crypto.sessions import InboundGroupSession
-
+    async def _import_backup(client, api: "Api", private_b64: str,
+                             progress: ProgressFn = _no_progress) -> tuple[int, int]:
         version = await api.get("/_matrix/client/v3/room_keys/version")
         MK.backup_check(private_b64, version)
         keys = await api.get("/_matrix/client/v3/room_keys/keys?version=" + urllib.parse.quote(str(version["version"])))
-        sessions, failed = MK.backup_sessions(private_b64, keys)
-        imported = 0
-        for s in sessions:
-            try:
-                ses = InboundGroupSession.import_session(s["session_key"], (s.get("sender_claimed_keys") or {}).get(
-                    "ed25519", ""), s["sender_key"], s["room_id"], s.get("forwarding_curve25519_key_chain") or [])
-            except Exception:  # noqa: BLE001 – ein kaputter Eintrag hält die anderen nicht auf
-                failed += 1
-                continue
-            if client.olm.inbound_group_store.add(ses):
-                client.olm.save_inbound_group_session(ses)
-            imported += 1
-        return imported, failed
+        sessions, bad = await asyncio.to_thread(MK.backup_sessions, private_b64, keys)
+        progress("keys", 0, len(sessions))
+        imported, failed = await asyncio.to_thread(import_sessions, client.olm.store, client.olm, sessions, progress)
+        return imported, failed + bad
 
     async def check(self, user_id: str, cred: dict, session, save: SaveFn) -> dict:
         """Prüfung für die Seite „Zugänge“: gesperrt (kein Fehler) oder ``whoami`` mit frischem Token."""
@@ -471,6 +545,14 @@ class Api:
             return True
         except (MatrixError, OSError, asyncio.TimeoutError):
             return False
+
+    async def joined_members(self, room_id: str) -> dict:
+        """Mitglieder (beigetreten) mit Anzeigename – vollständig, auch wenn der Abgleich nur einen Teil kennt."""
+        return (await self.get(f"/_matrix/client/v3/rooms/{urllib.parse.quote(room_id)}/joined_members")).get("joined") or {}
+
+    async def power_levels(self, room_id: str) -> dict:
+        return await self.get(f"/_matrix/client/v3/rooms/{urllib.parse.quote(room_id)}/state/m.room.power_levels/",
+                              ok404=True)
 
     async def direct_rooms(self, user_id: str) -> set[str]:
         """Räume, die das Konto als Direktchat führt (Account-Data m.direct)."""

@@ -1,6 +1,6 @@
 # Werkzeuge
 
-*Was die Modelle in Chats, Coworks und geplanten Aufgaben benutzen können. Zurück zur [README](../README.md).*
+*Was die Modelle in Chats, Code-Sessions und geplanten Aufgaben benutzen können. Zurück zur [README](../README.md).*
 
 | Gruppe | Werkzeuge |
 |---|---|
@@ -9,7 +9,7 @@
 | Nextcloud / WebDAV | `dav_list`, `dav_read`, `dav_write`*, `dav_request` (PROPFIND/REPORT frei, sonst*), `caldav_events`, `caldav_entry` (Termin über UID lesen; ändern/löschen*), `caldav_changes` (nur Änderungen seit dem letzten Abruf) |
 | Exchange (EWS) | `ews_events`, `ews_contacts`, `ews_save`* |
 | E-Mail (Exchange über EWS, sonst IMAP/SMTP) | `mail_folders`, `mail_list`, `mail_read` (markiert nichts als gelesen; Exchange: mehrere auf einmal, nur der neue Teil, `verlauf` = ganzer Mailverlauf), `mail_send`*, `mail_change`* (gelesen/markiert, verschieben, in den Papierkorb) |
-| Matrix (Element, auch verschlüsselte Räume) | `matrix_rooms`, `matrix_read` (setzt keine Lesebestätigung; mit `seit`/`bis`/`tage` ein ganzer Zeitraum in einem Aufruf), `matrix_search` (auch im Zeitraum), `matrix_send`* (Text und Dateien aus dem Arbeitsbereich) – nur freigegebene Räume, nur entsperrt (nach jedem Neustart gesperrt) |
+| Matrix (Element, auch verschlüsselte Räume) | `matrix_rooms`, `matrix_read` (setzt keine Lesebestätigung; mit `seit`/`bis`/`tage` ein ganzer Zeitraum in einem Aufruf), `matrix_search` (auch im Zeitraum), `matrix_members` (Mitglieder mit Anzeigename, Matrix-ID und Rolle aus den Power-Levels), `matrix_send`* (Text und Dateien aus dem Arbeitsbereich) – nur freigegebene Räume, nur entsperrt (nach jedem Neustart gesperrt) |
 | HTTP | `http_request` (GET frei, sonst*; Zugänge nur an ihre Server, sonst Rückfrage) |
 | Dateien | `file_list`, `file_read` (Textebene oder Bildmodell), `file_write` |
 | Sonstiges | `notify`*, `skill_load`, `skill_file`, `progress_update`, `credentials_list`; in geplanten Aufgaben `task_result` (was die Benachrichtigung meldet) |
@@ -17,7 +17,7 @@
 | Schreibstil (nur interne Modelle, nicht in geplanten Aufgaben) | `style_collect` (eigene Texte sammeln: gesendete Mails eines Zugangs, eigene Matrix-Nachrichten, Dateien, Nextcloud-Ordner, eingefügter Text – das Modell sieht nur Menge und Aufwand), `style_analyze` (in Stufen auswerten, Profil und drei Probetexte), `style_profile_save` (persönlicher Skill „Mein Schreibstil“, mit Bestätigung) |
 | Werkbank (optional) | `shell`*, `werkbank_files`, `werkbank_fetch`, `werkbank_push` |
 | Code-Ordner (nur Code-Sessions mit GitLab- oder Nextcloud-Ordner) | `code_list`, `code_read`, `code_write`*, `code_edit`* (eine Textstelle ersetzen), `code_move`*, `code_delete`*, `code_status`, `code_ordner_anfragen` (Zugriff auf einen Ordner außerhalb der Session erbitten – Karte: lesen, lesen und schreiben, ablehnen; nie in geplanten Aufgaben); Pfade relativ zum gewählten Ordner, weitere Ordner der Session mit `ordner` (Kurzname), `CLAUDE.md` des Ordners und der Ordner darüber gelten von selbst; bei GitLab ein Commit je Projekt und Antwort; Nextcloud- und HTTP-Werkzeuge mit dem Zugang eines Ordners bleiben in den Ordnern der Session (ADR 0018); eine Freigabe für `code_write` gilt auch für Ändern und Verschieben |
-| Konnektor einrichten (nur im geführten Einrichtungs-Chat) | `konnektor_verbinden` (Formular für die Anmeldedaten im Chat – das Modell sieht sie nie –, danach Prüfung und Wahl, wofür der Zugang verwendet werden darf), `konnektor_skill` (Skill der Verbindung anlegen oder ändern, mit Bestätigung) |
+| Konnektor einrichten (nur im geführten Einrichtungs-Chat) | `konnektor_verbinden` (Formular für die Anmeldedaten im Chat – das Modell sieht sie nie –, danach Prüfung und Wahl, wofür der Zugang verwendet werden darf), `konnektor_skill` (Skill der Verbindung anlegen oder ändern, mit Bestätigung; mehrere je Verbindung über `name`; vorhandene Skills ordnet `skill_save` mit `zugaenge` zu) |
 | Teilaufgaben | `unterchat_starten`, `unterchat_nachricht`, `unterchat_ergebnis`, `unterchat_warten` (nicht in geplanten Aufgaben; in der Expertenansicht auch in Teilaufgaben der ersten Ebene); in einer Teilaufgabe `ergebnis_melden`, im Hintergrund auch `rueckfrage_stellen` |
 | Zwischenprompts (Expertenansicht) | `zwischenprompt_einordnen` (nur, wenn während eines Laufs etwas dazukam) |
 

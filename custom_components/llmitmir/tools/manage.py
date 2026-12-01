@@ -12,6 +12,7 @@ from .. import credentials as C
 from .. import manage as M
 from .. import policy as P
 from .. import roletasks as RTK
+from .. import selfdoc as SD
 from .. import sharing as SH
 from .. import skillcheck as SK
 from . import REGISTRY, Tool, obj, register
@@ -51,6 +52,15 @@ def _cred_ids(ctx, names) -> list[str]:
     return out
 
 
+def _skill_creds(ctx, cur: dict, names) -> list[str]:
+    """Neue Zugangsliste eines Skills aus den genannten Namen. Zugänge, die dieser Lauf nicht sieht (Verbindung eines
+    gesperrten Konnektors, bei einem externen Modell nicht freigegeben), kann das Modell nicht nennen – sie bleiben, damit
+    ein Ändern der Liste nichts still von einer Verbindung löst."""
+    ids = _cred_ids(ctx, names)
+    keep = [c for c in cur.get("credentials") or [] if c not in ctx.creds and c in ctx.store.meta["credentials"]]
+    return list(dict.fromkeys([*ids, *keep]))
+
+
 def _edit(text: str, edits, what: str) -> str:
     """Apply [{alt, neu}] replacements; each `alt` must occur exactly once."""
     for e in edits or []:
@@ -78,8 +88,6 @@ def _skill_plan(ctx, a: dict) -> tuple[dict | None, dict]:
             raise ValueError(f"Skill „{name}“ ist nur für interne Modelle – mit einem externen Modell lässt er sich "
                              "nicht ändern. Die Person kann das auf der Seite „Plugins → Skills“ selbst tun.")
         raise ValueError(f"Skill „{name}“ ist in diesem Projekt nicht freigegeben.")
-    if old is not None and old.get("connection_id"):
-        raise ValueError(CN.owner_hint(old, ctx.manager.config.data, "Der Skill"))
     cur = old or {}
     if old is None and not str(a.get("anleitung") or "").strip():
         raise ValueError("Für einen neuen Skill braucht es „anleitung“ (und am besten „beschreibung“).")
@@ -92,7 +100,7 @@ def _skill_plan(ctx, a: dict) -> tuple[dict | None, dict]:
     new = {"id": cur.get("id"), "name": new_name[:80],
            "description": str(a["beschreibung"] if a.get("beschreibung") is not None else cur.get("description") or "")[:1024],
            "body": body,
-           "credentials": _cred_ids(ctx, a["zugaenge"]) if a.get("zugaenge") is not None else list(cur.get("credentials") or []),
+           "credentials": _skill_creds(ctx, cur, a["zugaenge"]) if a.get("zugaenge") is not None else list(cur.get("credentials") or []),
            "enabled": bool(a["aktiv"]) if a.get("aktiv") is not None else cur.get("enabled", True)}
     return old, new
 
@@ -116,8 +124,6 @@ async def skill_delete_preview(ctx, a: dict) -> dict:
     old = _find(ctx.store.meta["skills"], _req_name(a), ctx.allowed_skills)
     if not old:
         raise ValueError(f"Skill „{a.get('name')}“ nicht gefunden.")
-    if old.get("connection_id"):
-        raise ValueError(CN.owner_hint(old, ctx.manager.config.data, "Der Skill"))
     return CH.build("skill", old["name"], CH.skill_fields(old, ctx.store.meta), [])
 
 
@@ -354,15 +360,20 @@ _SCHEDULE = {"type": "object", "description":
                             "day": {"type": "integer"}, "minute": {"type": "integer"}, "hours": {"type": "integer"},
                             "at": {"type": "string"}, "cron": {"type": "string"}}, "required": ["type"]}
 _ASK = " Die Person sieht die Änderung und muss sie bestätigen."
+# Anlegen und Ändern: erst prüfen, was die Person prüfen lassen will, dann vorschlagen (wie im Grundprompt)
+_SAVE = " Erst aufrufen, wenn nichts mehr offen ist: " + SD.CHECK_FIRST + " " + SD.SOURCE_FAILED + _ASK
 
 register(Tool("skill_save", "llmitmir",
               "Legt einen Skill an oder ändert ihn (gefunden über name; auch „Fähigkeit“ oder „Anleitung“ genannt). "
               "Nicht angegebene Felder bleiben, wie sie sind. "
-              "Für kleine Änderungen an einer langen Anleitung anleitung_ersetzen statt der ganzen anleitung." + _ASK,
+              "Für kleine Änderungen an einer langen Anleitung anleitung_ersetzen statt der ganzen anleitung." + _SAVE,
               obj({"name": {"type": "string", "description": "Name des bestehenden oder neuen Skills"},
                    "neuer_name": {"type": "string"}, "beschreibung": {"type": "string", "description": "Wann der Skill gilt (≤1024 Zeichen)"},
                    "anleitung": {"type": "string", "description": "Vollständige Anleitung (Markdown)"},
-                   "anleitung_ersetzen": _EDITS, "zugaenge": {"type": "array", "items": {"type": "string"}},
+                   "anleitung_ersetzen": _EDITS,
+                   "zugaenge": {"type": "array", "items": {"type": "string"},
+                                "description": "Zugänge, die der Skill nutzt (Namen); Verbindungen von Konnektoren ordnen den "
+                                               "Skill ihnen zu (n:n). Die Liste ersetzt die bisherige: vorhandene Namen mitgeben."},
                    "aktiv": {"type": "boolean"}}, ["name"]),
               skill_save, write=True, label="Skill speichern", icon="mdi:school-outline", preview=skill_save_preview))
 register(Tool("skill_delete", "llmitmir", "Löscht einen Skill mit seinen Dateien." + _ASK,
@@ -372,7 +383,7 @@ register(Tool("task_save", "llmitmir",
               "Legt eine geplante Aufgabe an oder ändert sie (gefunden über name; auch „Routine“ oder „wiederkehrende "
               "Aufgabe“, englisch „scheduled task“ oder „routine“ genannt). Nicht angegebene Felder bleiben. "
               "Der Auftrag muss ohne Rückfragen ausführbar sein. Mit teilen lässt sich die Aufgabe an andere Personen "
-              "dieser Home-Assistant-Instanz weitergeben (ansehen, bearbeiten, Benachrichtigung)." + _ASK,
+              "dieser Home-Assistant-Instanz weitergeben (ansehen, bearbeiten, Benachrichtigung)." + _SAVE,
               obj({"name": {"type": "string"}, "neuer_name": {"type": "string"},
                    "auftrag": {"type": "string", "description": "Vollständiger Prompt"}, "auftrag_ersetzen": _EDITS,
                    "zeitplan": _SCHEDULE, "projekt": {"type": "string", "description": "Projektname, leer = ohne Projekt"},
@@ -410,7 +421,7 @@ register(Tool("credential_save", "llmitmir",
               "„credential“ oder „account“ genannt). felder nach Typ (z. B. url, username, password); "
               "nicht genannte Felder bleiben. GWDG-Exchange (typ gwdg): username (E-Mail-Adresse), login (Benutzerkennung) und "
               "password, dazu dienste – "
-              "die Server-Adressen ergänzt LLMitMir. Geheimnisse nur eintragen, wenn die Person sie dir ausdrücklich gegeben hat." + _ASK,
+              "die Server-Adressen ergänzt LLMitMir. Geheimnisse nur eintragen, wenn die Person sie dir ausdrücklich gegeben hat." + _SAVE,
               obj({"name": {"type": "string"}, "neuer_name": {"type": "string"},
                    "typ": {"type": "string", "enum": list(C.TYPES)}, "felder": {"type": "object"},
                    "felder_entfernen": {"type": "array", "items": {"type": "string"}}, "notiz": {"type": "string"},

@@ -15,11 +15,13 @@ import type { SendDetail } from "./composer";
 import "./composer";
 import "./connectors";
 import { stepAsk, stepReached, stepBannerCss } from "./stepbanner";
+import { reasonLabel } from "./credhintbar";
 import "./splitview";    // Seitenbereich rechts (Split-Screen)
 import "./sessionrail";  // erster Reiter: Session Rail
 import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
 import { hasFolder, inModeItems, isCodeKind } from "./codemode";
+import { credCardTexts, quoted, quotedList } from "./credcard";
 import { chatContext, mailContext, permissionContext } from "./messagelogic";
 import { openSide } from "./splitview";
 
@@ -221,6 +223,9 @@ export class ChatView extends LitElement {
     .step .arg { color: var(--lm-muted); min-width: 0; flex: 1 1 0; }
     .step .via { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 8px; border-radius: 999px;
       background: var(--lm-accent-soft); color: var(--lm-accent); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Grund eines Zugangsproblems (credproblem.py) – sichtbar auch im eingeklappten Schritt */
+    .step .reason { flex: none; font-size: 11.5px; font-weight: 500; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+      background: color-mix(in srgb, var(--lm-err) 12%, transparent); color: var(--lm-err); }
     .perm.kform { gap: 12px; }
     .step .st { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--lm-faint); font-size: 12px; flex: none; }
     /* Kurze Vorschau auf den Befehl: höchstens zwei Zeilen, jede in einer Zeile gekürzt. */
@@ -618,7 +623,7 @@ export class ChatView extends LitElement {
     const prev = !open && m.name === "shell" ? cmdPreview(a) : [];
     const st = m.status;
     const reply = store.data?.messages?.enabled === false ? null : mailContext(m, this.chatId);   // gelesene Mail: direkt antworten (Popup „Nachricht schreiben“)
-    return html`<div class="step" @click=${() => { const s = new Set(this.openSteps); open ? s.delete(m.id) : s.add(m.id); this.openSteps = s; }}>
+    return html`<div class="step" data-step=${m.id} @click=${() => { const s = new Set(this.openSteps); open ? s.delete(m.id) : s.add(m.id); this.openSteps = s; }}>
         <div class="srow">${icon(m.icon || "tools", 18)}<span class="lbl">${tb(m.label) || m.name}</span>
         ${!isSimple() && m.name === "web_search" && stepSummary(m.name, m.content) ? html`<span class="via" title=${stepTitle(m.content)}>${icon("search", 12)} ${stepSummary(m.name, m.content)}</span>` : nothing}
         ${m.connector ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: m.connector })}>${icon("share", 12)} ${m.connector}</span>` : nothing}
@@ -626,6 +631,7 @@ export class ChatView extends LitElement {
         ${st === "running" && m.note ? html`<span class="via">${icon("clock", 12)} ${tb(m.note)}</span>` : nothing}
         ${!isSimple() && m.ews ? html`<span class="via" title=${t("Exchange: {n} Anfragen, {s} s gewartet", { n: m.ews.aufrufe, s: m.ews.wartezeit || 0 })}>${icon("mdi:email-outline", 12)} ${m.ews.aufrufe}${m.ews.wartezeit ? html` · ${icon("clock", 12)} ${m.ews.wartezeit} s` : nothing}</span>` : nothing}
         <span class="arg ellipsis">${argText ? `· ${String(argText).slice(0, 80)}` : ""}</span>
+        ${st === "error" && m.problem && reasonLabel(m.problem.kind) ? html`<span class="reason" title=${m.problem.cred || ""}>${reasonLabel(m.problem.kind)}</span>` : nothing}
         <span class="st">${st === "running" ? html`<span class="spin"></span>` : st === "ok" ? html`<span class="ok">${icon("check", 16)}</span>`
           : st === "denied" ? html`<span class="den">${icon("lock", 16)}</span>` : html`<span class="err">${icon("alert", 16)}</span>`}
           ${m.ms ? (m.ms > 1000 ? fmtSec(m.ms / 1000) : m.ms + " ms") : ""}${icon(open ? "down" : "right", 16)}</span>
@@ -796,6 +802,13 @@ export class ChatView extends LitElement {
   }
 
   /** Über dem Eingabefeld: Limit der Modellaufrufe fast erreicht (Frage) oder erreicht (Weitermachen anbieten). */
+  /** „Details“ aus der Hinweisleiste: den Schritt aufklappen und hinscrollen. */
+  private showStep(id: string) {
+    if (!id) return;
+    this.openSteps = new Set([...this.openSteps, id]);
+    this.updateComplete.then(() => this.renderRoot.querySelector(`[data-step="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  }
+
   private stepBanner(chat: any, run: any) {
     const p = this.stepPerm();
     if (p) return stepAsk({ from: this.permFrom(p), busy: this.stepAnswer?.id === p.id ? this.stepAnswer?.d : "",
@@ -826,7 +839,7 @@ export class ChatView extends LitElement {
     if (!k) return html`<div class="perm">${icon("alert")} ${t("Diesen Konnektor gibt es nicht mehr.")}
       <button class="btn ghost" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "deny" })}>${t("Schließen")}</button></div>`;
     return html`<div class="perm kform">
-      <div class="row">${icon("mdi:connection")}<b class="grow">${c ? t("Verbindung {name} ändern", { name: `„${c.name}“` }) : t("{name} verbinden", { name: k.name })}</b></div>
+      <div class="row">${icon("mdi:connection")}<b class="grow">${c ? t("Verbindung {name} ändern", { name: quoted(c.name) }) : t("{name} verbinden", { name: k.name })}</b></div>
       <div class="hint">${icon("lock", 13)} ${t("Was du hier einträgst, geht direkt an LLMitMir – die KI sieht dein Passwort oder deinen Token nie.")}</div>
       <lm-connector-form .connector=${k} .credential=${c || null} .permissionId=${p.id} .suggested=${f.name || ""} .hint=${f.hint || ""}></lm-connector-form></div>`;
   }
@@ -887,18 +900,18 @@ export class ChatView extends LitElement {
         <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Ablehnen")}</button>
         <button class="btn ghost" title=${t("Ohne diese Änderung weiterarbeiten")} @click=${() => answer(p, "skip")}>${t("Ohne sie weitermachen")}</button>
       </div><div class="hint">${t("Jede Änderung an Skills, Aufgaben und Zugängen fragt einzeln nach. Danach lässt sie sich jederzeit auf der Seite „{page}“ anpassen.", { page: t((CHANGE_ART[p.change.art] || [])[2] || "") })}</div></div>`
-    : p.cred && p.cred_cat ? html`<div class="perm">${this.permFrom(p)}
-      <div class="row">${icon("key")}<b class="grow">${t("Darf ich mit {name}: {what}?", { name: `„${p.cred}“`, what: tb(p.cred_cat_label) })}</b>
+    : p.cred && p.cred_cat ? ((ct) => html`<div class="perm">${this.permFrom(p)}
+      <div class="row">${icon("key")}<b class="grow">${ct.title}</b>
         ${p.connector ? html`<span class="chip accent">${icon("share", 12)} ${p.connector}</span>` : nothing}</div>
-      <div class="hint">${t("Einmal erlaubt, fragt LLMitMir für diese Art der Nutzung in diesem Chat und seinen Teilaufgaben nicht mehr. Schreibende Aktionen fragen weiter einzeln (im Auto-Modus prüft sie der Wächter).")}</div>
+      <div class="hint">${ct.hint}</div>
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
       <div class="row">
-        <button class="btn primary" @click=${() => answer(p, "category")}>${isCodeKind(this.chat?.kind) ? t("Für diese Code-Session erlauben") : t("Für diesen Chat erlauben")}</button>
-        <button class="btn" @click=${() => answer(p, "always")}>${t("Zugang ganz erlauben")}</button>
+        <button class="btn primary" @click=${() => answer(p, "category")}>${ct.onlyThis}</button>
+        <button class="btn" @click=${() => answer(p, "always")}>${ct.all}</button>
         <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Nicht erlauben")}</button>
-      </div></div>`
+      </div></div>`)(credCardTexts({ cred: p.cred, what: tb(p.cred_cat_label), code: isCodeKind(this.chat?.kind) }))
     : p.cred ? html`<div class="perm">${this.permFrom(p)}
-      <div class="row">${icon("key")}<b class="grow">${t("Zugang {name} verwenden?", { name: `„${p.cred}“` })}</b>
+      <div class="row">${icon("key")}<b class="grow">${t("Zugang {name} verwenden?", { name: quoted(p.cred) })}</b>
         ${p.connector ? html`<span class="chip accent">${icon("share", 12)} ${p.connector}</span>` : nothing}</div>
       <div class="hint">${t("LLMitMir möchte für „{label}“ deinen Zugang nutzen. Ein Zugang braucht in jedem Chat und jeder Code-Session deine Freigabe.", { label: tb(p.label) })}</div>
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
@@ -909,7 +922,7 @@ export class ChatView extends LitElement {
       </div><div class="hint">${p.root_chat_id ? t("„Für diesen Chat erlauben“ gilt für den Hauptchat und alle seine Teilaufgaben.")
         : t("„Nicht erlauben“: LLMitMir macht ohne diesen Zugang weiter. Für alle Chats eines Projekts erlaubst du Zugänge vorab auf der Projektseite.")}</div></div>`
     : p.host ? html`<div class="perm">${this.permFrom(p)}
-      <div class="row">${icon("shield")}<b class="grow">${t("Zugang {name} an {host} senden?", { name: (p.creds || []).map((n: string) => `„${n}“`).join(", "), host: p.host })}</b></div>
+      <div class="row">${icon("shield")}<b class="grow">${t("Zugang {name} an {host} senden?", { name: quotedList(p.creds || []), host: p.host })}</b></div>
       <div class="hint">${t("Dieser Server gehört bisher nicht zu den erlaubten Servern des Zugangs. Erlaube das nur, wenn du ihm die Zugangsdaten anvertraust.")}</div>
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
       <div class="row">
@@ -1062,20 +1075,20 @@ export class ChatView extends LitElement {
         const del = p.change.aktion === "loeschen";
         const ask = CHANGE_ASK[p.change.aktion] || "Soll ich {what} {name} ändern?";
         return html`<div class="bubble ai ask">${from}
-          <div>${t(ask, { what: t(CHANGE_WHAT[p.change.art] || p.change.art), name: `„${p.change.name}“` })}</div>
+          <div>${t(ask, { what: t(CHANGE_WHAT[p.change.art] || p.change.art), name: quoted(p.change.name) })}</div>
           ${p.change.hinweis ? html`<div class="hint">${icon("alert", 15)} ${tb(p.change.hinweis)}</div>` : nothing}
           <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary>${changeView(p.change)}</details>
           <div class="brow"><button class="btn primary ${del ? "danger" : ""}" @click=${() => answer(p, "once")}>${icon("check", 16)} ${del ? t("Ja, löschen") : t("Ja, übernehmen")}</button>
             <button class="btn" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
       }
       if (p.cred) return html`<div class="bubble ai ask">${from}
-        <div>${t("Darf ich dafür deinen Zugang {name} verwenden?", { name: `„${p.cred}“` })}</div>
+        <div>${t("Darf ich dafür deinen Zugang {name} verwenden?", { name: quoted(p.cred) })}</div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary><div class="hint" style="margin-bottom:6px">${tb(p.label)}</div><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja, diesmal")}</button>
           <button class="btn" @click=${() => answer(p, "always")}>${t("Ja, in diesem Chat immer")}</button>
           <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
       if (p.host) return html`<div class="bubble ai ask">${from}
-        <div>${t("Darf ich deine Zugangsdaten {name} an {host} schicken?", { name: (p.creds || []).map((n: string) => `„${n}“`).join(", "), host: p.host })}</div>
+        <div>${t("Darf ich deine Zugangsdaten {name} an {host} schicken?", { name: quotedList(p.creds || []), host: p.host })}</div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja, diesmal")}</button>
           <button class="btn" @click=${() => answer(p, "always")}>${t("Diesem Server immer")}</button>
@@ -1151,6 +1164,7 @@ export class ChatView extends LitElement {
       <div class="foot">
         ${this.stick ? nothing : html`<div class="jump"><button class="btn" @click=${() => this.jumpDown()}>${icon("arrowDown", 16)} ${t("Nach unten")}</button></div>`}
         ${this.stepBanner(chat, run)}
+        <lm-cred-hint .messages=${chat.messages} ?simple=${simple} @details=${(e: CustomEvent) => this.showStep(e.detail)}></lm-cred-hint>
         <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .chatId=${chat.id} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "code"} .model=${chat.model}
           .env=${chat.env || null} .envExtra=${chat.env_extra || []} @envextra=${(e: CustomEvent) => { chat.env_extra = e.detail; }} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
           .draftKey=${chat.id}

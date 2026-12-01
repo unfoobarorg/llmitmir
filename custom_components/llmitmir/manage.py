@@ -16,9 +16,9 @@ from .storage import new_id, now
 MASK = "•••"
 
 
-async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = None, check_delay: float = 0) -> dict:
-    """Skill speichern. Mit ``connection`` (Zugang einer Konnektor-Verbindung) gehört der Skill fest zu ihr: Er nutzt
-    genau diesen Zugang und lässt sich nur über die Seite „Plugins → Konnektoren“ ändern."""
+async def save_skill(m, user_id: str, st, s: dict, check_delay: float = 0) -> dict:
+    """Skill speichern. Die Zugangsliste (``credentials``) darf Verbindungen von Konnektoren enthalten: Das ordnet den Skill
+    ihnen zu (n:n, ADR-0021) – der Skill bleibt ein normaler Skill."""
     sid = s.get("id") or new_id("s")
     old = st.meta["skills"].get(sid, {"created": now()})
     name = str(s.get("name") or old.get("name") or "").strip()
@@ -33,11 +33,6 @@ async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = Non
                  internal_only=bool(s.get("internal_only", old.get("internal_only", False))), updated=now())
     if s.get(SP.MARK):
         skill[SP.MARK] = True  # das Stilprofil der Person (styleprofile.py); bleibt es, auch wenn sie es umbenennt
-    if connection is not None:
-        skill.update(connection_id=connection["id"], connector_id=connection.get("connector_id"),
-                     credentials=[connection["id"]])
-    elif old.get("connection_id"):
-        skill["credentials"] = [old["connection_id"]]  # bleibt an der Verbindung, egal was das Formular schickt
     if SK.policies(m.config.data):
         # bis die Prüfung durch ist, sieht kein Modell den Skill (skillcheck.py); alte Befunde bleiben zum Vergleich
         skill["check"] = dict(old.get("check") or {}, pending=True, state="pending", hash="")
@@ -46,6 +41,25 @@ async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = Non
     m.emit(user_id, {"type": "meta", "section": "skills"})
     SK.schedule(m, user_id, st, sid, delay=check_delay)
     return skill
+
+
+async def link_skills(m, user_id: str, st, cred_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> list[dict]:
+    """Skills einer Verbindung zuordnen oder von ihr lösen (Seite „Plugins → Konnektoren“). Gibt die Skills der Verbindung
+    danach zurück."""
+    conn = st.meta["credentials"].get(cred_id)
+    if not conn or not conn.get("connector_id"):
+        raise ValueError("Diese Verbindung gibt es nicht (mehr).")
+    unknown = [i for i in [*(add or []), *(remove or [])] if i not in st.meta["skills"]]
+    if unknown:
+        raise ValueError("Skill nicht gefunden.")
+    for sid in CN.set_links(st.meta["skills"], cred_id, add, remove):
+        sk = st.meta["skills"][sid]
+        sk["updated"] = now()
+        sk["rev"] = int(sk.get("rev") or 0) + 1  # offene Skill-Seiten merken die Änderung (Auto-Save-Version)
+        sk["changed_by"] = user_id
+    await st.async_save_meta()
+    m.emit(user_id, {"type": "meta", "section": "skills"})
+    return CN.skills_of(st.meta["skills"], cred_id)
 
 
 async def delete_skill(m, user_id: str, st, sid: str) -> None:
@@ -214,10 +228,7 @@ async def delete_credential(m, user_id: str, st, cid: str) -> None:
         # Gerät abmelden (wenn entsperrt), Verbindung schließen, Schlüsselspeicher löschen
         await m.matrix.forget(user_id, old, m.session, st.base)
     st.meta["credentials"].pop(cid, None)
-    # der Skill einer Konnektor-Verbindung gehört fest zu ihr und geht mit
-    for sid in [k for k, s in st.meta["skills"].items() if s.get("connection_id") == cid]:
-        st.meta["skills"].pop(sid, None)
-        await st.async_delete_scope("skill", sid)
+    # Skills der Verbindung bleiben (ADR-0021): nur die Zuordnung fällt weg (unten, aus der Zugangsliste)
     for p in st.meta["projects"].values():
         if cid in (p.get("credentials") or []):
             p["credentials"].remove(cid)
