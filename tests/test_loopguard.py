@@ -8,8 +8,8 @@ LG = load("loopguard")
 EN = json.loads((BASE / "locales" / "en.json").read_text(encoding="utf-8"))
 
 
-def _call(name: str, **args) -> dict:
-    return {"id": "x", "function": {"name": name, "arguments": json.dumps(args)}}
+def _call(tool: str, **args) -> dict:
+    return {"id": "x", "function": {"name": tool, "arguments": json.dumps(args)}}
 
 
 def test_same_call_in_a_row_warns_then_stops():
@@ -38,13 +38,23 @@ def test_different_arguments_or_other_steps_reset_the_streak():
     assert g.check([same])[0] == LG.OK
 
 
-def test_alternating_or_many_in_one_step_count_over_the_whole_run():
+def test_alternating_calls_count_over_the_whole_run():
     g = LG.LoopGuard()
     a, b = _call("file_read", pfad="a.txt"), _call("file_read", pfad="b.txt")
     out = [g.check([x])[0] for x in [a, b] * LG.TOTAL_STOP]
     assert LG.WARN in out and out[-1] == LG.STOP and out.index(LG.STOP) == 2 * LG.TOTAL_STOP - 2
+
+
+def test_same_call_many_times_in_one_step_runs_once():
+    """Qwen-30B schickte im lokalen HA sechs gleiche Aufrufe in einem Schritt: der erste läuft, die Kopien nicht."""
     g = LG.LoopGuard()
-    assert g.check([a] * LG.TOTAL_STOP)[0] == LG.STOP  # zehnmal dasselbe in einem Schritt
+    a, b = _call("llmitmir_info", teil="skill", name="Testskill"), _call("file_read", pfad="b.txt")
+    step = [a, a, b, a, _call("progress_update", aktuell=1), _call("progress_update", aktuell=1)]
+    assert g.check(step)[0] == LG.OK
+    assert LG.duplicates(step) == {1, 3}  # Nebenbei-Meldungen bleiben außen vor
+    assert LG.duplicates([a, b]) == set()
+    # schickt es das immer wieder, greift die Folge gleicher Schritte
+    assert [g.check(step)[0] for _ in range(LG.STOP_AT - 1)] == [LG.OK, LG.WARN, LG.WARN, LG.STOP]
 
 
 def test_waiting_tools_have_more_room_and_side_notes_do_not_count():

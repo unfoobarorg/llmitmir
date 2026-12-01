@@ -87,3 +87,37 @@ async def test_model_that_stops_after_the_hint_finishes_normally(hass, llmitmir,
     saved = await st.async_get_chat(chat["id"])
     assert saved["last_run"]["status"] == "done" and not saved["last_run"]["error"]
     assert saved["messages"][-1]["content"] == "Du hast keine Skills."
+
+
+async def test_same_call_several_times_in_one_step_runs_once(hass, llmitmir, hass_admin_user):
+    """Qwen-30B schickte im lokalen HA sechs gleiche Aufrufe in einem Schritt: der erste läuft, die Kopien nicht."""
+    m = llmitmir["manager"]
+    _setup(m)
+    uid = hass_admin_user.id
+    chat = await m.create_chat(uid, "chat", model=MODEL)
+    st = await m.user_store(uid)
+    n = 0
+
+    async def fake(key, body, **kw):
+        nonlocal n
+        if not _is_main(body):
+            yield {"choices": [{"delta": {"content": "Titel"}, "finish_reason": "stop"}]}
+            return
+        n += 1
+        if n == 1:
+            same = {"name": "llmitmir_info", "arguments": json.dumps({"teil": "skill", "name": "Testskill"})}
+            yield {"choices": [{"delta": {"tool_calls": [{"index": i, "id": f"t{i}", "function": same} for i in range(3)]},
+                                "finish_reason": "tool_calls"}]}
+        else:
+            yield {"choices": [{"delta": {"content": "Fertig."}, "finish_reason": "stop"}]}
+
+    m.provider.chat_stream = fake
+    run_id = await m.send(hass_admin_user, chat["id"], "Zeig mir den Testskill", tools=[])
+    await m.runs[run_id].task
+
+    saved = await st.async_get_chat(chat["id"])
+    tools = [x for x in saved["messages"] if x.get("role") == "tool"]
+    assert [bool(x.get("loop")) for x in tools] == [False, True, True]
+    assert "steht in diesem Schritt schon einmal" in tools[1]["content"]
+    assert [x["tool_call_id"] for x in tools] == ["t0", "t1", "t2"]
+    assert saved["last_run"]["status"] == "done" and saved["messages"][-1]["content"] == "Fertig."

@@ -1980,6 +1980,13 @@ class Manager:
                 ctx.tile, ctx.tile_record = await self.boards.tile_context(user.id, task)
             last_progress = 0  # step of the last progress_update (or reminder)
             guard = LG.LoopGuard()  # gleiche Werkzeugaufrufe immer wieder: erst Hinweis, dann Abbruch (loopguard.py)
+
+            def _loop_msg(c: dict, note: str) -> dict:
+                """Ergebnis für einen Aufruf, den der Schleifenschutz nicht ausführt."""
+                return {"id": new_id("m"), "role": "tool", "tool_call_id": c.get("id"),
+                        "name": (c.get("function") or {}).get("name") or "", "created": now(),
+                        "content": note, "status": "error", "loop": True}
+
             step = -1
             while True:
                 step += 1
@@ -2273,9 +2280,7 @@ class Manager:
                     # nicht ausführen: dasselbe Ergebnis steht schon im Verlauf – stattdessen „Du wiederholst dich …“
                     note = LG.hint(loop_tool, loop_n)
                     for c in calls:
-                        res_msg = {"id": new_id("m"), "role": "tool", "tool_call_id": c.get("id"),
-                                   "name": (c.get("function") or {}).get("name") or "", "created": now(),
-                                   "content": note, "status": "error", "loop": True}
+                        res_msg = _loop_msg(c, note)
                         chat["messages"].append(res_msg)
                         self.emit(user.id, {"type": "message", "chat_id": chat["id"], "message": res_msg})
                     await st.async_save_chat(chat)
@@ -2284,6 +2289,11 @@ class Manager:
                     if verdict == LG.STOP:
                         raise ValueError(LG.stop_message(loop_tool, loop_n))
                     continue
+                dups = LG.duplicates(calls)  # gleiche Aufrufe im selben Schritt: nur der erste läuft
+
+                async def _one(i: int, c: dict, dups: set = dups) -> dict:
+                    return _loop_msg(c, LG.DUPLICATE_NOTE) if i in dups else await ctx.execute(c)
+
                 ci = 0
                 while ci < len(calls):
                     if run.cancel.is_set():
@@ -2293,13 +2303,13 @@ class Manager:
                         # Teilaufgaben eines Schritts laufen gleichzeitig; die Ergebnisse kommen in Aufrufreihenfolge
                         batch = []
                         while ci < len(calls) and (calls[ci].get("function") or {}).get("name") in PARALLEL_TOOLS:
-                            batch.append(calls[ci])
+                            batch.append((ci, calls[ci]))
                             ci += 1
-                        results = await asyncio.gather(*(ctx.execute(c) for c in batch))
+                        results = await asyncio.gather(*(_one(i, c) for i, c in batch))
                     else:
                         if name == "progress_update":
                             last_progress = step
-                        results = [await ctx.execute(calls[ci])]
+                        results = [await _one(ci, calls[ci])]
                         ci += 1
                     for res_msg in results:
                         chat["messages"].append(res_msg)
