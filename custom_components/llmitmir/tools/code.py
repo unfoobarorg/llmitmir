@@ -8,11 +8,18 @@ Anbindungen:
   nur an die Adresse des Zugangs, ohne Weiterleitungen.
 - **Nextcloud** per WebDAV wie ``tools/dav.py``: Schreiben sofort, mit ``If-Match`` auf das zuletzt gelesene ETag.
 
-Gelesene Stände (GitLab ``last_commit_id``, Nextcloud ETag) merkt sich der Chat in ``chat["code_seen"]``.
+Gelesene Stände (GitLab ``last_commit_id``, Nextcloud ETag) merkt sich der Chat in ``chat["code_seen"]`` (weitere
+Ordner: ``chat["code_seen_extra"][Speicher]``).
+
+**Mehrere Ordner (ADR 0018):** Jeder Werkzeugaufruf wählt mit ``ordner`` den Hauptordner oder einen weiteren Ordner
+(``chat["env_extra"]``). Der gewählte Ordner gilt für diesen Aufruf (``_CUR``, je asyncio-Task), der Stand der Änderungen
+je Speicher (ein GitLab-Projekt mit Branch bzw. eine Nextcloud): ein Commit je Projekt und Antwort.
 """
 from __future__ import annotations
 
 import base64
+import contextvars
+import functools
 import json
 import mimetypes
 import posixpath
@@ -37,20 +44,76 @@ class CodeError(Exception):
 
 
 # ------------------------------------------------------------------ Zustand je Lauf
+# Ordner des laufenden Werkzeugaufrufs (None = Hauptordner). Eine ContextVar, weil mehrere Aufrufe parallel laufen können.
+_CUR: contextvars.ContextVar[dict | None] = contextvars.ContextVar("llmitmir_code_folder", default=None)
+
+
+def _fresh() -> dict:
+    return {"pending": {}, "zwecke": [], "md_loaded": set(), "branch": None, "env": None}
+
+
 def _state(ctx) -> dict:
-    st = getattr(ctx, "_code", None)
+    """Stand dieses Laufs für den Speicher des aktuellen Ordners (GitLab-Projekt mit Branch bzw. Nextcloud)."""
+    states = getattr(ctx, "_code_states", None)
+    if states is None:
+        states = {}
+        ctx._code_states = states
+    e = env(ctx)
+    st = states.get(CE.backend_key(e))
     if st is None:
-        st = {"pending": {}, "zwecke": [], "md_loaded": set(), "branch": None}
-        ctx._code = st
+        st = states[CE.backend_key(e)] = _fresh()
+    if st["env"] is None:
+        st["env"] = e
     return st
 
 
-def env(ctx) -> dict:
+def main_env(ctx) -> dict:
     return ctx.code_env if hasattr(ctx, "code_env") else CE.env_of(ctx.chat, getattr(ctx, "root_chat", None))
 
 
+def extras(ctx) -> list[dict]:
+    """Weitere Ordner der Session (Teilaufgaben: die des Hauptchats)."""
+    if hasattr(ctx, "code_extra"):
+        return ctx.code_extra
+    return CE.extras_of(ctx.chat, getattr(ctx, "root_chat", None))
+
+
+def env(ctx) -> dict:
+    cur = _CUR.get()
+    return cur if cur is not None else main_env(ctx)
+
+
+def env_for(ctx, a: dict) -> dict:
+    """Ordner eines Werkzeugaufrufs (``ordner`` leer = Hauptordner); unbekannter Name → ValueError."""
+    return CE.pick_folder(main_env(ctx), extras(ctx), (a or {}).get("ordner"))
+
+
 def _seen(ctx) -> dict:
-    return ctx.chat.setdefault("code_seen", {})
+    e = env(ctx)
+    if CE.backend_key(e) == CE.backend_key(main_env(ctx)):
+        return ctx.chat.setdefault("code_seen", {})
+    return ctx.chat.setdefault("code_seen_extra", {}).setdefault(CE.backend_key(e), {})
+
+
+def in_folder(write: bool = False):
+    """Werkzeug im Ordner aus ``ordner`` ausführen; schreibend nur, wenn der Ordner das erlaubt (CE.can_write)."""
+    def deco(fn):
+        @functools.wraps(fn)
+        async def run(ctx, a: dict):
+            try:
+                e = env_for(ctx, a)
+            except ValueError as err:
+                return f"Fehler: {err}"
+            if write and not CE.can_write(e):
+                return (f"Fehler: Im Ordner „{e.get('name')}“ darfst du nur lesen. Für Schreiben mit "
+                        "code_ordner_anfragen (recht „schreiben“) fragen.")
+            token = _CUR.set(e if e is not main_env(ctx) else None)
+            try:
+                return await fn(ctx, a)
+            finally:
+                _CUR.reset(token)
+        return run
+    return deco
 
 
 def _cred(ctx, e: dict) -> dict:
@@ -68,6 +131,22 @@ def cred_name(ctx) -> str:
     e = env(ctx)
     c = ctx.store.meta["credentials"].get(e.get("zugang") or "") if CE.active(e) else None
     return (c or {}).get("name") or ""
+
+
+def cred_name_for(ctx, tool_name: str, a: dict) -> str:
+    """Zugang eines Werkzeugaufrufs: der des Ordners aus ``ordner`` (agent.py setzt ihn als ``zugang`` ein).
+    ``code_ordner_anfragen`` hat keinen – dort entscheidet die Freigabekarte des Ordners."""
+    if tool_name == "code_ordner_anfragen":
+        return ""
+    try:
+        e = env_for(ctx, a)
+    except ValueError:
+        return ""  # unbekannter Ordner: das Werkzeug meldet sich selbst
+    token = _CUR.set(e)
+    try:
+        return cred_name(ctx)
+    finally:
+        _CUR.reset(token)
 
 
 def backend(ctx):
@@ -403,6 +482,7 @@ async def _write_copy(ctx, be, full: str, data: bytes, a: dict, verb: str) -> di
 
 
 # ------------------------------------------------------------------ Werkzeuge
+@in_folder(write=False)
 async def code_list(ctx, a: dict):
     be = backend(ctx)
     full = CE.inner_path(env(ctx), a.get("pfad"))
@@ -411,6 +491,7 @@ async def code_list(ctx, a: dict):
     return {"ordner": "/" + _rel(ctx, full), "eintraege": entries} | await _sub_index(ctx, be, full, is_dir=True)
 
 
+@in_folder(write=False)
 async def code_read(ctx, a: dict):
     be = backend(ctx)
     full = CE.inner_path(env(ctx), a.get("pfad"))
@@ -442,6 +523,7 @@ async def code_read(ctx, a: dict):
     return ({"pfad": rel, "inhalt": out} if isinstance(out, str) else {"pfad": rel, "ergebnis": out}) | extra
 
 
+@in_folder(write=True)
 async def code_write(ctx, a: dict):
     be = backend(ctx)
     full = CE.inner_path(env(ctx), a.get("pfad"))
@@ -450,6 +532,7 @@ async def code_write(ctx, a: dict):
     return await _write_checked(ctx, be, full, await _data_from(ctx, a), a, "Geschrieben:")
 
 
+@in_folder(write=True)
 async def code_edit(ctx, a: dict):
     be = backend(ctx)
     full = CE.inner_path(env(ctx), a.get("pfad"))
@@ -467,6 +550,7 @@ async def code_edit(ctx, a: dict):
     return await _write_checked(ctx, be, full, new.encode("utf-8"), a, "Geändert:", seen_id=ver)
 
 
+@in_folder(write=True)
 async def code_move(ctx, a: dict):
     be = backend(ctx)
     e = env(ctx)
@@ -497,6 +581,7 @@ async def code_move(ctx, a: dict):
     return {"ok": True, "von": _rel(ctx, src), "nach": _rel(ctx, dst)}
 
 
+@in_folder(write=True)
 async def code_delete(ctx, a: dict):
     be = backend(ctx)
     full = CE.inner_path(env(ctx), a.get("pfad"))
@@ -524,21 +609,114 @@ async def code_delete(ctx, a: dict):
     return {"ok": True, "pfad": rel, "wiederherstellbar": "über den Papierkorb der Nextcloud (Annahme: aktiv)"}
 
 
-async def code_status(ctx, a: dict):
+async def _status_one(ctx) -> dict:
     e = env(ctx)
     out = {"umgebung": CE.describe(e, cred_name(ctx)), "versioniert": CE.versioned(e)}
     if e.get("art") == CE.ART_GITLAB:
         be = backend(ctx)
         out["branch"] = await be.branch()
         pend = _state(ctx)["pending"]
+        prefix = (e.get("ordner") or "") + "/" if e.get("ordner") else ""
         out["noch_nicht_committet"] = [{"pfad": _rel(ctx, p), "aktion": ch["action"]}
-                                       for p, ch in pend.items() if not ch.get("intern")]
+                                       for p, ch in pend.items() if not ch.get("intern") and p.startswith(prefix)]
     return out
+
+
+async def code_status(ctx, a: dict):
+    out = await _status_one(ctx)
+    more = []
+    for x in extras(ctx):
+        token = _CUR.set(x)
+        try:
+            more.append({"ordner": x.get("name"), "recht": "lesen und schreiben" if CE.can_write(x) else "nur lesen"}
+                        | await _status_one(ctx))
+        except (CodeError, PermissionError, ValueError) as err:
+            more.append({"ordner": x.get("name"), "fehler": str(err)})
+        finally:
+            _CUR.reset(token)
+    if more:
+        out["weitere_ordner"] = more
+    return out
+
+
+async def code_ordner_anfragen(ctx, a: dict):
+    """Zugriff auf einen Ordner außerhalb der Session erbitten (ADR 0018): Die Person entscheidet per Karte –
+    *lesen*, *lesen und schreiben* oder ablehnen. Eine Zusage gilt für diesen Chat; der Ordner wird ein weiterer Ordner.
+    Geplante Aufgaben fragen nie: Sie arbeiten nur in den Ordnern, die die Aufgabe mitbringt."""
+    from .. import credentials as C
+    from .. import policy as P
+
+    if ctx.task is not None:
+        return "Fehler: Geplante Aufgaben arbeiten nur in ihren eigenen Ordnern – hier ist keine Rückfrage möglich."
+    main = main_env(ctx)
+    name = str(a.get("mit_zugang") or "").strip()
+    cred = C.find(ctx.creds, name) if name else ctx.creds.get(main.get("zugang") or "")
+    if not cred:
+        return f"Fehler: Zugang „{name}“ gibt es hier nicht (gesperrt oder für externe Modelle nicht freigegeben)."
+    art = CE.ART_GITLAB if CE.is_gitlab_cred(cred) else CE.ART_NEXTCLOUD if cred.get("type") == "webdav" else ""
+    if not art:
+        return f"Fehler: „{cred.get('name')}“ ist weder ein GitLab- noch ein Nextcloud-Zugang."
+    want = CE.RIGHT_WRITE if str(a.get("recht") or "").strip() == CE.RIGHT_WRITE else CE.RIGHT_READ
+    projekt, branch = a.get("projekt"), a.get("branch")
+    if art == CE.ART_GITLAB and not projekt and main.get("zugang") == cred["id"]:
+        projekt, branch = main.get("projekt"), branch or main.get("branch")  # anderer Pfad im selben Repo
+    try:
+        e = CE.clean_env({"art": art, "zugang": cred["id"], "projekt": projekt, "ordner": a.get("pfad"),
+                          "branch": branch}, {cred["id"]: cred})
+    except ValueError as err:
+        return f"Fehler: {err}"
+    for x in [main, *extras(ctx)]:
+        if CE.active(x) and CE.same_folder(x, e) and (want == CE.RIGHT_READ or CE.can_write(x)):
+            return {"ok": True, "ordner": x.get("name") or "", "hinweis": "Diesen Ordner hast du schon."}
+    where = CE.describe(e, cred.get("name") or "")
+    decision = await ctx.manager.ask_permission(ctx.run, {
+        "tool": CE.FOLDER_TOOL, "label": "Zugriff auf einen weiteren Ordner", "icon": "mdi:folder-key-outline",
+        "args": {"ordner": where, "grund": str(a.get("grund") or "")[:500], "recht": want}})
+    ctx._decided(decision if decision in ("once", "always", "deny", "skip") else "deny")
+    if decision not in ("once", "always"):
+        return f"Abgelehnt: Die Person hat den Zugriff auf {where} nicht erlaubt. Ohne diesen Ordner weiterarbeiten."
+    right = CE.RIGHT_WRITE if decision == "always" else CE.RIGHT_READ
+    lst = ctx.chat.get("env_extra")
+    if lst is None:
+        lst = ctx.chat["env_extra"] = [dict(x) for x in extras(ctx)]  # Teilaufgabe: die Ordner des Hauptchats mitnehmen
+    try:
+        item = CE.add_extra(main, lst, e, None, CE.SOURCE_GRANT, right)
+    except ValueError as err:
+        return f"Fehler: {err}"
+    P.grant(ctx.chat, cred["id"])  # die Karte war die Freigabe des Zugangs für diesen Ordner
+    try:
+        ctx.manager.emit(ctx.user_id, {"type": "chat", "chat": ctx.store.chat_summary(ctx.chat)})
+    except Exception:  # noqa: BLE001 - nur Anzeige
+        pass
+    token = _CUR.set(item)
+    try:
+        index = await _prepare_one(ctx)
+    except (CodeError, PermissionError, ValueError):
+        index = ""
+    finally:
+        _CUR.reset(token)
+    out = {"ok": True, "ordner": item["name"], "recht": "lesen und schreiben" if CE.can_write(item) else "nur lesen",
+           "hinweis": f"Bei code_* jetzt ordner=„{item['name']}“ angeben."}
+    return out | ({"claude_md": index} if index else {})
 
 
 # ------------------------------------------------------------------ Lauf-Anfang und -Ende (agent.py)
 async def prepare(ctx) -> str:
-    """CLAUDE.md des Ordners und der Ordner darüber laden (Systemprompt). Liefert den Abschnitt oder ""."""
+    """CLAUDE.md des Ordners und der Ordner darüber laden (Systemprompt), auch für die weiteren Ordner. Liefert den
+    Abschnitt oder ""."""
+    out = await _prepare_one(ctx)
+    for x in extras(ctx):
+        token = _CUR.set(x)
+        try:
+            block = await _prepare_one(ctx)
+        finally:
+            _CUR.reset(token)
+        if block:
+            out += f"\n\n### Weiterer Ordner „{x.get('name')}“\n" + block
+    return out
+
+
+async def _prepare_one(ctx) -> str:
     e = env(ctx)
     if not CE.active(e):
         return ""
@@ -560,9 +738,25 @@ async def prepare(ctx) -> str:
 
 
 async def flush(ctx) -> dict | None:
-    """Gesammelte GitLab-Änderungen als **einen** Commit schreiben. None = nichts zu tun."""
-    st = getattr(ctx, "_code", None)
-    if not st or not st["pending"]:
+    """Gesammelte GitLab-Änderungen als **einen** Commit je Projekt schreiben. None = nichts zu tun.
+
+    Mehrere Projekte (weitere Ordner): das Ergebnis des ersten, die übrigen unter ``weitere``."""
+    results = []
+    for st in list((getattr(ctx, "_code_states", None) or {}).values()):
+        token = _CUR.set(st["env"])
+        try:
+            res = await _flush_one(ctx, st)
+        finally:
+            _CUR.reset(token)
+        if res:
+            results.append(res)
+    if not results:
+        return None
+    return results[0] | ({"weitere": results[1:]} if len(results) > 1 else {})
+
+
+async def _flush_one(ctx, st: dict) -> dict | None:
+    if not st["pending"]:
         return None
     pend = {p: ch for p, ch in st["pending"].items() if not ch.get("intern")}
     if not pend:
@@ -609,7 +803,6 @@ async def browse(session, cred: dict, art: str, projekt: str = "", ordner: str =
 
     c = _Ctx()
     c.session, c.chat, c.task = session, {}, None
-    c._code = {"pending": {}, "zwecke": [], "md_loaded": set(), "branch": None}
     if art == CE.ART_GITLAB and not projekt:
         api = CE.gitlab_api(cred)
         token = str((cred.get("fields") or {}).get("token") or "")
@@ -644,7 +837,6 @@ def _ui(session, cred: dict, env: dict):
 
     c = _Ctx()
     c.session, c.chat, c.task = session, {}, None
-    c._code = {"pending": {}, "zwecke": [], "md_loaded": set(), "branch": None}
     c.code_env = env
     return GitLab(c, env, cred) if env["art"] == CE.ART_GITLAB else Nextcloud(c, env, cred)
 
@@ -724,28 +916,39 @@ async def ui_write(session, cred: dict, env: dict, rel: str, text: str, version:
 # ------------------------------------------------------------------ Registrierung
 _P = {"type": "string", "description": "Pfad relativ zum gewählten Ordner, z. B. „notizen/idee.md“"}
 _Z = {"type": "string", "description": "Kurz, wozu die Änderung dient (geht in den Commit-Text)"}
+_O = {"type": "string", "description": "Weiterer Ordner (Kurzname aus dem Systemprompt); leer = Hauptordner"}
 
 register(Tool("code_list", "code", "Listet den Ordner der Code-Umgebung (GitLab oder Nextcloud) bzw. einen Unterordner.",
-              obj({"pfad": _P, "rekursiv": {"type": "boolean"}}), code_list, label="Ordner ansehen", icon="mdi:folder-outline"))
+              obj({"ordner": _O, "pfad": _P, "rekursiv": {"type": "boolean"}}), code_list, label="Ordner ansehen", icon="mdi:folder-outline"))
 register(Tool("code_read", "code", "Liest eine Datei aus dem Ordner der Code-Umgebung (Text mit Zeilennummern bei "
               "Zeilenbereich; PDF, Bilder über das Bildmodell). speichern_als legt sie in den Arbeitsbereich.",
-              obj({"pfad": _P, "von_zeile": {"type": "integer"}, "bis_zeile": {"type": "integer"},
+              obj({"ordner": _O, "pfad": _P, "von_zeile": {"type": "integer"}, "bis_zeile": {"type": "integer"},
                    "speichern_als": {"type": "string"}, "frage": {"type": "string"}, "bild": {"type": "boolean"}}, ["pfad"]),
               code_read, label="Datei lesen", icon="mdi:file-eye-outline"))
 register(Tool("code_write", "code", "Legt eine Datei im Ordner an oder ersetzt sie ganz (vorhandene vorher mit code_read "
               "lesen). Fehlende Unterordner entstehen von selbst. Bei GitLab wird am Ende der Antwort committet.",
-              obj({"pfad": _P, "inhalt": {"type": "string"}, "aus_arbeitsbereich": {"type": "string"}, "zweck": _Z}, ["pfad"]),
+              obj({"ordner": _O, "pfad": _P, "inhalt": {"type": "string"}, "aus_arbeitsbereich": {"type": "string"}, "zweck": _Z}, ["pfad"]),
               code_write, write=True, label="Datei schreiben", icon="mdi:file-edit-outline"))
 register(Tool("code_edit", "code", "Ersetzt in einer Textdatei des Ordners genau eine Textstelle („alt“ muss genau "
               "einmal vorkommen).",
-              obj({"pfad": _P, "alt": {"type": "string"}, "neu": {"type": "string"}, "zweck": _Z}, ["pfad", "alt", "neu"]),
+              obj({"ordner": _O, "pfad": _P, "alt": {"type": "string"}, "neu": {"type": "string"}, "zweck": _Z}, ["pfad", "alt", "neu"]),
               code_edit, write=True, label="Datei ändern", icon="mdi:file-replace-outline"))
 register(Tool("code_move", "code", "Verschiebt oder benennt eine Datei im Ordner um.",
-              obj({"von": _P, "nach": _P, "zweck": _Z}, ["von", "nach"]), code_move, write=True,
+              obj({"ordner": _O, "von": _P, "nach": _P, "zweck": _Z}, ["von", "nach"]), code_move, write=True,
               label="Datei verschieben", icon="mdi:file-move-outline"))
 register(Tool("code_delete", "code", "Löscht eine Datei im Ordner (GitLab: über die Historie wiederherstellbar).",
-              obj({"pfad": _P, "zweck": _Z}, ["pfad"]), code_delete, write=True, label="Datei löschen",
+              obj({"ordner": _O, "pfad": _P, "zweck": _Z}, ["pfad"]), code_delete, write=True, label="Datei löschen",
               icon="mdi:file-remove-outline"))
 register(Tool("code_status", "code", "Zeigt die Umgebung (Ordner, Branch) und bei GitLab die noch nicht committeten Änderungen.",
               obj({}), code_status, label="Umgebung", icon="mdi:source-branch"))
 
+register(Tool("code_ordner_anfragen", "code", "Bittet die Person um Zugriff auf einen Ordner außerhalb dieser Session "
+              "(anderer Pfad, anderes GitLab-Projekt oder anderer Zugang). Nur nutzen, wenn die Aufgabe es wirklich braucht; "
+              "Grund kurz nennen. Die Person entscheidet: lesen, lesen und schreiben oder ablehnen.",
+              obj({"mit_zugang": {"type": "string", "description": "Name des Zugangs; leer = Zugang des Hauptordners"},
+                   "projekt": {"type": "string", "description": "nur GitLab: gruppe/repo"},
+                   "pfad": {"type": "string", "description": "Ordner ab der Wurzel des Repos bzw. der Nextcloud"},
+                   "branch": {"type": "string", "description": "nur GitLab, leer = Standard-Branch"},
+                   "recht": {"type": "string", "enum": ["lesen", "schreiben"]},
+                   "grund": {"type": "string", "description": "Wozu der Zugriff nötig ist (sieht die Person)"}}, ["grund"]),
+              code_ordner_anfragen, label="Weiteren Ordner anfragen", icon="mdi:folder-key-outline"))

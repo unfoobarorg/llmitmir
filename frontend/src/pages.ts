@@ -21,7 +21,7 @@ import { isCodeKind, sideMode } from "./codemode";
 export async function startChat(d: SendDetail) {
   const kind = d.mode === "code" ? "code" : "chat";
   const chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model,
-    ...(kind === "chat" ? { tools: d.tools } : d.env ? { env: d.env } : {}) });
+    ...(kind === "chat" ? { tools: d.tools } : d.env ? { env: d.env, ...(d.env_extra?.length ? { env_extra: d.env_extra } : {}) } : {}) });
   if (d.automode) await store.api.ws("chat/automode", { chat_id: chat.id, on: true, confirmed: true });  // vorher bestätigt (Moduswahl)
   let names: string[] = [];
   if (d.files.length) names = (await store.api.upload("chat", chat.id, d.files)).files.map((f: any) => f.name);

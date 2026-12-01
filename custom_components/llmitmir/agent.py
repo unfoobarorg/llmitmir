@@ -3166,6 +3166,27 @@ class ToolContext:
             return self.task["env"]
         return CE.env_of(self.chat, self.root_chat)
 
+    @property
+    def code_extra(self) -> list[dict]:
+        """Weitere Ordner der Session (ADR 0018); Teilaufgaben nehmen die des Hauptchats, Aufgabenläufe keine."""
+        if self.task is not None and not self.chat.get("env"):
+            return []
+        return CE.extras_of(self.chat, self.root_chat)
+
+    def _code_art(self, args: dict) -> str | None:
+        """Art des Ordners eines Code-Aufrufs (Auto-Modus: GitLab ist versioniert, Nextcloud je nach Versionen)."""
+        try:
+            return CODE.env_for(self, args).get("art")
+        except ValueError:
+            return self.code_env.get("art")
+
+    def _folder_guard(self, name: str, args: dict) -> str | None:
+        """Nextcloud/HTTP mit dem Zugang eines Ordners nur innerhalb der Ordner der Code-Session (ADR 0018)."""
+        if name not in ("dav_list", "dav_read", "dav_write", "dav_request", "http_request") or not CE.active(self.code_env):
+            return None
+        c = C.find(self.creds, str(args.get("zugang") or ""))
+        return CE.folder_guard(name, args, c["id"], [self.code_env, *self.code_extra]) if c else None
+
     def code_prompt(self) -> str:
         env = self.code_env
         name = CODE.cred_name(self)
@@ -3181,6 +3202,16 @@ class ToolContext:
                 "Kopie, überschreiben). Lege Struktur und Notizen so an, wie es die CLAUDE.md des Ordners beschreibt; "
                 "gibt es keine und baust du eine Struktur auf, lege eine `CLAUDE.md` mit einem kurzen Index an. "
                 "CLAUDE.md in Unterordnern bekommst du mitgeliefert, sobald du dort arbeitest.")
+        extra = self.code_extra
+        if extra:
+            creds = self.store.meta["credentials"]
+            rows = "\n".join(f"- `{x['name']}`: {CE.describe(x, (creds.get(x.get('zugang') or '') or {}).get('name') or '')} – "
+                             + ("lesen und schreiben" if CE.can_write(x) else "nur lesen") for x in extra)
+            out += ("\n\n## Weitere Ordner\nDiese Session hat außerdem diese Ordner. Bei den code_*-Werkzeugen mit "
+                    "`ordner` (Kurzname) wählen; ohne `ordner` gilt der Hauptordner.\n" + rows)
+        out += ("\n\nAußerhalb dieser Ordner liest und schreibst du nichts – auch nicht über Nextcloud- oder HTTP-Werkzeuge "
+                "mit demselben Zugang. Brauchst du wirklich einen anderen Ordner, frag mit `code_ordner_anfragen` (kurzer "
+                "Grund); die Person entscheidet.")
         if self.code_index:
             out += "\n\n## Anweisungen aus dem Ordner (CLAUDE.md)\n" + self.code_index
         return out
@@ -3909,13 +3940,16 @@ class ToolContext:
             return msg
         if dyn:
             args = dict(args, zugang=dyn[1]["name"])  # der Zugang des Konnektors: Freigabe, Datenregeln, Protokoll
-        elif tool and tool.group == "code" and (cn := CODE.cred_name(self)):
-            args = dict(args, zugang=cn)  # der Zugang der Umgebung: Freigabe, „nur lesen“, Protokoll
+        elif tool and tool.group == "code" and (cn := CODE.cred_name_for(self, tool.name, args)):
+            args = dict(args, zugang=cn)  # der Zugang des Ordners: Freigabe, „nur lesen“, Protokoll
         msg["args"] = json.loads(C.scrub(json.dumps(args, ensure_ascii=False), self._secrets))
         if tool and tool.redact:
             msg["args"] = tool.redact(self, msg["args"])
         if not tool or tool.group not in self.groups() | self.askable_groups():
             msg.update(content=f"Fehler: Werkzeug „{name}“ ist hier nicht verfügbar.", status="error")
+            return msg
+        if (why := self._folder_guard(name, args)):
+            msg.update(content=f"Abgelehnt: {why}", status="denied")
             return msg
         msg["label"] = tool.label or name
         msg["icon"] = tool.icon
@@ -4084,7 +4118,7 @@ class ToolContext:
             return False
         name = tool.name
         mcp_auto = bool((self.mcp_tools().get(name) or (None, None, None, {}))[3].get("auto")) if name.startswith("mcp_") else False
-        code_art = self.code_env.get("art") if name in AM.CODE_TOOLS else None
+        code_art = self._code_art(args) if name in AM.CODE_TOOLS else None
         caps = await self._nc_caps(args) if name in AM.NEEDS_CAPS or code_art == CE.ART_NEXTCLOUD else None
         verdict, why, rv = AM.precheck(name, args, caps=caps, made=AM.created(chat), mcp_auto=mcp_auto,
                                        code_art=code_art)

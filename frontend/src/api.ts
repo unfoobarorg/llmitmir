@@ -190,7 +190,7 @@ export class Store extends EventTarget {
         d.chats.sort((a: any, b: any) => (b.updated || 0) - (a.updated || 0));
         const full = this.chats.get(e.chat.id);
         if (full) {
-          Object.assign(full, { title: e.chat.title, status: e.chat.status, model: e.chat.model, model_auto: e.chat.model_auto, pinned: e.chat.pinned, project_id: e.chat.project_id, tools: e.chat.tools, internal_only: e.chat.internal_only, env: e.chat.env });
+          Object.assign(full, { title: e.chat.title, status: e.chat.status, model: e.chat.model, model_auto: e.chat.model_auto, pinned: e.chat.pinned, project_id: e.chat.project_id, tools: e.chat.tools, internal_only: e.chat.internal_only, env: e.chat.env, env_extra: e.chat.env_extra });
           if (e.chat.automode) full.automode = { ...(full.automode || {}), on: e.chat.automode.mode === "auto", paused: !!e.chat.automode.paused };
           // Teilaufgabe: ihr Stand kommt mit der Zusammenfassung (die Karte im Hauptchat und die Leiste lesen ihn)
           if (full.sub && e.chat.sub_status) full.sub.status = e.chat.sub_status;

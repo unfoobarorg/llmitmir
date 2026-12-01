@@ -80,6 +80,8 @@ export {
   mdiInformationOutline,
   mdiKeyOutline,
   mdiConnection,
+  mdiFolderPlusOutline,
+  mdiFolderKeyOutline,
   mdiShieldCheckOutline,
   mdiLightningBoltOutline,   // Auto-Modus
   mdiHandBackRightOutline,
