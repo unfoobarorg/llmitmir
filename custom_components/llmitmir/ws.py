@@ -493,7 +493,7 @@ def _code_creds(m, st) -> dict:
     """Zugänge, die die Person für Code nutzen darf (wie ToolContext.creds ohne externes Modell)."""
     cfg = m.config.data
     central = bool((cfg.get("credentials_policy") or {}).get("allow_central"))
-    return {k: c for k, c in st.meta["credentials"].items() if not P.locked(c, central) and not CN.locked(c, cfg)}
+    return {k: c for k, c in st.meta["credentials"].items() if not P.locked(c, central) and not CN.locked(c, cfg, st.user_id)}
 
 
 def _project_env(st, project_id: str | None) -> dict | None:
