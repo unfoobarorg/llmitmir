@@ -17,6 +17,7 @@ import urllib.parse
 from datetime import datetime
 from typing import Any, Awaitable, Callable
 
+from . import credproblem as CP
 from . import matrix_auth as MA
 from . import matrix_keys as MK
 from . import matrix_vault as MV
@@ -332,7 +333,11 @@ class Hub:
         if force or MA.needs_refresh(data):
             f = cred.get("fields") or {}
             meta = await self.auth_meta(session, f["url"])
-            new = await MA.refresh(session, meta, f.get("client_id") or "", data)
+            try:
+                new = await MA.refresh(session, meta, f.get("client_id") or "", data)
+            except MA.AuthError:
+                CP.report(CP.AUTH, cred["id"])  # Anmeldung abgelaufen oder widerrufen: Hinweis im Chat
+                raise
             data.update(new)
             salt, params = MV.salt_of(f["vault"])
             f["vault"] = MV.seal(v["key"], salt, data, bind(user_id, cred["id"]), params)

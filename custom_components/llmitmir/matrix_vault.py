@@ -21,6 +21,14 @@ SCRYPT = {"n": 2 ** 15, "r": 8, "p": 1}
 MIN_PASSPHRASE = 10
 
 
+def _report_locked(cred_id: str) -> None:
+    try:
+        from . import credproblem as CP
+    except ImportError:  # ohne Paket geladen (einzelne Tests)
+        return
+    CP.report(CP.LOCKED, cred_id)
+
+
 class Locked(PermissionError):
     """Der Matrix-Zugang ist gesperrt (nach Neustart oder mit „Sperren“)."""
 
@@ -113,6 +121,7 @@ class Vaults:
     def get(self, user_id: str, cred_id: str, name: str = "") -> dict:
         v = self._open.get((user_id, cred_id))
         if v is None:
+            _report_locked(cred_id)  # für den Hinweis im Chat (credproblem.py) – der Text bleibt, wie er ist
             raise Locked(f"Der Matrix-Zugang „{name or cred_id}“ ist gesperrt. Entsperren: Seite „Plugins → Zugänge“ "
                          "(nach jedem Neustart von Home Assistant nötig).")
         return v

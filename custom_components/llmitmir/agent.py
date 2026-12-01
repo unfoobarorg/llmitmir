@@ -33,6 +33,7 @@ from . import matrix_client as MXC
 from . import messages as MSG
 from . import claude_convert as CC
 from . import credcheck as CK
+from . import credproblem as CPB
 from . import dashboards as DB
 from . import credentials as C
 from . import ctxlimit as CL
@@ -4122,6 +4123,7 @@ class ToolContext:
 
         ews_stats: dict = {"aufrufe": 0, "note": ews_note}   # zählt Exchange-Aufrufe dieses Werkzeugs (ews.STATS)
         ews_token = EWS.STATS.set(ews_stats)
+        problem_token = CPB.start()  # Zugangsprobleme, die der Code unterwegs meldet (credproblem.py)
         try:
             result = await tool.handler(self, args)
             text = as_text(result)
@@ -4135,6 +4137,7 @@ class ToolContext:
             text, status = f"Fehler: {type(e).__name__}: {e}", "error"
         finally:
             EWS.STATS.reset(ews_token)
+            reported = CPB.finish(problem_token)
         if ews_stats.get("aufrufe"):  # Expertenansicht: wie viele Exchange-Aufrufe, wie lange gewartet
             msg["ews"] = {"aufrufe": int(ews_stats["aufrufe"]), "wartezeit": round(float(ews_stats.get("wartezeit") or 0))}
         text = C.scrub(text, self._secrets)
@@ -4150,7 +4153,20 @@ class ToolContext:
                 AM.note_created(am_chat, tool.name, args)  # selbst Angelegtes darf Auto später ohne Frage löschen
         elif CK.looks_like_auth_error(text):
             self._mark_credential_failed(args, text)
+        if problem := self._problem(reported, status, args, text):
+            msg["problem"] = problem  # Hinweisleiste über dem Eingabefeld, Grund in der Kopfzeile des Schritts
         return msg
+
+    def _problem(self, reported: dict | None, status: str, args: dict, text: str) -> dict | None:
+        """Grundlegendes Zugangsproblem dieses Aufrufs (credproblem.py) – gemeldet oder aus den Zugängen bestimmt."""
+        if status != "error":
+            return None
+        allc = self.store.meta["credentials"]
+        cfg = self.manager.config.data
+        central = bool((cfg.get("credentials_policy") or {}).get("allow_central"))
+        blocked = [k for k, c in allc.items() if P.locked(c, central) or CN.locked(c, cfg, self.user_id)]
+        return CPB.classify(reported, status=status, names=_creds_in_args(args), all_creds=allc, blocked_ids=blocked,
+                            auth_error=CK.looks_like_auth_error(text), at=now())
 
     # ------------------------------------------------------------------ Auto-Modus (automode.py, ADR 0012)
     def _auto_root(self) -> dict | None:

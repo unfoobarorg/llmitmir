@@ -3619,5 +3619,18 @@
   "Gilt für diesen Chat und seine Unterchats. Schreibende Aktionen fragen weiter einzeln.": "Applies to this chat and its subchats. Writing actions still ask one by one.",
   "Gilt für diese Code-Session und ihre Unterchats. Schreibende Aktionen fragen weiter einzeln.": "Applies to this code session and its subchats. Writing actions still ask one by one.",
   "„{name}“": "“{name}”",
-  "Eine Nachricht geht an andere Menschen (Messenger, Chat).": "A message goes to other people (messenger, chat)."
+  "Eine Nachricht geht an andere Menschen (Messenger, Chat).": "A message goes to other people (messenger, chat).",
+  "Anmeldung abgelehnt": "sign-in rejected",
+  "gedrosselt": "throttled",
+  "vom Admin gesperrt": "blocked by the admin",
+  "„{name}“ ist gesperrt": "“{name}” is locked",
+  "Nach jedem Neustart von Home Assistant einmal entsperren – dann liest und sendet LLMitMir wieder.": "Unlock once after every Home Assistant restart – then LLMitMir reads and sends again.",
+  "Der Zugang muss erst entsperrt werden.": "The credential has to be unlocked first.",
+  "Anmeldung bei „{name}“ abgelehnt": "Sign-in to “{name}” rejected",
+  "Die Anmeldung ist abgelaufen oder ungültig.": "The sign-in has expired or is invalid.",
+  "„{name}“ bremst gerade": "“{name}” is throttling right now",
+  "Zu viele Anfragen – wieder ab etwa {zeit} Uhr.": "Too many requests – available again from about {zeit}.",
+  "Zu viele Anfragen – bitte kurz warten.": "Too many requests – please wait a moment.",
+  "„{name}“ ist nicht freigegeben": "“{name}” is not available",
+  "Der Admin hat den Zugang oder seinen Konnektor gesperrt.": "The admin has blocked the credential or its connector."
 }

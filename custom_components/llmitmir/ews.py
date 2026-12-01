@@ -1104,6 +1104,16 @@ class EwsBusy(EwsError):
     def __init__(self, text: str, wait: float | None = None) -> None:
         super().__init__(text)
         self.wait = wait
+        _report_busy(wait)
+
+
+def _report_busy(wait: float | None) -> None:
+    """Drosselung für den Hinweis im Chat melden (credproblem.py); der Zugang kommt aus den Argumenten des Aufrufs."""
+    try:
+        from . import credproblem as CP
+    except ImportError:  # ohne Paket geladen (Tests der SOAP-Bausteine)
+        return
+    CP.report(CP.THROTTLED, None, wait)
 
 
 # Drosselung (Throttling): Exchange rechnet je Konto ein Budget aus verbrauchter Serverzeit ab. Ist es aufgebraucht,
