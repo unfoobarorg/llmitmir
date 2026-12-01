@@ -4,6 +4,13 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Matrix: Einrichtung schneller, mit Fortschritt
+- **Schlüssel aus der Sicherung in einem Rutsch**: LLMitMir speichert die Raumschlüssel jetzt in einer Transaktion statt
+  jeden einzeln. Ohne Netz gemessen: 3000 Schlüssel brauchen 1 s statt 35 s. Das läuft in einem eigenen Thread,
+  Home Assistant bleibt währenddessen bedienbar. Schlägt das Speichern fehl, bleibt nichts halb übernommen.
+- **Fortschritt statt nur „Richte ein …“**: Die Einrichtung zeigt ihre Schritte (Tresor anlegen, Gerät bestätigen,
+  Schlüsselsicherung laden, Schlüssel übernehmen mit „n von N“).
+
 ### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
 - **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
   Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner
