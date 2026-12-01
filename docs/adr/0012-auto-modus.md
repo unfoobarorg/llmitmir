@@ -58,7 +58,7 @@ Regeln:
 - **Git push** (Nutzer, 01.12.2026: „Im Auto-Modus soll er einfach Sachen pushen dürfen“): Ein normales Push ist
   rückholbar (ein Commit lässt sich zurücknehmen) und geht über den Wächter wie andere Befehle. Force-Push und
   Umschreiben der Historie bleiben auf der Sperrliste, weil sie fremde oder alte Commits unwiederbringlich ersetzen
-  können. Die Werkzeuge von LLMitMir Code (`code_*`) schreiben in GitLab direkt als Commit und hatten nie ein eigenes
+  können (Nutzer, 01.12.2026: „Ein Force-Push soll immer noch mal nachfragen.“). Die Werkzeuge von LLMitMir Code (`code_*`) schreiben in GitLab direkt als Commit und hatten nie ein eigenes
   Push-Verbot. Nachrichten über E-Mail oder Chat nimmt die Person dagegen immer selbst ab.
 - **Rückholbarkeit:** Für jedes Schreibwerkzeug ohne Änderungskarte steht in `automode.py`, was verloren gehen kann:
   `kein_verlust`, `versioniert`, `papierkorb`, `verloren`, `unbekannt`. Die letzten beiden fragen. Löschen umfasst
@@ -112,7 +112,6 @@ Regeln:
 - Papierkorb für Nextcloud-Kalender: am Server prüfen; bis dahin „unbekannt“.
 - „Standard für neue Code-Sessions“: bis LLMM Code da ist, gilt die Einstellung „Neue Coworks im Auto-Modus starten“.
 - LLMM Code: Regeln für Git-Ordner (committet und unverändert = versioniert).
-- Ob „einfach pushen“ auch Force-Push meinen könnte: angenommen nein (nicht rückholbar), bitte beim Annehmen bestätigen.
 - Rückgängig-Knöpfe später: zuerst Nextcloud (Version/Papierkorb), dann Git, dann Mail.
 
 ## Weitere Informationen
