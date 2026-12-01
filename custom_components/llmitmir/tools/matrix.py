@@ -32,6 +32,10 @@ def _safe(fn):
             return await fn(ctx, a)
         except (MV.Locked, MA.AuthError) as e:
             return f"Fehler: {e}{STOP}"
+        except PermissionError as e:
+            # z. B. Zugang „…“ ist hier nicht verfügbar (falscher Name): Text weitergeben. PermissionError ist ein
+            # OSError und landete sonst unten als „Keine Verbindung zum Matrix-Server“ – das Modell riet dann weiter.
+            return f"Fehler: {e}"
         except (MX.MatrixError, MK.MatrixKeyError) as e:
             return f"Fehler: {e}"
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:

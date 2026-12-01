@@ -102,6 +102,12 @@ async def test_locked_or_expired_matrix_tells_the_model_to_stop(hass, llmitmir):
     assert (await TM._safe(expired)(None, {})).endswith(TM.STOP)
     assert await TM._safe(other)(None, {}) == "Fehler: Raum nicht gefunden."
 
+    async def unknown(ctx, a):  # falscher Name: so meldet es tools/dav._cred
+        raise PermissionError("Zugang „matrix_gwdg“ ist hier nicht verfügbar. Verfügbar: Matrix GWDG")
+
+    assert await TM._safe(unknown)(None, {}) == ("Fehler: Zugang „matrix_gwdg“ ist hier nicht verfügbar. "
+                                                 "Verfügbar: Matrix GWDG")  # nicht „Keine Verbindung …“
+
 
 async def test_writing_instead_of_confirming_asks_to_clarify(hass, llmitmir, hass_admin_user):
     from custom_components.llmitmir import subchats as SC
