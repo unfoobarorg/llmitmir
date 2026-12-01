@@ -23,7 +23,7 @@ import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, menuItemStyles, safeElement } from "./ui";
 import { switchCss, switchEl } from "./switch";
-import { store, navigate, isSimple, permHere, SttLimit } from "./api";
+import { store, navigate, isSimple, permHere, SttLimit, DELTA } from "./api";
 import { STT_RATE, peekGap, speechLocale, standbyGap } from "./sttplan";
 import { t, tb, dateLocale } from "./i18n";
 import { defaultLabel, modelName } from "./modelpick";
@@ -112,6 +112,8 @@ export class Voice extends StoreElement {
   private mine = "";                           // Chat, den diese Ansicht selbst angelegt hat
   private resume = "";                         // letzte Antwort eines übernommenen Chats, einmal vorlesen
   private _sync = () => this.sync();
+  /** Textstücke (store DELTA): wie eine Änderung behandeln – Untertitel und Vorlesen folgen dem laufenden Text. */
+  private _delta = () => { this.sync(); this.requestUpdate(); };
 
   static styles = [base, menuItemStyles, switchCss, css`
     :host { display: block; height: 100%; }
@@ -163,10 +165,11 @@ export class Voice extends StoreElement {
     @media (max-height: 520px) { .say { min-height: 64px; } .ctl { padding: 8px 16px 12px; } .rb.main { width: 60px; height: 60px; } }
   `];
 
-  connectedCallback() { super.connectedCallback(); store.addEventListener("change", this._sync); }
+  connectedCallback() { super.connectedCallback(); store.addEventListener("change", this._sync); store.addEventListener(DELTA, this._delta); }
   disconnectedCallback() {
     super.disconnectedCallback();
     store.removeEventListener("change", this._sync);
+    store.removeEventListener(DELTA, this._delta);
     this.endSession();
     this.robot?.dispose(); this.robot = undefined;
   }

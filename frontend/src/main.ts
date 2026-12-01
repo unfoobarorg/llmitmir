@@ -3,6 +3,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { Api, store, navigate, isSimple, codeVisible, hassBus, permHere } from "./api";
 import { tokens, base, icon, fmtTime, menuItemStyles, confirmDialog, safeElement } from "./ui";
+import { pageSkeleton, skeletonStyles } from "./skeleton";
 import { setLang, t, tb } from "./i18n";
 import { inMode, inModeItems, isCodeKind, itemMode, modeWaiting, setSideMode, sideMode, type SideMode } from "./codemode";
 import { NAV_DEFAULT, NAV_MAX, NAV_MIN, NAV_STEP, clampNavWidth, loadNavWidth, saveNavWidth } from "./sidebarwidth";
@@ -76,7 +77,7 @@ export class LLMitMirPanel extends LitElement {
   private openSearch(open = true) { this.searchOpen = open; if (open) this.drawer = false; }
   private _onAdmin = async () => { if (!this.access?.allowed) { this.inited = false; this.access = null; await this.init(); } };
 
-  static styles = [tokens, colorTokens, bgTokens, base, colorCss, sectionCss, bgCss, menuItemStyles, css`
+  static styles = [tokens, colorTokens, bgTokens, base, colorCss, sectionCss, bgCss, menuItemStyles, skeletonStyles, css`
     /* Der Bildschirmrand (Statusleiste, Notch, Home-Indikator) gehört dem Panel: Home Assistant
        polstert eigene Panels seit 2026.8 nicht mehr, wenn sie ihn selbst freihalten
        (handle_safe_area). Sonst wäre die Seite höher als der Bildschirm und die oberste Zeile
@@ -306,8 +307,8 @@ export class LLMitMirPanel extends LitElement {
     try {
       this.access = await store.api.ws("access");
       if (!this.access.allowed) return;
-      await store.load();
-      await this.subscribe();
+      // Abo und Bootstrap gleichzeitig (ein Hin und Her weniger); Ereignisse vor dem Bootstrap hebt der Store auf
+      await Promise.all([store.load(), this.subscribe()]);
       this.listenReady();
     } catch (e: any) { store.error = String(e?.message || e); this.requestUpdate(); }
     finally { this.initing = false; }
@@ -1046,6 +1047,10 @@ export class LLMitMirPanel extends LitElement {
       </lm-menu></span></div>`;
   }
 
+  /** So viele Einträge zeigt „Zuletzt“, bis man „Alle anzeigen“ wählt. */
+  private static readonly RECENT_MAX = 50;
+  @state() private recentAll = false;
+
   private recents() {
     const d = store.data; if (!d) return nothing;
     if (this.selecting) {
@@ -1058,7 +1063,13 @@ export class LLMitMirPanel extends LitElement {
     const rest = group(this.modeChats(), this.projects, this.sections, this.sectionsOn).recent;    const row = (c: any) => this.treeRows(c, cur);
     const zone = this.drag && this.drag.kind === "chat" ? html`<div class="rc dropzone ${this.drag.over === "none" ? "drop" : ""}" data-drop="none">
       ${icon("chat", 15)}<span class="grow ellipsis">${t("Ohne Projekt")}</span></div>` : nothing;
-    return html`<div class="rh">${t("Zuletzt")}</div>${zone}${rest.length ? rest.map(row) : html`<div class="hint" style="padding:4px 10px">${this.mode === "code" ? t("Keine Code-Sessions") : t("Keine Chats")}</div>`}`;
+    // Lange Listen: erst die neuesten RECENT_MAX zeichnen (die Leiste zeichnet bei jeder Änderung neu), der offene Chat
+    // bleibt immer sichtbar; „Alle anzeigen“ klappt den Rest auf
+    const shown = this.recentAll || rest.length <= LLMitMirPanel.RECENT_MAX ? rest
+      : rest.filter((c: any, i: number) => i < LLMitMirPanel.RECENT_MAX || c.id === cur);
+    const more = rest.length - shown.length;
+    return html`<div class="rh">${t("Zuletzt")}</div>${zone}${rest.length ? shown.map(row) : html`<div class="hint" style="padding:4px 10px">${this.mode === "code" ? t("Keine Code-Sessions") : t("Keine Chats")}</div>`}
+      ${more > 0 ? html`<div class="rc more-all" @click=${() => { this.recentAll = true; }}>${t("Alle anzeigen")} (${rest.length})</div>` : nothing}`;
   }
 
   private sidebar() {
@@ -1153,7 +1164,8 @@ export class LLMitMirPanel extends LitElement {
         ${admin ? html`<lm-admin embedded tab="people"></lm-admin>` : nothing}</div></div>`;
     }
     if (store.error && !store.data) return html`<div class="deny"><div class="card">${icon("alert")} ${tb(store.error)}</div></div>`;
-    if (!store.data) return html`<div class="deny"><lm-spark size="32"></lm-spark></div>`;
+    // Startdaten unterwegs: schon die Form der Seite zeigen (skeleton.ts)
+    if (!store.data) return html`<div class="app ${this.small ? "small" : ""}">${pageSkeleton(this.small)}</div>`;
     return html`<div class="app ${this.small ? "small" : ""}">
       ${this.sidebar()}
       ${this.small && this.drawer ? html`<div class="backdrop" @click=${() => (this.drawer = false)}></div>` : nothing}

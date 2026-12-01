@@ -5,6 +5,7 @@ import asyncio
 import base64
 import binascii
 import functools
+import logging
 import secrets
 import time
 from typing import Any
@@ -70,6 +71,13 @@ def _mgr(hass: HomeAssistant):
     return hass.data[DOMAIN]["manager"]
 
 
+_LOGGER = logging.getLogger(__name__)
+
+# Langsame Befehle landen mit Dauer im Debug-Log (logger: custom_components.llmitmir.ws) – leichtes Nachverfolgen,
+# wo die Oberfläche wartet, ohne zusätzliche Messwerkzeuge.
+SLOW_COMMAND = 0.5
+
+
 def command(schema: dict, admin: bool = False):
     """Register helper: access check, user store, error handling."""
 
@@ -90,6 +98,7 @@ def command(schema: dict, admin: bool = False):
                 connection.send_error(msg["id"], "unauthorized", "Kein Zugriff auf LLMitMir")
                 return
             st = await m.user_store(user.id)
+            started = time.monotonic()
             try:
                 res = await func(hass, connection, msg, m, user, st)
             except CR.Conflict as e:  # Auto-Save: jemand hat inzwischen gespeichert (configrev.py)
@@ -101,6 +110,10 @@ def command(schema: dict, admin: bool = False):
             except (ValueError, KeyError, PermissionError) as e:
                 connection.send_error(msg["id"], "invalid", str(e))
                 return
+            finally:
+                took = time.monotonic() - started
+                if took > SLOW_COMMAND:
+                    _LOGGER.debug("Langsamer Befehl %s: %.2f s", msg.get("type"), took)
             if res is not _NO_RESULT:
                 connection.send_result(msg["id"], res)
 
@@ -444,14 +457,19 @@ async def _chat_for(m, user, chat_id: str) -> tuple[Any, dict]:
     raise ValueError("Chat nicht gefunden")
 
 
-@command(_t("chat/get") | {vol.Required("chat_id"): str})
+@command(_t("chat/get") | {vol.Required("chat_id"): str, vol.Optional("rev"): str})
 async def ws_chat_get(hass, conn, msg, m, user, st):
     cst, chat = await _chat_for(m, user, msg["chat_id"])
     if cst is st:
         await m.ensure_lock(st, chat)  # alter Verlauf: einmal nach internen Daten durchsuchen (Schloss im Modellmenü)
     # eine Teilaufgabe zeigt die Dateien ihres Hauptchats (gemeinsamer Arbeitsbereich)
     files = await cst.async_list_files("chat", SC.root_id(chat))
-    return {"chat": chat, "files": files}
+    rev = cst.chat_rev(chat["id"])
+    # Die Oberfläche hat genau diesen Stand schon: nicht den ganzen Verlauf noch einmal schicken. Nie während eines
+    # Laufs – dann ändert sich der Chat im Speicher, bevor er gespeichert wird.
+    if msg.get("rev") == rev and not any(r.chat_id == chat["id"] for r in m.runs.values()):
+        return {"unchanged": True, "rev": rev, "files": files}
+    return {"chat": chat, "files": files, "rev": rev}
 
 
 @command(_t("chat/sub_report") | {vol.Required("chat_id"): str})
@@ -781,9 +799,12 @@ async def ws_chat_seen(hass, conn, msg, m, user, st):
     if not chat:
         raise ValueError("Chat nicht gefunden")
     chat["last_seen"] = now()
-    await st.async_save_chat(chat, keep_updated=True)  # ansehen macht einen Chat nicht "neu"
+    before = st.chat_rev(chat["id"])
+    after = await st.async_save_chat(chat, keep_updated=True)  # ansehen macht einen Chat nicht "neu"
     m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
-    return {"ok": True, "last_seen": chat["last_seen"]}
+    # Stand davor und danach: Kannte die Oberfläche den Stand davor, hat sie mit last_seen auch den danach. So bleibt
+    # chat/get beim nächsten Öffnen "unchanged", obwohl das Ansehen selbst gespeichert hat.
+    return {"ok": True, "last_seen": chat["last_seen"], "rev_before": before, "rev": after}
 
 
 async def _delete_chat(m, user, st, chat_id: str) -> None:

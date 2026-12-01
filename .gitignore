@@ -3,3 +3,8 @@ __pycache__/
 *.pyc
 .pytest_cache/
 werkbank/.env
+
+# vom Panel beim Start erzeugt (panelfiles.py)
+custom_components/llmitmir/frontend/*.gz
+custom_components/llmitmir/frontend/*.br
+custom_components/llmitmir/frontend/*.hash

@@ -22,6 +22,24 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Anleitung für das Modell: erst den Verlauf lesen, mehrere Mails auf einmal, wenige gezielte Suchen. Das Stilprofil
   liest gesendete Mails ebenfalls zu zehnt und nur den selbst geschriebenen Teil. ADR 0019.
 
+### Schnellere Oberfläche
+- **Panel-Skript wird zwischengespeichert und komprimiert**: Die Adresse trägt einen Hash des Inhalts, der Browser behält
+  das Skript deshalb, bis es sich ändert. Beim Start legt LLMitMir eine gzip- (und, wenn vorhanden, Brotli-)Fassung
+  daneben: rund 0,45 MB bzw. 0,32 MB statt 1,4 MB über die Leitung.
+- **Keine doppelten Abrufe**: Mehrere Änderungen kurz hintereinander laden die Oberfläche nicht mehr mehrfach
+  gleichzeitig neu, sondern höchstens einmal danach; derselbe Chat wird nicht zweimal gleichzeitig geholt.
+- **Seitenleiste ruhiger beim Schreiben**: Neue Textstücke einer Antwort zeichnen nur noch den Chat (und das Gespräch)
+  neu, nicht mehr die ganze Seitenleiste rund zwölfmal je Sekunde. „Zuletzt“ zeigt erst die 50 neuesten Einträge
+  (der offene Chat immer), „Alle anzeigen“ klappt den Rest auf.
+- **Platzhalter beim Laden**: Beim Start zeigt LLMitMir schon Seitenleiste und Chat als graue Platzhalter statt nur des
+  Roboters; ein Chat, der noch lädt, zeigt angedeutete Nachrichten statt „Laden …“.
+- **Chat öffnen ohne erneuten Download**: Hat das Fenster einen Chat schon im aktuellen Stand, schickt der Server den
+  Verlauf nicht noch einmal (Kennung je gespeichertem Stand, nie während eines Laufs).
+- **Schnellerer Start**: Abo und Startdaten werden gleichzeitig angefragt; Ereignisse dazwischen gehen nicht verloren.
+- **Speichern hält Home Assistant kürzer an**: Chats und Einstellungen werden einmal statt zweimal in JSON umgewandelt.
+- **Langsame Befehle im Log**: Braucht ein Befehl der Oberfläche länger als 0,5 s, steht er mit Dauer im Debug-Log
+  (`custom_components.llmitmir.ws`).
+
 ### Exchange: weniger Anfragen, Drosselung wird abgewartet
 - **Mailsuche ohne Probe-Anfragen**: Die Feld-Schreibweise des Servers wurde vor jeder Suche neu geprüft (11 zusätzliche
   Anfragen je `mail_list`, 3 je `ews_contacts`). Jetzt nur noch, wenn nichts gemerkt ist oder der Server die gemerkte

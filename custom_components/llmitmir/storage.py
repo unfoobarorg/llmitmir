@@ -242,6 +242,9 @@ class UserStore:
         self.lock = asyncio.Lock()
         self._chat_cache: dict[str, dict] = {}
         self._tile_cache: dict[str, dict] = {}
+        # Stand je Chat für die Oberfläche (chat_rev): zählt jedes Speichern; der Präfix ändert sich mit jedem Start
+        self._revs: dict[str, int] = {}
+        self._boot = new_id()
         self._save_handle: asyncio.TimerHandle | None = None
         # Schreibvorgänge dieser Person nacheinander: Der Stand wird erst unter der Sperre erfasst, so kann ein älterer
         # Stand nie nach einem neueren auf der Platte landen (zwei Executor-Jobs liefen sonst gleichzeitig).
@@ -275,16 +278,26 @@ class UserStore:
             self.schedule_save(5)
 
     def _write(self, rel: str, data: Any) -> None:
+        """Schreiben (im Thread). ``data`` ist schon fertiger JSON-Text (``_snapshot``) oder ein Objekt."""
         path = os.path.join(self.base, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        write_utf8_file_atomic(path, json.dumps(data, ensure_ascii=False), private=True)
+        text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
+        write_utf8_file_atomic(path, text, private=True)
+
+    @staticmethod
+    def _snapshot(data: Any) -> str:
+        """Stand zum Schreiben festhalten – einmal als Text im Event-Loop (der Chat kann sich danach weiter ändern).
+
+        Vorher: ``json.loads(json.dumps(…))`` als Kopie im Loop und im Thread noch einmal ``json.dumps`` – bei großen
+        Chats (Werkzeugergebnisse, Bilder) doppelte Arbeit, die Home Assistant kurz anhielt."""
+        return json.dumps(data, ensure_ascii=False)
 
     async def async_save_meta(self) -> None:
         if self._save_handle:  # eine verzögerte Speicherung ist hiermit erledigt
             self._save_handle.cancel()
             self._save_handle = None
         async with self._write_lock:
-            data = json.loads(json.dumps(self.meta))
+            data = self._snapshot(self.meta)
             await self.hass.async_add_executor_job(self._write, "meta.json", data)
 
     def schedule_save(self, delay: float = 2.0) -> None:
@@ -346,6 +359,11 @@ class UserStore:
 
         return await self.hass.async_add_executor_job(_load_all)
 
+    def chat_rev(self, chat_id: str) -> str:
+        """Kennung des gespeicherten Stands eines Chats (nur im Arbeitsspeicher). Gleiche Kennung = die Oberfläche hat
+        den Chat schon so; ``chat/get`` schickt ihn dann nicht noch einmal ganz."""
+        return f"{self._boot}:{self._revs.get(chat_id, 0)}"
+
     def cached_chat(self, chat_id: str | None) -> dict | None:
         """Ein Chat, der gerade im Speicher ist (z. B. der laufende Hauptchat einer Teilaufgabe) – ohne Laden."""
         return self._chat_cache.get(chat_id or "")
@@ -360,19 +378,25 @@ class UserStore:
             # interne Daten im Verlauf: externe Modelle gesperrt (datalock.py)
             DL.KEY: DL.summary(chat)}
 
-    async def async_save_chat(self, chat: dict, keep_updated: bool = False) -> None:
+    async def async_save_chat(self, chat: dict, keep_updated: bool = False) -> str:
+        """Speichern; zurück kommt die Kennung genau dieses Stands (``chat_rev``), auch wenn während des Schreibens
+        schon das nächste Speichern kommt."""
         if not keep_updated or not chat.get("updated"):
             chat["updated"] = now()
         self._chat_cache[chat["id"]] = chat
+        self._revs[chat["id"]] = self._revs.get(chat["id"], 0) + 1
+        rev = self.chat_rev(chat["id"])
         self.meta["chats"][chat["id"]] = self.chat_summary(chat)
         async with self._write_lock:
-            data = json.loads(json.dumps(chat))
+            data = self._snapshot(chat)
             await self.hass.async_add_executor_job(self._write, f"chats/{chat['id']}.json", data)
         self.schedule_save(0.5)
+        return rev
 
     async def async_delete_chat(self, chat_id: str) -> None:
         _check_id(chat_id)
         self._chat_cache.pop(chat_id, None)
+        self._revs.pop(chat_id, None)
         self.meta["chats"].pop(chat_id, None)
 
         def _rm() -> None:
