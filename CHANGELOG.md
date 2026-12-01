@@ -71,10 +71,9 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Teilaufgaben), haben doppelt so viel Spielraum. Gilt auch für Teilaufgaben, geplante Aufgaben und den Auto-Modus.
 
 
-### Seitenleiste: breiter ziehen, Navigation mit Text unter dem Symbol, Chat | Code als Symbole
+### Seitenleiste: breiter ziehen, Chat | Code als Symbole
 - **Breite per Ziehen**: Am rechten Rand der Seitenleiste lässt sich die Breite ziehen (220 bis 480 Pixel, Pfeiltasten
   gehen auch, Doppelklick setzt zurück). Sie wird je Gerät im Browser gespeichert. Auf dem Handy und eingeklappt gibt es den Griff nicht.
-- **Navigation als Kacheln**: Der Text steht eine Zeile unter dem Symbol; wie viele Kacheln nebeneinander stehen, richtet sich nach der Breite.
 - **Chat | Code als Symbole**, mit farbigem Punkt oben rechts, wenn im jeweiligen Modus eine Freigabe auf dich wartet.
 - **Behoben:** Die Untermenüs „In Projekt verschieben“ und „In Sektion verschieben“ stehen nicht mehr kurz beide
   übereinander (ein Untermenü schließt das andere sofort, das Schließen dauert kürzer).

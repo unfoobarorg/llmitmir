@@ -100,17 +100,16 @@ export class LLMitMirPanel extends LitElement {
     .small .grip, .col .grip { display: none; }
     .brand { display: flex; align-items: center; gap: 8px; padding: 12px 10px 8px 14px; min-height: 56px; }
     .brand b { font-family: var(--lm-head); font-size: 18px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
-    /* Navigation: Symbol oben, Text eine Zeile darunter; so viele Spalten, wie die Breite der Leiste hergibt */
-    .nv { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 2px; padding: 4px 8px; }
-    .ni { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; padding: 7px 4px 6px; border-radius: 10px; cursor: pointer; color: var(--lm-text);
-      font-size: 12px; line-height: 1.15; border: 0; background: none; width: 100%; text-align: center; min-height: 54px; position: relative; transition: background .12s; }
-    .ni .lbl { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; max-width: 100%; }
+    /* Navigation als Liste untereinander: Symbol links, Text rechts, Tastenkürzel und Badge rechtsbündig */
+    .nv { display: grid; gap: 2px; padding: 4px 8px; }
+    .ni { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 10px; cursor: pointer; color: var(--lm-text);
+      font-size: 14px; border: 0; background: none; width: 100%; text-align: left; white-space: nowrap; min-height: 38px; transition: background .12s; }
     .ni:hover { background: var(--lm-hover); }
     .ni.on { background: color-mix(in srgb, var(--lm-text) 9%, transparent); font-weight: 550; }
-    .ni.new { grid-column: 1 / -1; flex-direction: row; justify-content: flex-start; gap: 11px; padding: 8px 10px; min-height: 38px; font-size: 14px; color: var(--lm-accent); font-weight: 560; text-align: left; white-space: nowrap; }
+    .ni.new { color: var(--lm-accent); font-weight: 560; }
     .ni.new .plus { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--lm-accent); color: var(--lm-on-accent); margin: -2px; }
-    .ni .kbd { display: none; }   /* die Tastenkombination steht im Tooltip */
-    .ni .badge { position: absolute; top: 3px; right: calc(50% - 22px); font-size: 10.5px; line-height: 1.3; background: var(--lm-accent-soft); color: var(--lm-accent); border-radius: 999px; padding: 0 5px; }
+    .ni .kbd { margin-left: auto; font-size: 11px; color: var(--lm-faint); border: 1px solid var(--lm-line); border-radius: 6px; padding: 0 5px; }
+    .ni .badge { margin-left: auto; font-size: 11px; background: var(--lm-accent-soft); color: var(--lm-accent); border-radius: 999px; padding: 1px 7px; }
     .recents { flex: 1; overflow-y: auto; padding: 6px 8px; min-height: 0; }
     .rh { font-size: 11.5px; color: var(--lm-faint); padding: 12px 10px 4px; font-weight: 550; }
     /* Höhen von groß nach klein: Sektion 40 > Projekt 36 > Chat 32 > Teilaufgabe 28 (alles auf dem 4-px-Raster) */
@@ -199,9 +198,8 @@ export class LLMitMirPanel extends LitElement {
     /* nur für Geräte ohne Maus: dort gibt es kein Ziehen zum Ordnen, also bleiben „nach oben/unten“ im Menü */
     @media (hover: hover) and (pointer: fine) { .touchonly { display: none; } }
     .col .lbl, .col .recents, .col .selstart, .col .foot .name, .col .brand b, .col .badge, .col .kbd { display: none; }
-    .col .nv { grid-template-columns: 1fr; }
-    .col .ni, .col .ni.new { justify-content: center; padding: 8px; min-height: 38px; }
-    .col .ni .badge { right: 6px; }
+    @media (hover: none) { .ni .kbd { display: none; } }
+    .col .ni { justify-content: center; padding: 8px; }
     .col .foot { flex-direction: column; }
     /* Schalter Chat | Code (codemode.ts) */
     .modesw { display: inline-flex; border: 1px solid var(--lm-line); border-radius: 999px; padding: 2px; gap: 2px; }
