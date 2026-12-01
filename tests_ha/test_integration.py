@@ -5,6 +5,7 @@ Tests mit ``xfail(strict=True)`` beschreiben bekannte Befunde aus der Prüfung v
 from __future__ import annotations
 
 import json
+import re
 from http import HTTPStatus
 from unittest.mock import patch
 
@@ -58,8 +59,10 @@ async def test_setup_registers_panel_for_everybody_and_unloads(hass, llmitmir):
 
     kw = llmitmir["register_panel"].call_args.kwargs
     assert kw["frontend_url_path"] == DOMAIN and kw["require_admin"] is False
-    # die Version im Skript-Link sorgt dafür, dass Browser nach einem Update das neue Panel laden
-    assert kw["module_url"].endswith(f"llmitmir-panel.js?v={VERSION}")
+    # Version und Inhalts-Hash im Skript-Link sorgen dafür, dass Browser nach einem Update das neue Panel laden
+    url = kw["module_url"]
+    assert f"llmitmir-panel.js?v={VERSION}&h=" in url
+    assert re.search(r"&h=[0-9a-f]+$", url)
 
 
 # ------------------------------------------------------------------ wer darf
