@@ -170,6 +170,39 @@ def search_words(query: str) -> list[str]:
     return words
 
 
+MEMBERS_MAX = 1000        # Mitglieder je Aufruf (große öffentliche Räume) – darüber ein Hinweis
+ROLE_ADMIN, ROLE_MOD = 100, 50   # Power-Level wie in Element: ab 100 Admin, ab 50 Moderator
+
+
+def role(level: int) -> str:
+    return "Admin" if level >= ROLE_ADMIN else "Moderator" if level >= ROLE_MOD else "Mitglied"
+
+
+def member_rows(joined: dict, power: dict, me: str = "") -> list[dict]:
+    """Mitglieder eines Raums aus ``GET …/joined_members`` und dem Zustand ``m.room.power_levels`` → je Mitglied
+    Anzeigename, Matrix-ID und Rolle. Sortiert: Admins, Moderatoren, Mitglieder, je nach Name. ``stufe`` nur, wenn sie
+    von 0/50/100 abweicht (eigene Stufen mancher Räume)."""
+    users = (power or {}).get("users") or {}
+    try:
+        default = int((power or {}).get("users_default") or 0)
+    except (TypeError, ValueError):
+        default = 0
+    rows = []
+    for uid, info in (joined or {}).items():
+        try:
+            level = int(users.get(uid, default))
+        except (TypeError, ValueError):
+            level = default
+        name = str((info or {}).get("display_name") or "").strip() or uid
+        row = {"name": name, "id": uid, "rolle": role(level)}
+        if level not in (0, ROLE_MOD, ROLE_ADMIN):
+            row["stufe"] = level
+        if uid == me:
+            row["ich"] = True
+        rows.append((-level, name.casefold(), row))
+    return [r for *_, r in sorted(rows, key=lambda x: (x[0], x[1]))]
+
+
 def clamp(value: Any, default: int, maximum: int) -> int:
     try:
         n = int(value)
@@ -512,6 +545,14 @@ class Api:
             return True
         except (MatrixError, OSError, asyncio.TimeoutError):
             return False
+
+    async def joined_members(self, room_id: str) -> dict:
+        """Mitglieder (beigetreten) mit Anzeigename – vollständig, auch wenn der Abgleich nur einen Teil kennt."""
+        return (await self.get(f"/_matrix/client/v3/rooms/{urllib.parse.quote(room_id)}/joined_members")).get("joined") or {}
+
+    async def power_levels(self, room_id: str) -> dict:
+        return await self.get(f"/_matrix/client/v3/rooms/{urllib.parse.quote(room_id)}/state/m.room.power_levels/",
+                              ok404=True)
 
     async def direct_rooms(self, user_id: str) -> set[str]:
         """Räume, die das Konto als Direktchat führt (Account-Data m.direct)."""

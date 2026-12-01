@@ -3632,5 +3632,6 @@
   "Zu viele Anfragen – wieder ab etwa {zeit} Uhr.": "Too many requests – available again from about {zeit}.",
   "Zu viele Anfragen – bitte kurz warten.": "Too many requests – please wait a moment.",
   "„{name}“ ist nicht freigegeben": "“{name}” is not available",
-  "Der Admin hat den Zugang oder seinen Konnektor gesperrt.": "The admin has blocked the credential or its connector."
+  "Der Admin hat den Zugang oder seinen Konnektor gesperrt.": "The admin has blocked the credential or its connector.",
+  "Matrix-Mitglieder": "Matrix members"
 }
