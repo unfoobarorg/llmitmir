@@ -3327,7 +3327,7 @@
   "Das Entsperr-Kennwort passt nicht.": "The unlock password is wrong.",
   "Das Entsperr-Kennwort braucht mindestens {MIN_PASSPHRASE} Zeichen.": "The unlock password needs at least {MIN_PASSPHRASE} characters.",
   "Dieser Matrix-Zugang ist noch nicht eingerichtet.": "This Matrix credential is not set up yet.",
-  "Der Matrix-Zugang „{name}“ ist gesperrt. Entsperren: Seite „Plugins → Zugänge“ (nach jedem Neustart von Home Assistant nötig). Ohne Entsperren weiterarbeiten.": "The Matrix credential “{name}” is locked. Unlock it on the page “Plugins → Credentials” (needed after every Home Assistant restart). Continue without it.",
+  "Der Matrix-Zugang „{name}“ ist gesperrt. Entsperren: Seite „Plugins → Zugänge“ (nach jedem Neustart von Home Assistant nötig).": "The Matrix credential “{name}” is locked. Unlock it on the page “Plugins → Credentials” (needed after every Home Assistant restart).",
   "Der Sicherheitsschlüssel fehlt.": "The security key is missing.",
   "Der Sicherheitsschlüssel enthält ein Zeichen, das dort nicht vorkommt.": "The security key contains a character that cannot appear in it.",
   "Das ist kein Sicherheitsschlüssel von Element (falsche Länge oder falscher Anfang).": "This is not an Element security key (wrong length or wrong prefix).",

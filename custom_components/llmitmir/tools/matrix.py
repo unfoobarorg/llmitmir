@@ -20,12 +20,19 @@ from . import Tool, obj, register
 from .dav import _cred
 
 
+# Zugang gesperrt oder Anmeldung abgelaufen: Der Inhalt fehlt, bis die Person etwas tut. Ohne diesen Satz las ein Modell
+# „weiterarbeiten“ und legte einen Skill ohne den Kontext an, den es auslesen sollte (selfdoc.SOURCE_FAILED).
+STOP = " Halt hier an: Sag der Person, was fehlt und was sie tun kann, und schlag nichts vor, was auf diesem Inhalt aufbaut."
+
+
 def _safe(fn):
     """Fehler als Klartext für das Modell statt als Ausnahme."""
     async def run(ctx, a: dict):
         try:
             return await fn(ctx, a)
-        except (MX.MatrixError, MV.Locked, MA.AuthError, MK.MatrixKeyError) as e:
+        except (MV.Locked, MA.AuthError) as e:
+            return f"Fehler: {e}{STOP}"
+        except (MX.MatrixError, MK.MatrixKeyError) as e:
             return f"Fehler: {e}"
         except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as e:
             return f"Fehler: Keine Verbindung zum Matrix-Server ({type(e).__name__})"

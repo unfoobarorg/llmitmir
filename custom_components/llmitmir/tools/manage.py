@@ -356,7 +356,7 @@ _SCHEDULE = {"type": "object", "description":
                             "at": {"type": "string"}, "cron": {"type": "string"}}, "required": ["type"]}
 _ASK = " Die Person sieht die Änderung und muss sie bestätigen."
 # Anlegen und Ändern: erst prüfen, was die Person prüfen lassen will, dann vorschlagen (wie im Grundprompt)
-_SAVE = " Erst aufrufen, wenn nichts mehr offen ist: " + SD.CHECK_FIRST + _ASK
+_SAVE = " Erst aufrufen, wenn nichts mehr offen ist: " + SD.CHECK_FIRST + " " + SD.SOURCE_FAILED + _ASK
 
 register(Tool("skill_save", "llmitmir",
               "Legt einen Skill an oder ändert ihn (gefunden über name; auch „Fähigkeit“ oder „Anleitung“ genannt). "

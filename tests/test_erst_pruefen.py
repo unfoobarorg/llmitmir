@@ -38,7 +38,7 @@ def test_save_tools_carry_the_rule():
     """tools/manage.py braucht Home Assistant, deshalb hier als Quelltext-Prüfung (das echte Register prüft
     tests_ha/test_erst_pruefen.py)."""
     src = (BASE / "tools" / "manage.py").read_text(encoding="utf-8")
-    assert '_SAVE = " Erst aufrufen, wenn nichts mehr offen ist: " + SD.CHECK_FIRST + _ASK' in src
+    assert '_SAVE = " Erst aufrufen, wenn nichts mehr offen ist: " + SD.CHECK_FIRST + " " + SD.SOURCE_FAILED + _ASK' in src
 
     def description(name: str) -> str:  # Quelltext vom Registrieren bis zum Parameterschema
         start = src.index(f'register(Tool("{name}", "llmitmir",')
@@ -49,6 +49,24 @@ def test_save_tools_carry_the_rule():
     # Löschen bleibt knapp: dort gibt es nichts zu recherchieren
     for name in ("skill_delete", "task_delete", "credential_delete"):
         assert description(name).rstrip().endswith("+ _ASK,"), name
+
+
+def test_failed_source_means_stop_and_say_what_is_missing():
+    rule = SD.SOURCE_FAILED
+    for word in ("gesperrt", "abgelaufen", "gedrosselt", "Rechte", "halt an", "was sie tun kann", "entsperren",
+                 "nichts vor", "Skill, Aufgabe, Zugang, Nachricht", "nach ihrer Antwort"):
+        assert word in rule, word
+    assert rule in SD.ABOUT and SD.ABOUT.index(SD.CHECK_FIRST) < SD.ABOUT.index(rule)
+
+
+def test_matrix_lock_no_longer_says_carry_on():
+    """Die Sperrmeldung sagte „Ohne Entsperren weiterarbeiten“ – das Modell tat genau das. Das Werkzeug hängt jetzt
+    einen Halt-Satz an (Sperre und abgelaufene Anmeldung); andere Matrix-Fehler bleiben, wie sie sind."""
+    vault = (BASE / "matrix_vault.py").read_text(encoding="utf-8")
+    assert "Ohne Entsperren weiterarbeiten" not in vault and "ist gesperrt. Entsperren:" in vault
+    src = (BASE / "tools" / "matrix.py").read_text(encoding="utf-8")
+    assert 'except (MV.Locked, MA.AuthError) as e:\n            return f"Fehler: {e}{STOP}"' in src
+    assert "Halt hier an" in src and "nichts vor, was auf diesem Inhalt aufbaut" in src
 
 
 def test_superseded_change_text_asks_to_clarify_not_to_drop():

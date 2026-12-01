@@ -76,9 +76,31 @@ async def test_save_tools_tell_the_model_to_check_first(hass, llmitmir):
 
     for name in ("skill_save", "task_save", "credential_save"):
         desc = REGISTRY[name].description
-        assert SD.CHECK_FIRST in desc and desc.endswith("Die Person sieht die Änderung und muss sie bestätigen."), name
+        assert SD.CHECK_FIRST in desc and SD.SOURCE_FAILED in desc and desc.endswith("Die Person sieht die Änderung und muss sie bestätigen."), name
     for name in ("skill_delete", "task_delete", "credential_delete"):
         assert SD.CHECK_FIRST not in REGISTRY[name].description, name
+
+
+async def test_locked_or_expired_matrix_tells_the_model_to_stop(hass, llmitmir):
+    from custom_components.llmitmir import matrix_auth as MA
+    from custom_components.llmitmir import matrix_client as MX
+    from custom_components.llmitmir import matrix_vault as MV
+    from custom_components.llmitmir.tools import matrix as TM
+
+    async def locked(ctx, a):
+        MV.Vaults().get("u", "c1", "Uni")
+
+    async def expired(ctx, a):
+        raise MA.AuthError("Die Anmeldung ist abgelaufen – bitte den Matrix-Zugang neu verbinden.")
+
+    async def other(ctx, a):
+        raise MX.MatrixError("Raum nicht gefunden.")
+
+    out = await TM._safe(locked)(None, {})
+    assert out.startswith("Fehler: Der Matrix-Zugang „Uni“ ist gesperrt.") and out.endswith(TM.STOP)
+    assert "weiterarbeiten" not in out
+    assert (await TM._safe(expired)(None, {})).endswith(TM.STOP)
+    assert await TM._safe(other)(None, {}) == "Fehler: Raum nicht gefunden."
 
 
 async def test_writing_instead_of_confirming_asks_to_clarify(hass, llmitmir, hass_admin_user):
