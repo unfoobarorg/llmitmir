@@ -3595,5 +3595,11 @@
   "Matrix ist gesperrt (nach einem Neustart). Mit deinem Entsperr-Kennwort entsperren – der Entwurf bleibt.": "Matrix is locked (after a restart). Unlock it with your unlock password – the draft stays.",
   "Entsperren …": "Unlocking …",
   "Diesen Matrix-Zugang gibt es nicht.": "This Matrix credential does not exist.",
-  "Dieser Raum ist für LLMitMir nicht freigegeben – Räume wählst du unter „Plugins → Zugänge“.": "This room is not released for LLMitMir – choose rooms under “Plugins → Credentials”."
+  "Dieser Raum ist für LLMitMir nicht freigegeben – Räume wählst du unter „Plugins → Zugänge“.": "This room is not released for LLMitMir – choose rooms under “Plugins → Credentials”.",
+  "Hinzufügen": "Add",
+  "Dateien oder Fotos hinzufügen": "Add files or photos",
+  "Ordner wählen oder anlegen": "Choose or create a folder",
+  "Arbeitsbereich, GitLab oder Nextcloud": "Workspace, GitLab or Nextcloud",
+  "In Code stehen alle Werkzeuge zur Verfügung; schreibende Aktionen fragen nach.": "In Code all tools are available; write actions ask first.",
+  "Konnektoren und Zugänge": "Connectors and credentials"
 }
