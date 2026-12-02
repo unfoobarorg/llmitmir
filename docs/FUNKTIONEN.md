@@ -743,6 +743,9 @@
     der Mitglieder die Schlüssel (wie Element ohne „nur an bestätigte Geräte“). Server ohne OAuth-Anmeldedienst (MAS)
     werden nicht unterstützt. Die Matrix-Integration von Home Assistant 2025.x schreibt `matrix-nio` 0.25.2 fest –
     wer sie dort parallel nutzt, bekommt einen Versionskonflikt (ab HA 2026.10 nicht mehr).
+  - Die Pakete für die Verschlüsselung (`vodozemac`, `peewee`, `cachetools`, `atomicwrites`) stehen einzeln im Manifest,
+    weil Home Assistant die Extras von `matrix-nio[e2e]` weglässt, wenn `matrix-nio` schon installiert ist (offizielles
+    Docker-Image). Fehlen sie, meldet LLMitMir das schon beim Verbinden und auf der Seite „Zugänge“ statt „Unknown error“.
 - **Zugänge werden geprüft**: Nach dem Speichern, auf Knopfdruck (einzeln oder „Alle prüfen“) und automatisch, wenn ein
   Werkzeug mit abgelehnter Anmeldung scheitert, meldet sich LLMitMir mit einer harmlosen Leseanfrage an (PROPFIND bei
   WebDAV, GET bei HTTP-APIs, `getMe` bei Telegram, LOGIN bei IMAP). Schlägt das fehl, steht der Zugang in der Liste rot

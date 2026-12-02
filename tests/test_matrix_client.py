@@ -7,6 +7,8 @@ from __future__ import annotations
 import asyncio
 import os
 import pathlib
+import sys
+import types
 
 import pytest
 from _lm import load, load_all_tools
@@ -650,3 +652,38 @@ def test_left_rooms_from_the_synced_client():
     client = type("C", (), {"next_batch": "s1", "rooms": _rooms()})()
     hub._clients[("u1", "kmx")] = client
     assert hub.left_rooms("u1", cred) == ["!weg:example.org"]
+
+
+# ------------------------------------------------------------------ Verschlüsselungspakete fehlen (Befund 02.12.2026)
+def test_encryption_check_reads_the_nio_flag(monkeypatch):
+    assert MX.encryption_available()  # die Testumgebung hat matrix-nio[e2e]
+    MX.require_encryption()
+    monkeypatch.setitem(sys.modules, "nio.crypto", types.SimpleNamespace(ENCRYPTION_ENABLED=False))  # vodozemac fehlt
+    assert not MX.encryption_available()
+    monkeypatch.setitem(sys.modules, "nio.crypto", None)  # Import scheitert (z. B. peewee fehlt)
+    assert not MX.encryption_available()
+    with pytest.raises(MX.MatrixError, match="vodozemac"):
+        MX.require_encryption()
+
+
+def test_missing_encryption_gives_a_clear_message_instead_of_unknown_error(monkeypatch, tmp_path: pathlib.Path):
+    """Offizielles HA-Docker-Image: matrix-nio ohne Extras – statt ImportWarning („Unknown error“) ein klarer Text."""
+    monkeypatch.setattr(MX, "encryption_available", lambda: False)
+    missing = "fehlen die Pakete für verschlüsselte Matrix-Räume"
+    hub = MX.Hub()
+
+    async def save():
+        pass
+
+    with pytest.raises(MX.MatrixError, match=missing):  # Entsperren
+        asyncio.run(hub.unlock("u1", _cred(vault="egal"), "richtig-und-lang"))
+    blank = _cred()
+    with pytest.raises(MX.MatrixError, match=missing):  # Einrichten: kein Tresor, kein Speicher bleibt zurück
+        asyncio.run(hub.setup("u1", blank, None, str(tmp_path), {"access_token": "a"}, "richtig-und-lang", "EsTr"))
+    assert "vault" not in blank["fields"] and not hub.unlocked("u1", "kmx") and not list(tmp_path.iterdir())
+    with pytest.raises(MX.MatrixError, match=missing):  # Aufbau des Clients
+        hub._new_client("u1", _cred(), str(tmp_path), {"access_token": "a", "pickle_key": "p"})
+    assert not list(tmp_path.iterdir())
+    res = asyncio.run(hub.check("u1", _cred(vault="egal"), None, save))  # Seite „Zugänge“: auch gesperrt rot
+    assert res == {"ok": False, "message": MX.E2E_MISSING}
+    assert "neu starten" in MX.E2E_MISSING and "Admin" in MX.E2E_MISSING

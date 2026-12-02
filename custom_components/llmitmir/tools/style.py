@@ -153,12 +153,11 @@ async def _collect_matrix(ctx, a: dict) -> list[dict]:
     """Eigene Nachrichten aus den freigegebenen Räumen eines Matrix-Zugangs (Q23): nur entsperrt, nur was die Person selbst
     geschrieben hat, rückwärts bis zum Anfang des Zeitraums. Ältere verschlüsselte Nachrichten liest LLMitMir nur, wenn
     beim Einrichten der Sicherheitsschlüssel eingegeben wurde (Schlüsselsicherung)."""
-    from nio import RoomMessagesResponse
-
     from .. import matrix_client as MX
     from . import matrix as MT
 
-    cred, client = await MT._open(ctx, a.get("zugang", ""))
+    cred, client = await MT._open(ctx, a.get("zugang", ""))  # prüft zuerst die Verschlüsselungspakete (matrix_client)
+    from nio import RoomMessagesResponse
     rooms = [r for r in MX.allowed_rooms(cred) if r["id"] in (client.rooms or {})]
     if a.get("raum"):
         rooms = [MX.resolve_room(str(a["raum"]), cred, MT._names(client))]
