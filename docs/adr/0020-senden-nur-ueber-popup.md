@@ -1,6 +1,6 @@
 ---
-status: vorgeschlagen
-datum: 2026-12-01
+status: angenommen
+datum: 2026-12-02
 entscheidung: Projektinhaber
 ---
 
