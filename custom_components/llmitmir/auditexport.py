@@ -153,7 +153,7 @@ def anomalies(events: list[dict], now_ts: float, days: int = 14, tz_hour=None) -
                     and hour(e.get("ts", 0)) < 5)
     for user, n in night.items():
         if n >= 10:
-            out.append({"kind": "night", "user": user, "text": f"{n} Zugriffe aus Chats/Coworks zwischen 0 und 5 Uhr"})
+            out.append({"kind": "night", "user": user, "text": f"{n} Zugriffe aus Chats/Code-Sessions zwischen 0 und 5 Uhr"})
     return out
 
 

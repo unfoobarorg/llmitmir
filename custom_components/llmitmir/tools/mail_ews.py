@@ -264,7 +264,16 @@ async def _search_spread(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl
               "nachrichten": rows[:anzahl], "volltext": note}
     if total > len(rows[:anzahl]):
         result["hinweis"] = "Mehr Treffer als gezeigt – mit Zeitraum (von/bis) oder genaueren Wörtern eingrenzen."
+    elif not total:
+        result["hinweis"] = NO_HITS
     return result
+
+
+# Kleine Modelle suchen nach 0 Treffern mit immer neuen Schreibweisen weiter (Messung 30.11.2026). Der Suchindex
+# findet Wörter in Betreff, Text und Anhängen – ein leeres Ergebnis ist eine Antwort.
+NO_HITS = ("0 Treffer in der Volltextsuche sind belastbar: Nicht mit anderen Schreibweisen oder Ordnern weitersuchen, "
+           "sondern so antworten. Nur eine Mail der letzten Minuten kann noch fehlen (Suchindex) – dafür den "
+           "Posteingang ohne suche listen.")
 
 
 def _local_filter(rows: list[dict], a: dict) -> list[dict]:
@@ -334,6 +343,8 @@ async def _search_in(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl: in
               "nachrichten": rows[:anzahl]}
     if total > len(rows[:anzahl]):
         result["hinweis"] = "Mehr Treffer als gezeigt – mit Zeitraum (von/bis) oder genaueren Wörtern eingrenzen."
+    elif not total:
+        result["hinweis"] = NO_HITS
     return result
 
 

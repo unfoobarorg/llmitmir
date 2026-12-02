@@ -62,7 +62,7 @@ async def test_run_counts_fill_and_trimming_per_model(hass, llmitmir, hass_ws_cl
     # Schwelle 70 %: Auto-Save über admin/save, die Auswertung rechnet neu
     saved = await _ws(admin, "admin/save", config={"ctx_monitor": {"enabled": True, "warn": 70, "compact": False}})
     assert saved["success"], saved
-    assert saved["result"]["ctx_monitor"] == {"enabled": True, "warn": 70, "compact": False, "compact_at": 70}
+    assert saved["result"]["ctx_monitor"] == {"enabled": True, "warn": 70, "compact": False, "compact_at": None, "v": 2}
     res = (await _ws(admin, "admin/ctx_stats", days=7))["result"]
     assert res["warn"] == 70 and res["models"][0]["over_warn"] == 100.0
 

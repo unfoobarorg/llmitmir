@@ -154,7 +154,7 @@ export class SessionRail extends LitElement {
         <span class="n ellipsis">${modelName(chat.model)}</span></div>
       <div class="bar" role="img" aria-label=${t("{a} von {b} Tokens belegt", { a: fmtNum(v.used), b: fmtNum(v.max) })}>
         ${v.rows.map(r => html`<span style="width:${(r.frac * 100).toFixed(2)}%;background:${color(r.kind)}" title=${kindLabel(r.kind)}></span>`)}
-        <i class="trim" style="left:${v.compactAt || 75}%" title=${v.compactAt ? t("Ab hier fasst LLMitMir den älteren Verlauf zusammen") : t("Ab hier kürzt LLMitMir den Verlauf")}></i></div>
+        <i class="trim" style="left:${v.compactAt || v.trimPct}%" title=${v.compactAt ? t("Ab hier fasst LLMitMir den älteren Verlauf zusammen") : t("Ab hier kürzt LLMitMir den Verlauf")}></i></div>
       <div class="rows">
         ${v.rows.map(r => this.row(r, v))}
         <div class="r free"><span class="dot"></span><span>${t("Freier Platz")}</span><span class="n">${fmtNum(v.free)}</span>
@@ -165,7 +165,7 @@ export class SessionRail extends LitElement {
       </div>
       <div class="note">${icon("info", 15)}<span>${v.compactAt
         ? t("Ab {p} ({n} Tokens) fasst LLMitMir den älteren Verlauf zusammen.", { p: fmtPct(v.compactAt / 100), n: fmtNum(v.limitAt) })
-        : t("Ab {p} ({n} Tokens) kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.", { p: fmtPct(0.75), n: fmtNum(v.trimAt) })}</span></div>
+        : t("Ab {p} ({n} Tokens) kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.", { p: fmtPct(v.trimPct / 100), n: fmtNum(v.trimAt) })}</span></div>
       ${this.compactButton()}
       ${tr.shortened || tr.dropped ? html`<div class="note warn">${icon("alert", 15)}<span>${t("Bei der letzten Anfrage gekürzt:")}
         ${[tr.shortened ? t("{n} alte Werkzeugergebnisse gekürzt", { n: tr.shortened }) : "",

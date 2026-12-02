@@ -19,7 +19,12 @@ from __future__ import annotations
 
 from typing import Any
 
-BUDGET = 0.75          # Anteil des Kontexts, den der Verlauf füllen darf (wie _fit_context in agent.py)
+BUDGET = 0.75          # Kürzungsgrenze mindestens (kleine Modelle; agent._fit_context über budget())
+BUDGET_MAX = 0.90      # … und höchstens: ganz voll wird der Kontext nie
+RESERVE_SHARE = 0.15   # frei für Antwort und nächstes Werkzeugergebnis: 15 % des Kontexts, …
+RESERVE_MIN = 2_048    # … aber mindestens so viele Tokens (8k-Modell: ein Viertel bleibt frei) …
+RESERVE_MAX = 16_384   # … und höchstens so viele (ein 128k-Fenster muss nicht 32k freihalten)
+COMPACT_GAP = 5        # lange Chats werden mindestens so viele Prozentpunkte vor der Kürzungsgrenze zusammengefasst
 MARGIN = 1.15          # Abstand für andere Tokenizer: geschätzte Tokens × 1,15
 WARN_TOKENS = 20_000   # ab so vielen Tokens Verlauf sagt das Panel, dass das neue Modell alles mitliest (Q11)
 SUMMARY_SHARE = 0.25   # die Zusammenfassung belegt höchstens ein Viertel des Kontexts des neuen Modells …
@@ -68,8 +73,31 @@ def needed(estimated: int, reported: int = 0) -> int:
     return int(max(int(estimated or 0), int(reported or 0)) * MARGIN)
 
 
+def budget_share(ctx_size: int) -> float:
+    """Kürzungsgrenze als Anteil des Kontexts: frei bleibt Platz für Antwort und nächstes Werkzeugergebnis
+    (``RESERVE_*``, in Tokens). Bei kleinen Modellen ist das ein Viertel (wie bisher), bei großen Fenstern weniger
+    als ein Fünftel – nie unter ``BUDGET`` und nie über ``BUDGET_MAX``."""
+    size = int(ctx_size or 0)
+    if size <= 0:
+        return BUDGET
+    reserve = min(RESERVE_MAX, max(RESERVE_MIN, size * RESERVE_SHARE))
+    return max(BUDGET, min(BUDGET_MAX, 1 - reserve / size))
+
+
 def budget(ctx_size: int, factor: float = 1.0) -> int:
-    return int(int(ctx_size or 0) * BUDGET * factor)
+    """Tokens, die der Verlauf füllen darf, bevor gekürzt wird (``factor`` < 1 nach „zu lang“ vom Server)."""
+    return int(int(ctx_size or 0) * budget_share(ctx_size) * factor)
+
+
+def trim_pct(ctx_size: int) -> int:
+    """Kürzungsgrenze in ganzen Prozent (für die Session Rail)."""
+    return int(round(budget_share(ctx_size) * 100))
+
+
+def compact_pct(ctx_size: int, pct: int) -> int:
+    """Schwelle für lange Chats bei diesem Modell (ADR 0017): die des Admins, aber mindestens ``COMPACT_GAP``
+    Prozentpunkte vor der Kürzungsgrenze – sonst würde gekürzt, bevor zusammengefasst wird (kleine Modelle)."""
+    return max(1, min(int(pct or 0), int(budget_share(ctx_size) * 100 + 1e-6) - COMPACT_GAP))  # 1e-6: Rundung (0,85 → 85)
 
 
 def fits(tokens: int, ctx_size: int) -> bool:
@@ -319,10 +347,11 @@ def verbatim_tokens(messages: list[dict], found: tuple[int, dict] | None, keep: 
 
 
 def should_compact(tokens: int, ctx_size: int, pct: int, verbatim: int | None = None) -> bool:
-    """Langer Chat (ADR 0017): zusammenfassen, sobald die Füllung über ``pct`` Prozent des Kontexts liegt – aber nur,
-    wenn der wörtliche Verlauf mehr ist als das, was ohnehin wörtlich bleibt (``TAIL_SHARE``). Sonst brächte es nichts:
-    Systemprompt und Werkzeuge füllen ein kleines Modell dann allein, und jeder Lauf fasste erneut zusammen."""
+    """Langer Chat (ADR 0017): zusammenfassen, sobald die Füllung über ``pct`` Prozent des Kontexts liegt (bei kleinen
+    Modellen früher, siehe ``compact_pct``) – aber nur, wenn der wörtliche Verlauf mehr ist als das, was ohnehin
+    wörtlich bleibt (``TAIL_SHARE``). Sonst brächte es nichts: Systemprompt und Werkzeuge füllen ein kleines Modell dann
+    allein, und jeder Lauf fasste erneut zusammen."""
     size = int(ctx_size or 0)
-    if size <= 0 or int(tokens or 0) <= size * int(pct or 0) / 100:
+    if size <= 0 or int(tokens or 0) <= size * compact_pct(size, pct) / 100:
         return False
     return verbatim is None or int(verbatim) > size * TAIL_SHARE

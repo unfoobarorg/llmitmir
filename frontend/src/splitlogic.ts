@@ -1,5 +1,6 @@
 // Split-Screen: reine Logik ohne Browser (Breite begrenzen, Modus wählen, Zustand lesen, Kontext aufbereiten).
 // Getestet in frontend/test/splitlogic.test.ts; die Oberfläche steht in splitview.ts und sessionrail.ts.
+import { compactPct, trimPct } from "./modelswitch";
 
 export const START_WIDTH = 360;     // Startbreite des Seitenbereichs
 export const MIN_WIDTH = 280;       // schmaler geht nicht
@@ -7,7 +8,6 @@ export const MAX_FRAC = 0.5;        // höchstens die Hälfte der Fläche von Ch
 export const CHAT_MIN = 420;        // so breit bleibt der Chat mindestens; sonst liegt der Bereich über dem Chat
 export const NARROW_MAX = 870;      // bis zu dieser Fensterbreite (iPhone, schmales Fenster) wird nie geteilt
 export const KEY_STEP = 24;         // Pfeiltaste am Griff
-export const TRIM_AT = 0.75;        // ab hier kürzt LLMitMir den Verlauf (agent._fit_context)
 
 /** Breite des Seitenbereichs innerhalb der Grenzen; `total` ist die Breite von Chat + Seitenbereich. */
 export function clampWidth(w: number, total: number): number {
@@ -76,8 +76,9 @@ export interface CtxView {
   free: number;         // frei bis zur Grenze (Zusammenfassen bzw. Kürzen)
   buffer: number;       // Puffer oberhalb der Grenze (Antwort, Werkzeugergebnisse)
   limitAt: number;      // ab hier wird zusammengefasst bzw. gekürzt (Tokens)
-  compactAt: number;    // Schwelle des Admins in Prozent (0 = Zusammenfassen aus, dann gilt das Kürzen bei 75 %)
+  compactAt: number;    // Schwelle für dieses Modell in Prozent (0 = Zusammenfassen aus, dann gilt das Kürzen)
   trimAt: number;       // ab hier wird gekürzt (Tokens)
+  trimPct: number;      // … in Prozent (75–90, je nach Größe des Modells)
   willTrim: boolean;    // die nächste Anfrage wird gekürzt (z. B. nach einem Wechsel auf ein kleineres Modell)
   willCompact: boolean; // die nächste Anfrage fasst zusammen (über der Schwelle des Admins)
   otherModel: boolean;  // gemessen mit einem anderen Modell als dem gewählten
@@ -109,12 +110,14 @@ export function ctxView(ctx: any, model: string, max: number): CtxView | null {
   if (!ctx || !Array.isArray(ctx.parts)) return null;
   const used = (ctx.prompt || 0) + (ctx.completion || 0);
   const size = max > 0 ? max : used;
-  const trimAt = Math.floor(size * TRIM_AT);
-  const compactAt = Number(ctx.compact_at) > 0 ? Number(ctx.compact_at) : 0;
+  // Grenzen wie im Server (modelswitch.budget_share/compact_pct), für das gewählte Modell neu gerechnet
+  const tp = trimPct(size);
+  const trimAt = Math.floor(size * tp / 100);
+  const compactAt = Number(ctx.compact_at) > 0 ? compactPct(size, Number(ctx.compact_at)) : 0;
   const limitAt = compactAt ? Math.floor(size * compactAt / 100) : trimAt;
   return {
     max: size, used, frac: size ? Math.min(1, used / size) : 0, rows: ctxRows(ctx, size),
-    free: Math.max(0, limitAt - used), buffer: Math.max(0, size - Math.max(used, limitAt)), limitAt, compactAt, trimAt,
+    free: Math.max(0, limitAt - used), buffer: Math.max(0, size - Math.max(used, limitAt)), limitAt, compactAt, trimAt, trimPct: tp,
     willTrim: size > 0 && used > trimAt, willCompact: compactAt > 0 && size > 0 && used > limitAt,
     otherModel: !!ctx.model && !!model && ctx.model !== model, estimated: !!ctx.estimated,
   };

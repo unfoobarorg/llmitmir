@@ -1282,27 +1282,20 @@ async def ws_background_delete(hass, conn, msg, m, user, st):
 
 # ---------------------------------------------------------------- skills
 def _guard_connector_item(m, item: dict | None, what: str, via_connector: bool) -> None:
-    """Zugang oder Skill einer Konnektor-Verbindung nur über die Seite „Plugins → Konnektoren“ ändern (``via_connector``)."""
+    """Zugang einer Konnektor-Verbindung nur über die Seite „Plugins → Konnektoren“ ändern (``via_connector``). Skills sind
+    seit ADR-0021 frei zugeordnet und nicht mehr gesperrt."""
     if item and item.get("connector_id") and not via_connector:
         raise ValueError(CN.owner_hint(item, m.config.data, what))
 
 
-@command(_t("skill/save") | {vol.Required("skill"): dict, vol.Optional("via_connector", default=False): bool,
-                             vol.Optional("connection_id"): vol.Any(str, None), vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
+@command(_t("skill/save") | {vol.Required("skill"): dict, vol.Optional("via_connector", default=False): bool,   # via_connector, connection_id: nur noch
+                             vol.Optional("connection_id"): vol.Any(str, None),                                # für ältere Fenster, ohne Wirkung (ADR-0021)
+                             vol.Optional("base"): vol.Any(None, int), vol.Optional("confirmed"): bool})
 async def ws_skill_save(hass, conn, msg, m, user, st):
     old = st.meta["skills"].get(msg["skill"].get("id") or "")
     await _autosave_guard(hass, user, old, msg, "skill", [])
-    _guard_connector_item(m, old if old and old.get("connection_id") else None, "Der Skill", msg["via_connector"])
-    connection = None
-    if msg.get("connection_id") and not (old or {}).get("connection_id"):
-        # neuer Skill einer Konnektor-Verbindung (über die Seite „Plugins → Konnektoren“), höchstens einer je Verbindung
-        connection = st.meta["credentials"].get(msg["connection_id"])
-        if not msg["via_connector"] or not connection or not connection.get("connector_id"):
-            raise ValueError("Diese Verbindung gibt es nicht (mehr).")
-        if CN.skill_of(st.meta["skills"], connection["id"]):
-            raise ValueError("Zu dieser Verbindung gibt es schon einen Skill.")
     # Auto-Save: geprüft wird erst, wenn eine Weile nichts mehr geändert wurde (sonst bei jeder Tipp-Pause)
-    skill = await M.save_skill(m, user.id, st, msg["skill"], connection=connection, check_delay=SKILL_CHECK_DELAY)
+    skill = await M.save_skill(m, user.id, st, msg["skill"], check_delay=SKILL_CHECK_DELAY)
     CR.obj_bump(skill, old, user.id)
     await st.async_save_meta()
     return skill
@@ -1312,12 +1305,19 @@ SKILL_CHECK_DELAY = 30.0   # Skill-Prüfung nach dem Speichern im Panel (Auto-Sa
 CRED_CHECK_DELAY = 5.0     # Zugang erst prüfen, wenn eine Weile nichts mehr geändert wurde
 
 
-@command(_t("skill/delete") | {vol.Required("skill_id"): str, vol.Optional("via_connector", default=False): bool})
+@command(_t("skill/delete") | {vol.Required("skill_id"): str, vol.Optional("via_connector", default=False): bool})  # via_connector: ohne Wirkung
 async def ws_skill_delete(hass, conn, msg, m, user, st):
-    old = st.meta["skills"].get(msg["skill_id"])
-    _guard_connector_item(m, old if old and old.get("connection_id") else None, "Der Skill", msg["via_connector"])
     await M.delete_skill(m, user.id, st, msg["skill_id"])
     return {"ok": True}
+
+
+@command(_t("connector/skills") | {vol.Required("credential_id"): str, vol.Optional("add", default=list): [str],
+                                   vol.Optional("remove", default=list): [str]})
+async def ws_connector_skills(hass, conn, msg, m, user, st):
+    """Seite „Plugins → Konnektoren“: Skills einer Verbindung zuordnen (``add``) oder von ihr lösen (``remove``). Die Skills
+    bleiben normale Skills (ADR-0021)."""
+    skills = await M.link_skills(m, user.id, st, msg["credential_id"], msg["add"], msg["remove"])
+    return {"skills": [{"id": s["id"], "name": s["name"]} for s in skills]}
 
 
 # ---------------------------------------------------------------- credentials
@@ -1467,12 +1467,13 @@ async def ws_connector_options(hass, conn, msg, m, user, st):
 
 @command(_t("connector/disconnect") | {vol.Required("credential_id"): str})
 async def ws_connector_disconnect(hass, conn, msg, m, user, st):
-    """Verbindung trennen: Zugang und zugehöriger Skill werden gelöscht."""
+    """Verbindung trennen: Der Zugang wird gelöscht; ihre Skills bleiben, nur die Zuordnung fällt weg (ADR-0021)."""
     c = st.meta["credentials"].get(msg["credential_id"])
     if not c or not c.get("connector_id"):
         raise ValueError("Diese Verbindung gibt es nicht (mehr).")
+    released = [s["name"] for s in CN.skills_of(st.meta["skills"], c["id"])]
     await M.delete_credential(m, user.id, st, c["id"])
-    return {"ok": True}
+    return {"ok": True, "skills": released}
 
 
 @command(_t("connector/setup_chat") | {vol.Required("connector_id"): str, vol.Optional("credential_id"): vol.Any(str, None)})
@@ -1637,7 +1638,8 @@ async def ws_matrix_login_status(hass, conn, msg, m, user, st):
     if msg.get("cancel") and flow["status"] in ("waiting", "confirmed"):
         await m.matrix.drop_flow(msg["flow_id"], m.session)  # schon bestätigt: Gerät wieder abmelden
         return {"status": "cancelled"}
-    return {k: flow.get(k) for k in ("status", "error", "user_id", "credential_id")}
+    # progress: Stand einer laufenden Einrichtung (matrix/setup) – die Oberfläche fragt ihn währenddessen ab
+    return {k: flow.get(k) for k in ("status", "error", "user_id", "credential_id", "progress")}
 
 
 @command(_t("matrix/setup") | {vol.Required("flow_id"): str, vol.Required("passphrase"): str,
@@ -1672,11 +1674,17 @@ async def ws_matrix_setup(hass, conn, msg, m, user, st):
                       "device_id": flow["device_id"], "client_id": flow["client_id"]}
     CN.enforce(cred, k)
     cred.setdefault("rooms", [])
+
+    def progress(step: str, done: int = 0, total: int = 0) -> None:
+        flow["progress"] = {"step": step, "done": done, "total": total}  # auch aus dem Hilfs-Thread der Übernahme
+
     try:
         res = await m.matrix.setup(user.id, cred, m.session, st.base, flow["tokens"], msg["passphrase"],
-                                   msg["recovery_key"])
+                                   msg["recovery_key"], progress)
     except (aiohttp.ClientError, asyncio.TimeoutError) as e:
         raise ValueError(f"Der Matrix-Server ist nicht erreichbar ({type(e).__name__}).") from e
+    finally:
+        flow.pop("progress", None)
     cred.pop("check", None)
     cred["setup_pending"] = True  # bis Räume und Rechte gesetzt sind („Fertig“ im Formular, connector/options)
     cred["updated"] = now()

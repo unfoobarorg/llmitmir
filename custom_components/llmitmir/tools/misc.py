@@ -156,7 +156,7 @@ async def llmitmir_info(ctx, a: dict):
 
 
 register(Tool("llmitmir_info", "llmitmir",
-              "Wie LLMitMir funktioniert (Chats, Coworks, Projekte, geplante Aufgaben, Skills, Zugänge, Werkbank) und was die "
+              "Wie LLMitMir funktioniert (Chats, Code-Sessions, Projekte, geplante Aufgaben, Skills, Zugänge, Werkbank) und was die "
               "Person davon angelegt hat. Ohne Argumente: Handbuch und Bestand. Mit teil (skill/aufgabe/projekt) und name: "
               "alle Felder dieses Eintrags, z. B. den vollständigen Auftrag einer Aufgabe. Statt Websuche für alle Fragen zu LLMitMir.",
               obj({"teil": {"type": "string", "enum": ["skill", "aufgabe", "projekt"]}, "name": {"type": "string"}}),
@@ -173,7 +173,7 @@ register(Tool("skill_file", "skills", "Liest eine Datei, die zu einem Skill geh�
               obj({"name": {"type": "string"}, "datei": {"type": "string"}}, ["name", "datei"]), skill_file,
               label="Skill-Datei lesen", icon="mdi:file-document-outline"))
 register(Tool("progress_update", "progress",
-              "Sichtbare Schrittliste des Coworks. Zu Beginn mit „schritte“ planen (ganze Liste). Beim Übergang zum nächsten "
+              "Sichtbare Schrittliste der Code-Session bzw. des Aufgabenlaufs. Zu Beginn mit „schritte“ planen (ganze Liste). Beim Übergang zum nächsten "
               "Schritt reicht „aktuell“ = Nummer des Schritts, an dem du jetzt arbeitest (die davor gelten als erledigt; "
               "Anzahl+1 = alle erledigt) – am besten im selben Zug wie das nächste Werkzeug. „schritte“ erneut schicken, "
               "um umzuplanen oder einen Schritt als fehler zu markieren.",

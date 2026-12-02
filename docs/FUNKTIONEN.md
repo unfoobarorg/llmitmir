@@ -368,14 +368,19 @@
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
   statt die Aufgabe abzulehnen. Ein **Zugang fragt einmal je Art der Nutzung** („Darf ich mit „Exchange“: Kontakte
-  suchen?“ → *Für diesen Chat erlauben*): danach nicht bei jeder Suche wieder, im Chat und seinen Teilaufgaben, nicht
-  dauerhaft. Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben … sind getrennte Arten, Konnektor- und
-  MCP-Werkzeuge zählen je Werkzeug; *Zugang ganz erlauben* gilt für alles. Schreibende Aktionen fragen trotzdem einzeln.
+  suchen?“ → *Nur „Kontakte suchen“ erlauben*): danach nicht bei jeder Suche wieder, im Chat und seinen Unterchats,
+  nicht dauerhaft. Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben … sind getrennte Arten, Konnektor- und
+  MCP-Werkzeuge zählen je Werkzeug; *Alles mit „Exchange“ erlauben* gilt für jede Art, ebenfalls nur für Chat und
+  Unterchats. Schreibende Aktionen fragen trotzdem einzeln.
 - **Kennt sich selbst**: Wie LLMitMir funktioniert und wie man Home Assistant gezielt abfragt, steht fest im Systemprompt
   und in `llmitmir_info` – das Modell sucht dafür nie im Web.
 - **Skills, Aufgaben und Zugänge im Chat verwalten**: Das Modell legt sie an, ändert oder löscht sie; jede Änderung
   erscheint als Karte mit allen betroffenen Feldern (lange Texte Zeile für Zeile) und gilt erst nach „Übernehmen“.
-  Geheimnisse bleiben dabei verdeckt, geplante Läufe dürfen das nie.
+  Geheimnisse bleiben dabei verdeckt, geplante Läufe dürfen das nie. Soll das Modell vorher etwas prüfen, recherchieren,
+  auslesen oder gegenchecken, tut es das zuerst, zeigt Ergebnis und Offenes und stellt seine Fragen; erst dann kommt die
+  Karte. Schreibt die Person weiter, statt die Karte zu bestätigen, klärt das Modell zuerst und schlägt danach neu vor.
+  Scheitert eine nötige Quelle (Zugang gesperrt, Anmeldung abgelaufen, gedrosselt, keine Rechte), hält es an, sagt, was
+  fehlt und was die Person tun kann (z. B. Matrix entsperren), und schlägt nichts vor, was darauf aufbaut.
 - **Geplante Aufgaben** mit Zeitplan (täglich, werktags, Wochentage, monatlich, Intervall, einmalig, Cron), gemeinsamer
   Warteschlange, langen Wiederholungsfristen und Push-Benachrichtigung über die HA-App. Ausdrücklich für Open-Weight-Modelle
   gebaut: Läufe dürfen verzögert starten und lange dauern.
@@ -394,7 +399,7 @@
   Bildlesen das am besten geeignete Modell, das gerade nicht überlastet ist; neu erscheinende Modelle werden automatisch
   freigegeben und anhand ihrer Vorgänger eingeschätzt (`models.py`), zurückgezogene ersetzt. Das Modellmenü ist schmal und
   scrollt nur, wenn der Platz nicht reicht. Oben stehen die **vier meistgenutzten Modelle** der Person (`modeluse.py`: ein
-  Chat- oder Cowork-Lauf zählt einmal je Modell, Halbwertszeit 14 Tage über 42 Tage; geplante Aufgaben und Teilaufgaben zählen
+  Chat- oder Code-Lauf zählt einmal je Modell, Halbwertszeit 14 Tage über 42 Tage; geplante Aufgaben und Teilaufgaben zählen
   nicht; nur Modelle, die sie gerade wählen kann; ohne Nutzung aktives Modell, Standard und Empfehlung). Darunter je
   Modellgruppe des Admins eine Zeile mit ›: Überfahren (Tippen, Pfeil rechts) öffnet rechts daneben, ohne Platz links, ein
   Untermenü mit ihren Modellen und Angaben (leere Gruppen fallen weg, Modelle ohne Gruppe stehen unter „Weitere“; der Haken
@@ -406,13 +411,14 @@
   sowie GPT-OSS, GPT-5 und o1/o3/o4 beim Hauptanbieter (`reasoning_effort`; SAIA leitet GPT-5 und o3 an OpenAI weiter, die GWDG dokumentiert ihn für SAIA nicht, lehnt der Server ihn ab,
   lernt `params.py` das je Modell und der Eintrag verschwindet). Qwen3 und andere kennen nur Denken an/aus („Schnell
   antworten“). Die Wahl gilt je Chat; sonst gilt der Standard des Admins im Modell-Popup, bei Claude sonst wie bisher Chat
-  mittel, Cowork und Aufgaben hoch (`EFFORT_*` in `const.py`); bei den OpenAI-Modellen ohne Wahl schickt LLMitMir nichts. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
+  mittel, Code und Aufgaben hoch (`EFFORT_*` in `const.py`); bei den OpenAI-Modellen ohne Wahl schickt LLMitMir nichts. Vor dem Senden an ein stark ausgelastetes Modell und wenn ein Modell 20 s lang nichts liefert,
   schlägt der Chat ein freies, ähnlich gutes vor – der Wechsel geht mitten im Lauf und macht beim aktuellen Schritt
   weiter. Geplante Aufgaben mit Standardmodell wechseln nach drei Minuten ohne Antwort selbst. „Stopp“ greift auch,
   während ein Modell hängt.
 - **Kontextgröße je Modell**: SAIA nennt in der Modellliste keine Kontextgröße. LLMitMir rechnet deshalb mit den
   Angaben aus der GWDG-Modellliste (`KNOWN_CONTEXT` in `const.py`, unbekannte Modelle 128.000 Tokens) oder mit dem Wert,
-  den der Admin unter *Admin → Modelle* einträgt, und hält den Verlauf bei etwa 75 % davon. Lehnt der Server eine Anfrage
+  den der Admin unter *Admin → Modelle* einträgt, und hält den Verlauf je nach Größe bei 75–90 % davon: frei bleiben 15 % für Antwort und Werkzeugergebnis,
+  mindestens 2.048 und höchstens 16.384 Tokens (`modelswitch.budget_share`). Lehnt der Server eine Anfrage
   als zu lang ab, liest LLMitMir die echte Grenze aus der Fehlermeldung (vLLM, SGLang, OpenAI), merkt sie sich 30 Tage
   (auch unter einem Admin-Wert), kürzt und fragt bis zu dreimal je Lauf neu (`ctxlimit.py`). Nennt der Server keine Zahl,
   kürzt LLMitMir bei jedem Versuch stärker.
@@ -478,9 +484,11 @@
   gleich im Auto-Modus. Ein MCP-Werkzeug fragt im Auto-Modus nur dann nicht, wenn der Admin am Konnektor *Auto* anhakt.
   Im Auto-Modus fragt eine schreibende Aktion, die sonst eine Karte bekäme, nicht mehr – ein **Wächter** (Modell des
   Hauptanbieters, wie bei den Datenregeln) prüft, ob sie zum Auftrag passt. Er sieht nur die Nachrichten der Person und
-  den geplanten Aufruf, nie Inhalte von Webseiten, Mails oder Dateien. **Immer gefragt** wird weiter: Mails senden,
-  Termine mit Einladungen oder Absagen, Änderungen an Skills, Aufgaben, Zugängen, Dashboards und Kacheln, `git push`
-  und Historie umschreiben in der Werkbank, MCP-Werkzeuge ohne Freigabe des Admins für Auto, neue Zugänge und fremde
+  den geplanten Aufruf, nie Inhalte von Webseiten, Mails oder Dateien. **Immer gefragt** wird weiter bei allem, was
+  als Nachricht an Menschen geht: Mails senden, Matrix- und andere Chatnachrichten (auch Benachrichtigungen über Home
+  Assistant), Termine mit Einladungen oder Absagen. Ebenso Änderungen an Skills, Aufgaben, Zugängen, Dashboards und
+  Kacheln, in der Werkbank Force-Push und Historie umschreiben (ein normales `git push` geht über den Wächter),
+  MCP-Werkzeuge ohne Freigabe des Admins für Auto, neue Zugänge und fremde
   Server – und **alles, was etwas löscht oder überschreibt, das sich nicht zurückholen lässt**. Zurückholbar heißt:
   Papierkorb (Mail, Exchange, Nextcloud mit Papierkorb) oder Version (Nextcloud mit Versionen); was LLMitMir im selben
   Chat selbst in der Nextcloud angelegt hat, darf es ohne Frage wieder löschen. Die Werkbank-Sandbox gilt als
@@ -553,10 +561,17 @@
   LLMitMir vorher, geplante Aufgaben lehnen ab. Weiterleitungen auf fremde Server bekommen keine Zugangsdaten.
   Alle erlaubten Server auf einen Blick, nach Zugang, mit Entfernen und Hinzufügen: *Einstellungen → Datenschutz & Freigaben → Erlaubte Server*.
 - **Plugins** (Hauptmenü und *Einstellungen → Plugins*, wie in der Claude-Desktop-App): eine Seite mit den Reitern
-  *Konnektoren*, *Skills* und *Zugänge*. Skills und Zugänge, die zu einer Konnektor-Verbindung gehören, stehen in ihren
-  Listen ausgegraut unter „… von Konnektoren“ mit dem Namen des Konnektors; öffnen, ändern oder löschen lassen sie sich
-  nur über den Reiter *Konnektoren* (Backend: `via_connector`, im Chat lehnen `credential_*` und `skill_*` sie ab). So
-  bleiben Verbindung, Zugang und Skill zusammen. Die alten Adressen `/skills`, `/credentials` und `/connectors` führen auf
+  *Konnektoren*, *Skills* und *Zugänge*. Zugänge, die zu einer Konnektor-Verbindung gehören, stehen in der Liste ausgegraut
+  unter „… von Konnektoren“; öffnen, ändern oder löschen lassen sie sich nur über den Reiter *Konnektoren* (Backend:
+  `via_connector`, im Chat lehnen `credential_*` sie ab). **Skills und Verbindungen sind frei zugeordnet (n:n, ADR-0021):**
+  Ein Skill kann an mehreren Konnektor-Verbindungen hängen, eine Verbindung mehrere Skills haben (z. B. ein Kontext-Skill und
+  ein Schreib-Skill). Zugeordnete Skills sind normale Skills: Sie stehen in der Liste *Skills* (Chip mit dem Konnektor, bei
+  mehreren „n Konnektoren“) und lassen sich dort und im Chat ändern. Zuordnen geht von der Verbindung aus (*Plugins →
+  Konnektoren → Skill hinzufügen*: vorhandene Skills mit Mehrfachauswahl oder ein neuer Skill, der gleich zugeordnet ist;
+  *Lösen* nimmt den Skill von der Verbindung, er bleibt unter *Skills*), vom Skill aus (Verbindungen unter „Zugänge, die
+  dieser Skill nutzt“ anhaken) und im Chat (`skill_save` mit `zugaenge`). Das Modell sieht einen Skill mit Verbindungen nur,
+  solange mindestens eine davon nutzbar ist; sonst steht an ihm „gesperrt“. *Trennen* einer Verbindung löscht nur den Zugang,
+  ihre Skills bleiben (nur die Zuordnung fällt weg). Die alten Adressen `/skills`, `/credentials` und `/connectors` führen auf
   die passenden Reiter.
 - **Menü ⋯ je Zugang** (Reiter *Zugänge*, beide Ansichten): ganz rechts in jeder Kachel drei Punkte (`lm-menu`) mit
   *Umbenennen* (direkt in der Kachel, Enter speichert, Escape bricht ab), *Duplizieren* und *Löschen*. Ein Klick auf die Kachel
@@ -590,7 +605,8 @@
     **„Wofür darf der Zugang verwendet werden?“**: bei GWDG/EWS je Dienst „nur lesen“ oder „lesen und schreiben“, bei
     anderen Typen „nur lesen“ (empfohlen) oder „lesen und schreiben“, dazu die Freigabe für externe Modelle und ein
     Ablaufdatum. Anschließend fragt das Modell, ob ein **Skill** hinterlegt werden soll, und legt ihn mit
-    `konnektor_skill` an (mit Bestätigung) – er gehört fest zu dieser Verbindung. Dasselbe Formular gibt es auf der Seite
+    `konnektor_skill` an (mit Bestätigung) – er wird dieser Verbindung zugeordnet; mit `name` entstehen weitere Skills, ein
+    vorhandener lässt sich mit `skill_save` zuordnen. Dasselbe Formular gibt es auf der Seite
     ohne Chat („Ohne Chat“) und für bestehende Verbindungen („Anmeldedaten“, „Rechte“, „Im Chat ändern“).
   - Bei Nextcloud geht die Anmeldung per **Login Flow v2**: Die Person meldet sich im Browser bei der Nextcloud an und
     erlaubt den Zugriff, LLMitMir bekommt ein eigenes App-Passwort in ihrem Nutzerkontext (das eigentliche Passwort sieht es
@@ -722,7 +738,8 @@
     Liste stehen auf *Alle Personen*. Menü ⋯ an der Verbindung: Umbenennen, „Weiteres Gerät
     verbinden“ und Trennen. Kopieren lässt sich ein Matrix-Zugang nie – Konto, Gerät und Tresor gehören zusammen.
   - Werkzeuge `matrix_rooms`, `matrix_read`, `matrix_search` (durchsucht je Raum die letzten Nachrichten, auch
-    verschlüsselte) und `matrix_send`* (Freigabe, bei „nur lesen“ gesperrt). Lesen setzt keine Lesebestätigung und keine
+    verschlüsselte), `matrix_members` (Mitglieder eines Raums mit Anzeigename, Matrix-ID und Rolle: Admin, Moderator,
+    Mitglied aus den Power-Levels) und `matrix_send`* (Freigabe, bei „nur lesen“ gesperrt). Lesen setzt keine Lesebestätigung und keine
     Anwesenheit. Entschlüsselte Nachrichten werden nicht zwischengespeichert. Anhänge erscheinen nur als Dateiname.
   - Standardmäßig für externe Modelle gesperrt (wie jeder Zugang). Nachrichten Dritter gehen nur an erlaubte Modelle.
   - Bekannte Grenzen: matrix-nio prüft die Kreuzsignierung anderer Personen nicht – beim Senden bekommen alle Geräte
@@ -831,8 +848,8 @@
   nutzen. Fehlt der Schlüssel, startet kein Lauf, und das Ergebnis nennt den Grund. Unter *Geplant* steht, wie viele Anfragen
   und Tokens alle Aufgaben auf diesem Schlüssel je Tag verbrauchen; Läufe auf einem eigenen Aufgaben-Schlüssel zählen nicht zum
   persönlichen Tageskontingent.
-- **Lange Chats zusammenfassen** (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 70 %,
-  50–75 %), fasst das Modell des Chats den älteren Verlauf zusammen; danach gehen Zusammenfassung und neuere Runden
+- **Lange Chats zusammenfassen** (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 80 %,
+  60–85 %; mindestens 5 Prozentpunkte vor der Kürzungsgrenze, ein 8k-Modell also ab 70 %), fasst das Modell des Chats den älteren Verlauf zusammen; danach gehen Zusammenfassung und neuere Runden
   mit, die Originale bleiben im Chat. Gleiche Technik wie beim Modellwechsel (Nachricht `summary`, `why: "auto"`).
   Scheitert es oder ist es ausgeschaltet, kürzt LLMitMir wie bisher.
 - **Kontextauslastung** (*Admin → Kontextauslastung*, nur für Admins, `ctxstats.py`): Bei jedem

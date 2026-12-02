@@ -17,6 +17,7 @@ import { switchCss, switchEl } from "./switch";
 import { ObjectSaver } from "./objsave";
 import { roleChip, roleTaskPage } from "./roletask";
 import { credUsers, nextName, userCount, userLine } from "./credmenu";
+import { blockedSkill, connectionsOf } from "./skillconn";
 
 const LS_TILES = "llmitmir.tasks.tiles";
 const showTileTasks = () => { try { return localStorage.getItem(LS_TILES) === "1"; } catch { return false; } };
@@ -523,13 +524,24 @@ export class Skills extends StoreElement {
   static styles = [base, pageCss];
   render() {
     const all = store.data?.skills || [];
-    // Skills von Konnektor-Verbindungen gehören zum Konnektor: ausgegraut, nur über die Seite „Konnektoren“ zu öffnen
-    const sk = all.filter((s: any) => !s.connection_id);
-    const kn = all.filter((s: any) => s.connection_id);
+    // Skills und Verbindungen sind frei zugeordnet (n:n, ADR-0021): alle Skills in einer Liste, Verbindungen als Chip
+    const sk = all;
+    const creds: any[] = store.data?.credentials || [];
+    const konn: any[] = store.data?.connectors || [];
+    const connChip = (s: any) => {
+      const cs = connectionsOf(s, creds);
+      if (!cs.length) return nothing;
+      const names = [...new Set(cs.map((c: any) => konn.find((k: any) => k.id === c.connector_id)?.name || c.name))];
+      const label = names.length === 1 ? names[0] : t("{n} Konnektoren", { n: names.length });
+      return blockedSkill(s, creds, konn.map((k: any) => k.id))
+        ? html`<span class="chip err" title=${t("Keine ihrer Verbindungen ist nutzbar – das Modell sieht diesen Skill nicht.")}>${icon("lock", 13)} ${t("gesperrt")}</span>`
+        : html`<span class="chip" title=${cs.map((c: any) => c.name).join(", ")}>${icon("share", 13)} ${label}</span>`;
+    };
     // zentrale Skills, die die Person über eine eingerichtete Aufgabe nutzt (nur lesen)
     const zs: any[] = store.data?.used_central_skills || [];
     const item = (s: any) => html`<div class="item" @click=${() => navigate(`/skill/${s.id}`)}>
         ${icon("skill")}<div class="grow"><div class="ellipsis">${s.name}</div><div class="hint clamp2">${s.description}</div></div>
+        ${connChip(s)}
         ${(s.credentials || []).length ? html`<span class="chip">${icon("key", 13)} ${s.credentials.length}</span>` : nothing}
         ${s.internal_only ? html`<span class="chip" title=${t("Nur für interne Modelle")}>${icon("lock", 13)} ${t("intern")}</span>` : nothing}
         ${s.enabled === false ? html`<span class="chip">${t("aus")}</span>` : nothing}
@@ -539,9 +551,6 @@ export class Skills extends StoreElement {
       ${isSimple() ? explainer("skills", !sk.length) : html`
       <p class="hint">${t("Skills sind Anleitungen für wiederkehrende Themen. Das Modell sieht Name und Beschreibung und lädt die ganze Anleitung, wenn sie passt. Zugangsdaten gehören nicht in den Skill-Text, sondern unter „Zugänge“ – im Skill verweist du nur darauf.")}</p>`}
       <div class="list">${sk.length ? sk.map(item) : html`<div class="hint">${t("Noch keine eigenen Skills.")}</div>`}</div>
-      ${kn.length ? html`<h3 class="sub">${icon("share", 16)} ${t("Skills von Konnektoren")}</h3>
-        <p class="hint">${t("Diese Skills gehören zu einer Verbindung eines Konnektors. Du öffnest und änderst sie über den Konnektor – so bleiben Verbindung und Skill zusammen.")}</p>
-        <div class="list">${kn.map((s: any) => ownedItem("skill", s.name, s.description, s.connection_id))}</div>` : nothing}
       ${zs.length ? html`<h3 class="sub">${icon("shield", 16)} ${t("Zentrale Skills")}</h3>
         <p class="hint">${t("Diese Skills stellt der Admin bereit. Du siehst sie, weil eine deiner geplanten Aufgaben auf ihnen beruht oder weil sie für deine Rolle gelten – ändern kann sie nur der Admin.")}</p>
         <div class="list">${zs.map((s: any) => html`<div class="item" @click=${() => navigate(`/skill/${s.id}/central`)}>
@@ -595,9 +604,7 @@ export class CentralSkillPage extends StoreElement {
 @safeElement("lm-skill")
 export class SkillPage extends StoreElement {
   @property() skillId = "";
-  /** Über die Seite „Konnektoren“ geöffnet: nur dann lässt sich der Skill einer Verbindung bearbeiten. */
-  @property({ type: Boolean }) viaConnector = false;
-  /** Neuer Skill für diese Verbindung (Zugang eines Konnektors). */
+  /** Neuer Skill für diese Verbindung (Zugang eines Konnektors): sie ist gleich zugeordnet. */
   @property() connectionId = "";
   @state() private d: any = null;
   @state() private files: any[] = [];
@@ -609,8 +616,7 @@ export class SkillPage extends StoreElement {
   /** Auto-Save eines vorhandenen Skills (objsave.ts). Geprüft wird er erst 30 s nach der letzten Änderung (Server). */
   private os = new ObjectSaver(this, {
     get: () => this.d, put: (d) => { this.d = d; },
-    save: (d, o) => { const conn = d.connection_id || this.connectionId;
-      return store.api.ws("skill/save", { skill: d, ...o, ...(conn ? { via_connector: true, connection_id: conn } : {}) }); },
+    save: (d, o) => store.api.ws("skill/save", { skill: d, ...o }),
     reload: () => { void store.load().then(() => this.reload()); },
     label: () => this.d?.name || "Skill",
     validate: (d) => (String(d.name || "").trim() ? null : t("Name fehlt")),
@@ -627,25 +633,26 @@ export class SkillPage extends StoreElement {
     this.d = { ...this.d, [k]: v }; this.dirty = true;
   }
   private async save() {
-    const conn = this.d.connection_id || this.connectionId;
-    try { const r = await store.api.ws("skill/save", { skill: this.d, ...(conn ? { via_connector: true, connection_id: conn } : {}) });
+    try { const r = await store.api.ws("skill/save", { skill: this.d });
       this.dirty = false; store.notify(t("Gespeichert")); await store.load();
-      if (this.skillId === "new") navigate(conn ? `/skill/${r.id}/connector` : `/skill/${r.id}`, true); } catch (e: any) { store.notify(e.message); }
+      if (this.skillId === "new") navigate(this.connectionId ? "/plugins/connectors" : `/skill/${r.id}`, true); } catch (e: any) { store.notify(e.message); }
   }
   render() {
     const s = this.d; if (!s) return nothing;
-    const conn = s.connection_id || this.connectionId;
-    if (conn && !this.viaConnector) return ownedPage(t("Skill"), s.name, conn, "/plugins/skills");
-    const back = conn ? "/plugins/connectors" : "/plugins/skills";
+    const back = this.connectionId ? "/plugins/connectors" : "/plugins/skills";
+    const allCreds: any[] = store.data?.credentials || [];
+    const konn: any[] = store.data?.connectors || [];
+    const blocked = !!s.id && blockedSkill(s, allCreds, konn.map((k: any) => k.id));
     const simple = isSimple();
     const intern = ext().configured || ext().any_access || s.internal_only ? html`<div class="card">
           <label class="row" style="gap:10px;align-items:flex-start">${switchEl(!!s.internal_only, (on) => this.set("internal_only", on))}<span><b>${icon("lock", 15)} ${t("Nur für interne Modelle")}</b><br><span class="hint">${t("Externe Modelle sehen diesen Skill nicht und können ihn nicht laden. Wird er in einem Chat geladen, nimmt dieser Chat danach kein externes Modell mehr an. Für Anleitungen mit internen Inhalten (Namen, Abläufe, Zahlen).")}</span></span></label></div>` : nothing;
-    const connCred = conn ? (store.data?.credentials || []).find((c: any) => c.id === conn) : null;
-    const extra = html`${intern}${conn ? html`<div class="card"><b>${t("Zugang")}</b><div class="hint" style="margin-top:6px">${icon("share", 13)}
-          ${t("Dieser Skill gehört fest zur Verbindung {name} und nutzt genau diesen Zugang.", { name: `„${connCred?.name || "?"}“` })}</div></div>` : html`<div class="card"><b>${t("Zugänge, die dieser Skill nutzt")}</b><div class="chips" style="margin-top:8px">
-          ${(store.data?.credentials || []).filter((c: any) => !c.connector_id || (s.credentials || []).includes(c.id)).map((c: any) => html`<button class=${(s.credentials || []).includes(c.id) ? "on" : ""}
-            @click=${() => { const set = new Set(s.credentials || []); set.has(c.id) ? set.delete(c.id) : set.add(c.id); this.set("credentials", [...set]); }}>${c.name}</button>`)}
-          ${!(store.data?.credentials || []).length ? html`<span class="hint">${t("Noch keine Zugänge.")}</span>` : nothing}</div></div>`}
+    // Zugänge und Verbindungen von Konnektoren: Wer eine Verbindung anhakt, ordnet den Skill dem Konnektor zu (n:n, ADR-0021)
+    const chip = (c: any) => html`<button class=${(s.credentials || []).includes(c.id) ? "on" : ""} title=${c.connector_id ? t("Verbindung eines Konnektors") : ""}
+            @click=${() => { const set = new Set(s.credentials || []); set.has(c.id) ? set.delete(c.id) : set.add(c.id); this.set("credentials", [...set]); }}>${c.connector_id ? html`${icon("share", 12)} ` : nothing}${c.name}</button>`;
+    const extra = html`${intern}<div class="card"><b>${t("Zugänge, die dieser Skill nutzt")}</b><div class="chips" style="margin-top:8px">
+          ${allCreds.map(chip)}
+          ${!allCreds.length ? html`<span class="hint">${t("Noch keine Zugänge.")}</span>` : nothing}</div>
+          ${allCreds.some((c: any) => c.connector_id) ? html`<div class="hint" style="margin-top:8px">${t("Mit dem Symbol sind Verbindungen von Konnektoren markiert: Wer eine anhakt, ordnet den Skill diesem Konnektor zu. Hat ein Skill Verbindungen, sieht ihn das Modell nur, solange mindestens eine davon nutzbar ist.")}</div>` : nothing}</div>
         ${s.id ? html`<div class="card"><b>${t("Dateien (Skripte, Vorlagen, Referenzen)")}</b>
           ${this.files.map(f => html`<div class="row" style="padding:4px 0"><span class="grow ellipsis" style="font-size:13px">${f.name}</span>
             <button class="iconbtn" title=${t("Ansehen")} @click=${() => openFileViewer("skill", s.id, f.name)}>${icon("eye", 16)}</button>
@@ -659,6 +666,7 @@ export class SkillPage extends StoreElement {
       <div class="row"><button class="iconbtn" @click=${() => navigate(back)}>${icon("left")}</button><h1 class="grow">${s.id ? s.name : t("Neuer Skill")}</h1>
         ${switchEl(s.enabled !== false, v => this.set("enabled", v), { label: t("Aktiv") })}</div>
       ${checkBanner(s)}
+      ${blocked ? html`<div class="checkbox warn" style="margin-bottom:12px">${icon("lock", 18)}<div><b>${t("Keine Verbindung dieses Skills ist nutzbar")}</b> – ${t("der Konnektor ist aus oder gelöscht. Das Modell sieht den Skill, bis eine Verbindung wieder nutzbar ist, nicht.")}</div></div>` : nothing}
       <div class="form">
         <label class="f"><span>${t("Name")}</span><input .value=${s.name} @input=${(e: any) => this.set("name", e.target.value)}></label>
         <label class="f"><span>${simple ? t("Wann soll LLMitMir diese Anleitung benutzen?") : t("Beschreibung – wann soll der Skill benutzt werden?")}</span><textarea rows="3" .value=${s.description}
@@ -675,7 +683,7 @@ export class SkillPage extends StoreElement {
           <div class="hint" style="margin-top:6px">${t("Geheimnisse nie hineinschreiben. Verweise mit {a} auf einen Zugang, z. B. {b}.", { a: "{{cred:Name:feld}}", b: "{{cred:Hof Nextcloud:password}}" })}</div></div>
         ${extra}`}
         ${s.id ? html`<div><button class="btn danger" @click=${async () => { if (await confirmDialog(t("Skill „{name}“ löschen?", { name: s.name }))) {
-          try { await store.api.ws("skill/delete", { skill_id: s.id, ...(conn ? { via_connector: true } : {}) }); navigate(back); } catch (e: any) { store.notify(e.message); } } }}>${icon("trash", 16)} ${t("Skill löschen")}</button></div>` : nothing}
+          try { await store.api.ws("skill/delete", { skill_id: s.id }); navigate(back); } catch (e: any) { store.notify(e.message); } } }}>${icon("trash", 16)} ${t("Skill löschen")}</button></div>` : nothing}
       </div>
       ${this.dirty && !s.id ? html`<div class="savebar fade-in">
         <button class="btn primary" @click=${this.save}>${icon("check", 16)} ${t("Skill anlegen")}</button></div>` : nothing}

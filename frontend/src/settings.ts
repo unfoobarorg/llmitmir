@@ -542,7 +542,7 @@ export class SettingsPage extends StoreElement {
     const r = this.impResult;
     return html`
       ${group(t("Skills, Zugänge, Aufgaben, Projekte und Erinnerungen"), html`
-        ${row(html`<span class="step">1</span> ${t("Prompt für Claude erzeugen")}`, t("Ein Einmal-Link, 24 Stunden gültig. Füge den Prompt in Claude ein – am besten Claude Code oder ein Cowork mit Werkzeugen."),
+        ${row(html`<span class="step">1</span> ${t("Prompt für Claude erzeugen")}`, t("Ein Einmal-Link, 24 Stunden gültig. Füge den Prompt in Claude ein – am besten Claude Code oder Claude Cowork mit Werkzeugen."),
           this.imp ? nothing : html`<button class="btn primary" @click=${this.newImport}>${icon("plus", 16)} ${t("Erzeugen")}</button>`)}
         ${this.imp ? pad(html`<div class="prompt">${this.imp.prompt}</div>
           <div class="row" style="margin-top:10px;flex-wrap:wrap"><button class="btn primary" @click=${() => copyText(this.imp.prompt)}>${icon("copy", 16)} ${t("Prompt kopieren")}</button>

@@ -182,9 +182,13 @@ def test_setup_cross_signs_imports_backup_and_encrypts_store(monkeypatch, tmp_pa
 
     monkeypatch.setattr(MX.Hub, "_new_client", new_client)
     tokens = {"access_token": "ACCESS-TEST-4711", "refresh_token": "REFRESH-TEST-4711", "expires_at": 9e12}
+    steps = []
     res = asyncio.run(hub.setup("u1", cred, None, str(tmp_path), tokens, "richtig-und-lang",
-                                K.encode_recovery_key(ssss)))
+                                K.encode_recovery_key(ssss), lambda *p: steps.append(p)))
     assert res == {"verified": True, "imported": 1, "failed": 0}
+    # Fortschritt für die Oberfläche: alle Schritte in Reihenfolge, die Schlüssel mit Zähler
+    assert [p[0] for p in steps] == ["vault", "device", "backup", "keys", "keys"]
+    assert steps[-1] == ("keys", 1, 1) and tuple(dict.fromkeys(p[0] for p in steps)) == MX.SETUP_STEPS
     assert _FakeApi.state["device_name"] == MX.DEVICE_NAME
     assert "ACCESS-TEST" not in cred["fields"]["vault"] and "REFRESH-TEST" not in cred["fields"]["vault"]
 
@@ -206,6 +210,70 @@ def test_setup_cross_signs_imports_backup_and_encrypts_store(monkeypatch, tmp_pa
         asyncio.run(hub2.setup("u1", cred2, None, str(tmp_path), tokens, "richtig-und-lang",
                                K.encode_recovery_key(os.urandom(32))))
     assert not hub2.unlocked("u1", "kmy") and not (tmp_path / "matrix" / "kmy").exists()
+
+
+def _backup_entries(n: int) -> list[dict]:
+    """n entschlüsselte Einträge, wie sie ``matrix_keys.backup_sessions`` liefert."""
+    import vodozemac
+
+    out = []
+    for i in range(n):
+        g = vodozemac.GroupSession()
+        out.append({"session_key": vodozemac.InboundGroupSession(g.session_key).export_at(0).to_base64(),
+                    "sender_key": f"SENDER{i % 7}", "sender_claimed_keys": {"ed25519": "SENDERED"},
+                    "room_id": f"!raum{i % 5}:example.org", "session_id": g.session_id})
+    return out
+
+
+def _store_client(tmp_path, cid="kmx"):
+    return MX.Hub()._new_client("u1", dict(_cred(), id=cid), str(tmp_path), {"access_token": "x", "pickle_key": "p" * 32})
+
+
+def _stored(tmp_path, cid="kmx") -> int:
+    c = _store_client(tmp_path, cid)
+    try:
+        return sum(len(v) for r in c.olm.inbound_group_store._entries.values() for v in r.values())
+    finally:
+        asyncio.run(c.close())
+
+
+def test_backup_import_saves_all_keys_in_one_transaction_off_the_event_loop(tmp_path: pathlib.Path):
+    """Messung 01.12.2026: einzeln gespeichert brauchten 3000 Schlüssel 35 s (zwei Commits je Schlüssel), gesammelt 1 s."""
+    client = _store_client(tmp_path)
+    db, real_save = client.olm.store.database, client.olm.save_inbound_group_session
+    inside = []
+
+    def save(ses):
+        inside.append(db.in_transaction())
+        real_save(ses)
+
+    client.olm.save_inbound_group_session = save
+    entries = _backup_entries(250) + [{"session_key": "kaputt", "sender_key": "S", "room_id": "!x:example.org"}]
+    progress = []
+    res = asyncio.run(asyncio.to_thread(MX.import_sessions, client.olm.store, client.olm, entries,
+                                        lambda *p: progress.append(p)))
+    assert res == (250, 1)
+    assert len(inside) == 250 and all(inside)              # alles in einer Transaktion
+    assert progress == [("keys", 100, 251), ("keys", 200, 251), ("keys", 251, 251)]
+    asyncio.run(client.close())
+    assert _stored(tmp_path) == 250                        # nach dem Entsperren sind alle da
+
+
+def test_backup_import_rolls_back_instead_of_keeping_half(tmp_path: pathlib.Path):
+    client = _store_client(tmp_path)
+    real_save, n = client.olm.save_inbound_group_session, [0]
+
+    def save(ses):
+        n[0] += 1
+        if n[0] == 30:
+            raise OSError("Platte voll")
+        real_save(ses)
+
+    client.olm.save_inbound_group_session = save
+    with pytest.raises(OSError):
+        MX.import_sessions(client.olm.store, client.olm, _backup_entries(60))
+    asyncio.run(client.close())
+    assert _stored(tmp_path) == 0
 
 
 # ------------------------------------------------------------------ Werkzeuge
@@ -272,6 +340,47 @@ def test_tools_read_search_send():
     assert T.matrix_send.__name__ == "matrix_send"
     tools = load("tools")
     assert tools.REGISTRY["matrix_send"].write is True and not tools.REGISTRY["matrix_read"].write
+
+
+def test_member_rows_roles_from_power_levels():
+    joined = {"@a:x": {"display_name": "Anna"}, "@b:x": {"display_name": "bert"}, "@c:x": {}, "@d:x": {"display_name": "Dora"},
+              "@me:x": {"display_name": "Ich"}}
+    power = {"users": {"@a:x": 100, "@d:x": 50, "@c:x": 20, "@me:x": "kaputt"}, "users_default": 0}
+    rows = MX.member_rows(joined, power, "@me:x")
+    assert [(r["name"], r["rolle"]) for r in rows] == [("Anna", "Admin"), ("Dora", "Moderator"), ("@c:x", "Mitglied"),
+                                                       ("bert", "Mitglied"), ("Ich", "Mitglied")]
+    assert rows[2]["stufe"] == 20 and "stufe" not in rows[0] and rows[4]["ich"] is True
+    # ohne Power-Levels (404): alle Mitglied; users_default zählt
+    assert {r["rolle"] for r in MX.member_rows(joined, {})} == {"Mitglied"}
+    assert MX.member_rows({"@e:x": {}}, {"users_default": 50})[0]["rolle"] == "Moderator"
+
+
+def test_matrix_members_tool_only_reads_allowed_rooms(monkeypatch):
+    calls = []
+
+    class FakeApi:
+        def __init__(self, session, base, token):
+            pass
+
+        async def joined_members(self, room_id):
+            calls.append(("joined", room_id))
+            return {"@a:x": {"display_name": "Anna"}, USER: {"display_name": "Test"}}
+
+        async def power_levels(self, room_id):
+            calls.append(("power", room_id))
+            return {"users": {"@a:x": 100}}
+
+    monkeypatch.setattr(MX, "Api", FakeApi)
+    cred = {**_cred(), "rooms": [{"id": "!a:example.org", "name": "Team"}]}
+    client = _Client(_rooms())
+    client.homeserver, client.access_token, client.user_id = "https://matrix.example.org", "tok", USER
+    ctx = _Ctx(cred, client)
+    out = asyncio.run(T.matrix_members(ctx, {"zugang": "Matrix Arbeit", "raum": "Team"}))
+    assert out["anzahl"] == 2 and out["mitglieder"][0] == {"name": "Anna", "id": "@a:x", "rolle": "Admin"}
+    assert out["mitglieder"][1].get("ich") is True and calls == [("joined", "!a:example.org"), ("power", "!a:example.org")]
+    assert "nicht freigegeben" in asyncio.run(T._safe(T.matrix_members)(ctx, {"zugang": "Matrix Arbeit", "raum": "Privat"}))
+    assert len(calls) == 2  # nicht freigegebener Raum: keine Anfrage
+    assert not load("tools").REGISTRY["matrix_members"].write
 
 
 # ------------------------------------------------------------------ Konnektor, Zugangstyp, Formular

@@ -22,7 +22,7 @@ export function automodeAdminGroup(raw: any, users: any[], set: (v: AutomodeCfg)
           <option value="on" ?selected=${pick(u) === "on"}>${t("erlaubt")}</option>
           <option value="off" ?selected=${pick(u) === "off"}>${t("nicht erlaubt")}</option></select></td>
         <td class="hint">${allowedFor(c, u.id) ? (u.view === "simple" ? t("erlaubt, aber einfache Ansicht") : t("erlaubt")) : t("nicht erlaubt")}</td></tr>`)}</table></div>` : nothing}`,
-    { desc: t("Im Auto-Modus handelt LLMitMir ohne Karte; ein Wächter prüft jede schreibende Aktion. Mails, Einladungen, Änderungen an LLMitMir selbst, Git-Push und alles, was sich nicht zurückholen lässt, fragen weiter. Nur in der Expertenansicht; die Person schaltet ihn je Chat ein. Erlauben fragt nach, weil es den Schutz lockert.") });
+    { desc: t("Im Auto-Modus handelt LLMitMir ohne Karte; ein Wächter prüft jede schreibende Aktion. Mails, Chatnachrichten, Einladungen, Änderungen an LLMitMir selbst, das Umschreiben der Git-Historie und alles, was sich nicht zurückholen lässt, fragen weiter. Nur in der Expertenansicht; die Person schaltet ihn je Chat ein. Erlauben fragt nach, weil es den Schutz lockert.") });
 }
 
 /** Einstellungen → Funktionen: Standard für neue Code-Sessions (nur mit Freigabe des Admins, Expertenansicht). */
@@ -31,6 +31,6 @@ export function automodeSettingsGroup(s: any, allowed: boolean, set: (v: boolean
   return group(t("Auto-Modus"), html`
     ${switchRow(t("Neue Code-Sessions im Auto-Modus starten"), t("Gilt für Code-Sessions, die du neu beginnst. In jedem Chat wählst du unten neben dem Modell „Fragen“ oder „Auto“."),
       !!s.automode_new, set)}
-    ${row(t("Was weiter fragt"), t("Mails und Einladungen, Änderungen an Skills, Aufgaben und Zugängen, Git-Push, MCP-Werkzeuge ohne Freigabe für Auto und alles, was sich nicht zurückholen lässt. Nach 3 Rückfragen in Folge pausiert Auto."), nothing)}`,
+    ${row(t("Was weiter fragt"), t("Mails, Chatnachrichten und Einladungen, Änderungen an Skills, Aufgaben und Zugängen, das Umschreiben der Git-Historie, MCP-Werkzeuge ohne Freigabe für Auto und alles, was sich nicht zurückholen lässt. Nach 3 Rückfragen in Folge pausiert Auto."), nothing)}`,
     { desc: t("LLMitMir handelt ohne zu fragen; ein Wächter prüft, ob die Aktion zu deinem Auftrag passt. Jede Entscheidung steht im Protokoll.") });
 }

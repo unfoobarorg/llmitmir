@@ -33,6 +33,7 @@ from . import matrix_client as MXC
 from . import messages as MSG
 from . import claude_convert as CC
 from . import credcheck as CK
+from . import credproblem as CPB
 from . import dashboards as DB
 from . import credentials as C
 from . import ctxlimit as CL
@@ -134,6 +135,7 @@ class Run:
     end_after_tools: bool = False  # nach den Werkzeugen dieses Schritts enden (Rückfrage einer Teilaufgabe)
     counted: bool = False         # schon als Nutzung des Modells gezählt (modeluse.py, einmal je Lauf)
     last_edit: dict | None = None  # Freigabe mit „Bearbeiten“: was die Person im Popup geändert hat (messages.apply_edit)
+    superseded: bool = False      # letzte Freigabe übergangen: die Person hat stattdessen weitergeschrieben
 
 
 # Werkzeuge, die im selben Schritt parallel laufen (alle anderen nacheinander)
@@ -775,7 +777,7 @@ class Manager:
         return True
 
     async def _summarize_long(self, run: Run, ctx: "ToolContext", st: UserStore, chat: dict) -> None:
-        """Langer Chat (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 70 %), fasst das
+        """Langer Chat (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 80 %, bei kleinen Modellen früher), fasst das
         Modell des Chats den älteren Verlauf zusammen, statt dass später still gekürzt wird. Höchstens einmal je Lauf."""
         cfg = self.ctx_monitor()
         if not cfg["compact"] or run.compacted:
@@ -790,7 +792,7 @@ class Manager:
         if not (found and MW.use_summary(found[1], size, full, MW.budget(size, run.ctx_factor))):
             found = None
         tokens = MW.compact_tokens(msgs, found, keep, snap) if found else full
-        if not MW.should_compact(tokens, size, cfg["compact_at"], MW.verbatim_tokens(msgs, found, keep)):
+        if not MW.should_compact(tokens, size, CS.compact_at(cfg), MW.verbatim_tokens(msgs, found, keep)):
             return
         run.compacted = True
         try:
@@ -1612,7 +1614,7 @@ class Manager:
                 except Exception:  # noqa: BLE001 - ein Chat darf den Lauf nicht aufhalten
                     _LOGGER.warning("Abgelaufener Chat %s ließ sich nicht löschen", cid, exc_info=True)
             if ids:
-                _LOGGER.info("%s: %s abgelaufene Chats und Coworks gelöscht", st.user_id, len(ids))
+                _LOGGER.info("%s: %s abgelaufene Chats und Code-Sessions gelöscht", st.user_id, len(ids))
         return total
 
     def active_run(self, chat_id: str) -> Run | None:
@@ -2244,7 +2246,9 @@ class Manager:
                     cm = self.ctx_monitor()
                     chat["ctx"] = CP.snapshot(ctx.ctx_measure, int(usage.get("prompt_tokens") or 0),
                                                int(usage.get("completion_tokens") or 0), chat["model"], now(), ctx.skill_ref,
-                                               compact_at=cm["compact_at"] if cm["compact"] else None)
+                                               compact_at=MW.compact_pct(self.context_size(chat["model"]), CS.compact_at(cm))
+                                               if cm["compact"] else None,
+                                               trim_at=MW.trim_pct(self.context_size(chat["model"])))
                 self.note_ctx_call(run, chat, task, ctx, usage)  # Monitoring: nur Zahlen je Modell (ctxstats.py)
                 content = re.sub(r"<think>(.*?)</think>", "", acc.content, flags=re.S).strip()
                 think = acc.reasoning or "".join(re.findall(r"<think>(.*?)</think>", acc.content, flags=re.S))
@@ -3081,6 +3085,7 @@ class Manager:
         pid = new_id("p")
         fut = self.hass.loop.create_future()
         info = dict(info, id=pid, run_id=run.id, chat_id=run.chat_id, created=now())
+        run.superseded = False
         info, main, sub = await self._sub_permission_context(run, info)
         self.permissions[pid] = (run.user_id, fut, info)
         await self._status(run, "waiting_permission", {"permission": info})
@@ -3101,6 +3106,7 @@ class Manager:
             decision = await asyncio.wait_for(fut, timeout=wait)
             # „Bearbeiten“ (Popup „Nachricht schreiben“): die geänderten Felder hängen an der Karte, der Lauf holt sie ab
             run.last_edit = info.get("edited") if decision == "edit" else None
+            run.superseded = bool(info.get("superseded"))
             return decision
         except asyncio.TimeoutError:
             # eine Teilaufgabe macht ohne die Aktion weiter und nennt die Lücke in ihrem Ergebnis
@@ -3119,6 +3125,7 @@ class Manager:
         sie weitermachen“ beantworten. Liefert, wie viele es waren."""
         n = 0
         for pid in SC.open_for_message(self.permissions, user_id, chat_id, with_subs):
+            self.permissions[pid][2]["superseded"] = True  # übergangen, nicht abgelehnt (Änderungskarten, SC.CHANGE_SUPERSEDED)
             if self.answer_permission(user_id, pid, SC.NEW_MESSAGE_ANSWER):
                 n += 1
         if n:
@@ -3304,9 +3311,8 @@ class ToolContext:
         if self.external:
             base = {sid for sid, s in skills.items()
                     if not s.get("internal_only") and (base is None or sid in base)}
-        # der Skill einer Konnektor-Verbindung gilt nur, solange ihr Zugang hier nutzbar ist (connectors.py)
-        creds = self.creds
-        hidden = {sid for sid, s in skills.items() if s.get("connection_id") and s["connection_id"] not in creds}
+        # ein Skill mit Verbindungen gilt nur, solange mindestens eine davon hier nutzbar ist (connectors.py, ADR-0021)
+        hidden = CN.hidden_skills(skills, self.store.meta["credentials"], self.creds)
         if hidden:
             base = (set(skills) if base is None else set(base)) - hidden
         return base
@@ -3513,8 +3519,8 @@ class ToolContext:
             if k and k.get("enabled", True):
                 cred = self.store.meta["credentials"].get(setup.get("credential_id") or "")
                 cred = cred if cred and cred.get("connector_id") == k["id"] else None
-                skill = CN.skill_of(self.store.meta["skills"], cred["id"]) if cred else None
-                parts.append(CN.setup_prompt(k, cred, skill, name))
+                skills = CN.skills_of(self.store.meta["skills"], cred["id"]) if cred else []
+                parts.append(CN.setup_prompt(k, cred, skills, name))
             else:
                 parts.append("## Einrichtung eines Konnektors\nDer Konnektor dieses Einrichtungs-Chats ist ausgeschaltet "
                              "oder gelöscht – sag der Person, dass sie sich an den Admin wenden muss.")
@@ -4069,8 +4075,11 @@ class ToolContext:
                                                                      "args": msg["args"], "change": change, "confirm": True})
             self._decided(decision)
             if decision in ("deny", "skip"):
-                msg.update(content=SKIP_TEXT if decision == "skip" else "Abgelehnt: Die Person hat diese Änderung nicht übernommen.",
-                           status="denied")
+                if decision == "skip" and self.run.superseded:
+                    text = SC.CHANGE_SUPERSEDED  # weitergeschrieben statt bestätigt: klären, dann angepasst neu vorschlagen
+                else:
+                    text = SKIP_TEXT if decision == "skip" else "Abgelehnt: Die Person hat diese Änderung nicht übernommen."
+                msg.update(content=text, status="denied")
                 return msg
         elif tool.is_write(args) and not asked:
             perm = self.permission_for(name)
@@ -4121,6 +4130,7 @@ class ToolContext:
 
         ews_stats: dict = {"aufrufe": 0, "note": ews_note}   # zählt Exchange-Aufrufe dieses Werkzeugs (ews.STATS)
         ews_token = EWS.STATS.set(ews_stats)
+        problem_token = CPB.start()  # Zugangsprobleme, die der Code unterwegs meldet (credproblem.py)
         try:
             result = await tool.handler(self, args)
             text = as_text(result)
@@ -4134,6 +4144,7 @@ class ToolContext:
             text, status = f"Fehler: {type(e).__name__}: {e}", "error"
         finally:
             EWS.STATS.reset(ews_token)
+            reported = CPB.finish(problem_token)
         if ews_stats.get("aufrufe"):  # Expertenansicht: wie viele Exchange-Aufrufe, wie lange gewartet
             msg["ews"] = {"aufrufe": int(ews_stats["aufrufe"]), "wartezeit": round(float(ews_stats.get("wartezeit") or 0))}
         text = C.scrub(text, self._secrets)
@@ -4149,7 +4160,20 @@ class ToolContext:
                 AM.note_created(am_chat, tool.name, args)  # selbst Angelegtes darf Auto später ohne Frage löschen
         elif CK.looks_like_auth_error(text):
             self._mark_credential_failed(args, text)
+        if problem := self._problem(reported, status, args, text):
+            msg["problem"] = problem  # Hinweisleiste über dem Eingabefeld, Grund in der Kopfzeile des Schritts
         return msg
+
+    def _problem(self, reported: dict | None, status: str, args: dict, text: str) -> dict | None:
+        """Grundlegendes Zugangsproblem dieses Aufrufs (credproblem.py) – gemeldet oder aus den Zugängen bestimmt."""
+        if status != "error":
+            return None
+        allc = self.store.meta["credentials"]
+        cfg = self.manager.config.data
+        central = bool((cfg.get("credentials_policy") or {}).get("allow_central"))
+        blocked = [k for k, c in allc.items() if P.locked(c, central) or CN.locked(c, cfg, self.user_id)]
+        return CPB.classify(reported, status=status, names=_creds_in_args(args), all_creds=allc, blocked_ids=blocked,
+                            auth_error=CK.looks_like_auth_error(text), at=now())
 
     # ------------------------------------------------------------------ Auto-Modus (automode.py, ADR 0012)
     def _auto_root(self) -> dict | None:
@@ -4586,11 +4610,11 @@ def _estimate(msgs: list[dict]) -> int:
 
 
 def _fit_context(msgs: list[dict], ctx_size: int, factor: float = 1.0, stats: dict | None = None) -> list[dict]:
-    """Keep the conversation within ~75 % of the context window (less after the server called a request too long).
+    """Keep the conversation within 75–90 % of the context window (MW.budget; less after the server called a request too long).
     ``stats`` zählt mit, wie viele alte Werkzeugergebnisse gekürzt und Nachrichten weggelassen wurden."""
     stats = stats if stats is not None else {}
     stats.update(shortened=0, dropped=0)
-    budget = int(ctx_size * 0.75 * factor)
+    budget = MW.budget(ctx_size, factor)  # frei bleibt Platz für Antwort und Werkzeugergebnis (modelswitch.budget_share)
     if _estimate(msgs) <= budget:
         return msgs
     msgs = [dict(m) for m in msgs]

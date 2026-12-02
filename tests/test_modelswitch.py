@@ -34,9 +34,28 @@ def test_bilder_zaehlen_auch_im_gespeicherten_verlauf():
     assert MW.estimate([{"content": "", "attachments": ["a.png", "b.txt"]}]) == int(MW.IMAGE_CHARS / 3.2)
 
 
-def test_passt_bei_75_prozent_des_kontexts():
-    assert MW.fits(96_000, 128_000)
-    assert not MW.fits(96_001, 128_000)
+def test_passt_bis_zur_kuerzungsgrenze():
+    # 128k: frei bleiben 16.384 Tokens für Antwort und Werkzeugergebnis (87 %), 8k: ein Viertel (75 % wie bisher)
+    assert MW.fits(128_000 - 16_384, 128_000)
+    assert not MW.fits(128_000 - 16_383, 128_000)
+    assert MW.fits(6_144, 8_192) and not MW.fits(6_145, 8_192)
+
+
+def test_kuerzungsgrenze_und_schwelle_je_modellgroesse():
+    # Platz für Antwort und Werkzeugergebnis in Tokens: klein ein Viertel, groß höchstens 16k, nie über 90 %
+    assert MW.budget_share(8_192) == 0.75 and MW.budget_share(0) == 0.75
+    assert round(MW.budget_share(32_768), 6) == 0.85 and round(MW.budget_share(65_536), 6) == 0.85
+    assert round(MW.budget_share(131_072), 3) == 0.875
+    assert MW.budget_share(1_000_000) == 0.90
+    assert [MW.trim_pct(n) for n in (8_192, 32_768, 131_072, 1_000_000)] == [75, 85, 88, 90]
+    # Zusammenfassen mindestens 5 Punkte vor dem Kürzen: 80 % gilt ab 16k, ein 8k-Modell fasst ab 70 % zusammen
+    assert [MW.compact_pct(n, 80) for n in (8_192, 16_384, 32_768, 131_072)] == [70, 80, 80, 80]
+    assert MW.compact_pct(1_000_000, 85) == 85 and MW.compact_pct(131_072, 85) == 82
+    assert MW.compact_pct(8_192, 60) == 60
+    assert MW.budget(131_072, 0.5) == int(131_072 * 0.875 * 0.5)
+    # Ein 8k-Modell kürzt erst ab 75 % – zusammengefasst wird vorher (ab 70 %), auch wenn der Admin 80 % wählt
+    assert MW.should_compact(5_800, 8_192, 80) and not MW.should_compact(5_700, 8_192, 80)
+    assert not MW.should_compact(100_000, 131_072, 80) and MW.should_compact(105_000, 131_072, 80)
 
 
 def test_was_das_neue_modell_nicht_kann():
