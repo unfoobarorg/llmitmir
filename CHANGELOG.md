@@ -18,7 +18,9 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Oberflächen (alles nacheinander) funktionieren weiter.
 - **Zu groß für einen Ordner**: Überschreitet eine Datei die Grenze je Datei in einem GitLab- oder Nextcloud-Ordner
   (Admin → Code, Standard 50 MB), nennt die Meldung die Grenze und sagt, dass die Datei im Chat zum Herunterladen
-  bleibt – ohne Verweis auf die Nextcloud (dort gilt dieselbe Grenze) und ohne Vorschlag, lokal zu klonen.
+  bleibt – ohne Verweis auf die Nextcloud (dort gilt dieselbe Grenze) und ohne Vorschlag, lokal zu klonen. Mit
+  Werkbank erfährt das Modell zusätzlich, dass die Datei unter `/workspace/` liegt: dort entpacken oder umwandeln und
+  nur Ergebnisse unter der Grenze in den Ordner schreiben.
 
 ### Code statt Cowork: letzte alte Texte (ADR-0016)
 - Sichtbare Texte sagen jetzt überall *Code* bzw. *Code-Session*: Hinweis vor einem Neustart, Nachtzugriffe im

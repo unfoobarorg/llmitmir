@@ -499,8 +499,9 @@ def conflict_copy(path: str, when: datetime) -> str:
     return posixpath.join(head, new) if head else new
 
 
-def too_big(size: int, max_mb: Any) -> str:
-    """Leer, wenn die Datei klein genug ist – sonst der Grund."""
+def too_big(size: int, max_mb: Any, werkbank: bool = False) -> str:
+    """Leer, wenn die Datei klein genug ist – sonst der Grund. Mit ``werkbank`` (eingerichtet) zusätzlich der Weg, die
+    Datei in der Sandbox zu verarbeiten und nur kleinere Ergebnisse in den Ordner zu schreiben."""
     try:
         limit = float(max_mb) if max_mb not in (None, "") else DEFAULT_MAX_FILE_MB
     except (TypeError, ValueError):
@@ -508,7 +509,9 @@ def too_big(size: int, max_mb: Any) -> str:
     if limit > 0 and size > limit * 1024 * 1024:
         return (f"Die Datei ist {size / 1024 / 1024:.1f} MB groß, in einem Ordner sind höchstens {limit:g} MB je Datei "
                 "erlaubt. Sie gehört nicht ins Repo oder in den Ordner, auch nicht über einen lokalen Klon. Sie bleibt im "
-                "Chat (Arbeitsbereich) und lässt sich dort herunterladen.")
+                "Chat (Arbeitsbereich) und lässt sich dort herunterladen."
+                + (" In der Werkbank liegt sie unter /workspace/: Dort kannst du sie verarbeiten (z. B. entpacken oder "
+                   "umwandeln) und nur Ergebnisse unter der Grenze in den Ordner schreiben." if werkbank else ""))
     return ""
 
 

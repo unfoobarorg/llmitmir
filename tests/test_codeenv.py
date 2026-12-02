@@ -127,6 +127,9 @@ def test_conflict_copy_and_size():
     assert "51.0 MB" in why and "50 MB" in why and "herunterladen" in why
     assert "Nextcloud" not in why   # gleiche Grenze dort – kein Verweis, der nicht hilft
     assert "lokalen Klon" in why and "nicht ins Repo" in why
+    assert "/workspace/" not in why   # ohne Werkbank nur der Grundtext
+    wb = CE.too_big(51 * 1024 * 1024, 50, werkbank=True)
+    assert wb.startswith(why) and "/workspace/" in wb and "entpacken" in wb and "unter der Grenze" in wb
     assert CE.too_big(10 ** 9, 0) == ""   # 0 = keine Grenze
 
 
@@ -356,7 +359,11 @@ def test_gitlab_edit_move_delete_and_limits():
     with pytest.raises(ValueError):
         _run(CODE.code_read(ctx, {"pfad": "../x.md"}))
     ctx.manager.config.data = {"code": {"max_file_mb": 0.000001}}
-    assert "MB je Datei erlaubt" in _run(CODE.code_write(ctx, {"pfad": "neu.md", "inhalt": "zu groß"}))
+    msg = _run(CODE.code_write(ctx, {"pfad": "neu.md", "inhalt": "zu groß"}))
+    assert "MB je Datei erlaubt" in msg and "/workspace/" not in msg   # ohne Werkbank
+    ctx.manager.werkbank = object()
+    assert "/workspace/" in _run(CODE.code_write(ctx, {"pfad": "neu.md", "inhalt": "zu groß"}))
+    ctx.manager.werkbank = None
 
 
 NENV = {"art": "nextcloud", "zugang": "n1", "ordner": "Projekte"}
