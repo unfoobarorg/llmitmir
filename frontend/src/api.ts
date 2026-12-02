@@ -2,6 +2,7 @@
 import { builtVersion, isStale } from "./version";
 import { lang, setLang, t, tb } from "./i18n";
 import { replaceInPopup } from "./popuproute";
+import { CHUNK, MAX_FILE, PARALLEL, abortError, isAbort, partCount, sendParts, tooLarge, tooLargeText, type UploadOptions } from "./uploadtask";
 
 // Version, mit der dieses Skript geladen wurde (aus seiner eigenen Adresse)
 const BUILT = builtVersion(import.meta.url);
@@ -25,32 +26,50 @@ export class Api {
   subscribe(cb: (e: any) => void): Promise<() => Promise<void>> {
     return this.hass.connection.subscribeMessage(cb, { type: "llmitmir/subscribe" });
   }
-  /** Upload in parts of 768 KB: reverse proxies often limit request bodies to 1 MB, HA itself to 16 MB. */
-  private async sendFile(scope: string, owner: string, file: File, onProgress?: (done: number, total: number) => void): Promise<any> {
-    const CHUNK = 768 * 1024;
-    const parts = Math.max(1, Math.ceil(file.size / CHUNK));
+  /** Upload in Teilen von 768 KB (Proxys mit 1-MB-Grenze), bis zu vier gleichzeitig; der Server setzt sie nach Index
+   *  zusammen (uploadparts.py). `onProgress` bekommt die fertigen Bytes dieser Datei. */
+  private async sendFile(scope: string, owner: string, file: File, onProgress?: (done: number, total: number) => void, signal?: AbortSignal): Promise<any> {
+    if (file.size > MAX_FILE) throw new Error(tooLargeText(file));
+    const parts = partCount(file.size);
     const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
-    let last: any = null;
-    for (let i = 0; i < parts; i++) {
+    let sent = 0;
+    const one = async (i: number) => {
       const fd = new FormData();
       fd.append("scope", scope); fd.append("owner", owner); fd.append("filename", file.name);
       if (parts > 1) { fd.append("upload_id", id); fd.append("index", String(i)); fd.append("last", i === parts - 1 ? "1" : "0"); }
-      fd.append("file", file.slice(i * CHUNK, (i + 1) * CHUNK), file.name);
+      const blob = file.slice(i * CHUNK, (i + 1) * CHUNK);
+      fd.append("file", blob, file.name);
       let r: Response | null = null;
       for (let attempt = 0; attempt < 3; attempt++) {
-        try { r = await this.hass.fetchWithAuth("/api/llmitmir/upload", { method: "POST", body: fd }); if (r!.status < 500) break; } catch { /* retry */ }
-        await new Promise(res => setTimeout(res, 1000 * (attempt + 1)));
+        if (signal?.aborted) throw abortError();
+        try { r = await this.hass.fetchWithAuth("/api/llmitmir/upload", { method: "POST", body: fd, signal }); if (r!.status < 500) break; }
+        catch (e) { if (signal?.aborted || isAbort(e)) throw abortError(); }
+        if (attempt < 2) await new Promise(res => setTimeout(res, 1000 * (attempt + 1)));
       }
-      if (!r) throw new Error(t("Upload fehlgeschlagen"));
-      last = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(tb(last.message) || (r.status === 413 ? t("Datei zu groß für den Webserver") : `HTTP ${r.status}`));
-      onProgress?.(Math.min(file.size, (i + 1) * CHUNK), file.size);
-    }
-    return last;
+      if (!r) throw new Error(t("Upload fehlgeschlagen: keine Verbindung zum Server"));
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(tb(j.message) || (r.status === 413 ? t("Datei zu groß für den Webserver") : t("Upload fehlgeschlagen (HTTP {status})", { status: r.status })));
+      sent += blob.size;
+      onProgress?.(Math.min(file.size, sent), file.size);
+      return j;
+    };
+    return sendParts(parts, one, PARALLEL, signal);
   }
-  async upload(scope: string, owner: string, files: File[] | FileList): Promise<any> {
+  /** Dateien nacheinander hochladen. `opts.onProgress` zählt über alle Dateien; `opts.signal` bricht ab. Zu große
+   *  Dateien fallen vor dem ersten Byte auf. */
+  async upload(scope: string, owner: string, files: File[] | FileList, opts: UploadOptions = {}): Promise<any> {
+    const list = Array.from(files);
+    const big = tooLarge(list);
+    if (big.length) throw new Error(tooLargeText(big[0]));
+    const total = list.reduce((s, f) => s + f.size, 0);
+    let before = 0;
     const out: any[] = [];
-    for (const f of Array.from(files)) out.push(...((await this.sendFile(scope, owner, f)).files || []));
+    opts.onProgress?.(0, total, list[0]?.name || "");
+    for (const f of list) {
+      const r = await this.sendFile(scope, owner, f, d => opts.onProgress?.(before + d, total, f.name), opts.signal);
+      out.push(...(r.files || []));
+      before += f.size;
+    }
     return { files: out };
   }
   uploadImport(file: File, onProgress?: (done: number, total: number) => void): Promise<any> {

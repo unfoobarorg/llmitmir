@@ -360,6 +360,37 @@ async def test_two_uploads_with_the_same_name_both_arrive(hass, llmitmir, hass_w
     assert await st.async_read_file("chat", chat["id"], "image.png") == b"eins"
 
 
+async def test_upload_in_parts_out_of_order_arrives_whole(hass, llmitmir, hass_ws_client, hass_client, hass_admin_user):
+    """Große Dateien kommen in Teilen, mehrere gleichzeitig: der Server setzt sie nach Index zusammen. Fehlt ein Teil,
+    gibt es einen Fehler statt einer kaputten Datei."""
+    from aiohttp import FormData
+
+    admin = await hass_ws_client(hass)
+    chat = await _ok(admin, "chat/create", kind="chat")
+    client = await hass_client()
+
+    async def part(uid, i, data, last):
+        form = FormData()
+        for k, v in (("scope", "chat"), ("owner", chat["id"]), ("filename", "export.zip"), ("upload_id", uid),
+                     ("index", str(i)), ("last", "1" if last else "0")):
+            form.add_field(k, v)
+        form.add_field("file", data, filename="export.zip", content_type="application/zip")
+        return await client.post("/api/llmitmir/upload", data=form)
+
+    for i in (0, 2, 1):
+        assert (await part("abc", i, bytes([65 + i]) * 3, False)).status == HTTPStatus.OK
+    resp = await part("abc", 3, b"D", True)
+    assert resp.status == HTTPStatus.OK
+    name = (await resp.json())["files"][0]["name"]
+    st = await llmitmir["manager"].user_store(hass_admin_user.id)
+    assert await st.async_read_file("chat", chat["id"], name) == b"AAABBBCCCD"
+
+    assert (await part("luecke", 0, b"a", False)).status == HTTPStatus.OK
+    resp = await part("luecke", 2, b"c", True)
+    assert resp.status == HTTPStatus.BAD_REQUEST
+    assert "unvollständig" in (await resp.json())["message"]
+
+
 async def test_after_unload_the_panel_gets_a_clear_answer(hass, llmitmir, hass_ws_client, hass_client):
     """T7: Ohne geladenen Eintrag antworten Websocket und HTTP verständlich statt mit einem Serverfehler."""
     entry: MockConfigEntry = llmitmir["entry"]

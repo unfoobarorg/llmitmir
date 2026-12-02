@@ -17,7 +17,8 @@ Regeln, die dieses Modul festlegt (der Prompt beschreibt sie nur):
 - Konflikte: Wer eine vorhandene Datei überschreibt, muss sie vorher gelesen haben. Hat sie sich seitdem geändert
   (GitLab ``last_commit_id``, Nextcloud ETag), entscheidet die Person (neu anwenden, Kopie, überschreiben);
   unbeaufsichtigt entsteht immer eine Kopie (``conflict_copy``).
-- Größe je Datei begrenzt (Admin, Standard 50 MB), größere Dateien gehören in die Nextcloud.
+- Größe je Datei begrenzt (Admin, Standard 50 MB, gilt für GitLab- und Nextcloud-Ordner). Größere Dateien gehören
+  nicht in den Ordner – auch nicht über einen lokalen Klon –, sie bleiben im Chat zum Herunterladen.
 """
 from __future__ import annotations
 
@@ -505,8 +506,9 @@ def too_big(size: int, max_mb: Any) -> str:
     except (TypeError, ValueError):
         limit = DEFAULT_MAX_FILE_MB
     if limit > 0 and size > limit * 1024 * 1024:
-        return (f"Die Datei ist {size / 1024 / 1024:.1f} MB groß, erlaubt sind {limit:g} MB je Datei. Große Dateien "
-                "wie Videos gehören in die Nextcloud.")
+        return (f"Die Datei ist {size / 1024 / 1024:.1f} MB groß, in einem Ordner sind höchstens {limit:g} MB je Datei "
+                "erlaubt. Sie gehört nicht ins Repo oder in den Ordner, auch nicht über einen lokalen Klon. Sie bleibt im "
+                "Chat (Arbeitsbereich) und lässt sich dort herunterladen.")
     return ""
 
 

@@ -3654,5 +3654,18 @@
   "Alle vorhandenen Skills sind schon zugeordnet.": "All existing skills are already assigned.",
   "{n} zuordnen": "Assign {n}",
   "Zuordnen": "Assign",
-  "Skill hinzufügen": "Add skill"
+  "Skill hinzufügen": "Add skill",
+  "Upload fehlgeschlagen: keine Verbindung zum Server": "Upload failed: no connection to the server",
+  "Upload fehlgeschlagen (HTTP {status})": "Upload failed (HTTP {status})",
+  "Text und Anhänge stehen wieder im Eingabefeld.": "Text and attachments are back in the input field.",
+  "Lädt hoch – Senden geht danach wieder": "Uploading – sending works again afterwards",
+  "„{name}“ ist zu groß ({size} MB). Erlaubt sind höchstens {max} MB je Datei.": "“{name}” is too large ({size} MB). At most {max} MB per file are allowed.",
+  "Lädt hoch … {pct} % ({done} von {total} MB)": "Uploading … {pct} % ({done} of {total} MB)",
+  "Hochladen abgebrochen": "Upload cancelled",
+  "Hochladen fehlgeschlagen": "Upload failed",
+  "Datei zu groß (max. {n} MB)": "File too large (max. {n} MB)",
+  "Upload unvollständig: {n} Teil(e) fehlen, bitte erneut hochladen": "Upload incomplete: {n} part(s) missing, please upload again",
+  "Ungültiger Teil-Index": "Invalid part index",
+  "Ungültige Upload-ID": "Invalid upload ID",
+  "Die Datei ist {p0} MB groß, in einem Ordner sind höchstens {p1} MB je Datei erlaubt. Sie gehört nicht ins Repo oder in den Ordner, auch nicht über einen lokalen Klon. Sie bleibt im Chat (Arbeitsbereich) und lässt sich dort herunterladen.": "The file is {p0} MB, a folder allows at most {p1} MB per file. It does not belong in the repo or the folder, not via a local clone either. It stays in the chat (workspace) and can be downloaded there."
 }

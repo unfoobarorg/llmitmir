@@ -123,7 +123,10 @@ def test_conflict_copy_and_size():
     assert CE.conflict_copy("README", when) == "README (Konflikt LLMitMir 2026-11-29 14-03)"
     assert CE.conflict_copy(".env", when) == ".env (Konflikt LLMitMir 2026-11-29 14-03)"
     assert CE.too_big(10, 50) == ""
-    assert "Nextcloud" in CE.too_big(51 * 1024 * 1024, 50)
+    why = CE.too_big(51 * 1024 * 1024, 50)
+    assert "51.0 MB" in why and "50 MB" in why and "herunterladen" in why
+    assert "Nextcloud" not in why   # gleiche Grenze dort – kein Verweis, der nicht hilft
+    assert "lokalen Klon" in why and "nicht ins Repo" in why
     assert CE.too_big(10 ** 9, 0) == ""   # 0 = keine Grenze
 
 
@@ -353,7 +356,7 @@ def test_gitlab_edit_move_delete_and_limits():
     with pytest.raises(ValueError):
         _run(CODE.code_read(ctx, {"pfad": "../x.md"}))
     ctx.manager.config.data = {"code": {"max_file_mb": 0.000001}}
-    assert "erlaubt sind" in _run(CODE.code_write(ctx, {"pfad": "neu.md", "inhalt": "zu groß"}))
+    assert "MB je Datei erlaubt" in _run(CODE.code_write(ctx, {"pfad": "neu.md", "inhalt": "zu groß"}))
 
 
 NENV = {"art": "nextcloud", "zugang": "n1", "ordner": "Projekte"}
