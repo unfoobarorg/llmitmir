@@ -90,10 +90,12 @@ _SHELL_DESTRUCTIVE = re.compile(
     re.I)
 # Git: Historie umschreiben und Force-Push fragen immer (nicht rückholbar). Ein normales `git push` ist erlaubt und geht
 # über den Wächter (Nutzer, 01.12.2026: „Im Auto-Modus soll er einfach Sachen pushen dürfen“).
+# Globale Optionen vor dem Unterbefehl (git -C repo push, git -c k=v rebase, git --git-dir=… reset) zählen mit
+_GIT = r"\bgit(?:\s+(?:-[Cc]\s*\S+|--[a-z-]+(?:=\S+)?))*\s+"
 _SHELL_GIT_BLOCK = re.compile(
-    r"\bgit\s+(?:reset\s+--hard|branch\s+-[dD]\b|branch\s+--delete|filter-branch|filter-repo|rebase|tag\s+-d|"
+    _GIT + r"(?:reset\s+--hard|branch\s+-[dD]\b|branch\s+--delete|filter-branch|filter-repo|rebase|tag\s+-d|"
     r"commit\s+--amend|update-ref\s+-d)"
-    r"|\bgit\s+push\b[^\n;|&]*?(?:\s-[A-Za-z]*[fd][A-Za-z]*\b|\s--(?:force(?:-with-lease|-if-includes)?|mirror|delete|prune)\b"
+    r"|" + _GIT + r"push\b[^\n;|&]*?(?:\s-[A-Za-z]*[fd][A-Za-z]*\b|\s--(?:force(?:-with-lease|-if-includes)?|mirror|delete|prune)\b"
     r"|\s\+\S|\s:\S)", re.I)
 # Dienste in Home Assistant, die Nachrichten an Menschen schicken (Messenger, Mail über HA): fragen immer
 _HA_MESSAGE_DOMAINS = {"notify", "telegram_bot", "smtp", "signal_messenger", "matrix", "xmpp", "discord", "slack",
