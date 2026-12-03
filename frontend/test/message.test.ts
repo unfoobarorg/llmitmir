@@ -1,7 +1,7 @@
 // Popup „Nachricht schreiben“: Kontext, Prüfung vor dem Senden, Entwurf im Browser (messagelogic.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chatContext, draftKey, editAnswer, isEmpty, mailContext, permissionContext, pickMatrix, prefillTo, problems, readDraft, replySubject, splitAddrs,
+import { autoOpen, chatContext, draftKey, editAnswer, isEmpty, mailContext, permissionContext, vorlageContext, pickMatrix, prefillTo, problems, readDraft, replySubject, splitAddrs,
   writeDraft, UNDO_SECONDS } from "../src/messagelogic";
 
 const READ = { name: "mail_read", status: "ok", args: { zugang: "Mail", ordner: "INBOX" },
@@ -80,4 +80,26 @@ test("Freigabe-Karte: Kontext, Entwurf je Karte, Antwort nur mit bearbeitbaren F
   assert.equal(permissionContext({ id: "p3", editable: { channel: "fax" } }), null);
   assert.deepEqual(editAnswer("mail", { an: "a@x.de", text: "T", raum: "!x" }), { an: "a@x.de", cc: "", bcc: "", betreff: "", text: "T" });
   assert.deepEqual(editAnswer("matrix", { an: "a@x.de", text: "T", raum: "!x" }), { raum: "!x", text: "T" });
+});
+
+test("Senden nur über das Popup (ADR 0020): Karte öffnet das Popup einmal je Gerät", () => {
+  const p = { id: "p9", tool: "mail_send", popup: true, editable: { channel: "mail", zugang: "Mail", an: "kim@example.org", text: "Hi" } };
+  const seen = new Set<string>();
+  assert.equal(autoOpen(p, seen), true);
+  seen.add("p9");
+  assert.equal(autoOpen(p, seen), false);                     // mit ✕ geschlossen: nicht wieder von selbst
+  assert.equal(autoOpen({ ...p, id: "p10", popup: false }, seen), false);
+  assert.equal(autoOpen({ id: "p11", popup: true }, seen), false);   // ohne Vorbelegung kein Popup
+});
+
+test("Anhänge: Text darf an der Karte fehlen, Entwurf einer Aufgabe öffnet vorbelegt", () => {
+  const f = { channel: "matrix", zugang: "M", raum: "!r", an: "", cc: "", betreff: "", text: "" };
+  assert.deepEqual(problems(f), ["text"]);
+  assert.deepEqual(problems(f, true), []);
+  const step = { id: "m5", name: "mail_send", status: "denied", vorlage: { channel: "mail", zugang: "Mail", an: "kim@example.org", text: "Hi" } };
+  const ctx = vorlageContext(step, { id: "c2", title: "Wochenbericht" })!;
+  assert.equal(ctx.vorlage!.form.an, "kim@example.org");
+  assert.equal(ctx.freigabe, undefined);                       // sendet selbst über message/send, keine Karte
+  assert.equal(draftKey(ctx), "lm-message:vorlage:m5");
+  assert.equal(vorlageContext({ id: "m6", name: "mail_send" }, null), null);
 });

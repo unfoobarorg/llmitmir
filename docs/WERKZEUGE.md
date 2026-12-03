@@ -21,7 +21,9 @@
 | Teilaufgaben | `unterchat_starten`, `unterchat_nachricht`, `unterchat_ergebnis`, `unterchat_warten` (nicht in geplanten Aufgaben; in der Expertenansicht auch in Teilaufgaben der ersten Ebene); in einer Teilaufgabe `ergebnis_melden`, im Hintergrund auch `rueckfrage_stellen` |
 | Zwischenprompts (Expertenansicht) | `zwischenprompt_einordnen` (nur, wenn während eines Laufs etwas dazukam) |
 
-\* schreibend – braucht eine Freigabe (bei geplanten Aufgaben beim Anlegen festgelegt).
+\* schreibend – braucht eine Freigabe (bei geplanten Aufgaben beim Anlegen festgelegt). Ausnahme: `mail_send` und
+`matrix_send` senden nie selbst. Der Aufruf öffnet das Popup „Nachricht schreiben“, die Person sendet dort; keine
+Dauerfreigabe, geplante Aufgaben legen nur einen Entwurf ab (ADR 0020).
 
 **Auto-Modus** (`automode.py`, ADR 0012): Für jedes schreibende Werkzeug ohne Änderungskarte steht dort, was verloren gehen
 kann – nichts, als Version, im Papierkorb, nicht zurückzuholen oder unklar. Nur „nichts“, „Version“ und „Papierkorb“

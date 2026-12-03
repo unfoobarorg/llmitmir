@@ -317,7 +317,10 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "defaults": m.defaults_view(user.id),
         "external": m.external_view(user.id),
         "tool_groups": GROUPS,
-        "tools": {n: {"group": t.group, "label": t.label, "icon": t.icon, "write": bool(t.write), "confirm": t.preview is not None}
+        "tools": {n: {"group": t.group, "label": t.label, "icon": t.icon, "write": bool(t.write),
+                      # immer eigene Bestätigung: Änderungsvorschläge und Nachrichten (nur über das Popup, ADR 0020) –
+                      # tauchen deshalb in keiner Liste dauerhafter Freigaben auf
+                      "confirm": t.preview is not None or MSG.popup_only(n), "popup": MSG.popup_only(n)}
                   for n, t in REGISTRY.items()},
         "usage": m.usage_snapshot(user.id),
         "queue": sched.queue_info(user.id) if sched else {},

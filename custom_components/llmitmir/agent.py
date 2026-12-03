@@ -3136,6 +3136,8 @@ class Manager:
         item = self.permissions.get(pid)
         if not item or item[0] != user_id or item[1].done():
             return False
+        if item[2].get("popup") and decision not in MSG.POPUP_ANSWERS:
+            return False  # Nachrichten (ADR 0020): kein „Erlauben“/„Immer erlauben“ – gesendet wird nur über das Popup
         if decision == "edit":
             # „Bearbeiten“ gibt es nur an Karten für Nachrichtenwerkzeuge (messages.EDITABLE); geprüft wird beim Senden
             if not item[2].get("editable") or not isinstance(edit, dict):
@@ -3488,6 +3490,8 @@ class ToolContext:
                 "- Hast du eine Datei angelegt, sag, wie sie heißt – die Person findet sie oben im Chat unter „Dateien“.\n"
                 "- Vor und zwischen Werkzeugaufrufen keinen Text schreiben (keine Ankündigungen wie „Ich schaue kurz nach“): "
                 "Die Person sieht nur deine fertige Antwort.")
+        if self.task is None and {"mail", "matrix"} & (self.groups() | self.askable_groups()):
+            parts.append(MSG.SEND_PROMPT)  # Senden nur über das Popup (ADR 0020): Werkzeug statt Entwurf im Chat
         if self.task is None and VO.is_voice_turn(self.chat.get("messages")):
             # gesprochen statt getippt: die Antwort wird vorgelesen – kurz, im Wechsel, ohne Markdown
             parts.append(VO.voice_prompt(self.store.meta["settings"].get("voice_name"))
@@ -3906,11 +3910,14 @@ class ToolContext:
         if "code_write" in allowed:
             allowed.update(CE.WRITE_TOOLS)  # Schreibfreigabe „Im Ordner schreiben“ (Git/Nextcloud)
         allowed.discard("dashboard_update")
+        allowed -= MSG.SEND_TOOLS  # geplante Aufgaben senden nie selbst, sie legen einen Entwurf bereit (ADR 0020)
         if self.is_tile_run:
             allowed.add("dashboard_update")
         return allowed
 
     def permission_for(self, tool_name: str) -> str:
+        if MSG.popup_only(tool_name):
+            return PERM_ASK  # Senden nur über das Popup (ADR 0020): gespeicherte Freigaben gelten hier nicht
         # Code: eine Freigabe „Im Ordner schreiben“ gilt für Schreiben, Ändern und Verschieben (Löschen bleibt eigen)
         tool_name = "code_write" if tool_name in CE.WRITE_TOOLS else tool_name
         if self.task is not None:
@@ -4014,9 +4021,17 @@ class ToolContext:
         asked = False
         if tool.preview is None and (denied := self._read_only_guard(msg, tool, args)):
             return denied
-        if tool.preview is None and (denied := await self._approve_creds(msg, tool, args)):
+        popup = MSG.popup_only(name)
+        if popup:
+            # Senden im Namen der Person nur über das Popup (ADR 0020): keine Zugangs- oder Gruppenkarte, keine
+            # Dauerfreigabe – der Klick auf „Annehmen + Versenden“ ist die Freigabe
+            args, denied = await self._send_popup(msg, tool, args)
+            if denied:
+                return denied
+            asked = True
+        elif tool.preview is None and (denied := await self._approve_creds(msg, tool, args)):
             return denied
-        if tool.group not in self.groups():
+        if tool.group not in self.groups() and not popup:
             # switched off in this chat/project, but available: ask instead of refusing
             if self.permission_for(name) == PERM_DENY:
                 msg.update(content="Abgelehnt: Diese Aktion ist hier nicht freigegeben.", status="denied")
@@ -4031,13 +4046,8 @@ class ToolContext:
             else:
                 decision = await self.manager.ask_permission(self.run, {
                     "tool": name, "label": msg["label"], "icon": tool.icon, "args": msg["args"],
-                    "group": tool.group, "group_label": GROUPS.get(tool.group, {}).get("label", tool.group),
-                    **self._editable(name, args)})
+                    "group": tool.group, "group_label": GROUPS.get(tool.group, {}).get("label", tool.group)})
                 self._decided(decision)
-                if decision == "edit":
-                    args, denied = self._take_edit(msg, name, args)
-                    if denied:
-                        return denied
                 if decision in ("deny", "skip"):
                     msg.update(content=f"Abgelehnt: Die Person möchte „{GROUPS.get(tool.group, {}).get('label', tool.group)}“ "
                                        "hier nicht nutzen. Ohne dieses Werkzeug weitermachen.", status="denied")
@@ -4089,12 +4099,8 @@ class ToolContext:
             elif perm == PERM_ASK and not VO.allowed(self.chat, name):
                 decision = await self.manager.ask_permission(self.run, {"tool": name, "label": msg["label"],
                                                                          "icon": tool.icon, "args": msg["args"],
-                                                                         **self._auto_ask, **self._editable(name, args)})
+                                                                         **self._auto_ask})
                 self._decided(decision)
-                if decision == "edit":
-                    args, denied = self._take_edit(msg, name, args)
-                    if denied:
-                        return denied
                 if decision in ("deny", "skip"):
                     msg.update(content=SKIP_TEXT if decision == "skip" else "Abgelehnt: Die Person hat diese Aktion nicht erlaubt.",
                                status="denied")
@@ -4277,6 +4283,34 @@ class ToolContext:
             except Exception:  # noqa: BLE001 – unbekannter Raum: die Person wählt im Popup
                 form["raum"] = ""
         return {"editable": form}
+
+    async def _send_popup(self, msg: dict, tool, args: dict) -> tuple[dict, dict | None]:
+        """Nachricht im Namen der Person (ADR 0020): Popup „Nachricht schreiben“ mit dem Entwurf öffnen und auf den Klick
+        der Person warten. Geplante Aufgaben legen nur einen Entwurf in den Verlauf. Liefert (Argumente, Ablehnung)."""
+        c = C.find(self.creds, str(args.get("zugang") or ""))
+        if not c or (self.allowed_creds is not None and c["id"] not in self.allowed_creds):
+            msg.update(content=f"Fehler: Den Zugang „{args.get('zugang') or ''}“ gibt es hier nicht. Mit credentials_list "
+                               "die verfügbaren Zugänge ansehen.", status="error")
+            return args, msg
+        if self.task is None and P.cred_verdict(c["id"], chat=self.chat, root=self.root_chat, project=self.project,
+                                                run_no=self._cred_run_no)[0] == P.DENY:
+            self._decided("denied")
+            msg.update(content=f"Abgelehnt: Die Person hat den Zugang „{c['name']}“ hier nicht erlaubt.", status="denied")
+            return args, msg
+        form = self._editable(tool.name, args).get("editable") or {}
+        if self.task is not None:
+            msg["vorlage"] = form  # im Verlauf: „Im Popup öffnen“ – die Person sendet selbst (message/send)
+            self._decided("rule")
+            msg.update(content=MSG.TASK_DRAFT, status="denied")
+            return args, msg
+        decision = await self.manager.ask_permission(self.run, {
+            "tool": tool.name, "label": msg["label"], "icon": tool.icon, "args": msg["args"], "editable": form,
+            "popup": True, "connector": msg.get("connector") or ""})
+        self._decided(decision)
+        if decision == "edit":
+            return self._take_edit(msg, tool.name, args)
+        msg.update(content=SKIP_TEXT if decision == "skip" else MSG.DISCARDED, status="denied")
+        return args, msg
 
     def _take_edit(self, msg: dict, name: str, args: dict) -> tuple[dict, dict | None]:
         """Antwort „Bearbeiten“: die Felder aus dem Popup übernehmen und einmal senden (gilt wie „einmal erlauben“)."""

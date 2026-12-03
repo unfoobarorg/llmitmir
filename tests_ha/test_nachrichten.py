@@ -191,14 +191,11 @@ async def test_matrix_channel_locked_then_sent(hass, llmitmir, hass_ws_client, h
 
 
 async def _card(m, uid: str) -> tuple[str, dict]:
-    """Nächste offene Karte; die Frage „Zugang in diesem Chat verwenden?“ wird vorher einmal erlaubt."""
+    """Nächste offene Karte (Nachrichten: keine Zugangs- oder Gruppenkarte davor, ADR 0020)."""
     for _ in range(300):
         await asyncio.sleep(0.02)
         for pid, (_u, _f, info) in list(m.permissions.items()):
-            if info.get("cred") and not info.get("editable"):
-                m.answer_permission(uid, pid, "once")
-            else:
-                return pid, info
+            return pid, info
     raise AssertionError("keine Karte")
 
 
@@ -206,10 +203,23 @@ def _call(name: str, args: dict, cid: str = "t1") -> dict:
     return {"id": cid, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}
 
 
-async def test_edit_on_the_permission_card_sends_once_with_the_changed_text(hass, llmitmir, hass_ws_client,
-                                                                            hass_admin_user, monkeypatch):
-    """Karte „LLMitMir möchte: Mail senden“ → „Bearbeiten“ → Popup sendet: Antwort „edit“, das Werkzeug sendet einmal."""
+def _ctx(m, user, st, tools: list[str], cid: str, task: dict | None = None, project: str | None = None):
     from custom_components.llmitmir.agent import Run, ToolContext
+
+    chat = {"id": f"ec-{cid}", "kind": "chat", "model": MODEL, "title": "Planung", "messages": [], "tools": tools,
+            **({"project_id": project} if project else {})}
+    return ToolContext(m, user, st, chat, Run(id=f"r-{cid}", user_id=user.id, chat_id=chat["id"], kind="chat"), task)
+
+
+DRAFT = "Sehr geehrte Frau Muster, gerne bestätige ich den Termin am Montag um zehn Uhr. Mit freundlichen Grüßen"
+MAIL = {"zugang": "Testpostfach", "an": "kim@example.org", "betreff": "Termin", "text": DRAFT}
+
+
+async def test_send_only_through_the_popup_even_with_standing_approvals(hass, llmitmir, hass_ws_client, hass_admin_user,
+                                                                        monkeypatch):
+    """ADR 0020: mail_send öffnet immer das Popup – auch mit Dauerfreigabe (Einstellungen, Projekt, Sprachgespräch) und mit
+    ausgeschalteter Gruppe. „Erlauben“/„Immer erlauben“ gibt es nicht; gesendet wird einmal, mit den Feldern aus dem Popup."""
+    from custom_components.llmitmir import voice as VO
     from custom_components.llmitmir.tools import mail as ML
 
     m = llmitmir["manager"]
@@ -223,28 +233,80 @@ async def test_edit_on_the_permission_card_sends_once_with_the_changed_text(hass
 
     monkeypatch.setattr(ML, "deliver", fake_deliver)
     st = await m.user_store(uid)
+    st.meta["settings"]["permissions"] = {"mail_send": "allow"}
+    st.meta["projects"]["pr1"] = {"id": "pr1", "name": "P", "permissions": {"mail_send": "allow"}}
     client = await hass_ws_client(hass)
-    for tools, cid in ((["web", "files", "skills", "ha", "mail"], "w1"), (["web", "files"], "g1")):  # Schreib- und Gruppenkarte
-        chat = {"id": f"ec-{cid}", "kind": "chat", "model": MODEL, "title": "Planung", "messages": [], "tools": tools}
-        ctx = ToolContext(m, hass_admin_user, st, chat, Run(id=f"r-{cid}", user_id=uid, chat_id=chat["id"], kind="chat"), None)
-        draft = "Sehr geehrte Frau Muster, gerne bestätige ich den Termin am Montag um zehn Uhr. Mit freundlichen Grüßen"
-        job = asyncio.create_task(ctx.execute(_call("mail_send", {"zugang": "Testpostfach", "an": "kim@example.org",
-                                                                   "betreff": "Termin", "text": draft}, cid)))
+    for tools, cid, project in ((["web", "files", "skills", "ha", "mail"], "w1", "pr1"), (["web", "files"], "g1", None)):
+        ctx = _ctx(m, hass_admin_user, st, tools, cid, project=project)
+        VO.remember(ctx.chat, "mail_send")   # im Sprachgespräch schon einmal erlaubt: gilt für Nachrichten nicht
+        job = asyncio.create_task(ctx.execute(_call("mail_send", MAIL, cid)))
         pid, info = await _card(m, uid)
+        assert info["popup"] is True and "group" not in info and "cred" not in info
         assert info["editable"] == {"channel": "mail", "zugang": "Testpostfach", "an": "kim@example.org", "cc": "",
-                                    "bcc": "", "betreff": "Termin", "text": draft}
-        ans = await _ws(client, "permission/answer", permission_id=pid, decision="edit", draft=draft,
+                                    "bcc": "", "betreff": "Termin", "text": DRAFT}
+        for decision in ("once", "always"):
+            ans = await _ws(client, "permission/answer", permission_id=pid, decision=decision)
+            assert ans["success"] and ans["result"]["ok"] is False and pid in m.permissions   # Karte bleibt offen
+        ans = await _ws(client, "permission/answer", permission_id=pid, decision="edit", draft=DRAFT,
                         edit={"an": "kim@example.org", "betreff": "Termin Montag", "text": "Hi Kim, Montag 10 passt!",
                               "zugang": "Nextcloud"})
         assert ans["success"] and ans["result"]["ok"], ans
         res = await job
         assert res["status"] == "ok" and res["args"]["text"] == "Hi Kim, Montag 10 passt!"
-        assert "Gesendet wurde genau das" in res["content"] and "Hi Kim, Montag 10 passt!" in res["content"]
-    assert [s["text"] for s in sent] == ["Hi Kim, Montag 10 passt!"] * 2      # genau einmal je Karte
+        assert "Gesendet wurde genau das" in res["content"]
+    assert [s["text"] for s in sent] == ["Hi Kim, Montag 10 passt!"] * 2      # genau einmal je Aufruf
     assert all(s["zugang"] == "Testpostfach" and s["betreff"] == "Termin Montag" for s in sent)  # Zugang bleibt
 
 
-async def test_edit_is_refused_on_other_cards(hass, llmitmir, hass_ws_client, hass_admin_user):
+async def test_discarded_in_the_popup_sends_nothing(hass, llmitmir, hass_admin_user, monkeypatch):
+    from custom_components.llmitmir import messages as MS
+    from custom_components.llmitmir.tools import mail as ML
+
+    m = llmitmir["manager"]
+    uid = hass_admin_user.id
+    await _creds(m, uid)
+    sent: list[dict] = []
+
+    async def fake_deliver(ctx, acc, a, files):
+        sent.append(a)
+        return {"ok": True}
+
+    monkeypatch.setattr(ML, "deliver", fake_deliver)
+    st = await m.user_store(uid)
+    ctx = _ctx(m, hass_admin_user, st, ["mail"], "d1")
+    job = asyncio.create_task(ctx.execute(_call("mail_send", {**MAIL, "anhaenge": ["protokoll.pdf"]}, "d1")))
+    pid, info = await _card(m, uid)
+    assert info["editable"]["anhaenge"] == ["protokoll.pdf"]   # Anhänge fest im Popup
+    assert m.answer_permission(uid, pid, "deny")
+    res = await job
+    assert res["status"] == "denied" and res["content"] == MS.DISCARDED and not sent
+
+
+async def test_scheduled_task_only_leaves_a_draft(hass, llmitmir, hass_admin_user, monkeypatch):
+    """Geplante Aufgaben senden nie – auch wenn mail_send in ihren Freigaben steht. Sie legen einen Entwurf in den Verlauf."""
+    from custom_components.llmitmir import messages as MS
+    from custom_components.llmitmir.tools import mail as ML
+
+    m = llmitmir["manager"]
+    uid = hass_admin_user.id
+    await _creds(m, uid)
+    sent: list[dict] = []
+
+    async def fake_deliver(ctx, acc, a, files):
+        sent.append(a)
+        return {"ok": True}
+
+    monkeypatch.setattr(ML, "deliver", fake_deliver)
+    st = await m.user_store(uid)
+    task = {"id": "t1", "name": "Wochenbericht", "allow_write": ["mail_send"], "creds": ["k1"]}
+    ctx = _ctx(m, hass_admin_user, st, ["mail"], "a1", task=task)
+    assert "mail_send" not in ctx.task_write_allowed()
+    res = await ctx.execute(_call("mail_send", MAIL, "a1"))
+    assert res["status"] == "denied" and res["content"] == MS.TASK_DRAFT and not sent and not m.permissions
+    assert res["vorlage"]["an"] == "kim@example.org" and res["vorlage"]["text"] == DRAFT
+
+
+async def test_other_cards_have_no_popup(hass, llmitmir, hass_ws_client, hass_admin_user):
     from custom_components.llmitmir.agent import Run, ToolContext
 
     m = llmitmir["manager"]
@@ -258,7 +320,7 @@ async def test_edit_is_refused_on_other_cards(hass, llmitmir, hass_ws_client, ha
         if m.permissions:
             break
     (pid, (_u, _f, info)), = m.permissions.items()
-    assert "editable" not in info
+    assert "editable" not in info and "popup" not in info
     client = await hass_ws_client(hass)
     ans = await _ws(client, "permission/answer", permission_id=pid, decision="edit", edit={"text": "x"})
     assert ans["success"] and ans["result"]["ok"] is False and pid in m.permissions   # Karte bleibt offen

@@ -10,15 +10,19 @@ export interface MsgContext {
   betreff?: string;
   chat_id?: string;
   antwort_auf?: { uid: string; ordner: string; zugang?: string };
-  /** Geöffnet über „Bearbeiten“ an einer Freigabe-Karte: Senden beantwortet die Karte, das Werkzeug sendet. */
+  /** Das Modell will senden (ADR 0020): Senden beantwortet die Karte, das Werkzeug sendet. */
   freigabe?: Freigabe;
+  /** Entwurf einer geplanten Aufgabe (ADR 0020): vorbelegt, die Person sendet selbst wie im freien Popup. */
+  vorlage?: { id: string; form: Freigabe["form"] };
 }
 
 /** Vorbelegung einer Freigabe-Karte (Backend: messages.edit_form). */
 export interface Freigabe {
   id: string;
   tool: string;
-  form: { channel: string; zugang: string; an?: string; cc?: string; bcc?: string; betreff?: string; text?: string; raum?: string };
+  form: { channel: string; zugang: string; an?: string; cc?: string; bcc?: string; betreff?: string; text?: string; raum?: string;
+    /** Anhänge des Modells: fest, gehen beim Senden mit */
+    anhaenge?: string[] };
 }
 
 export interface MsgForm {
@@ -68,18 +72,18 @@ export function splitAddrs(v: string): string[] {
 }
 
 /** Was vor dem Senden fehlt – als Schlüssel für die Meldung im Popup (leer = alles in Ordnung). */
-export function problems(f: MsgForm): string[] {
+export function problems(f: MsgForm, withFiles = false): string[] {
   const out: string[] = [];
   if (!f.zugang) out.push("zugang");
   if (f.channel === "matrix") {
     if (!f.raum) out.push("raum");
-    if (!f.text.trim()) out.push("text");
+    if (!f.text.trim() && !withFiles) out.push("text");
     return out;
   }
   const to = splitAddrs(f.an);
   if (!to.length) out.push("an");
   if ([...to, ...splitAddrs(f.cc)].some(a => !ADDR.test(a))) out.push("adresse");
-  if (!f.text.trim()) out.push("text");
+  if (!f.text.trim() && !withFiles) out.push("text");
   return out;
 }
 
@@ -93,6 +97,7 @@ export function prefillTo(current: string, suggestions: string[], ctx: MsgContex
 export function draftKey(ctx: MsgContext | null): string {
   if (!ctx) return "lm-message:frei";
   if (ctx.freigabe) return `lm-message:perm:${ctx.freigabe.id}`;
+  if (ctx.vorlage) return `lm-message:vorlage:${ctx.vorlage.id}`;
   const id = ctx.antwort_auf?.uid ? `mail:${ctx.antwort_auf.uid}` : ctx.chat_id ? `chat:${ctx.chat_id}` : "frei";
   return `lm-message:${id}`;
 }
@@ -139,4 +144,18 @@ export function permissionContext(p: any, chatTitle = ""): MsgContext | null {
 export function editAnswer(channel: string, f: { an?: string; cc?: string; betreff?: string; text: string; raum?: string; bcc?: string }) {
   return channel === "matrix" ? { raum: f.raum || "", text: f.text }
     : { an: f.an || "", cc: f.cc || "", bcc: f.bcc || "", betreff: f.betreff || "", text: f.text };
+}
+
+/** Öffnet sich das Popup für diese Karte von selbst? Nur Karten eines Sendewerkzeugs (ADR 0020), je Karte einmal je Gerät
+ *  – wer es mit ✕ schließt, holt es über „Nachricht öffnen“ an der Karte zurück. */
+export function autoOpen(p: any, seen: Set<string>): boolean {
+  return !!(p?.popup && p.id && p.editable && !seen.has(String(p.id)));
+}
+
+/** Entwurf einer geplanten Aufgabe (Werkzeugschritt mit „vorlage“) → Kontext fürs Popup, sonst null. */
+export function vorlageContext(step: any, chat: { id?: string; title?: string } | null | undefined): MsgContext | null {
+  const f = step?.vorlage;
+  if (!step?.id || !f || !["mail", "matrix"].includes(f.channel)) return null;
+  const titel = String(chat?.title || "").slice(0, 200);
+  return { art: "chat", titel, bezug: "", chat_id: chat?.id || undefined, vorlage: { id: String(step.id), form: { ...f } } };
 }
