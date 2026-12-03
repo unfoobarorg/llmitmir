@@ -4,6 +4,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
+- Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann
+  nur den Paketnamen und installiert die Pakete aus `matrix-nio[e2e]` nie – die Einrichtung brach mit „Unknown error“ ab.
+  Das Manifest nennt sie jetzt einzeln: `vodozemac`, `peewee`, `cachetools`, `atomicwrites`.
+- Fehlen sie trotzdem, sagt LLMitMir das klar („… fehlen die Pakete für verschlüsselte Matrix-Räume …“), und zwar schon
+  beim Start der Anmeldung, bevor man sich im Browser anmeldet und Kennwort und Sicherheitsschlüssel eingibt. Ebenso
+  beim Einrichten (eine bestehende Verbindung bleibt dann erhalten), Entsperren, in den Werkzeugen und bei der Prüfung
+  auf der Seite „Zugänge“ (`matrix_client.require_encryption`).
+
 ### Code statt Cowork: letzte alte Texte (ADR-0016)
 - Sichtbare Texte sagen jetzt überall *Code* bzw. *Code-Session*: Hinweis vor einem Neustart, Nachtzugriffe im
   Protokoll-Bericht, Denkaufwand „Wie bisher“, ältere Einträge im Zugriffsprotokoll, Werkzeugbeschreibungen für die

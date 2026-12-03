@@ -11,6 +11,7 @@ ohne Netz testbar.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import os
 import shutil
 import urllib.parse
@@ -35,6 +36,29 @@ UNDECRYPTABLE = "🔒 nicht entschlüsselbar (Schlüssel fehlt – kam die Nachr
 
 class MatrixError(ValueError):
     """Fehler, der so wie er ist an das Modell bzw. die Person geht."""
+
+
+# Das offizielle HA-Docker-Image bringt matrix-nio ohne Extras mit; Home Assistant prüft beim Installieren nur den
+# Paketnamen und lässt die Extras weg. Dann fehlt vodozemac, und matrix-nio wirft beim Aufbau des Clients eine
+# ImportWarning – in der Oberfläche nur „Unknown error“ (Befund 02.12.2026). Deshalb stehen die Pakete einzeln im Manifest,
+# und diese Prüfung sagt vorher klar, was fehlt.
+E2E_MISSING = ("Auf diesem Home Assistant fehlen die Pakete für verschlüsselte Matrix-Räume (vodozemac u. a.). "
+               "Home Assistant einmal neu starten; hilft das nicht, den Admin fragen.")
+
+
+def encryption_available() -> bool:
+    """Kann matrix-nio verschlüsseln? Fehlt eines der E2E-Pakete, schlägt der Import fehl oder das Flag ist aus."""
+    try:
+        crypto = importlib.import_module("nio.crypto")
+    except ImportError:
+        return False
+    return bool(getattr(crypto, "ENCRYPTION_ENABLED", False))
+
+
+def require_encryption() -> None:
+    """``MatrixError`` mit verständlichem Text statt der ImportWarning von matrix-nio. Importiert – im Hilfs-Thread aufrufen."""
+    if not encryption_available():
+        raise MatrixError(E2E_MISSING)
 
 
 def bind(user_id: str, cred_id: str) -> str:
@@ -300,6 +324,7 @@ class Hub:
         vault = (cred.get("fields") or {}).get("vault")
         if not vault:
             raise MatrixError("Dieser Matrix-Zugang ist noch nicht eingerichtet.")
+        await asyncio.to_thread(require_encryption)  # entsperrt nützt ohne Verschlüsselung nichts – vorher sagen, warum
         salt, params = MV.salt_of(vault)
         key = await asyncio.to_thread(MV.derive, passphrase, salt, params)
         data = MV.open_(key, vault, bind(user_id, cred["id"]))
@@ -384,6 +409,7 @@ class Hub:
     def _new_client(self, user_id: str, cred: dict, base: str, data: dict):
         import logging
 
+        require_encryption()  # sonst ImportWarning aus AsyncClientConfig („Unknown error“)
         from nio import AsyncClient, AsyncClientConfig
 
         # matrix-nio schreibt bei Warnungen Teile von Ereignissen ins Log (Test 30.11.2026) – nur Fehler, keine Inhalte
@@ -448,6 +474,7 @@ class Hub:
         dieser Funktion. Ergebnis: {"verified": bool, "imported": n, "failed": n}; ``cred["fields"]["vault"]`` ist gesetzt.
         ``progress`` meldet die Schritte (``SETUP_STEPS``) – die Oberfläche zeigt sie statt nur „Wird eingerichtet“.
         """
+        await asyncio.to_thread(require_encryption)  # vor dem Tresor: sonst bliebe ein halb eingerichteter Zugang
         MV.check_passphrase(passphrase)
         progress("vault", 0, 0)
         salt, pickle_key = MV.new_secrets()
@@ -492,7 +519,11 @@ class Hub:
         return imported, failed + bad
 
     async def check(self, user_id: str, cred: dict, session, save: SaveFn) -> dict:
-        """Prüfung für die Seite „Zugänge“: gesperrt (kein Fehler) oder ``whoami`` mit frischem Token."""
+        """Prüfung für die Seite „Zugänge“: gesperrt (kein Fehler) oder ``whoami`` mit frischem Token.
+
+        Fehlen die Pakete für die Verschlüsselung, ist das der Befund – auch gesperrt, denn Entsperren hilft dann nicht."""
+        if not await asyncio.to_thread(encryption_available):
+            return {"ok": False, "message": E2E_MISSING}
         if not self.unlocked(user_id, cred["id"]):
             return {"ok": True, "message": "Gesperrt – zum Prüfen entsperren", "locked": True}
         token = await self._tokens(user_id, cred, session, save)
