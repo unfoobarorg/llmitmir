@@ -768,6 +768,10 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Gilt für Spracheingabe, Sprachgespräch und Tonaufnahmen als Anhang.
 
 ### Behoben
+- **Code: Ordnergrenze vollständiger geprüft.** Mit dem Zugang eines Ordners erreichen Nextcloud- und HTTP-Werkzeuge auch über den alten
+  WebDAV-Endpunkt, als Ziel von Verschieben/Kopieren sowie über Papierkorb und Versionen nur noch die Ordner der Code-Session.
+- **Auto-Modus: Force-Push fragt auch mit globalen Git-Optionen.** `git -C <ordner> push --force` und ähnliche Aufrufe
+  gelten wie `git push --force` und fragen immer.
 - **Auto-Modus: harmlose Werkbank-Befehle strenger erkannt.** Befehle, die über eine Umleitung oder eine Option in eine
   Datei schreiben, gelten nicht mehr als harmlos und gehen wieder über den Wächter.
 - **„Nur diese Personen“ gilt auch für LLMitMir Code und „Nachricht schreiben“.** Wer aus der Liste eines Konnektors

@@ -517,6 +517,20 @@ def test_folder_guard_limits_dav_and_http_to_the_folders():
     assert CE.folder_guard("http_request", {"url": "https://git.example.org/api/v4/projects/ich%2Fnotizen/issues"}, "g1", folders) is None
     assert "code_ordner_anfragen" in CE.folder_guard("http_request", {"url": "https://git.example.org/api/v4/projects/ich%2Fnotizen-alt"}, "g1", folders)
     assert CE.folder_guard("http_request", {"url": "https://git.example.org/api/v4/projects"}, "g1", folders)
+    # Umwege: alter WebDAV-Endpunkt, ..-Segmente (auch kodiert), Ziel von MOVE/COPY, Papierkorb und Versionen
+    for tool, a in (("http_request", {"url": "https://cloud.example.org/remote.php/webdav/Privat/x"}),
+                    ("dav_request", {"pfad": "https://cloud.example.org/remote.php/webdav/Privat/x"}),
+                    ("dav_request", {"pfad": "../webdav/Privat/x"}),
+                    ("dav_request", {"pfad": "files/u/Projekte/Doku/%2E%2E/%2E%2E/Privat"}),
+                    ("dav_request", {"pfad": "files/u/Projekte/Doku/a.md", "methode": "MOVE",
+                                     "header": {"Destination": "/remote.php/dav/files/u/Privat/a.md"}}),
+                    ("dav_request", {"pfad": "trashbin/u/trash/", "methode": "PROPFIND"}),
+                    ("dav_request", {"pfad": "versions/u/versions/42", "methode": "PROPFIND"})):
+        assert CE.folder_guard(tool, a, "n1", folders), (tool, a)
+    assert CE.folder_guard("http_request", {"url": "https://cloud.example.org/remote.php/webdav/Projekte/Doku/a.md"}, "n1", folders) is None
+    assert CE.folder_guard("dav_request", {"pfad": "files/u/Projekte/Doku/a.md", "methode": "COPY",
+                                           "header": {"destination": "/remote.php/dav/files/u/Projekte/Doku/b.md"}}, "n1", folders) is None
+    assert CE.folder_guard("http_request", {"url": "https://git.example.org/api/v4/projects/ich%2Fnotizen/../../projects/x%2Fy"}, "g1", folders)
     # Zugänge ohne Ordner und andere Werkzeuge: wie bisher
     assert CE.folder_guard("dav_read", {"pfad": "Privat/x"}, "b1", folders) is None
     assert CE.folder_guard("web_fetch", {"url": "https://example.org"}, "n1", folders) is None

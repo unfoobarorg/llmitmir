@@ -383,40 +383,82 @@ def _within(path: str, base: str) -> bool:
     return not base or path == base or path.startswith(base + "/")
 
 
+# Bereiche unter /remote.php/dav/, die Dateien außerhalb von files/ erreichen (Papierkorb, alte Fassungen, Uploads)
+_NC_FILE_TREES = ("trashbin", "versions", "uploads")
+
+
+def _dot_segments(path: str) -> bool:
+    """Enthält der Pfad (auch kodiert) ein ``..``-Segment? Dann lässt sich die Prüfung per Normalisierung umgehen."""
+    for p in (path, urllib.parse.unquote(path)):
+        if any(s == ".." for s in p.replace("\\", "/").split("/")):
+            return True
+    return False
+
+
+def _dav_rel(raw: str, absolute_only: bool) -> str | None:
+    """Pfad relativ zu ``/remote.php/dav/`` (``files/<user>/…``, ``calendars/…``); der alte Endpunkt
+    ``/remote.php/webdav/…`` wird als ``files/-/…`` gemeldet. None, wenn die Adresse nicht auf WebDAV zeigt."""
+    p = urllib.parse.unquote(urllib.parse.urlparse(raw).path if "://" in raw else raw)
+    if "/remote.php/dav/" in p:
+        return p.split("/remote.php/dav/", 1)[1].lstrip("/")
+    if m := re.search(r"/remote\.php/webdav(?:/|$)", p):
+        return "files/-/" + p[m.end():].lstrip("/")
+    return None if absolute_only else p.lstrip("/")
+
+
+def _nc_files_path(rel: str | None) -> str | None:
+    """Pfad ab der Nextcloud-Wurzel für Adressen auf Dateien, sonst None (Kalender, Kontakte …)."""
+    if rel is not None and rel.startswith("files/"):
+        return "/".join(rel.split("/")[2:])
+    return None
+
+
+def _nc_path_guard(path: str | None, nc: list[dict]) -> str | None:
+    if path is None:
+        return None
+    try:
+        path = clean_path(path)
+    except ValueError:
+        return "Pfade mit „..“ sind nicht erlaubt."
+    if any(_within(path, f.get("ordner") or "") for f in nc):
+        return None
+    where = ", ".join(f"/{f.get('ordner') or ''}" for f in nc)
+    return (f"/{path} liegt außerhalb der Ordner dieser Code-Session ({where}). Für einen anderen Ordner mit "
+            "code_ordner_anfragen um Zugriff bitten.")
+
+
 def folder_guard(tool: str, args: dict, cred_id: str, folders: list[dict]) -> str | None:
     """Nextcloud- und HTTP-Werkzeuge in einer Code-Session mit Ordnern: Mit dem Zugang eines Ordners nur innerhalb der
     freigegebenen Ordner (ADR 0018). Liefert den Grund der Ablehnung oder None.
 
-    Kalender und Kontakte (``dav_request`` außerhalb von ``files/``) und Zugänge, die zu keinem Ordner gehören, prüft
-    das nicht – dort gilt wie bisher die Freigabe je Zugang."""
+    Dateiadressen zählen auch über den alten Endpunkt ``/remote.php/webdav/`` und als Ziel von MOVE/COPY; Papierkorb,
+    Versionen und Uploads sowie ``..``-Segmente sind gesperrt. Kalender und Kontakte (``dav_request`` außerhalb von
+    ``files/``) und Zugänge, die zu keinem Ordner gehören, prüft das nicht – dort gilt wie bisher die Freigabe je
+    Zugang."""
     mine = [f for f in folders if f.get("zugang") == cred_id and active(f)]
     if not mine:
         return None
     nc = [f for f in mine if f.get("art") == ART_NEXTCLOUD]
     gl = [f for f in mine if f.get("art") == ART_GITLAB]
     path: str | None = None
+    if tool in ("dav_request", "http_request"):
+        raw = str(args.get("pfad") or args.get("url") or "")
+        if _dot_segments(urllib.parse.urlparse(raw).path if "://" in raw else raw):
+            return "Pfade mit „..“ sind nicht erlaubt."
     if tool in ("dav_list", "dav_read", "dav_write") and nc:
         path = urllib.parse.unquote(str(args.get("pfad") or ""))
     elif tool in ("dav_request", "http_request") and nc:
-        raw = str(args.get("pfad") or args.get("url") or "")
-        p = urllib.parse.unquote(urllib.parse.urlparse(raw).path if "://" in raw else raw)
-        if "/remote.php/dav/" in p:
-            p = p.split("/remote.php/dav/", 1)[1]
-        elif tool == "http_request":
-            p = ""
-        p = p.lstrip("/")
-        if p.startswith("files/"):
-            path = "/".join(p.split("/")[2:])
+        # MOVE/COPY: auch das Ziel muss in einem Ordner der Session liegen
+        dest = next((str(v) for k, v in (args.get("header") or {}).items() if str(k).lower() == "destination"), "")
+        if dest and (why := _nc_path_guard(_nc_files_path(_dav_rel(dest, True)), nc)):
+            return why
+        rel = _dav_rel(raw, tool == "http_request")
+        path = _nc_files_path(rel)
+        if rel is not None and rel.split("/", 1)[0] in _NC_FILE_TREES:
+            return ("Papierkorb, Versionen und Uploads gehören zu keinem Ordner dieser Code-Session. Für einen anderen "
+                    "Ordner mit code_ordner_anfragen um Zugriff bitten.")
     if path is not None:
-        try:
-            path = clean_path(path)
-        except ValueError:
-            return "Pfade mit „..“ sind nicht erlaubt."
-        if any(_within(path, f.get("ordner") or "") for f in nc):
-            return None
-        where = ", ".join(f"/{f.get('ordner') or ''}" for f in nc)
-        return (f"/{path} liegt außerhalb der Ordner dieser Code-Session ({where}). Für einen anderen Ordner mit "
-                "code_ordner_anfragen um Zugriff bitten.")
+        return _nc_path_guard(path, nc)
     if tool == "http_request" and gl:
         url = str(args.get("url") or "")
         p = urllib.parse.urlparse(url).path
