@@ -3682,5 +3682,12 @@
   "Upload unvollständig: {n} Teil(e) fehlen, bitte erneut hochladen": "Upload incomplete: {n} part(s) missing, please upload again",
   "Ungültiger Teil-Index": "Invalid part index",
   "Ungültige Upload-ID": "Invalid upload ID",
-  "Die Datei ist {p0} MB groß, in einem Ordner sind höchstens {p1} MB je Datei erlaubt. Sie gehört nicht ins Repo oder in den Ordner, auch nicht über einen lokalen Klon. Sie bleibt im Chat (Arbeitsbereich) und lässt sich dort herunterladen.": "The file is {p0} MB, a folder allows at most {p1} MB per file. It does not belong in the repo or the folder, not via a local clone either. It stays in the chat (workspace) and can be downloaded there."
+  "Die Datei ist {p0} MB groß, in einem Ordner sind höchstens {p1} MB je Datei erlaubt. Sie gehört nicht ins Repo oder in den Ordner, auch nicht über einen lokalen Klon. Sie bleibt im Chat (Arbeitsbereich) und lässt sich dort herunterladen.": "The file is {p0} MB, a folder allows at most {p1} MB per file. It does not belong in the repo or the folder, not via a local clone either. It stays in the chat (workspace) and can be downloaded there.",
+  "Mehr Zahlen": "More numbers",
+  "Weniger Zahlen": "Fewer numbers",
+  "Chat gesamt": "Chat total",
+  "{n} Seiten": "{n} pages",
+  "Limit deines Anbieters": "Your provider's limit",
+  "Der Anbieter meldet für deinen Schlüssel ein Limit je {w}. Die Werte stehen oben unter „Diese Stunde“ und „Heute“ und kommen aus seinen Antworten.": "The provider reports a limit per {w} for your key. The values are shown above under “This hour” and “Today” and come from its responses.",
+  "LLMitMir kennt das Limit deines Anbieters (z. B. Anfragen pro Stunde oder Tag bei SAIA) noch nicht. Es erscheint hier, sobald der Anbieter es in seinen Antworten mitschickt (Kopfzeilen „x-ratelimit-…“). Bis dahin zählt LLMitMir nur deine eigenen Anfragen und Tokens.": "LLMitMir doesn't know your provider's limit yet (e.g. requests per hour or day at SAIA). It appears here as soon as the provider sends it with its responses (“x-ratelimit-…” headers). Until then LLMitMir only counts your own requests and tokens."
 }
