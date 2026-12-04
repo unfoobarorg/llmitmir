@@ -41,11 +41,27 @@ PYTHONPATH=. pytest tests_ha        # gegen ein echtes Home Assistant – Einric
 
 ## CI (`.gitlab-ci.yml`)
 
+Die Pipeline ist gestuft: schnell vor dem Merge nach `dev`, voll vor `main`. Grund: Der Runner führt Jobs nacheinander
+aus, und jeder Branch wird ohnehin vor dem Push im lokalen Home Assistant getestet (ADR-0004).
+
 | Stufe | Jobs |
 |---|---|
 | lint | ruff, Syntax aller Python-Module, JSON, Shell-Skripte der Werkbank |
-| test | Unit-Tests mit Python 3.13 und 3.14 · HA-Tests gegen die aktuelle und die Mindestversion · neuestes HA (nur Warnung) · Frontend: tsc, Tests, Bundle und Lizenzdatei aktuell · Schwachstellen: `pip-audit` (Abhängigkeiten aus dem Manifest) und `npm audit` (nur Warnung) |
+| test | Unit-Tests (`unit` mit Python 3.14, `unit-py313` mit 3.13) · HA-Tests gegen die aktuelle (`homeassistant`, Python 3.14) und die Mindestversion (`homeassistant-py313`) · neuestes HA (nur Warnung) · Frontend: tsc, Tests, Bundle und Lizenzdatei aktuell · Schwachstellen: `pip-audit` (Abhängigkeiten aus dem Manifest) und `npm audit` (nur Warnung) |
 | release | nur für `main`, Merge Requests nach `main` und Tags: dieselben Tests mit `--runxfail` (kein offener Befund) · ein Tag muss der Version im Manifest entsprechen |
+
+Welche Jobs wann laufen:
+
+| Anlass | Jobs |
+|---|---|
+| Merge Request nach `dev` | `lint`, `unit` (3.14), `frontend` · `homeassistant` (3.14) nur, wenn sich `custom_components/**/*.py`, `custom_components/**/manifest.json`, `tests_ha/**`, `requirements*.txt` oder `.gitlab-ci.yml` ändern |
+| Push auf `dev` (nach dem Merge) | `lint`, `unit` (3.14), `frontend` |
+| Merge Request nach `main`, Push auf `main`, Tag, nächtlicher Lauf (`schedule`) | volles Programm: beide Matrizen, Audits, dazu die Release-Jobs (`--runxfail`) |
+| `homeassistant-latest` | nur nächtlich und auf `main` (nur Warnung) |
+
+Wer `dev` ändert, muss also nicht auf die Mindestversion und die Audits warten – die laufen vor `main` und nachts.
+Die gemeinsamen Regeln stehen in `.rules-voll`; ein neuer Job, der nur im vollen Programm laufen soll, nimmt
+`rules: [!reference [.rules-voll, rules]]`.
 
 ## Konventionen
 

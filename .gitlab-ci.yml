@@ -6,6 +6,14 @@
 #   release   nur für main, Merge Requests nach main und Tags: dieselben Tests, aber bekannte Befunde
 #             (xfail) zählen als Fehler – nach main kommt nur, was alle Befunde behoben hat.
 #
+# Schnell vor dem Merge, voll vor main (Johannes testet jeden Branch vorher im lokalen HA):
+#   Merge Request nach dev   lint, unit (3.14), frontend; dazu homeassistant (3.14), aber nur bei Änderungen an
+#                            Python, tests_ha, Anforderungen, Manifest oder dieser Datei
+#   Push auf dev             lint, unit (3.14), frontend
+#   Volles Programm          Merge Request nach main, main, Tags und der nächtliche Lauf (schedule): beide
+#                            Matrizen (unit 3.13/3.14, homeassistant 3.13/3.14) und die Audits
+#   homeassistant-latest     nur nächtlich (schedule) und auf main
+#
 # Lokal:  pip install -r requirements_test.txt && PYTHONPATH=. pytest
 #         eigene Umgebung: pip install -r requirements_test_ha.txt && PYTHONPATH=. pytest tests_ha
 #         npm ci && npm run check && npm test && npm run build
@@ -40,6 +48,14 @@ variables:
   cache:
     key: "pip-$CI_JOB_NAME_SLUG"
     paths: [.cache/pip]
+
+# Regeln für alles, was nur im vollen Programm läuft (siehe oben).
+.rules-voll:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_MERGE_REQUEST_TARGET_BRANCH_NAME == "main"
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_TAG
 
 .release-rules:
   stage: release
@@ -86,11 +102,18 @@ lint:
         coverage_format: cobertura
         path: coverage.xml
 
+# Python 3.14 läuft immer, 3.13 nur im vollen Programm.
 unit:
   extends: .unit
-  parallel:
-    matrix:
-      - PY: ["3.13", "3.14"]
+  variables:
+    PY: "3.14"
+
+unit-py313:
+  extends: .unit
+  variables:
+    PY: "3.13"
+  rules:
+    - !reference [.rules-voll, rules]
 
 # ------------------------------------------------------------------ Integrationstests (echtes Home Assistant)
 # Volles Python-Image: einige Abhängigkeiten von Home Assistant werden je nach Version aus dem Quellcode gebaut.
@@ -112,14 +135,33 @@ unit:
     reports:
       junit: report.xml
 
+# Aktuelle Version (requirements_test_ha.txt). Im vollen Programm immer; im Merge Request nach dev nur, wenn sich
+# etwas ändert, das die Tests berühren kann. Bei MR-Pipelines vergleicht `changes` mit dem Zielbranch (kein
+# `compare_to` nötig). Auf dev läuft der Job nicht.
 homeassistant:
   extends: .ha
-  parallel:
-    matrix:
-      - PY: "3.14"            # aktuelle Version (requirements_test_ha.txt)
-        HA_HARNESS: "requirements"
-      - PY: "3.13"            # Mindestversion laut hacs.json: Home Assistant 2025.1.4
-        HA_HARNESS: "0.13.205"
+  variables:
+    PY: "3.14"
+    HA_HARNESS: "requirements"
+  rules:
+    - !reference [.rules-voll, rules]
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        paths:
+          - custom_components/**/*.py
+          - custom_components/**/manifest.json
+          - tests_ha/**/*
+          - requirements*.txt
+          - .gitlab-ci.yml
+
+# Mindestversion laut hacs.json: Home Assistant 2025.1.4. Nur im vollen Programm.
+homeassistant-py313:
+  extends: .ha
+  variables:
+    PY: "3.13"
+    HA_HARNESS: "0.13.205"
+  rules:
+    - !reference [.rules-voll, rules]
 
 # Neueste Home-Assistant-Version (ohne Pin): warnt früh, wenn ein neues HA etwas bricht. Blockiert nichts.
 homeassistant-latest:
@@ -133,7 +175,7 @@ homeassistant-latest:
   allow_failure: true
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
-    - if: $CI_COMMIT_BRANCH == "dev" || $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "main"
 
 # ------------------------------------------------------------------ Frontend
 frontend:
@@ -156,16 +198,17 @@ frontend:
       cmp -s custom_components/llmitmir/frontend/THIRD_PARTY_LICENSES.txt /tmp/committed-licenses.txt ||
       (echo "THIRD_PARTY_LICENSES.txt nicht aktuell – npm run build ausführen und einchecken" && exit 1)
 
-# ------------------------------------------------------------------ Release-Tor (main, MRs nach main, Tags)
-# Dieselben Tests, aber jeder bekannte Befund (xfail) zählt als Fehler. Auf dev bleiben bekannte Befunde
 # ------------------------------------------------------------------ Schwachstellen in Abhängigkeiten
 # Meldet bekannte Schwachstellen (pip-audit für die Abhängigkeiten aus manifest.json, npm audit für das Frontend).
 # Bricht die Pipeline nicht ab – ein neuer Befund soll auffallen, nicht jede Änderung blockieren.
+# Nur im vollen Programm (Merge Request nach main, main, Tags, nächtlich).
 audit-python:
   stage: test
   extends: .pip-cache
   image: python:3.14-slim
   allow_failure: true
+  rules:
+    - !reference [.rules-voll, rules]
   script:
     - pip install -q pip-audit
     - >-
@@ -178,9 +221,13 @@ audit-npm:
   stage: test
   image: node:22-slim
   allow_failure: true
+  rules:
+    - !reference [.rules-voll, rules]
   script:
     - npm audit --audit-level=high
 
+# ------------------------------------------------------------------ Release-Tor (main, MRs nach main, Tags)
+# Dieselben Tests, aber jeder bekannte Befund (xfail) zählt als Fehler. Auf dev bleiben bekannte Befunde
 # erlaubt – neue Fehler und Rückfälle fallen dort trotzdem auf.
 unit-release:
   extends: [.unit, .release-rules]
