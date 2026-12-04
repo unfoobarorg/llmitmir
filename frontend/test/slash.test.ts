@@ -1,7 +1,7 @@
 // Slash-Befehle im Eingabefeld (frontend/src/slash.ts, ADR-0022).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COMMANDS, command, isIncomplete, parse, split, suggest, type SlashCtx } from "../src/slash";
+import { COMMANDS, command, isIncomplete, newChatSkills, parse, split, suggest, type SlashCtx } from "../src/slash";
 
 const CTX: SlashCtx = {
   mode: "chat", hasChat: true, canFolder: false, loaded: ["s2"],
@@ -48,4 +48,20 @@ test("parse: Enter führt nur Eindeutiges aus", () => {
   assert.equal(parse("/etc/hosts", CTX), null);
   assert.equal(isIncomplete("/skill", CTX), true);                                     // nicht als Nachricht senden
   assert.equal(isIncomplete("/irgendwas", CTX), false);                                // unbekannt: normale Nachricht
+});
+
+test("Englische Oberfläche: englische Befehlsnamen, deutsche gehen weiter", () => {
+  const en = { ...CTX, lang: "en" };
+  assert.deepEqual(suggest("/", en).map(s => s.label), ["/skill", "/compact", "/model", "/new", "/usage", "/help"]);
+  assert.equal(suggest("/mod", en)[0].insert, "/model ");
+  assert.equal(parse("/modell gem", en)?.insert, "/model Gemma");
+  assert.equal(parse("/hilfe", en)?.cmd.id, "help");
+  assert.equal(suggest("/ne", CTX)[0].label, "/neu");
+});
+
+test("Skills eines neuen Chats: Projekt, Einstellungen, vorgemerkt – abgewählte fehlen", () => {
+  const sk = CTX.skills;
+  assert.deepEqual(newChatSkills(["s3"], ["s1", "s3"], ["s2"], [], sk).map(s => [s.id, s.source]),
+    [["s3", "project"], ["s1", "settings"], ["s2", "slash"]]);
+  assert.deepEqual(newChatSkills(undefined, ["s1", "zz"], [], ["s1"], sk), []);
 });

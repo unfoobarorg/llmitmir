@@ -1475,7 +1475,8 @@ class Manager:
 
     async def create_chat(self, user_id: str, kind: str, project_id: str | None = None, model: str | None = None,
                           title: str = "", task_id: str | None = None, tools: list[str] | None = None,
-                          voice: bool = False, env: dict | None = None, skills: list[str] | None = None) -> dict:
+                          voice: bool = False, env: dict | None = None, skills: list[str] | None = None,
+                          skills_off: list[str] | None = None) -> dict:
         st = await self.user_store(user_id)
         if kind == KIND_COWORK:
             kind = KIND_CODE  # Code ersetzt Cowork (ADR-0016)
@@ -1524,6 +1525,7 @@ class Manager:
         if kind in (KIND_CHAT, KIND_CODE):
             # Standard-Skills (ADR-0022): die des Projekts und die globalen sind ab dem ersten Lauf geladen
             loaded = SA.initial(st.meta["settings"], st.meta["projects"].get(project_id or ""), st.meta["skills"])
+            loaded = [x for x in loaded if x not in set(skills_off or [])]  # im Eingabefeld für diesen Chat abgewählt
             for sid in SA.clean_ids(skills or [], st.meta["skills"]):
                 loaded = SA.toggle(loaded, sid, True)  # „/skill …“ vor der ersten Nachricht
             if loaded:

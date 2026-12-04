@@ -501,7 +501,7 @@ async def ws_chat_branch(hass, conn, msg, m, user, st):
                                vol.Optional("project_id"): vol.Any(str, None), vol.Optional("model"): vol.Any(str, None),
                                vol.Optional("tools"): vol.Any([str], None), vol.Optional("voice", default=False): bool,
                                vol.Optional("env"): vol.Any(dict, None), vol.Optional("env_extra"): vol.Any([dict], None),
-                               vol.Optional("skills"): vol.Any([str], None)})
+                               vol.Optional("skills"): vol.Any([str], None), vol.Optional("skills_off"): vol.Any([str], None)})
 async def ws_chat_create(hass, conn, msg, m, user, st):
     env = None
     if msg["kind"] in (KIND_CODE, KIND_COWORK):
@@ -510,7 +510,8 @@ async def ws_chat_create(hass, conn, msg, m, user, st):
     for x in (msg.get("env_extra") or []) if env is not None else []:
         _code_extra_add(m, user.id, st, env, extra, x)
     chat = await m.create_chat(user.id, msg["kind"], msg.get("project_id"), msg.get("model"), tools=msg.get("tools"),
-                               voice=msg["voice"], env=env, skills=msg.get("skills"))
+                               voice=msg["voice"], env=env, skills=msg.get("skills"),
+                               skills_off=msg.get("skills_off"))
     if extra:
         chat["env_extra"] = extra
         for x in extra:

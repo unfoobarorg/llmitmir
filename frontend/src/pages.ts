@@ -20,7 +20,7 @@ import { inModeItems, isCodeKind, sideMode } from "./codemode";
 
 export async function startChat(d: SendDetail) {
   const kind = d.mode === "code" ? "code" : "chat";
-  const chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model, ...(d.skills?.length ? { skills: d.skills } : {}),
+  const chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model, ...(d.skills?.length ? { skills: d.skills } : {}), ...(d.skills_off?.length ? { skills_off: d.skills_off } : {}),
     ...(kind === "chat" ? { tools: d.tools } : d.env ? { env: d.env, ...(d.env_extra?.length ? { env_extra: d.env_extra } : {}) } : {}) });
   if (d.automode) await store.api.ws("chat/automode", { chat_id: chat.id, on: true, confirmed: true });  // vorher bestätigt (Moduswahl)
   let names: string[] = [];

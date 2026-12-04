@@ -6,7 +6,7 @@ import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeEle
 import { store, navigate } from "./api";
 import { openSide } from "./splitview";
 import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limitsCss, limitsTip, showAbsolute, usedFrac, userLimits } from "./limits";
-import { t, tb, dateLocale } from "./i18n";
+import { t, tb, dateLocale, lang } from "./i18n";
 import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
@@ -15,7 +15,7 @@ import { tooSmall } from "./modelswitch";
 import "./envpick";
 import { favorites, menuSections, type Section } from "./modelgroups";
 import { hasFolder } from "./codemode";
-import { isIncomplete, parse as parseSlash, suggest as suggestSlash, type SlashCtx, type Suggestion } from "./slash";
+import { isIncomplete, newChatSkills, parse as parseSlash, suggest as suggestSlash, type SlashCtx, type Suggestion } from "./slash";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
 const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen", "Entziffert Genuschel", "Setzt Satzzeichen",
@@ -23,7 +23,9 @@ const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen"
 
 export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "code"; tools: string[] | null; project_id: string | null; automode?: boolean; env?: any; env_extra?: any[];
   /** Mit „/skill“ vor der ersten Nachricht vorgemerkte Skills (ADR-0022). */
-  skills?: string[]; }
+  skills?: string[];
+  /** Standard-Skills, die für diesen neuen Chat abgewählt sind. */
+  skills_off?: string[]; }
 
 const AUTO_OK = "llmitmir.automodeExplained";
 /** Auto-Modus einschalten (ADR 0012): beim ersten Mal in diesem Browser mit Erklärung und Bestätigung. */
@@ -96,6 +98,8 @@ export class Composer extends LitElement {
   @state() private slashSel = 0;
   @state() private slashOff = false;
   @state() private skillsNew: string[] = [];
+  /** Standard-Skills (Einstellungen, Projekt), die für den neuen Chat abgewählt sind. */
+  @state() private skillsOff: string[] = [];
   @query("textarea") private ta!: HTMLTextAreaElement;
   private _raf = 0;
   private _txTimer = 0;
@@ -241,9 +245,10 @@ export class Composer extends LitElement {
     const d: SendDetail = { text, files: this.files, model: this.model, mode: this.mode, tools: this.tools, project_id: this.projectId,
       ...(this.automode === "auto" ? { automode: true } : {}),
       ...(!this.chatId && this.skillsNew.length ? { skills: this.skillsNew } : {}),
+      ...(!this.chatId && this.skillsOff.length ? { skills_off: this.skillsOff } : {}),
       ...(this.mode === "code" ? { env: this.env, ...(this.envExtra.length && !this.envChat ? { env_extra: this.envExtra } : {}) } : {}) };
     this.dispatchEvent(new CustomEvent<SendDetail>("send", { detail: d }));
-    this.text = ""; this.files = []; this.skillsNew = [];
+    this.text = ""; this.files = []; this.skillsNew = []; this.skillsOff = [];
     if (this.draftKey) DRAFTS.delete(this.draftKey);
     this.updateComplete.then(() => this.autosize());
   }
@@ -546,8 +551,7 @@ export class Composer extends LitElement {
     return html`${this.limitHint()}${this.busyHint()}${this.emergencyHint()}${this.slashMenu()}<div class="box ${this.big ? "big" : ""} ${this.drag ? "drag" : ""}"
         @dragover=${(e: DragEvent) => { e.preventDefault(); this.drag = true; }} @dragleave=${() => (this.drag = false)}
         @drop=${(e: DragEvent) => { e.preventDefault(); this.drag = false; this.addFiles(e.dataTransfer?.files || null); }}>
-      ${this.skillsNew.length && !this.chatId ? html`<div class="files">${this.skillsNew.map(id => html`<span class="file" title=${t("Wird mit der ersten Nachricht geladen")}>${icon("skill", 16)}
-        <span class="ellipsis">${this.skillName(id)}</span><button title=${t("Entfernen")} @click=${() => (this.skillsNew = this.skillsNew.filter(x => x !== id))}>${icon("close", 16)}</button></span>`)}</div>` : nothing}
+      ${this.newSkillChips()}
       ${this.files.length ? html`<div class="files">${this.files.map((f, i) => html`<span class="file">${icon(f.type.startsWith("image/") ? "image" : "file", 16)}
         <span class="ellipsis">${f.name}</span><button @click=${() => (this.files = this.files.filter((_, j) => j !== i))}>${icon("close", 16)}</button></span>`)}</div>` : nothing}
       ${this.rec ? html`<div class="rec"><span class="dot"></span><span class="muted">${fmtDuration(secs)}</span>
@@ -635,7 +639,8 @@ export class Composer extends LitElement {
       canFolder: this.mode === "code" && !this.simple && !this.envFixed && hasFolder(this.env) && this.envExtra.length < 5,
       skills: (d.skills || []).filter((s: any) => s.enabled !== false).map((s: any) => ({ id: s.id, name: s.name })),
       models: this.simple ? [] : this.models.map((m: any) => ({ id: m.id, name: m.name || m.id })),
-      loaded: this.chatId ? (chat?.skills_loaded || []) : this.skillsNew,
+      loaded: this.chatId ? (chat?.skills_loaded || []) : this.newSkills().map(s => s.id),
+      lang: lang(),
     };
   }
 
@@ -643,7 +648,29 @@ export class Composer extends LitElement {
     return this.slashOff || this.rec || this.transcribing ? [] : suggestSlash(this.text, this.slashCtx());
   }
 
-  private skillName(id: string): string { return (store.data?.skills || []).find((s: any) => s.id === id)?.name || id; }
+  /** Skills, die der neue Chat geladen haben wird (Projekt, Einstellungen, „/skill“) – wie im Backend (skillsauto.initial). */
+  private newSkills() {
+    const d = store.data || {};
+    const proj = (d.projects || []).find((p: any) => p.id === this.projectId);
+    const skills = (d.skills || []).filter((s: any) => s.enabled !== false).map((s: any) => ({ id: s.id, name: s.name }));
+    return newChatSkills(proj?.skills_auto, d.settings?.skills_auto, this.skillsNew, this.skillsOff, skills);
+  }
+
+  /** Neuer Chat: Chips der Skills, die mit der ersten Nachricht geladen werden; × wählt sie für diesen Chat ab. */
+  private newSkillChips() {
+    if (this.chatId) return nothing;
+    const list = this.newSkills();
+    if (!list.length) return nothing;
+    const why = (src: string) => src === "project" ? t("Aus dem Projekt – wird in jedem neuen Chat geladen")
+      : src === "settings" ? t("Aus den Einstellungen – wird in jedem neuen Chat geladen") : t("Wird mit der ersten Nachricht geladen");
+    return html`<div class="files">${list.map(s => html`<span class="file" title=${why(s.source)}>${icon("skill", 16)}
+      <span class="ellipsis">${s.name}</span><button title=${t("Für diesen Chat nicht laden")} @click=${() => this.dropNewSkill(s.id)}>${icon("close", 16)}</button></span>`)}</div>`;
+  }
+
+  private dropNewSkill(id: string) {
+    this.skillsNew = this.skillsNew.filter(x => x !== id);
+    if (!this.skillsOff.includes(id)) this.skillsOff = [...this.skillsOff, id];
+  }
 
   private slashFill(s: Suggestion) {
     this.text = s.insert; this.slashSel = 0;
@@ -685,7 +712,8 @@ export class Composer extends LitElement {
       if (id === "skill") {
         const on = !s.remove;
         if (!this.chatId) {
-          this.skillsNew = on ? [...this.skillsNew.filter(x => x !== s.value), s.value] : this.skillsNew.filter(x => x !== s.value);
+          if (on) { this.skillsOff = this.skillsOff.filter(x => x !== s.value); this.skillsNew = [...this.skillsNew.filter(x => x !== s.value), s.value]; }
+          else this.dropNewSkill(s.value);
           store.notify(on ? t("„{name}“ wird mit der ersten Nachricht geladen.", { name: s.label }) : t("„{name}“ entfernt.", { name: s.label }));
           return;
         }

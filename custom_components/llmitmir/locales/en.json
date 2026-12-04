@@ -3692,5 +3692,8 @@
   "Mit dem Schalter rechts ist ein Skill in jedem neuen Chat schon geladen. Im Chat lädst du einen Skill mit „/skill“.": "With the switch on the right, a skill is already loaded in every new chat. In a chat, load a skill with “/skill”.",
   "Fest geladen": "Always loaded",
   "Aus diesem Chat entfernen": "Remove from this chat",
-  "Skill nicht gefunden": "Skill not found"
+  "Skill nicht gefunden": "Skill not found",
+  "Aus dem Projekt – wird in jedem neuen Chat geladen": "From the project – loaded in every new chat",
+  "Aus den Einstellungen – wird in jedem neuen Chat geladen": "From your settings – loaded in every new chat",
+  "Für diesen Chat nicht laden": "Don’t load for this chat"
 }

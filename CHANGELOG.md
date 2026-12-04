@@ -14,6 +14,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   im Kontext-Popup unter „Skills“. Rechte wie bisher (Projekt, intern/extern, Prüfung, Verbindungen).
 - **Slash-Befehle im Eingabefeld** mit Vorschlagsliste beim Tippen von „/“: `/skill`, `/compact`, `/ordner` (Code),
   `/modell`, `/neu`, `/usage`, `/hilfe` (auch englisch). Sie laufen nur in der Oberfläche; anderer Text mit „/“ geht normal.
+  Angezeigt wird der Name in der Sprache der Oberfläche (englisch `/model`, `/new`, `/help` …).
+- Im neuen Chat stehen die Standard-Skills als Chips am Eingabefeld und lassen sich für diesen Chat abwählen.
 
 ### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
 - Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann

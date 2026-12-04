@@ -519,12 +519,13 @@
   im Systemprompt unter „Geladene Skills“ – höchstens 5 Skills und 30 000 Zeichen, der Rest bleibt im Verzeichnis
   (`skillsauto.py`). Was der Lauf nicht nutzen darf (Projekt, „Nur für interne Modelle“, gesperrte oder ungeprüfte Skills,
   Verbindungen), fällt still heraus. Die Session Rail zeigt sie unter *Fest geladen* (entfernen mit ×), das Kontext-Popup
-  zählt sie zum Teil „Skills“. Teilaufgaben erben sie nicht.
+  zählt sie zum Teil „Skills“. Teilaufgaben erben sie nicht. Vor der ersten Nachricht zeigt das Eingabefeld sie als Chips
+  (Herkunft im Tooltip); × wählt einen Standard-Skill nur für diesen Chat ab.
 - **Slash-Befehle im Chat** (ADR-0022, `frontend/src/slash.ts`): Ein „/“ am Anfang des Eingabefelds öffnet eine Liste
   (Pfeile, Tab ergänzt, Enter führt aus, Esc schließt). `/skill <Name>` lädt einen Skill in diesen Chat (auf der Startseite
   für den neuen Chat; ein schon geladener wird entfernt), `/compact` fasst den älteren Verlauf zusammen, `/ordner` fügt in
   Code einen weiteren Ordner hinzu, `/modell <Name>` wechselt das Modell, `/neu` beginnt einen neuen Chat, `/usage` öffnet
-  die Nutzung, `/hilfe` zeigt alle Befehle; englische Namen (`/model`, `/folder`, `/new`, `/help`) gehen auch. Befehle
+  die Nutzung, `/hilfe` zeigt alle Befehle; angezeigt werden die Namen in der Sprache der Oberfläche (englisch `/model`, `/folder`, `/new`, `/help`), beide gehen immer. Befehle
   führt die Oberfläche aus, nichts geht ans Modell. Text, der zu keinem Befehl passt (etwa ein Pfad), wird normal gesendet.
 - **Zentrale Skills** (*Admin → Zentrale Skills*): gelten für alle Personen, erscheinen in deren Oberfläche nicht (die
   Inhalte sind nicht geheim). *Immer aktiv* steht als „Verbindliche Vorgaben dieser Installation“ im Systemprompt jedes
