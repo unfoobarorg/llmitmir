@@ -109,8 +109,10 @@ export class Composer extends LitElement {
       padding: 12px 12px 8px 16px; transition: border-color .2s, box-shadow .2s; position: relative; }
     .box:focus-within { border-color: color-mix(in srgb, var(--lm-accent) 45%, var(--lm-line)); }
     .box.drag { border-color: var(--lm-accent); box-shadow: 0 0 0 4px var(--lm-accent-soft); }
+    /* Safari: ein Textfeld mit Überlänge (Platzhalter, Zeilenhöhe) ließ sich leer seitlich und senkrecht schieben.
+       Es scrollt nur, wenn der Text höher als 40 % des Fensters ist (autosize), und nie seitlich. */
     textarea { border: 0; background: transparent; padding: 4px 0; resize: none; min-height: 28px; max-height: 40vh; font-size: 16px;
-      line-height: 1.5; box-shadow: none !important; }
+      line-height: 1.5; box-shadow: none !important; overflow-x: hidden; overflow-y: hidden; overflow-wrap: anywhere; overscroll-behavior: contain; }
     .big textarea { min-height: 56px; }
     .bar { display: flex; align-items: center; gap: 4px; margin-top: 6px; flex-wrap: nowrap; }
     .send { width: 36px; height: 36px; border-radius: 11px; border: 0; background: var(--lm-accent); color: var(--lm-on-accent); display: grid;
@@ -221,7 +223,18 @@ export class Composer extends LitElement {
 
   private autosize() {
     const ta = this.ta; if (!ta) return;
-    ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, window.innerHeight * 0.4) + "px";
+    const max = window.innerHeight * 0.4;
+    ta.style.height = "auto";
+    const h = ta.scrollHeight;
+    ta.style.height = Math.min(h, max) + "px";
+    // scrollen nur bei echtem Überlauf – sonst schiebt Safari das leere Feld hin und her
+    ta.style.overflowY = h > max + 1 ? "auto" : "hidden";
+  }
+
+  /** Auch beim ersten Zeichnen und wenn das Feld nach Aufnahme oder Umschreiben wieder erscheint, passend hoch machen. */
+  updated(ch: Map<string, any>) {
+    super.updated?.(ch);
+    if (ch.has("text") || ch.has("placeholder") || ch.has("rec") || ch.has("transcribing")) this.autosize();
   }
 
   /** Wie bei Claude: läuft eine Antwort, schickt derselbe Knopf die nächste Nachricht hinterher.
