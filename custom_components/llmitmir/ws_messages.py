@@ -2,7 +2,7 @@
 
 Generieren: ein Modellaufruf ohne Werkzeuge (``Manager.complete``) mit dem internen Standardmodell – das Modell
 schreibt nur Text, es sendet nie. Senden: erst, wenn die Person „Annehmen + Versenden“ drückt (das Popup wartet davor
-zehn Sekunden auf „Rückgängig“). Dafür gelten dieselben Regeln wie beim Werkzeug ``mail_send``: Der Zugang muss senden
+fünf Sekunden auf „Rückgängig“). Dafür gelten dieselben Regeln wie beim Werkzeug ``mail_send``: Der Zugang muss senden
 dürfen und darf nicht auf „nur lesen“ stehen; das Zugriffsprotokoll hält Zugang und Ergebnis fest, nie den Inhalt.
 
 Matrix (Paket 19b): Senden über ``tools.matrix.matrix_send`` mit dem persönlichen Konto, nur in freigegebene Räume. Ein
@@ -70,6 +70,13 @@ def _profile(m, st) -> dict | None:
     return s if s and s.get("enabled", True) and SK.usable(s) else None
 
 
+def _signatures(st) -> tuple[list[dict], dict]:
+    """Signaturen der Person und Standard je Mail-Zugang (nur E-Mail, messages.clean_signatures)."""
+    box = st.meta.get("messages") or {}
+    sigs = MSG.clean_signatures(box.get("signaturen"))
+    return sigs, MSG.clean_signature_defaults(box.get("signatur_standard"), sigs)
+
+
 def _recent(st) -> list[str]:
     return list((st.meta.get("messages") or {}).get("recent") or [])
 
@@ -88,7 +95,8 @@ async def ws_message_options(hass, conn, msg, m, user, st):
     matrix = _matrix(m, user, ctx, st)
     prof = SP.find_profile(st.meta["skills"])
     available = ({MSG.MAIL} if senders else set()) | ({MSG.MATRIX} if matrix else set())
-    return {"enabled": enabled(cfg), "channels": MSG.channels(available),
+    sigs, sig_defaults = _signatures(st)
+    return {"enabled": enabled(cfg), "channels": MSG.channels(available), "signaturen": sigs, "signatur_standard": sig_defaults,
             "zugaenge": senders, "matrix": matrix, "empfaenger": MSG.suggestions(MSG.clean_context(msg.get("context")), _recent(st)),
             "stil": {"vorhanden": prof is not None, "nutzbar": _profile(m, st) is not None},
             "lernen": SP.learn_enabled(st.meta["settings"]), "stil_lernen": STY.enabled(cfg)}
@@ -96,7 +104,8 @@ async def ws_message_options(hass, conn, msg, m, user, st):
 
 @command(_t("message/generate") | {vol.Required("channel"): str, vol.Optional("context"): dict,
                                     vol.Optional("prompt", default=""): str, vol.Optional("previous", default=""): str,
-                                    vol.Optional("style", default=True): bool, vol.Optional("reference", default=True): bool})
+                                    vol.Optional("style", default=True): bool, vol.Optional("reference", default=True): bool,
+                                    vol.Optional("signature", default=False): bool})
 async def ws_message_generate(hass, conn, msg, m, user, st):
     if not enabled(m.config.data):
         raise ValueError("Der Admin hat „Nachrichten generieren“ ausgeschaltet.")
@@ -106,7 +115,8 @@ async def ws_message_generate(hass, conn, msg, m, user, st):
     prof = _profile(m, st) if msg["style"] else None
     hints = [o["text"] for o in SP.observations(prof)] if prof else None
     messages = MSG.generate_messages(msg["channel"], context, msg["prompt"], (prof or {}).get("body") or "", hints,
-                                     msg["previous"], msg["reference"])
+                                     msg["previous"], msg["reference"], await _history(st, context),
+                                     signature=msg["signature"] and msg["channel"] == MSG.MAIL)
     model = m.default_model(user.id, "chat")  # nie ein externes Modell (Stilprofil und Kontext bleiben intern)
     try:
         text = await m.complete(user.id, model, messages)
@@ -118,6 +128,32 @@ async def ws_message_generate(hass, conn, msg, m, user, st):
     if MSG.CHANNELS[msg["channel"]]["betreff"] and not draft.get("betreff") and context.get("betreff"):
         draft["betreff"] = MSG.reply_subject(context["betreff"])
     return dict(draft, model=model, stil=prof is not None)
+
+
+async def _history(st, context: dict) -> str:
+    """Verlauf des Ursprungschats (nur eigene Chats der Person), im Hintergrund gelesen – es entsteht kein Chat.
+
+    Überarbeiten im Popup kannte vorher nur den Text einer Antwort; jetzt kennt das Modell das Gespräch
+    (Rückmeldung 04.12.2026). Fehlt der Chat oder ist die ID ungültig, geht es ohne Verlauf weiter."""
+    cid = context.get("chat_id")
+    if not cid:
+        return ""
+    try:
+        chat = await st.async_get_chat(cid)
+    except (ValueError, OSError):
+        return ""
+    return MSG.chat_history((chat or {}).get("messages"))
+
+
+@command(_t("message/signatures") | {vol.Required("signaturen"): list, vol.Optional("standard"): dict})
+async def ws_message_signatures(hass, conn, msg, m, user, st):
+    """Signaturen speichern (nur die eigenen, ganze Liste): anlegen, ändern, löschen, Standard je Mail-Zugang."""
+    sigs = MSG.clean_signatures(msg["signaturen"], lambda: new_id("sig"))
+    box = st.meta.setdefault("messages", {})
+    box["signaturen"] = sigs
+    box["signatur_standard"] = MSG.clean_signature_defaults(msg.get("standard"), sigs)
+    await st.async_save_meta()
+    return {"signaturen": sigs, "signatur_standard": box["signatur_standard"]}
 
 
 @command(_t("message/send") | {vol.Required("channel"): str, vol.Required("zugang"): str, vol.Optional("an", default=""): str,

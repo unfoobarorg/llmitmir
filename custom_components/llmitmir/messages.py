@@ -22,6 +22,7 @@ CHANNELS: dict[str, dict] = {
 }
 CONTEXT_KINDS = ("chat", "mail", "frei")
 MAX_CONTEXT = 8000
+MAX_HISTORY = 6000      # Verlauf des Ursprungschats beim Generieren/Überarbeiten (ältere Nachrichten fallen zuerst weg)
 MAX_PROMPT = 4000
 MAX_TEXT = 100_000
 MAX_RECENT = 20
@@ -97,16 +98,57 @@ def reference_line(context: dict) -> str:
     return f"Betrifft: {b}" if b else ""
 
 
+def chat_history(messages: list | None, limit: int = MAX_HISTORY) -> str:
+    """Verlauf des Chats, aus dem das Popup kommt – Kontext fürs Generieren und Überarbeiten (Rückmeldung 04.12.2026).
+
+    Nur Text der Person und der Antworten (keine Werkzeugergebnisse, keine Bilder); die neuesten Nachrichten haben
+    Vorrang, was nicht mehr in ``limit`` Zeichen passt, fällt vorne weg. Es entsteht kein Chat und nichts wird
+    gespeichert: Der Verlauf geht nur in diesen einen Modellaufruf."""
+    names = {"user": "Person", "assistant": "Antwort"}
+    out: list[str] = []
+    used = 0
+    for m in reversed([m for m in messages or [] if isinstance(m, dict)]):
+        role = m.get("role")
+        if role not in names:
+            continue
+        c = m.get("content")
+        if isinstance(c, list):
+            c = "\n".join(str(p.get("text") or "") for p in c if isinstance(p, dict) and p.get("type", "text") == "text")
+        text = re.sub(r"<think>.*?</think>", "", str(c or ""), flags=re.S).strip()
+        if not text:
+            continue
+        entry = f"{names[role]}: {text}"
+        if used + len(entry) > limit:
+            rest = limit - used
+            if rest > 200:
+                out.append(f"{names[role]}: …{text[-(rest - 20):]}")
+            break
+        out.append(entry)
+        used += len(entry) + 2
+    return "\n\n".join(reversed(out))
+
+
 def generate_messages(channel: str, context: dict, prompt: str, profile: str = "", hinweise: list[str] | None = None,
-                      previous: str = "", with_reference: bool = True) -> list[dict]:
-    """Prompt für einen Entwurf. Das Modell antwortet mit JSON {betreff, text}."""
+                      previous: str = "", with_reference: bool = True, history: str = "",
+                      signature: bool = False) -> list[dict]:
+    """Prompt für einen Entwurf. Das Modell antwortet mit JSON {betreff, text}.
+
+    ``history``: Verlauf des Ursprungschats (:func:`chat_history`), nur als Hintergrund – der Auftrag geht vor.
+    ``signature``: Die Person hängt eine eigene Signatur an (deren Inhalt geht nicht ans Modell)."""
     ch = CHANNELS.get(channel) or CHANNELS[MAIL]
     rules = ["Du schreibst eine Nachricht im Namen der Person, die dich bittet. Schreib so, als hätte sie selbst "
              "geschrieben: keine Hinweise auf KI, keine Platzhalter außer für Unbekanntes in eckigen Klammern.",
+             "Nie Platzhalter für Namen wie [Name] oder [Vorname]: Ist der Name des Empfängers unbekannt, grüße "
+             "neutral (z. B. „Guten Tag,“ oder „Hallo,“); ist dein eigener Name unbekannt, lass ihn weg.",
              "Erfinde keine Fakten, Zusagen, Termine oder Zahlen; nutze nur Auftrag und Kontext.",
              "Sprache: die des Auftrags, bei einer Antwort die der Nachricht, auf die geantwortet wird."]
     if ch["betreff"]:
         rules.append("Antworte nur mit JSON: {\"betreff\": \"…\", \"text\": \"…\"} – text ohne Betreffzeile.")
+        if signature:
+            # Rückmeldung 04.12.2026: Mit Gruß im Text stand der Gruß doppelt da (Modell + Signatur).
+            rules.append("Eine Signatur der Person ist vorhanden; LLMitMir setzt sie danach unter den Text und schließt "
+                         "die Nachricht damit ab. Schreibe deshalb keine Grußformel (kein „Viele Grüße“, „Beste Grüße“ "
+                         "o. Ä.), keinen Namen und keine Unterschrift am Ende: Der Text endet mit dem letzten Satz.")
     else:
         rules.append("Kurz wie im Chat, ohne Betreff, ohne Grußformel-Block. Antworte nur mit JSON: {\"text\": \"…\"}.")
     if profile.strip():
@@ -116,6 +158,8 @@ def generate_messages(channel: str, context: dict, prompt: str, profile: str = "
     system = "\n\n".join(rules)
     parts = [f"Kanal: {ch['label']}"]
     ctx = context or {}
+    if history.strip():
+        parts.append("## Verlauf des Chats, aus dem die Nachricht kommt (nur Hintergrund)\n" + history.strip()[:MAX_HISTORY])
     if ctx.get("text"):
         what = {"mail": "Nachricht, auf die geantwortet wird", "chat": "Kontext aus einem Chat"}.get(ctx.get("art"), "Kontext")
         parts.append(f"## {what}" + (f" ({ctx['titel']})" if ctx.get("titel") else "") + f"\n{ctx['text']}")
@@ -282,3 +326,63 @@ def edit_note(tool: str, before: dict, after: dict) -> str:
         if after.get(k):
             lines.append(f"{names[k]}: {after[k]}")
     return "\n".join(lines)
+
+
+# ------------------------------------------------------------------ Signaturen (nur E-Mail, Rückmeldung 04.12.2026)
+# Outlook-Signaturen lassen sich nicht zuverlässig über EWS lesen (klassische Signaturen liegen als Dateien beim
+# Client, „Roaming Signatures“ haben keine öffentliche Schnittstelle). Deshalb verwaltet LLMitMir sie selbst: je
+# Person in ihrem Speicher (``meta["messages"]["signaturen"]``), wählbar im Popup, mit Standard je Mail-Zugang.
+# Die Signatur geht nie ans Modell; sie wird beim Senden unter den Text gesetzt und steht davor sichtbar im Popup.
+MAX_SIGNATURES = 20
+MAX_SIGNATURE_NAME = 80
+MAX_SIGNATURE_TEXT = 4000
+
+
+def clean_signatures(raw, new_id=None) -> list[dict]:
+    """Signaturen aus dem Popup prüfen: Name und Text Pflicht, Längen begrenzt, IDs eindeutig, höchstens 20.
+
+    ``new_id()`` vergibt eine ID, wo keine (gültige) mitkam."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    for s in raw if isinstance(raw, list) else []:
+        if not isinstance(s, dict):
+            continue
+        name = re.sub(r"\s+", " ", str(s.get("name") or "")).strip()[:MAX_SIGNATURE_NAME]
+        text = str(s.get("text") or "").replace("\r\n", "\n").strip("\n")[:MAX_SIGNATURE_TEXT].rstrip()
+        if not name or not text.strip():
+            continue
+        sid = str(s.get("id") or "")[:40]
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", sid) or sid in seen:
+            if new_id is None:
+                continue
+            sid = new_id()
+        seen.add(sid)
+        out.append({"id": sid, "name": name, "text": text})
+        if len(out) >= MAX_SIGNATURES:
+            break
+    return out
+
+
+def clean_signature_defaults(raw, signatures: list[dict]) -> dict:
+    """Standard-Signatur je Mail-Zugang (Name des Zugangs → ID); Verweise auf gelöschte Signaturen fallen weg."""
+    ids = {s["id"] for s in signatures}
+    return {str(k)[:120]: v for k, v in (raw.items() if isinstance(raw, dict) else []) if isinstance(v, str) and v in ids}
+
+
+def signature_for(signatures: list[dict], defaults: dict, zugang: str) -> str:
+    """ID der Standard-Signatur für diesen Zugang (Groß-/Kleinschreibung egal) oder ""."""
+    ids = {s["id"] for s in signatures}
+    for k, v in (defaults or {}).items():
+        if k.casefold() == str(zugang or "").casefold() and v in ids:
+            return v
+    return ""
+
+
+def with_signature(text: str, signature: str) -> str:
+    """Text mit Signatur darunter (eine Leerzeile dazwischen); steht sie schon am Ende, nicht noch einmal."""
+    body, sig = str(text or "").rstrip(), str(signature or "").strip("\n").rstrip()
+    if not sig.strip():
+        return body
+    if body.endswith(sig):
+        return body
+    return f"{body}\n\n{sig}" if body else sig

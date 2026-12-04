@@ -38,6 +38,42 @@ def test_generate_messages_puts_style_context_and_task():
     assert "Stil der Person" not in plain[0]["content"] and "Alter Entwurf" in plain[1]["content"]
 
 
+def test_chat_history_only_text_newest_first_and_limited():
+    msgs = [{"role": "user", "content": "Erste Frage"}, {"role": "tool", "content": "geheimes Werkzeugergebnis"},
+            {"role": "assistant", "content": "<think>intern</think>Antwort eins"},
+            {"role": "user", "content": [{"type": "text", "text": "Mit Bild"}, {"type": "image_url", "image_url": {}}]},
+            {"role": "assistant", "content": ""}, "kaputt"]
+    h = MS.chat_history(msgs)
+    assert h == "Person: Erste Frage\n\nAntwort: Antwort eins\n\nPerson: Mit Bild"
+    assert "Werkzeug" not in h and "intern" not in h
+    long = [{"role": "user", "content": "alt " * 1000}, {"role": "assistant", "content": "neu " * 100}]
+    cut = MS.chat_history(long, limit=1000)
+    assert len(cut) <= 1000 and cut.endswith("neu") and "…" in cut
+    assert MS.chat_history(None) == "" and MS.chat_history([]) == ""
+
+
+def test_generate_messages_uses_history_as_background():
+    user = MS.generate_messages("mail", {"art": "chat"}, "kürzer", previous="Entwurf", history="Person: Termin Montag")[1]["content"]
+    assert "Verlauf des Chats" in user and "Termin Montag" in user and user.endswith("kürzer")
+    assert "Verlauf" not in MS.generate_messages("mail", {}, "x")[1]["content"]
+
+
+def test_generate_messages_with_signature_writes_no_greeting():
+    # Rückmeldung 04.12.2026: Gruß des Modells und Signatur standen doppelt untereinander.
+    sig = MS.generate_messages("mail", {}, "x", signature=True)
+    system = sig[0]["content"]
+    assert "Signatur der Person ist vorhanden" in system and "keine Grußformel" in system
+    assert "keinen Namen und keine Unterschrift" in system
+    assert "Jo Beispiel" not in system + sig[1]["content"]          # der Text der Signatur geht nie ans Modell
+    plain = MS.generate_messages("mail", {}, "x")[0]["content"]
+    assert "Signatur" not in plain and "keine Grußformel" not in plain
+    chat = MS.generate_messages("matrix", {}, "x", signature=True)[0]["content"]
+    assert "Signatur" not in chat                                  # Signaturen nur bei E-Mail
+    for msgs in (sig, MS.generate_messages("mail", {}, "x"), MS.generate_messages("matrix", {}, "x")):
+        rule = msgs[0]["content"]
+        assert "Nie Platzhalter für Namen wie [Name] oder [Vorname]" in rule and "neutral" in rule
+
+
 def test_parse_draft_json_and_fallback():
     assert MS.parse_draft('{"betreff": "Hallo", "text": "Text"}') == {"betreff": "Hallo", "text": "Text"}
     assert MS.parse_draft("Betreff: Termin\nHallo Kim,\nja.") == {"betreff": "Termin", "text": "Hallo Kim,\nja."}
@@ -120,3 +156,22 @@ def test_send_tools_go_only_through_the_popup():
     assert set(MS.POPUP_ANSWERS) == {"edit", "deny", "skip"}
     assert "mail_send" in MS.SEND_PROMPT and "nicht in den Chat" in MS.SEND_PROMPT
     assert MS.attachments({"anhaenge": "a.pdf"}) == [] and MS.attachments({"anhaenge": ["x"] * 30}) == ["x"] * 20
+
+
+def test_signatures_clean_defaults_and_append():
+    ids = iter(["n1", "n2"])
+    sigs = MS.clean_signatures([{"id": "a", "name": "  Dienst ", "text": "Jo Beispiel\r\nTel. 0000\n\n"},
+                                {"id": "a", "name": "Doppelt", "text": "x"}, {"name": "", "text": "ohne Namen"},
+                                {"id": "../böse", "name": "Privat", "text": "Jo"}, {"name": "Leer", "text": "  "}, "kaputt"],
+                               lambda: next(ids))
+    assert sigs == [{"id": "a", "name": "Dienst", "text": "Jo Beispiel\nTel. 0000"}, {"id": "n1", "name": "Doppelt", "text": "x"},
+                    {"id": "n2", "name": "Privat", "text": "Jo"}]
+    assert MS.clean_signatures([{"name": "x", "text": "y"}]) == []          # ohne ID-Vergabe nur mit gültiger ID
+    many = MS.clean_signatures([{"id": f"s{i}", "name": "n", "text": "t"} for i in range(30)])
+    assert len(many) == MS.MAX_SIGNATURES
+    d = MS.clean_signature_defaults({"Dienstpostfach": "a", "Alt": "weg", "X": 3}, sigs)
+    assert d == {"Dienstpostfach": "a"}
+    assert MS.signature_for(sigs, d, "dienstpostfach") == "a" and MS.signature_for(sigs, d, "Privat") == ""
+    assert MS.with_signature("Hallo Kim,\n\nja.\n", "Jo\nTel") == "Hallo Kim,\n\nja.\n\nJo\nTel"
+    assert MS.with_signature("Hallo\n\nJo\nTel", "Jo\nTel") == "Hallo\n\nJo\nTel"
+    assert MS.with_signature("Hallo", "") == "Hallo" and MS.with_signature("", "Jo") == "Jo"
