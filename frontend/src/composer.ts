@@ -813,7 +813,7 @@ export class Composer extends LitElement {
         store.notify(on ? t("„{name}“ ist in diesem Chat geladen.", { name: s.label }) : t("„{name}“ entfernt.", { name: s.label }));
       } else if (id === "compact") {
         const r = await store.api.ws("chat/compact", { chat_id: this.chatId });
-        store.notify(r?.summarized ? t("Verlauf zusammengefasst")
+        store.notify(r?.summarized ? t("Verlauf verdichtet")
           : r?.reason === "short" ? t("Der Chat ist noch zu kurz zum Verdichten.") : t("Verdichten hat nicht geklappt."));
       } else if (id === "folder") this.openExtra();
       else if (id === "model") await this.pickModel(s.value);
