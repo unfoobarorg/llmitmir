@@ -46,9 +46,13 @@ export class Viewer extends LitElement {
   @state() private text = "";
   @state() private html = "";   // Word/Excel als fertiger Ausschnitt
   @state() private error = "";
-  @state() private page = 1;
   @state() private pages = 1;
+  /** PDF: Bild-Adresse je Seite (Index = Seite − 1), geladen erst, wenn die Seite in die Nähe kommt. */
+  @state() private pageUrls: string[] = [];
+  private _loading = new Set<number>();
+  private _io: IntersectionObserver | null = null;
   private _urls: string[] = [];
+  private _onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); this.close(); } };
 
   static styles = [tokens, base, css`
     :host { position: fixed; inset: 0; z-index: 9998; display: block; }
@@ -76,10 +80,12 @@ export class Viewer extends LitElement {
     .doc td { border: 1px solid var(--lm-line); padding: 3px 7px; vertical-align: top; }
     .msg { color: #fff; text-align: center; display: grid; gap: 12px; justify-items: center; font-size: 14px; max-width: 420px; }
     .msg .btn { background: rgba(255, 255, 255, .16); border-color: transparent; color: #fff; }
-    .pager { display: flex; align-items: center; gap: 10px; color: #fff; font-size: 13px; padding: 8px 0 0; }
-    .pager button { width: 34px; height: 34px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .14); color: #fff; cursor: pointer; }
-    .pager button[disabled] { opacity: .35; pointer-events: none; }
-    .wrap { display: flex; flex-direction: column; align-items: center; max-width: 100%; max-height: 100%; min-height: 0; }
+    /* PDF: alle Seiten untereinander, die Ansicht scrollt */
+    .body:has(.pages) { align-items: flex-start; }
+    .pages { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; }
+    .pg { display: grid; place-items: center; width: min(900px, 100%); min-height: 60vh; }
+    .pg img.pic { width: 100%; max-height: none; height: auto; }
+    header .pc { flex: none; font-size: 12px; opacity: .8; }
     .spin { width: 26px; height: 26px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,.3); border-top-color: #fff;
       animation: rot .9s linear infinite; }
     @keyframes rot { to { transform: rotate(360deg); } }
@@ -87,11 +93,14 @@ export class Viewer extends LitElement {
 
   connectedCallback() {
     super.connectedCallback();
+    document.addEventListener("keydown", this._onKey, true);   // Escape schließt die Ansicht
     this.load();
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
+    document.removeEventListener("keydown", this._onKey, true);
+    this._io?.disconnect();
     this._urls.forEach(u => URL.revokeObjectURL(u));
     this._urls = [];
   }
@@ -109,6 +118,7 @@ export class Viewer extends LitElement {
       if (isPdf) {
         this.kind = "pdf";
         await this.loadPage(1);
+        this.watchPages();
       } else if (isImage && !/heic|heif|tiff?/i.test(type || this.name)) {
         this.url = this.track(URL.createObjectURL(blob));
         this.kind = "image";
@@ -146,12 +156,27 @@ export class Viewer extends LitElement {
     return url;
   }
 
+  /** Alle Seiten untereinander; eine Seite wird erst geladen, wenn sie fast sichtbar ist. */
+  private watchPages() {
+    this.updateComplete.then(() => {
+      this._io?.disconnect();
+      this._io = new IntersectionObserver((es) => {
+        for (const e of es) if (e.isIntersecting) { this._io?.unobserve(e.target); this.loadPage(Number((e.target as HTMLElement).dataset.n)); }
+      }, { root: this.renderRoot.querySelector(".body"), rootMargin: "800px 0px" });
+      this.renderRoot.querySelectorAll(".pg").forEach(el => this._io!.observe(el));
+    });
+  }
+
   private async loadPage(page: number) {
+    if (this._loading.has(page) || this.pageUrls[page - 1]) return;
+    this._loading.add(page);
     try {
       const r = await store.api.preview(this.scope, this.owner, this.name, page);
-      this.url = this.track(r.url);
-      this.pages = r.pages;
-      this.page = Math.max(1, Math.min(page, r.pages));
+      const urls = this.pageUrls.slice();
+      urls[page - 1] = this.track(r.url);
+      if (page === 1) this.url = urls[0];
+      this.pageUrls = urls;
+      if (r.pages !== this.pages) { this.pages = r.pages; this.watchPages(); }
     } catch (e: any) {
       this.error = String(e?.message || e);
       this.kind = "error";
@@ -173,6 +198,7 @@ export class Viewer extends LitElement {
       <header>
         ${icon("file", 18)}${this.caption ? html`<span class="titles"><span class="name">${this.name}</span><span class="cap">${this.caption}</span></span>`
           : html`<span class="name">${this.name}</span>`}
+        ${k === "pdf" && this.pages > 1 ? html`<span class="cap pc">${t("{n} Seiten", { n: this.pages })}</span>` : nothing}
         ${k !== "loading" && k !== "error" ? html`<button title=${t("Herunterladen")} @click=${() => this.download()}>${icon("download", 20)}</button>` : nothing}
         <button title=${t("Schließen")} @click=${() => this.close()}>${icon("close", 20)}</button>
       </header>
@@ -180,10 +206,8 @@ export class Viewer extends LitElement {
         ${k === "loading" ? html`<div class="spin"></div>` : nothing}
         ${k === "error" ? html`<div class="msg">${icon("alert", 28)}<span>${this.error || t("Die Datei lässt sich nicht anzeigen.")}</span></div>` : nothing}
         ${k === "image" ? html`<img class="pic" src=${this.url} alt=${this.name}>` : nothing}
-        ${k === "pdf" ? html`<div class="wrap"><img class="pic" src=${this.url} alt=${this.name}>
-          ${this.pages > 1 ? html`<div class="pager"><button ?disabled=${this.page <= 1} @click=${() => this.loadPage(this.page - 1)}>${icon("left", 18)}</button>
-            <span>${t("Seite")} ${this.page} / ${this.pages}</span>
-            <button ?disabled=${this.page >= this.pages} @click=${() => this.loadPage(this.page + 1)}>${icon("right", 18)}</button></div>` : nothing}</div>` : nothing}
+        ${k === "pdf" ? html`<div class="pages">${Array.from({ length: this.pages }, (_, i) => html`<div class="pg" data-n=${i + 1}>
+          ${this.pageUrls[i] ? html`<img class="pic" src=${this.pageUrls[i]} alt=${`${this.name} · ${t("Seite")} ${i + 1}`}>` : html`<div class="spin"></div>`}</div>`)}</div>` : nothing}
         ${k === "text" ? html`<pre>${this.text}</pre>` : nothing}
         ${k === "doc" ? html`<div class="doc" .innerHTML=${this.html}></div>` : nothing}
         ${k === "audio" ? html`<audio controls autoplay src=${this.url}></audio>` : nothing}

@@ -4,6 +4,17 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Kontext-Popup schlanker, Nutzung ausführlicher, Dateiansicht mit Escape und endlosen PDFs
+- Das Popup am Eingabefeld ist schmaler und ohne die beschreibenden Sätze unter „Kontext“ und „Modellaufrufe“. Oben rechts
+  führt „Nutzung ›“ in jedem Chat zu Einstellungen → Nutzung.
+- Neuer Schalter „Mehr Zahlen“ / „Weniger Zahlen“ im Popup (dieselbe Einstellung wie „Genaue Zahlen anzeigen“). Mit mehr
+  Zahlen steht auch der Verbrauch des ganzen Chats (Anfragen, Tokens) darin.
+- Einstellungen → Nutzung zeigt Limits, Anfragen und Tokens immer genau. Neu: „Limit deines Anbieters“ – LLMitMir zeigt
+  das Limit des Schlüssels (z. B. bei SAIA), wenn der Anbieter es in den Antwort-Kopfzeilen `x-ratelimit-*` mitschickt,
+  und sagt sonst klar, woher es käme (nichts wird geraten).
+- Dateiansicht: Escape schließt sie. PDFs zeigen alle Seiten untereinander (endloses Scrollen); eine Seite lädt erst, wenn
+  sie fast sichtbar ist.
+
 ### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
 - Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann
   nur den Paketnamen und installiert die Pakete aus `matrix-nio[e2e]` nie – die Einrichtung brach mit „Unknown error“ ab.

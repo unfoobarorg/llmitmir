@@ -3668,5 +3668,12 @@
   "Alle vorhandenen Skills sind schon zugeordnet.": "All existing skills are already assigned.",
   "{n} zuordnen": "Assign {n}",
   "Zuordnen": "Assign",
-  "Skill hinzufügen": "Add skill"
+  "Skill hinzufügen": "Add skill",
+  "Mehr Zahlen": "More numbers",
+  "Weniger Zahlen": "Fewer numbers",
+  "Chat gesamt": "Chat total",
+  "{n} Seiten": "{n} pages",
+  "Limit deines Anbieters": "Your provider's limit",
+  "Der Anbieter meldet für deinen Schlüssel ein Limit je {w}. Die Werte stehen oben unter „Diese Stunde“ und „Heute“ und kommen aus seinen Antworten.": "The provider reports a limit per {w} for your key. The values are shown above under “This hour” and “Today” and come from its responses.",
+  "LLMitMir kennt das Limit deines Anbieters (z. B. Anfragen pro Stunde oder Tag bei SAIA) noch nicht. Es erscheint hier, sobald der Anbieter es in seinen Antworten mitschickt (Kopfzeilen „x-ratelimit-…“). Bis dahin zählt LLMitMir nur deine eigenen Anfragen und Tokens.": "LLMitMir doesn't know your provider's limit yet (e.g. requests per hour or day at SAIA). It appears here as soon as the provider sends it with its responses (“x-ratelimit-…” headers). Until then LLMitMir only counts your own requests and tokens."
 }

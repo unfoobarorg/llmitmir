@@ -148,7 +148,7 @@ export class Composer extends LitElement {
     .file button { border: 0; background: none; cursor: pointer; color: var(--lm-muted); display: grid; }
     .meter { display: inline-flex; align-items: center; gap: 2px; border: 0; background: none; padding: 6px; border-radius: 9px; cursor: pointer; }
     .meter:hover { background: var(--lm-hover); }
-    .stats { padding: 4px 6px 2px; font-size: 13px; display: grid; gap: 8px; width: min(330px, calc(100vw - 40px)); box-sizing: border-box; text-align: left; }
+    .stats { padding: 4px 6px 2px; font-size: 13px; display: grid; gap: 8px; width: min(272px, calc(100vw - 40px)); box-sizing: border-box; text-align: left; }
     .stats .mh { padding: 6px 4px 0; }
     .stats .mh.top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
     .stats .all { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: 12.5px; text-transform: none;
@@ -162,6 +162,8 @@ export class Composer extends LitElement {
     .msep.ind { margin: 4px 12px; }
     .stats .lims { padding: 0 4px; gap: 12px; }
     .stats .hint { padding: 0 4px; }
+    .stats .more-nums { justify-self: start; border: 0; background: none; padding: 2px 4px 4px; cursor: pointer; font: inherit; font-size: 12.5px; color: var(--lm-muted); }
+    .stats .more-nums:hover { color: var(--lm-text); text-decoration: underline; }
     /* genaue Zahlen: Zeitraum links, Anfragen und Tokens rechts untereinander statt wild umbrochen */
     .stats .nums { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; padding: 0 4px; align-items: start; }
     .stats .nl { white-space: nowrap; }
@@ -353,6 +355,14 @@ export class Composer extends LitElement {
     r.start();
   }
 
+  /** Genaue Zahlen an/aus – dieselbe Einstellung wie unter Einstellungen → Nutzung. */
+  private async setAbsolute(on: boolean) {
+    if (store.data?.settings) store.data.settings.usage_absolute = on;
+    this.requestUpdate();
+    try { await store.api.ws("settings/save", { settings: { usage_absolute: on } }); await store.load(); } catch { /* bleibt bis zum Neuladen lokal */ }
+    this.requestUpdate();
+  }
+
   private usageMenu() {
     const u = store.data?.usage || {};
     const abs = showAbsolute();
@@ -363,18 +373,22 @@ export class Composer extends LitElement {
     const stat = (label: string, x: any) => html`<span class="nl">${label}</span>
       <span class="nv"><span>${fmtInt(x?.requests || 0)} ${t("Anfragen")}</span> <span>${fmtNum(tok(x))} ${t("Tokens")}</span></span>`;
     const hover = !this.simple;  // Expertenansicht: genaue Zahlen per Hover (Anfragen von wie vielen)
-    // oben rechts „Alle anzeigen ›“ wie in der Claude-App: Einstellungen → Nutzung (Aufschlüsselung je Modell)
-    const all = html`<button class="all" data-close @click=${() => navigate("/settings/usage")}>${t("Alle anzeigen")} ›</button>`;
+    // oben rechts der Link zu Einstellungen → Nutzung (in jedem Chat)
+    const all = html`<button class="all" data-close @click=${() => navigate("/settings/usage")}>${t("Nutzung")} ›</button>`;
     const head = (label: string, first: boolean) => html`<div class="mh top"><span>${label}</span>${first ? all : nothing}</div>`;
+    const cu = this.chatUsage;
+    const first = !(ctx || calls || (abs && cu));
     return html`<div class="stats">
       ${ctx || calls ? html`${head(t("Dieser Chat"), true)}<div class="lims">
-        ${ctx ? limitRow(ctx, { abs, hover, right: t("{p} belegt", { p: fmtPct(ctx.frac) }), note: t("Wird es voll, kürzt LLMitMir ältere Werkzeugergebnisse und dann die ältesten Nachrichten.") }) : nothing}
-        ${calls ? limitRow(calls, { abs, hover, note: t("Wird es knapp, fragt LLMitMir, wie es weitergehen soll.") }) : nothing}</div>` : nothing}
+        ${ctx ? limitRow(ctx, { abs, hover, right: t("{p} belegt", { p: fmtPct(ctx.frac) }) }) : nothing}
+        ${calls ? limitRow(calls, { abs, hover }) : nothing}</div>` : nothing}
+      ${abs && cu ? html`${ctx || calls ? nothing : head(t("Dieser Chat"), true)}<div class="nums">${stat(t("Chat gesamt"), cu)}</div>` : nothing}
       ${ctx && !this.simple ? html`<button class="mi more" data-close @click=${() => openSide("rail", "context", this)}>${icon("panel", 16)}<span class="grow">${t("Kontext im Detail")}</span></button>` : nothing}
-      ${head(t("Nutzungslimits"), !(ctx || calls))}
+      ${head(t("Nutzungslimits"), first)}
       ${ls.length ? html`<div class="lims">${ls.map(l => limitRow(l, { abs, hover }))}</div>`
         : html`<div class="hint">${u.has_key === false ? t("Noch kein API-Schlüssel hinterlegt.") : t("Für dich gilt kein Tageskontingent. Die Limits des Schlüssels erscheinen nach der ersten Anfrage.")}</div>`}
       ${abs ? html`<div class="mh">${t("Genaue Zahlen")}</div><div class="nums">${stat(t("Heute"), u.today)}${u.week ? stat(t("Diese Woche"), u.week) : nothing}${u.month ? stat(t("Diesen Monat"), u.month) : nothing}</div>` : nothing}
+      <button class="more-nums" @click=${() => this.setAbsolute(!abs)}>${abs ? t("Weniger Zahlen") : t("Mehr Zahlen")}</button>
     </div>`;
   }
 
