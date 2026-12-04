@@ -3295,6 +3295,7 @@
   "Der Server meldet für das LLMitMir-Gerät andere Schlüssel als die eigenen – abgebrochen.": "The server reports different keys for the LLMitMir device than its own – cancelled.",
   "Der entschlüsselte Kreuzsignierungs-Schlüssel passt nicht zum Konto – abgebrochen.": "The decrypted cross-signing key does not match the account – cancelled.",
   "Der Server hat die Kreuzsignierung des LLMitMir-Geräts abgelehnt.": "The server rejected the cross-signing of the LLMitMir device.",
+  "Auf diesem Home Assistant fehlen die Pakete für verschlüsselte Matrix-Räume (vodozemac u. a.). Home Assistant einmal neu starten; hilft das nicht, den Admin fragen.": "This Home Assistant is missing the packages for encrypted Matrix rooms (vodozemac and others). Restart Home Assistant once; if that does not help, ask your admin.",
   "Der Sicherungsschlüssel passt nicht zur Sicherung auf dem Server (neue Sicherung angelegt?).": "The backup key does not match the backup on the server (was a new backup created?).",
   "Dieser Matrix-Server nutzt keinen Anmeldedienst mit OAuth (MAS). LLMitMir unterstützt nur diesen Weg.": "This Matrix server does not use an OAuth sign-in service (MAS). LLMitMir only supports this way.",
   "Der Anmeldedienst dieses Servers bietet keine Geräte-Anmeldung an.": "The sign-in service of this server does not offer device sign-in.",

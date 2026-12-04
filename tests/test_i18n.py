@@ -147,6 +147,15 @@ def test_credential_hints_shown_in_the_panel_have_an_english_version():
     assert not missing, f"Ohne Übersetzung in locales/en.json: {missing}"
 
 
+def test_matrix_setup_messages_shown_in_the_panel_have_an_english_version():
+    """Fehlen die Pakete für verschlüsselte Räume, zeigt das Panel E2E_MISSING beim Einrichten, Entsperren und auf der Seite
+    „Zugänge“ (ws.py, Prüfung des Zugangs). Die Konstante steht nicht in einer raise-Anweisung von ws.py."""
+    from _lm import load
+
+    MX = load("matrix_client")
+    assert MX.E2E_MISSING in EN
+
+
 # ---------------------------------------------------------------- Sprache der Antwort (Rückmeldung 30.11.2026)
 def test_answers_follow_the_last_message_not_the_interface():
     """Mit englischer Oberfläche antwortete ein kleines Modell auf deutsche Fragen englisch: Die Regel „Sprache der
