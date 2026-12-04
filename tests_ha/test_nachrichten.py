@@ -96,7 +96,9 @@ async def test_revise_in_background_with_the_history_of_the_chat(hass, llmitmir,
                     signature=True, context={"art": "chat", "chat_id": chat["id"]})
     assert msg["success"], msg
     system, user = bodies[0]["messages"][0]["content"], bodies[0]["messages"][1]["content"]
-    assert "Raum B" in user and "Hallo Kim, lang" in user and "Signaturblock" in system
+    assert "Raum B" in user and "Hallo Kim, lang" in user
+    assert "Signatur der Person ist vorhanden" in system and "keine Grußformel" in system   # kein eigener Gruß
+    assert "keine Unterschrift" in system
     assert set(st.meta["chats"]) == before                     # kein neuer (sichtbarer) Chat
     # fremde oder kaputte Chat-ID: ohne Verlauf weiter
     msg = await _ws(client, "message/generate", channel="mail", prompt="x", context={"art": "chat", "chat_id": "../x"})
