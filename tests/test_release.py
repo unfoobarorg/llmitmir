@@ -51,6 +51,14 @@ def test_manifest_has_what_home_assistant_and_hacs_need():
         assert re.match(r"^[A-Za-z0-9_.\-\[\]]+(>=|==|~=)[0-9][0-9A-Za-z.\-]*$", req), f"Anforderung ohne Version: {req}"
 
 
+def test_manifest_requests_the_matrix_encryption_packages_one_by_one():
+    """Home Assistant lässt Extras wie ``[e2e]`` weg, wenn matrix-nio schon da ist (offizielles Docker-Image, 02.12.2026).
+    Deshalb stehen die Pakete für die Verschlüsselung einzeln im Manifest – dieselben wie matrix-nio 0.26 für e2e."""
+    reqs = _manifest()["requirements"]
+    for req in ("matrix-nio[e2e]~=0.26.0", "vodozemac>=0.9.0.post2", "peewee~=3.14", "cachetools>=5.3", "atomicwrites~=1.4"):
+        assert req in reqs, f"manifest.json: {req} fehlt"
+
+
 def test_hacs_json_names_a_minimum_home_assistant_version():
     hacs = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))
     assert hacs["name"] == _manifest()["name"]

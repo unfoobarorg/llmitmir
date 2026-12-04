@@ -61,6 +61,8 @@ export class MessagePopup extends StoreElement {
     .fixed { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 7px 10px; font-size: 14px;
       border: 1px dashed var(--lm-line); border-radius: 8px; color: var(--lm-text); }
     .fixed .tag { margin-left: auto; font-size: 12px; color: var(--lm-muted); }
+    .files { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+    .files .chip { margin: 0 6px 4px 0; }
     .ctx { font-size: 12.5px; color: var(--lm-muted); background: var(--lm-hover); border-radius: 10px; padding: 7px 10px; }
     .prompt { display: flex; gap: 8px; align-items: flex-end; }
     .prompt textarea { min-height: 44px; max-height: 160px; }
@@ -97,6 +99,13 @@ export class MessagePopup extends StoreElement {
       if (saved.channel === "matrix") { this.mxZugang = saved.zugang; this.zugang = ""; }
     }
     if (!saved && ctx?.art === "mail") this.betreff = replySubject(ctx.betreff || "");
+    const vl = ctx?.vorlage?.form;
+    if (vl && !saved) {
+      // Entwurf einer geplanten Aufgabe: vorbelegt, alles änderbar, gesendet wird wie im freien Popup
+      Object.assign(this, { channel: vl.channel, an: vl.an || "", cc: vl.cc || "", betreff: vl.betreff || "", text: vl.text || "",
+        raum: vl.raum || "", draft: vl.text || "" });
+      if (vl.channel === "matrix") this.mxZugang = vl.zugang; else this.zugang = vl.zugang;
+    }
     const fg = ctx?.freigabe;
     if (fg) {
       // Entwurf des Modells; Kanal und Zugang bleiben fest (sonst ginge die Nachricht an der Zugangsfreigabe vorbei)
@@ -134,6 +143,15 @@ export class MessagePopup extends StoreElement {
   private async refresh() {
     try { this.apply(await store.api.ws("message/options", { context: this.context || {} })); }
     catch (e: any) { this.err = tb(String(e.message || e)); }
+  }
+
+  /** Anhänge des Modells (fest): an der Karte gehen sie mit, an einer Vorlage nicht (das Popup sendet ohne Dateien). */
+  private files(): string[] { return this.context?.freigabe?.form.anhaenge || this.context?.vorlage?.form.anhaenge || []; }
+
+  /** Freigabe-Modus: wartet die Karte noch? (Antwort an einem anderen Gerät, Zeitablauf oder Neustart: nicht mehr) */
+  private cardGone(): boolean {
+    const fg = this.context?.freigabe;
+    return !!fg && !this.busy && this.countdown <= 0 && !store.permissions.some((p: any) => p.id === fg.id);
   }
 
   private account(): any { return (this.opts?.matrix || []).find((a: any) => a.name === this.mxZugang) || null; }
@@ -194,7 +212,7 @@ export class MessagePopup extends StoreElement {
   private accept() {
     const mx = this.channel === "matrix";
     const bad = problems({ channel: this.channel, zugang: mx ? this.mxZugang : this.zugang, raum: this.raum, an: this.an, cc: this.cc,
-      betreff: this.betreff, text: this.text });
+      betreff: this.betreff, text: this.text }, !!this.context?.freigabe && this.files().length > 0);
     if (bad.length) { this.err = bad.map(k => t(PROBLEM_TEXT[k])).join(" "); return; }
     if (mx && this.account()?.gesperrt) { this.err = t("Matrix ist gesperrt – erst entsperren."); return; }
     this.err = "";
@@ -310,7 +328,7 @@ export class MessagePopup extends StoreElement {
     return html`<div class="head">${icon("compose", 20)}<b class="grow">${t("Nachricht schreiben")}</b>
         <button class="iconbtn" title=${t("Schließen")} aria-label=${t("Schließen")} @click=${() => { this.save(); this.close(); }}>${icon("close")}</button></div>
       <div class="body">
-        ${ctx?.freigabe ? html`<div class="ctx">${icon("lock", 14)} ${t("LLMitMir möchte diese Nachricht senden. Du kannst sie ändern – „Annehmen + Versenden“ gilt als Freigabe, „Ablehnen“ lehnt ab.")}</div>` : nothing}
+        ${ctx?.freigabe ? html`<div class="ctx">${icon("lock", 14)} ${t("LLMitMir möchte diese Nachricht senden. Prüfe und ändere sie – gesendet wird erst mit „Annehmen + Versenden“. „Ablehnen“ verwirft sie, ✕ lässt sie an der Karte im Chat warten.")}</div>` : nothing}
         ${o && !o.enabled ? html`<div class="hint">${t("Der Admin hat „Nachrichten generieren“ ausgeschaltet.")}</div>` : nothing}
         ${ctx?.bezug ? html`<div class="ctx ellipsis">${ctx.art === "mail" ? t("Antwort auf: {x}", { x: ctx.bezug }) : t("Bezug: {x}", { x: ctx.bezug })}</div>` : nothing}
         <div class="fields">
@@ -321,6 +339,10 @@ export class MessagePopup extends StoreElement {
           ${mx ? this.matrixFields(acc, locked) : this.mailFields(o, noSender, locked)}
         </div>
         ${ctx?.freigabe ? html`<div class="hint">${t("Kanal und Zugang stehen fest – sie gehören zu dieser Freigabe.")}</div>` : nothing}
+        ${this.files().length ? html`<div class="files">${icon("mdi:paperclip", 15)}<span class="grow">${this.files().map(f => html`<span class="chip">${f}</span>`)}</span></div>
+          <div class="hint">${ctx?.freigabe ? t("Die Anhänge hat LLMitMir gewählt; sie gehen so mit.")
+            : t("Die Anhänge liegen in den Dateien der Aufgabe. Dieses Popup sendet ohne sie – bei Bedarf selbst anhängen.")}</div>` : nothing}
+        ${this.cardGone() ? html`<div class="err" role="alert">${t("Diese Nachricht wartet nicht mehr auf dich (an einem anderen Gerät beantwortet, abgelaufen oder nach einem Neustart). Den Text kannst du kopieren.")}</div>` : nothing}
         ${mx && acc?.gesperrt ? this.unlockBox() : nothing}
         <div class="prompt"><textarea class="grow" rows="2" .value=${this.prompt} ?disabled=${locked}
             placeholder=${t("Was soll die Nachricht sagen? (z. B. „Kurz zusagen, Termin Montag 10 Uhr“)")}
@@ -349,7 +371,8 @@ export class MessagePopup extends StoreElement {
           ${icon("retry", 16)} ${t("Neu generieren")}</button>
         <button class="btn ghost" ?disabled=${!this.text.trim()} title=${t("Kopieren")} @click=${() => copyText(this.text)}>${icon("copy", 16)}</button>
         <span class="grow"></span>
-        <button class="btn primary" ?disabled=${locked || noSender || !this.text.trim() || (o && !o.enabled)} @click=${() => this.accept()}>
+        <button class="btn primary" ?disabled=${locked || noSender || (!this.text.trim() && !(ctx?.freigabe && this.files().length))
+          || (!ctx?.freigabe && o && !o.enabled) || this.cardGone()} @click=${() => this.accept()}>
           ${this.busy === "send" ? html`<span class="shimmer">${t("Sendet …")}</span>` : html`${icon("mdi:send-outline", 16)} ${t("Annehmen + Versenden")}`}</button>
       </div>`}`;
   }

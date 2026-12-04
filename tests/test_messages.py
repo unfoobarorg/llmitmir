@@ -90,7 +90,11 @@ def test_edit_form_and_apply_edit_for_permission_cards():
     form = MS.edit_form("mail_send", args)
     assert form == {"channel": "mail", "zugang": "Mail", "an": "kim@example.org", "cc": "", "bcc": "", "betreff": "Termin",
                     "text": "Hallo", "antwort_auf": True}
-    assert MS.edit_form("mail_send", {**args, "anhaenge": ["a.pdf"]}) is None   # Anhänge: nur Erlauben/Ablehnen
+    # Anhänge (ADR 0020): fest im Popup, gehen unverändert mit; ohne Text reicht ein Anhang
+    with_files = {**args, "anhaenge": ["a.pdf", "", "b.png"]}
+    assert MS.edit_form("mail_send", with_files)["anhaenge"] == ["a.pdf", "b.png"]
+    sent = MS.apply_edit("mail_send", with_files, {"text": "", "anhaenge": []})
+    assert sent["anhaenge"] == ["a.pdf", "", "b.png"] and sent["text"] == ""
     assert MS.edit_form("http_request", args) is None
     assert MS.edit_form("matrix_send", {"zugang": "GWDG Matrix", "raum": "Team", "text": "Hi"}) == {
         "channel": "matrix", "zugang": "GWDG Matrix", "raum": "Team", "text": "Hi"}
@@ -107,3 +111,12 @@ def test_edit_form_and_apply_edit_for_permission_cards():
     note = MS.edit_note("mail_send", args, new)
     assert "bearbeitet (Betreff, Text)" in note and "Text: Hallo Kim!" in note
     assert "unverändert" in MS.edit_note("mail_send", args, dict(args))
+
+
+def test_send_tools_go_only_through_the_popup():
+    """ADR 0020: Sendewerkzeuge nur über das Popup – an ihrer Karte gibt es kein Erlauben/Immer erlauben."""
+    assert MS.SEND_TOOLS == {"mail_send", "matrix_send"}
+    assert MS.popup_only("mail_send") and MS.popup_only("matrix_send") and not MS.popup_only("mail_change")
+    assert set(MS.POPUP_ANSWERS) == {"edit", "deny", "skip"}
+    assert "mail_send" in MS.SEND_PROMPT and "nicht in den Chat" in MS.SEND_PROMPT
+    assert MS.attachments({"anhaenge": "a.pdf"}) == [] and MS.attachments({"anhaenge": ["x"] * 30}) == ["x"] * 20

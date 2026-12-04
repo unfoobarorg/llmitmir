@@ -195,26 +195,56 @@ def suggestions(context: dict, recent: list | None) -> list[str]:
     return remember_recipients(recent, first)
 
 
-# ------------------------------------------------------------------ Freigabe-Karte „Bearbeiten“
-# Will das Modell im Chat selbst eine Nachricht senden, zeigt die Freigabe-Karte zusätzlich „Bearbeiten“: Das Popup
-# öffnet sich mit dem Entwurf des Modells. Was die Person dort sendet, ist die Antwort auf die Karte – das Werkzeug
-# selbst sendet (einmal), mit den geänderten Feldern. Kanal und Zugang bleiben fest, damit keine Zugangsfreigabe umgangen
-# wird; ändern lassen sich nur Empfänger bzw. Raum, Betreff und Text.
+# ------------------------------------------------------------------ Senden nur über das Popup (ADR 0020)
+# Will das Modell eine Nachricht senden (mail_send, matrix_send), sendet das Werkzeug nie direkt: Der Aufruf öffnet bei
+# der Person das Popup „Nachricht schreiben“ mit dem Entwurf des Modells. Erst ihr Klick auf „Annehmen + Versenden“
+# beantwortet die Karte – dann sendet das Werkzeug (einmal), mit den Feldern aus dem Popup. Kanal und Zugang bleiben
+# fest; ändern lassen sich Empfänger bzw. Raum, Betreff und Text. Anhänge zeigt das Popup fest an, sie gehen mit.
+# Keine Dauerfreigabe gilt für diese Werkzeuge (Einstellungen, Projekt, Teilaufgabe, Sprachgespräch, geplante Aufgabe).
 EDITABLE = {"mail_send": MAIL, "matrix_send": MATRIX}
+SEND_TOOLS = frozenset(EDITABLE)
 EDIT_FIELDS = {MAIL: ("an", "cc", "bcc", "betreff", "text"), MATRIX: ("raum", "text")}
+POPUP_ANSWERS = ("edit", "deny", "skip")  # an der Karte eines Sendewerkzeugs: senden (über das Popup) oder nicht
+
+DISCARDED = ("Nicht gesendet: Die Person hat die Nachricht im Popup verworfen. Nicht noch einmal senden, außer sie bittet "
+             "ausdrücklich darum.")
+TASK_DRAFT = ("Nicht gesendet: Geplante Aufgaben senden nie selbst. Der Entwurf liegt im Verlauf dieser Aufgabe bereit; "
+              "die Person öffnet ihn dort im Popup „Nachricht schreiben“ und sendet ihn selbst. Im Bericht kurz sagen, "
+              "an wen der Entwurf geht und dass er auf sie wartet.")
+
+
+SEND_PROMPT = (
+    "## Nachrichten senden\nSoll eine E-Mail oder Matrix-Nachricht an jemanden gehen („schreib/sende … an …“), rufe "
+    "sofort `mail_send` bzw. `matrix_send` mit dem fertigen Entwurf auf – schreib den Entwurf nicht in den Chat. Der Aufruf "
+    "öffnet bei der Person das Popup „Nachricht schreiben“: Sie prüft, ändert und sendet selbst; vorher geht nichts raus. "
+    "Fehlt eine Adresse, lass das Feld leer, die Person trägt sie im Popup ein. Das Ergebnis sagt dir, ob sie gesendet, "
+    "bearbeitet gesendet oder verworfen hat.")
+
+
+def popup_only(tool: str) -> bool:
+    """Sendet dieses Werkzeug im Namen der Person? Dann nur über das Popup (ADR 0020)."""
+    return tool in SEND_TOOLS
+
+
+def attachments(args: dict) -> list[str]:
+    """Anhänge des Werkzeugaufrufs (Dateinamen aus dem Arbeitsbereich), höchstens 20, fürs Popup nur zum Ansehen."""
+    raw = args.get("anhaenge") if isinstance(args, dict) else None
+    return [str(x)[:300] for x in raw if str(x or "").strip()][:20] if isinstance(raw, list) else []
 
 
 def edit_form(tool: str, args: dict) -> dict | None:
-    """Vorbelegung des Popups aus dem Werkzeugaufruf des Modells (None = kein Nachrichtenwerkzeug oder mit Anhängen)."""
+    """Vorbelegung des Popups aus dem Werkzeugaufruf des Modells (None = kein Nachrichtenwerkzeug)."""
     channel = EDITABLE.get(tool)
     args = args if isinstance(args, dict) else {}
-    if channel is None or args.get("anhaenge"):
-        return None  # Anhänge kann das Popup (noch) nicht – dann bleibt es bei Erlauben/Ablehnen
+    if channel is None:
+        return None
     form = {"channel": channel, "zugang": str(args.get("zugang") or "")}
     for k in EDIT_FIELDS[channel]:
         form[k] = str(args.get(k) or "")
     if channel == MAIL and isinstance(args.get("antwort_auf"), dict):
         form["antwort_auf"] = True  # bleibt beim Senden erhalten (Antwort-Bezug der Mail)
+    if files := attachments(args):
+        form["anhaenge"] = files  # fest: gehen so mit, wie das Modell sie gewählt hat
     return form
 
 
@@ -228,7 +258,7 @@ def apply_edit(tool: str, args: dict, edited) -> dict:
     for k in EDIT_FIELDS[channel]:
         if k in edited:
             out[k] = str(edited[k] or "").strip()[:MAX_TEXT] if k == "text" else str(edited[k] or "").strip()[:2000]
-    if not out.get("text"):
+    if not out.get("text") and not attachments(out):
         raise ValueError("Der Text ist leer.")
     if channel == MAIL:
         check_addrs(out.get("an", ""), required=True)

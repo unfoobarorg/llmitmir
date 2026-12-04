@@ -340,7 +340,9 @@ register(Tool("mail_read", "mail",
                    "anhaenge_speichern": {"type": "boolean"}}, ["zugang"]),
               _safe(mail_read), label="Mail lesen", icon="mdi:email-open-outline"))
 register(Tool("mail_send", "mail",
-              "Sendet eine E-Mail (nur wenn das Postfach des Zugangs „lesen und schreiben“ hat). Kopie landet in Gesendet.",
+              "Bereitet eine E-Mail vor und öffnet sie bei der Person im Popup „Nachricht schreiben“; gesendet wird erst, wenn sie "
+              "dort sendet (nur wenn das Postfach des Zugangs „lesen und schreiben“ hat). Kopie landet in Gesendet. Bei „schreib/"
+              "sende eine Mail an …“ sofort aufrufen, statt den Entwurf in den Chat zu schreiben.",
               obj({"zugang": Z, "an": {"type": "string", "description": "Empfänger, mehrere mit Komma"},
                    "betreff": {"type": "string"}, "text": {"type": "string"}, "cc": {"type": "string"},
                    "bcc": {"type": "string"},

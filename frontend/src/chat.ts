@@ -22,7 +22,7 @@ import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
 import { hasFolder, inModeItems, isCodeKind } from "./codemode";
 import { credCardTexts, quoted, quotedList } from "./credcard";
-import { chatContext, mailContext, permissionContext } from "./messagelogic";
+import { autoOpen, chatContext, mailContext, permissionContext, vorlageContext } from "./messagelogic";
 import { openSide } from "./splitview";
 
 /** Datei eines Code-Werkzeugs (lesen, schreiben, ändern, verschieben), die sich im Editor öffnen lässt – sonst "". */
@@ -35,6 +35,8 @@ function codeFile(m: any, chat: any): string {
 
 /** Frage nach mehr Modellaufrufen (Werkzeug „more_steps“). */
 const isStepAsk = (p: any) => p.tool === "more_steps" || !!p.steps;
+/** Karten eines Sendewerkzeugs, deren Popup sich auf diesem Gerät schon einmal von selbst geöffnet hat (ADR 0020). */
+const POPUP_SEEN = new Set<string>();
 
 const STATUS_TEXT: Record<string, string> = {
   queued: "In der Warteschlange …", thinking: "Denkt nach …", streaming: "Schreibt …", tool: "Arbeitet …",
@@ -385,6 +387,13 @@ export class ChatView extends LitElement {
   disconnectedCallback() { super.disconnectedCallback(); store.removeEventListener("change", this._onChange); store.removeEventListener(DELTA, this._onChange); clearInterval(this._tick); }
 
   updated(ch: Map<string, any>) {
+    // Das Modell will senden (ADR 0020): Popup „Nachricht schreiben“ öffnet sich von selbst – nur dort wird gesendet
+    for (const p of this.myPerms()) {
+      if (!autoOpen(p, POPUP_SEEN)) continue;
+      POPUP_SEEN.add(String(p.id));
+      const ctx = permissionContext(p, this.chat?.title || "");
+      if (ctx) openMessage(ctx);
+    }
     if (ch.has("chatId") && this.chatId) {
       this.stick = true;
       store.loadChat(this.chatId, true).then(() => this.updateComplete.then(() => this.autoscroll(true))).catch(e => store.notify(String(e.message || e)));
@@ -646,6 +655,8 @@ export class ChatView extends LitElement {
           @click=${(e: Event) => { e.stopPropagation(); openMessage(reply); }}>${icon("compose", 16)}</button>` : nothing}</div>
         ${prev.length ? html`<div class="prev">${prev.map(l => html`<div>${l}</div>`)}</div>` : nothing}</div>
       ${m.change ? html`<div class="chgd">${changeView(m.change, st)}</div>` : nothing}
+      ${vorlageContext(m, this.chat) ? html`<div class="chgd"><button class="btn" @click=${() => openMessage(vorlageContext(m, this.chat))}>
+        ${icon("compose", 16)} ${t("Entwurf öffnen und selbst senden")}</button></div>` : nothing}
       ${open ? html`<div class="detail">${m.automode ? html`<div class="hint">${icon("mdi:lightning-bolt-outline", 14)} ${t("Automatisch erlaubt")}${m.automode.grund ? html`: ${m.automode.grund}` : nothing}</div>` : nothing}${m.change ? nothing : html`<b>${t("Eingabe")}</b><pre>${JSON.stringify(m.args || {}, null, 2)}</pre>`}
         ${m.content ? html`<b>${t("Ergebnis")}</b><pre>${m.content.slice(0, 6000)}${m.content.length > 6000 ? "\n…" : ""}</pre>` : nothing}</div>` : nothing}`;
   }
@@ -884,17 +895,31 @@ export class ChatView extends LitElement {
       </div><div class="hint">${t("Überschreiben ersetzt die fremde Änderung – sie bleibt in der Git-Historie bzw. den Versionen der Nextcloud.")}</div></div>`;
   }
 
-  /** „Bearbeiten“ an Karten für Nachrichtenwerkzeuge (mail_send, matrix_send): öffnet das Popup „Nachricht schreiben“
-   *  mit dem Entwurf des Modells. Senden dort beantwortet die Karte (Backend: Entscheidung „edit“). Auch für Karten aus
-   *  Teilaufgaben im Hauptchat – die Karte trägt ihre eigene ID. */
-  private editButton(p: any) {
-    const ctx = store.data?.messages?.enabled === false ? null : permissionContext(p, this.chat?.title || "");
-    return ctx ? html`<button class="btn" @click=${() => openMessage(ctx)}>${icon("edit", 16)} ${t("Bearbeiten")}</button>` : nothing;
+  /** Wohin die Nachricht einer Sendekarte geht – kurz, für Karte und einfache Ansicht. */
+  private sendTarget(p: any): string {
+    const f = p.editable || {};
+    return f.channel === "matrix" ? t("Matrix-Raum {r}", { r: String(p.args?.raum || f.raum || "") })
+      : String(f.an || "") || t("noch ohne Empfänger");
+  }
+
+  /** Das Modell will eine Nachricht senden (mail_send, matrix_send – ADR 0020): kein „Erlauben“. Die Nachricht öffnet sich
+   *  im Popup „Nachricht schreiben“, nur dort wird gesendet. Auch für Karten aus Teilaufgaben im Hauptchat. */
+  private sendCard(p: any, answer: (p: any, d: string) => any) {
+    const f = p.editable || {};
+    const ctx = permissionContext(p, this.chat?.title || "");
+    return html`<div class="perm">${this.permFrom(p)}
+      <div class="row">${icon(p.icon || "mdi:send-outline")}<b class="grow">${t("LLMitMir hat eine Nachricht vorbereitet")}</b></div>
+      <div class="hint">${f.channel === "matrix" ? "Matrix" : t("E-Mail")} · ${f.zugang || ""} · ${this.sendTarget(p)}${f.betreff ? ` · ${f.betreff}` : ""}</div>
+      <div class="row">
+        <button class="btn primary" ?disabled=${!ctx} @click=${() => ctx && openMessage(ctx)}>${icon("compose", 16)} ${t("Nachricht öffnen")}</button>
+        <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Verwerfen")}</button>
+      </div><div class="hint">${t("Gesendet wird nur im Popup, wenn du dort „Annehmen + Versenden“ drückst.")}</div></div>`;
   }
 
   private permCards() {
     const answer = (p: any, decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision });
     return this.myPerms().map(p => p.connector_form ? this.connectorFormCard(p)
+    : p.popup ? this.sendCard(p, answer)
     : p.tool === "code_conflict" ? this.conflictCard(p, answer)
     : p.tool === "code_ordner" ? this.folderCard(p, answer)
     : p.change ? html`<div class="perm">${this.permFrom(p)}
@@ -943,7 +968,6 @@ export class ChatView extends LitElement {
       <div class="row">
         <button class="btn primary" @click=${() => answer(p, "once")}>${t("Einmal erlauben")}</button>
         <button class="btn" @click=${() => answer(p, "always")}>${t("Für diesen Chat einschalten")}</button>
-        ${this.editButton(p)}
         <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Ablehnen")}</button>
         <button class="btn ghost" title=${t("Ohne dieses Werkzeug weiterarbeiten")} @click=${() => answer(p, "skip")}>${t("Ohne es weitermachen")}</button>
       </div><div class="hint">${p.root_chat_id ? t("„Für diesen Chat einschalten“ gilt nur für diese Teilaufgabe.") : this.chat?.kind === "chat" ? t("„Für diesen Chat einschalten“ gilt nur hier und lässt sich im Werkzeug-Menü wieder abwählen; schreibende Aktionen fragen weiterhin nach.")
@@ -956,7 +980,6 @@ export class ChatView extends LitElement {
       <div class="row">
         <button class="btn primary" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "once" })}>${t("Einmal erlauben")}</button>
         <button class="btn" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "always" })}>${t("Immer erlauben")}</button>
-        ${this.editButton(p)}
         <button class="btn ghost danger" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "deny" })}>${t("Ablehnen")}</button>
         <button class="btn ghost" title=${t("Ohne diese Aktion weiterarbeiten")} @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "skip" })}>${t("Ohne sie weitermachen")}</button>
       </div><div class="hint">${p.root_chat_id ? t("„Immer erlauben“ gilt nur für diese Teilaufgabe – auch wenn du hier im Hauptchat antwortest.")
@@ -1076,6 +1099,13 @@ export class ChatView extends LitElement {
     return this.myPerms().map(p => {
       const from = this.permFrom(p);   // aus welcher Teilaufgabe (Name mit Rücklink)
       if (p.connector_form) return html`<div class="bubble ai ask">${from}${this.connectorFormCard(p)}</div>`;
+      if (p.popup) {
+        const ctx = permissionContext(p, this.chat?.title || "");
+        return html`<div class="bubble ai ask">${from}
+          <div>${t("Ich habe eine Nachricht an {to} vorbereitet. Schau sie dir an und sende sie selbst.", { to: this.sendTarget(p) })}</div>
+          <div class="brow"><button class="btn primary" ?disabled=${!ctx} @click=${() => ctx && openMessage(ctx)}>${icon("compose", 16)} ${t("Ansehen und senden")}</button>
+            <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Nicht senden")}</button></div></div>`;
+      }
       if (p.change) {
         const del = p.change.aktion === "loeschen";
         const ask = CHANGE_ASK[p.change.aktion] || "Soll ich {what} {name} ändern?";

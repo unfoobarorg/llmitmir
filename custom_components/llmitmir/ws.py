@@ -317,7 +317,10 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "defaults": m.defaults_view(user.id),
         "external": m.external_view(user.id),
         "tool_groups": GROUPS,
-        "tools": {n: {"group": t.group, "label": t.label, "icon": t.icon, "write": bool(t.write), "confirm": t.preview is not None}
+        "tools": {n: {"group": t.group, "label": t.label, "icon": t.icon, "write": bool(t.write),
+                      # immer eigene Bestätigung: Änderungsvorschläge und Nachrichten (nur über das Popup, ADR 0020) –
+                      # tauchen deshalb in keiner Liste dauerhafter Freigaben auf
+                      "confirm": t.preview is not None or MSG.popup_only(n), "popup": MSG.popup_only(n)}
                   for n, t in REGISTRY.items()},
         "usage": m.usage_snapshot(user.id),
         "queue": sched.queue_info(user.id) if sched else {},
@@ -1572,10 +1575,14 @@ def _matrix_flow(m, user_id: str, fid: str) -> dict:
 async def ws_matrix_login_start(hass, conn, msg, m, user, st):
     """Geräte-Anmeldung beginnen: Code und Link für den Browser, im Hintergrund auf die Bestätigung warten."""
     from . import matrix_auth as MA
+    from . import matrix_client as MX
 
     k = _connector(m, msg["connector_id"], user.id)
     if k["login"] != CN.LOGIN_MATRIX:
         raise ValueError("Dieser Konnektor ist kein Matrix-Konnektor.")
+    # früh prüfen: ohne die Verschlüsselungspakete soll sich niemand erst im Browser anmelden und Kennwort sowie
+    # Sicherheitsschlüssel eingeben, um dann „Unknown error“ zu sehen (Befund 02.12.2026)
+    await asyncio.to_thread(MX.require_encryption)
     existing = _connection(st, k, msg.get("credential_id"))
     if existing is None and len(CN.connections_of(st.meta["credentials"], k["id"])) >= CN.MAX_CONNECTIONS:
         raise ValueError(f"Höchstens {CN.MAX_CONNECTIONS} Verbindungen je Konnektor.")
@@ -1653,6 +1660,9 @@ async def ws_matrix_setup(hass, conn, msg, m, user, st):
         raise ValueError("Die Anmeldung ist noch nicht bestätigt (oder abgelaufen).")
     MV.check_passphrase(msg["passphrase"])
     from . import matrix_auth as MA
+    from . import matrix_client as MX
+
+    await asyncio.to_thread(MX.require_encryption)  # vor forget(): die alte Verbindung bleibt, wenn es ohnehin nicht ginge
 
     if MA.needs_refresh(flow["tokens"]):
         # der Access-Token der Anmeldung gilt nur Minuten – wer erst den Wiederherstellungsschlüssel suchen musste, kommt

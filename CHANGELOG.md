@@ -22,6 +22,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Werkbank erfährt das Modell zusätzlich, dass die Datei unter `/workspace/` liegt: dort entpacken oder umwandeln und
   nur Ergebnisse unter der Grenze in den Ordner schreiben.
 
+### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
+- Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann
+  nur den Paketnamen und installiert die Pakete aus `matrix-nio[e2e]` nie – die Einrichtung brach mit „Unknown error“ ab.
+  Das Manifest nennt sie jetzt einzeln: `vodozemac`, `peewee`, `cachetools`, `atomicwrites`.
+- Fehlen sie trotzdem, sagt LLMitMir das klar („… fehlen die Pakete für verschlüsselte Matrix-Räume …“), und zwar schon
+  beim Start der Anmeldung, bevor man sich im Browser anmeldet und Kennwort und Sicherheitsschlüssel eingibt. Ebenso
+  beim Einrichten (eine bestehende Verbindung bleibt dann erhalten), Entsperren, in den Werkzeugen und bei der Prüfung
+  auf der Seite „Zugänge“ (`matrix_client.require_encryption`).
+
 ### Code statt Cowork: letzte alte Texte (ADR-0016)
 - Sichtbare Texte sagen jetzt überall *Code* bzw. *Code-Session*: Hinweis vor einem Neustart, Nachtzugriffe im
   Protokoll-Bericht, Denkaufwand „Wie bisher“, ältere Einträge im Zugriffsprotokoll, Werkzeugbeschreibungen für die
@@ -46,6 +55,20 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Home Assistant bleibt währenddessen bedienbar. Schlägt das Speichern fehl, bleibt nichts halb übernommen.
 - **Fortschritt statt nur „Richte ein …“**: Die Einrichtung zeigt ihre Schritte (Tresor anlegen, Gerät bestätigen,
   Schlüsselsicherung laden, Schlüssel übernehmen mit „n von N“).
+
+### Nachrichten nur über das Popup senden (ADR 0020)
+- **„Sende … an …“ öffnet das Popup**: Ruft das Modell `mail_send` oder `matrix_send` auf, öffnet sich „Nachricht
+  schreiben“ von selbst mit seinem Entwurf (auf dem Gerät, das den Chat zeigt). Gesendet wird nur, wenn die Person dort
+  *Annehmen + Versenden* drückt (10 s *Rückgängig*); das Modell erfährt, ob gesendet, bearbeitet gesendet oder verworfen.
+- Die Karte im Chat hat nur *Nachricht öffnen* und *Verwerfen*; mit ✕ geschlossen, wartet die Nachricht dort. Anhänge des
+  Modells stehen fest im Popup und gehen mit.
+- **Keine Dauerfreigabe mehr für Nachrichten**: kein „Immer erlauben“, keine Freigabe in Einstellungen, Projekt oder
+  Teilaufgabe, keine Übernahme im Sprachgespräch („Ja“ zeigt die Nachricht im Chat). Vorhandene Dauerfreigaben für
+  `mail_send`/`matrix_send` gelten nicht mehr.
+- **Geplante Aufgaben senden nie**: Sie legen einen Entwurf in ihren Verlauf; *Entwurf öffnen und selbst senden* öffnet
+  ihn im Popup.
+- Das Modell ruft bei „schreib/sende eine Nachricht an …“ gleich das Werkzeug auf, statt den Entwurf in den Chat zu
+  schreiben. Gilt in beiden Ansichten und für Teilaufgaben.
 
 ### Freigabe „Bearbeiten“ nachgebessert, Hinweis nach einem Neustart
 - **Popup im Freigabe-Modus**: Kanal und Zugang (bei Matrix das Konto) stehen als feste Werte mit Schloss und „fest“
@@ -763,6 +786,10 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Gilt für Spracheingabe, Sprachgespräch und Tonaufnahmen als Anhang.
 
 ### Behoben
+- **Code: Ordnergrenze vollständiger geprüft.** Mit dem Zugang eines Ordners erreichen Nextcloud- und HTTP-Werkzeuge auch über den alten
+  WebDAV-Endpunkt, als Ziel von Verschieben/Kopieren sowie über Papierkorb und Versionen nur noch die Ordner der Code-Session.
+- **Auto-Modus: Force-Push fragt auch mit globalen Git-Optionen.** `git -C <ordner> push --force` und ähnliche Aufrufe
+  gelten wie `git push --force` und fragen immer.
 - **Auto-Modus: harmlose Werkbank-Befehle strenger erkannt.** Befehle, die über eine Umleitung oder eine Option in eine
   Datei schreiben, gelten nicht mehr als harmlos und gehen wieder über den Wächter.
 - **„Nur diese Personen“ gilt auch für LLMitMir Code und „Nachricht schreiben“.** Wer aus der Liste eines Konnektors
