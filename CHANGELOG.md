@@ -16,7 +16,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   zu einem Stand und gehen nicht verloren.
 - **Signaturen (nur E-Mail):** wählen, anlegen, bearbeiten, löschen; je Person gespeichert, auf Wunsch Standard je
   Mail-Zugang (`message/signatures`). Die Signatur steht sichtbar unter dem Text und wird beim Senden angehängt; das
-  Modell sieht sie nicht. Outlook-Signaturen liefert EWS nicht verlässlich, daher keine Übernahme.
+  Modell sieht sie nicht und schreibt dann keinen eigenen Gruß; Platzhalter wie „[Vorname]“ vermeidet es.
+  Outlook-Signaturen liefert EWS nicht verlässlich, daher keine Übernahme.
 - **Rückgängig nach dem Senden:** 5 statt 10 Sekunden.
 
 ### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen

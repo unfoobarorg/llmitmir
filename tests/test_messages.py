@@ -58,6 +58,22 @@ def test_generate_messages_uses_history_as_background():
     assert "Verlauf" not in MS.generate_messages("mail", {}, "x")[1]["content"]
 
 
+def test_generate_messages_with_signature_writes_no_greeting():
+    # Rückmeldung 04.12.2026: Gruß des Modells und Signatur standen doppelt untereinander.
+    sig = MS.generate_messages("mail", {}, "x", signature=True)
+    system = sig[0]["content"]
+    assert "Signatur der Person ist vorhanden" in system and "keine Grußformel" in system
+    assert "keinen Namen und keine Unterschrift" in system
+    assert "Jo Beispiel" not in system + sig[1]["content"]          # der Text der Signatur geht nie ans Modell
+    plain = MS.generate_messages("mail", {}, "x")[0]["content"]
+    assert "Signatur" not in plain and "keine Grußformel" not in plain
+    chat = MS.generate_messages("matrix", {}, "x", signature=True)[0]["content"]
+    assert "Signatur" not in chat                                  # Signaturen nur bei E-Mail
+    for msgs in (sig, MS.generate_messages("mail", {}, "x"), MS.generate_messages("matrix", {}, "x")):
+        rule = msgs[0]["content"]
+        assert "Nie Platzhalter für Namen wie [Name] oder [Vorname]" in rule and "neutral" in rule
+
+
 def test_parse_draft_json_and_fallback():
     assert MS.parse_draft('{"betreff": "Hallo", "text": "Text"}') == {"betreff": "Hallo", "text": "Text"}
     assert MS.parse_draft("Betreff: Termin\nHallo Kim,\nja.") == {"betreff": "Termin", "text": "Hallo Kim,\nja."}

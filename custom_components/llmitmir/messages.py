@@ -138,13 +138,17 @@ def generate_messages(channel: str, context: dict, prompt: str, profile: str = "
     ch = CHANNELS.get(channel) or CHANNELS[MAIL]
     rules = ["Du schreibst eine Nachricht im Namen der Person, die dich bittet. Schreib so, als hätte sie selbst "
              "geschrieben: keine Hinweise auf KI, keine Platzhalter außer für Unbekanntes in eckigen Klammern.",
+             "Nie Platzhalter für Namen wie [Name] oder [Vorname]: Ist der Name des Empfängers unbekannt, grüße "
+             "neutral (z. B. „Guten Tag,“ oder „Hallo,“); ist dein eigener Name unbekannt, lass ihn weg.",
              "Erfinde keine Fakten, Zusagen, Termine oder Zahlen; nutze nur Auftrag und Kontext.",
              "Sprache: die des Auftrags, bei einer Antwort die der Nachricht, auf die geantwortet wird."]
     if ch["betreff"]:
         rules.append("Antworte nur mit JSON: {\"betreff\": \"…\", \"text\": \"…\"} – text ohne Betreffzeile.")
         if signature:
-            rules.append("Unter den Text setzt LLMitMir danach die Signatur der Person: Schließe mit Gruß und Vornamen, "
-                         "aber ohne Signaturblock (keine Kontaktdaten, Titel, Adressen, Telefonnummern).")
+            # Rückmeldung 04.12.2026: Mit Gruß im Text stand der Gruß doppelt da (Modell + Signatur).
+            rules.append("Eine Signatur der Person ist vorhanden; LLMitMir setzt sie danach unter den Text und schließt "
+                         "die Nachricht damit ab. Schreibe deshalb keine Grußformel (kein „Viele Grüße“, „Beste Grüße“ "
+                         "o. Ä.), keinen Namen und keine Unterschrift am Ende: Der Text endet mit dem letzten Satz.")
     else:
         rules.append("Kurz wie im Chat, ohne Betreff, ohne Grußformel-Block. Antworte nur mit JSON: {\"text\": \"…\"}.")
     if profile.strip():

@@ -161,8 +161,8 @@
   Prompt, rechts den Text, der gesendet wird; die Wahl merkt sich der Browser, auf dem Handy bleibt es untereinander.
   **Signaturen (nur E-Mail):** Unter dem Text wählt man eine Signatur, legt neue an oder bearbeitet sie; sie liegen je
   Person in LLMitMir, eine kann Standard für einen Mail-Zugang sein. Die Signatur steht sichtbar unter dem Text und wird
-  beim Senden angehängt; das Modell sieht sie nicht (es schließt dann nur mit Gruß). Outlook-Signaturen lassen sich über
-  EWS nicht zuverlässig lesen und werden deshalb nicht übernommen.
+  beim Senden angehängt; das Modell sieht sie nicht (es weiß nur, dass eine da ist, und schreibt dann keinen eigenen
+  Gruß). Outlook-Signaturen lassen sich über EWS nicht zuverlässig lesen und werden deshalb nicht übernommen.
   **Kanal Matrix (Element):** Mit einem Matrix-Zugang wählt man Konto und Raum statt Empfänger und Betreff. Gesendet wird
   über das persönliche Konto, nur in Räume, die am Zugang freigegeben sind (auch bestehende Direktnachrichten), neue
   Direktnachrichten legt LLMitMir nicht an. Ist der Zugang nach einem Neustart gesperrt, entsperrt man ihn direkt im Popup
