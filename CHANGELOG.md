@@ -14,6 +14,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Eingaben dürfen kurze Kennung oder volle ID sein. Unbekannte Kennungen und verstümmelte IDs (Längenangabe passt
   nicht zum Inhalt) gehen nicht mehr an Exchange; stattdessen kommt „Kennung … unbekannt – mail_list erneut aufrufen“.
   `ews_save` holt den ChangeKey immer selbst. IMAP bleibt unverändert.
+
 ### Hochladen: Fortschritt, Abbrechen, schneller bei großen Dateien
 - **Fortschritt sichtbar**: Am Eingabefeld (auch in der einfachen Ansicht) und bei Projekt- und Skill-Dateien steht
   während des Uploads Dateiname, Balken und „Lädt hoch … 42 % (78 von 187 MB)“ mit *Abbrechen*. Senden ist so lange
@@ -31,6 +32,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   bleibt – ohne Verweis auf die Nextcloud (dort gilt dieselbe Grenze) und ohne Vorschlag, lokal zu klonen. Mit
   Werkbank erfährt das Modell zusätzlich, dass die Datei unter `/workspace/` liegt: dort entpacken oder umwandeln und
   nur Ergebnisse unter der Grenze in den Ordner schreiben.
+
 ### Seitenleiste und Layout: Rückmeldungen aus Safari
 - **Eingabefeld** (Chat, Projekte): lässt sich leer nicht mehr seitlich oder senkrecht schieben; es scrollt nur, wenn
   der Text höher als 40 % des Fensters ist, und passt seine Höhe schon beim ersten Zeichnen an.
@@ -47,6 +49,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - **Code-Session**: Bei geschlossenem Seitenbereich zeigt die Kopfzeile nur das Symbol der Session Rail; Umgebung,
   Dateien und Editor erst bei offenem Bereich.
 - **Englisch**: amerikanische Schreibweise (*Color*, *Gray*, *center*, *organization*, *analyze*, *canceled* …).
+
 ### Kontext-Popup schlanker, Nutzung ausführlicher, Dateiansicht mit Escape und endlosen PDFs
 - Das Popup am Eingabefeld ist schmaler und ohne die beschreibenden Sätze unter „Kontext“ und „Modellaufrufe“. Oben rechts
   führt „Nutzung ›“ in jedem Chat zu Einstellungen → Nutzung.
@@ -57,6 +60,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   und sagt sonst klar, woher es käme (nichts wird geraten).
 - Dateiansicht: Escape schließt sie. PDFs zeigen alle Seiten untereinander (endloses Scrollen); eine Seite lädt erst, wenn
   sie fast sichtbar ist.
+
 ### Popup „Nachricht schreiben“: größer, nebeneinander, Stände, Signaturen
 - **Größer:** Das Textfeld ist höher; zieht man es größer, wächst das Popup mit, bis es an den Fensterrand stößt – das
   Textfeld ragt nie mehr über das Popup hinaus.
@@ -72,6 +76,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Modell sieht sie nicht und schreibt dann keinen eigenen Gruß; Platzhalter wie „[Vorname]“ vermeidet es.
   Outlook-Signaturen liefert EWS nicht verlässlich, daher keine Übernahme.
 - **Rückgängig nach dem Senden:** 5 statt 10 Sekunden.
+
 ### Standard-Skills und Slash-Befehle (ADR-0022)
 - **Befund:** Die Skill-Auswahl am Projekt wirkte nur zusammen mit „Nur diese Skills anbieten“ und filterte dann nur das
   Skill-Verzeichnis; geladen wurde nie etwas von selbst.
