@@ -1105,7 +1105,7 @@ export class AdminPage extends StoreElement {
   private messagesGroup() {
     const m = this.a.messages || {};
     return group(t("Nachrichten"), html`
-      ${switchRow(t("Nachrichten generieren"), t("Popup „Nachricht schreiben“ an Chat-Antworten, gelesenen Mails und in der Seitenleiste (Expertenansicht). Entwürfe schreibt ein internes Modell ohne Werkzeuge; gesendet wird nur auf Knopfdruck der Person."),
+      ${switchRow(t("Nachrichten generieren"), t("Popup „Nachricht schreiben“ an Chat-Antworten und gelesenen Mails (Expertenansicht). Entwürfe schreibt ein internes Modell ohne Werkzeuge; gesendet wird nur auf Knopfdruck der Person."),
         m.enabled !== false, (on) => this.set("messages", { ...m, enabled: on }))}
       ${switchRow(t("Schreibstil lernen"), t("Personen können aus eigenen Texten (gesendete Mails, Dokumente) ein Stilprofil lernen lassen, und Korrekturen an Entwürfen werden als Beobachtung gemerkt. Nur mit internen Modellen; Rohtexte werden nicht gespeichert. Ausschalten, wenn der Datenschutz das in deiner Organisation verlangt – vorhandene Profile bleiben nutzbar."),
         m.style !== false, (on) => this.set("messages", { ...m, style: on }))}`);

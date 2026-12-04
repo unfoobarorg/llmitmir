@@ -146,8 +146,8 @@
 - **Farbmarken**: Chats (Menü → *Farbe*) und Projekte (Projektseite → *Farbe*) bekommen eine von zwölf Grundfarben. Sie
   erscheint als Punkt in der Seitenleiste und in der Suche, die danach filtert (`/farbe`) und sortiert. Gespeichert wird nur
   der Name der Farbe; spätere Hintergründe hängen sich an diese Grundfarbe.
-- **Nachricht schreiben** (Expertenansicht): An jeder Antwort im Chat, an gelesenen Mails (*Antworten*) und in der
-  Seitenleiste öffnet das Icon „Blatt mit Stift“ ein Popup. Kanal (zunächst E-Mail), Zugang, An/Cc und Betreff stehen oben,
+- **Nachricht schreiben** (Expertenansicht): An jeder Antwort im Chat und an gelesenen Mails (*Antworten*) öffnet das
+  Icon „Blatt mit Stift“ ein Popup. Kanal (zunächst E-Mail), Zugang, An/Cc und Betreff stehen oben,
   bei einer Antwort vorbelegt; das Promptfeld bleibt offen. *Generieren* schreibt einen Entwurf (ohne Werkzeuge, mit dem
   internen Standardmodell, auf Wunsch im eigenen Stil), der sich frei bearbeiten lässt – oder man schreibt selbst.
   *Annehmen + Versenden* sendet nach 10 Sekunden, in denen *Rückgängig* das Senden abbricht. Es gelten dieselben Rechte wie

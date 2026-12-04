@@ -4,6 +4,23 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Seitenleiste und Layout: Rückmeldungen aus Safari
+- **Eingabefeld** (Chat, Projekte): lässt sich leer nicht mehr seitlich oder senkrecht schieben; es scrollt nur, wenn
+  der Text höher als 40 % des Fensters ist, und passt seine Höhe schon beim ersten Zeichnen an.
+- **Eingeklappte Seitenleiste**: Der Einklapp-Knopf in der Leiste ist weg (aufgeklappt wird über den Menü-Knopf im
+  Hauptbereich). Profilbild, Admin und Einstellungen bleiben unten. Ein Sammelpunkt zeigt, ob ein Chat läuft, wartet
+  oder Neues hat.
+- **Menüs aus der Seitenleiste** (Farbe, Hintergrund einer Sektion) liegen über dem Chatbereich statt darunter.
+- **Status-Punkte** etwas kleiner (7 px) und mit fest reservierter Spalte, auch in einer schmalen Leiste.
+- **Schmale Leiste**: Der Schalter Chat | Code rutscht in eine zweite Zeile, statt über dem Schriftzug zu liegen.
+- **Farbmarke eines Chats**: dünner senkrechter Balken am linken Rand der Zeile statt Punkt vor dem Titel.
+- **„Nachricht schreiben“** steht nicht mehr in der Seitenleiste; das Popup gibt es weiter an Chat-Antworten und Mails.
+- **Schalter Chat | Code** schaltet beim ersten Klick um, auch aus einer offenen Code-Session heraus (vorher stellte
+  er sich zurück, und man landete erst auf der Startseite).
+- **Code-Session**: Bei geschlossenem Seitenbereich zeigt die Kopfzeile nur das Symbol der Session Rail; Umgebung,
+  Dateien und Editor erst bei offenem Bereich.
+- **Englisch**: amerikanische Schreibweise (*Color*, *Gray*, *center*, *organization*, *analyze*, *canceled* …).
+
 ### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
 - Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann
   nur den Paketnamen und installiert die Pakete aus `matrix-nio[e2e]` nie – die Einrichtung brach mit „Unknown error“ ab.

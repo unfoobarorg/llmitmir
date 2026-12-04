@@ -3062,7 +3062,7 @@
   "Eine E-Mail-Adresse ist nicht gültig.": "An email address is not valid.",
   "Nachrichten": "Messages",
   "Nachrichten generieren": "Generate messages",
-  "Popup „Nachricht schreiben“ an Chat-Antworten, gelesenen Mails und in der Seitenleiste (Expertenansicht). Entwürfe schreibt ein internes Modell ohne Werkzeuge; gesendet wird nur auf Knopfdruck der Person.": "“Write a message” popup on chat answers, read emails and in the sidebar (expert view). An internal model writes drafts without tools; nothing is sent until the person presses the button.",
+  "Popup „Nachricht schreiben“ an Chat-Antworten und gelesenen Mails (Expertenansicht). Entwürfe schreibt ein internes Modell ohne Werkzeuge; gesendet wird nur auf Knopfdruck der Person.": "“Write a message” popup on chat answers and read emails (expert view). An internal model writes drafts without tools; nothing is sent until the person presses the button.",
   "Personen können aus eigenen Texten (gesendete Mails, Dokumente) ein Stilprofil lernen lassen, und Korrekturen an Entwürfen werden als Beobachtung gemerkt. Nur mit internen Modellen; Rohtexte werden nicht gespeichert. Ausschalten, wenn der Datenschutz das in deiner Organisation verlangt – vorhandene Profile bleiben nutzbar.": "People can have a style profile learned from their own texts (sent emails, documents), and corrections to drafts are kept as observations. Internal models only; raw texts are never stored. Switch this off if privacy rules in your organization require it – existing profiles stay usable.",
   "Schreibstil lernen": "Learn writing style",
   "Lerne meinen Schreibstil.": "Learn my writing style.",
