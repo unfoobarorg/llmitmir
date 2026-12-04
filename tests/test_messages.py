@@ -140,3 +140,22 @@ def test_send_tools_go_only_through_the_popup():
     assert set(MS.POPUP_ANSWERS) == {"edit", "deny", "skip"}
     assert "mail_send" in MS.SEND_PROMPT and "nicht in den Chat" in MS.SEND_PROMPT
     assert MS.attachments({"anhaenge": "a.pdf"}) == [] and MS.attachments({"anhaenge": ["x"] * 30}) == ["x"] * 20
+
+
+def test_signatures_clean_defaults_and_append():
+    ids = iter(["n1", "n2"])
+    sigs = MS.clean_signatures([{"id": "a", "name": "  Dienst ", "text": "Jo Beispiel\r\nTel. 0000\n\n"},
+                                {"id": "a", "name": "Doppelt", "text": "x"}, {"name": "", "text": "ohne Namen"},
+                                {"id": "../böse", "name": "Privat", "text": "Jo"}, {"name": "Leer", "text": "  "}, "kaputt"],
+                               lambda: next(ids))
+    assert sigs == [{"id": "a", "name": "Dienst", "text": "Jo Beispiel\nTel. 0000"}, {"id": "n1", "name": "Doppelt", "text": "x"},
+                    {"id": "n2", "name": "Privat", "text": "Jo"}]
+    assert MS.clean_signatures([{"name": "x", "text": "y"}]) == []          # ohne ID-Vergabe nur mit gültiger ID
+    many = MS.clean_signatures([{"id": f"s{i}", "name": "n", "text": "t"} for i in range(30)])
+    assert len(many) == MS.MAX_SIGNATURES
+    d = MS.clean_signature_defaults({"Dienstpostfach": "a", "Alt": "weg", "X": 3}, sigs)
+    assert d == {"Dienstpostfach": "a"}
+    assert MS.signature_for(sigs, d, "dienstpostfach") == "a" and MS.signature_for(sigs, d, "Privat") == ""
+    assert MS.with_signature("Hallo Kim,\n\nja.\n", "Jo\nTel") == "Hallo Kim,\n\nja.\n\nJo\nTel"
+    assert MS.with_signature("Hallo\n\nJo\nTel", "Jo\nTel") == "Hallo\n\nJo\nTel"
+    assert MS.with_signature("Hallo", "") == "Hallo" and MS.with_signature("", "Jo") == "Jo"

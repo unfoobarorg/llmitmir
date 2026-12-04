@@ -150,9 +150,19 @@
   Seitenleiste öffnet das Icon „Blatt mit Stift“ ein Popup. Kanal (zunächst E-Mail), Zugang, An/Cc und Betreff stehen oben,
   bei einer Antwort vorbelegt; das Promptfeld bleibt offen. *Generieren* schreibt einen Entwurf (ohne Werkzeuge, mit dem
   internen Standardmodell, auf Wunsch im eigenen Stil), der sich frei bearbeiten lässt – oder man schreibt selbst.
-  *Annehmen + Versenden* sendet nach 10 Sekunden, in denen *Rückgängig* das Senden abbricht. Es gelten dieselben Rechte wie
+  *Annehmen + Versenden* sendet nach 5 Sekunden, in denen *Rückgängig* das Senden abbricht. Es gelten dieselben Rechte wie
   beim Werkzeug `mail_send`; das Zugriffsprotokoll nennt Zugang und Ergebnis, nie den Inhalt. Bezug zum Chat steht als
   Text in der Mail (abschaltbar), nie als Link. Zuletzt benutzte Empfänger werden vorgeschlagen.
+  Steht schon ein Text da, *überarbeitet* das Modell ihn mit dem Prompt (z. B. „kürzer und förmlicher“). Dafür bekommt es
+  den Verlauf des Chats, aus dem das Popup kommt (nur Text, höchstens 6000 Zeichen); das ist ein einzelner Modellaufruf im
+  Hintergrund, es entsteht kein Chat. *Vorheriger/Nächster Stand* gehen mehrstufig durch die Entwürfe; eigene Änderungen
+  dazwischen bleiben als Stand erhalten. Das Popup ist höher als früher und wächst mit, wenn man das Textfeld größer
+  zieht, aber nie über den Fensterrand. Auf breiten Bildschirmen (ab 1000 px) zeigt *Nebeneinander* links Felder und
+  Prompt, rechts den Text, der gesendet wird; die Wahl merkt sich der Browser, auf dem Handy bleibt es untereinander.
+  **Signaturen (nur E-Mail):** Unter dem Text wählt man eine Signatur, legt neue an oder bearbeitet sie; sie liegen je
+  Person in LLMitMir, eine kann Standard für einen Mail-Zugang sein. Die Signatur steht sichtbar unter dem Text und wird
+  beim Senden angehängt; das Modell sieht sie nicht (es schließt dann nur mit Gruß). Outlook-Signaturen lassen sich über
+  EWS nicht zuverlässig lesen und werden deshalb nicht übernommen.
   **Kanal Matrix (Element):** Mit einem Matrix-Zugang wählt man Konto und Raum statt Empfänger und Betreff. Gesendet wird
   über das persönliche Konto, nur in Räume, die am Zugang freigegeben sind (auch bestehende Direktnachrichten), neue
   Direktnachrichten legt LLMitMir nicht an. Ist der Zugang nach einem Neustart gesperrt, entsperrt man ihn direkt im Popup
@@ -162,7 +172,7 @@
   (`matrix_send`) senden – etwa auf „Sende Kim eine Nachricht …“ –, öffnet sich dieses Popup von selbst mit seinem
   Entwurf (auf dem Gerät, das den Chat zeigt). Kanal und Zugang bleiben fest, Empfänger bzw. Raum, Betreff und Text lassen
   sich ändern, Anhänge stehen fest dabei, *Neu generieren* verbessert den Entwurf mit dem Prompt. Erst *Annehmen +
-  Versenden* (nach 10 Sekunden mit *Rückgängig*) sendet: Das Werkzeug sendet genau einmal mit den Feldern aus dem Popup,
+  Versenden* (nach 5 Sekunden mit *Rückgängig*) sendet: Das Werkzeug sendet genau einmal mit den Feldern aus dem Popup,
   und das Modell erfährt, was wirklich gesendet wurde. Die Karte im Chat hat nur *Nachricht öffnen* und *Verwerfen*; mit ✕
   geschlossen, wartet die Nachricht dort. Es gibt kein „Immer erlauben“ und keine Dauerfreigabe (Einstellungen, Projekt,
   Teilaufgabe, Sprachgespräch, Auto-Modus). Im Sprachgespräch zeigt „Ja“ die Nachricht im Chat. Geplante Aufgaben senden

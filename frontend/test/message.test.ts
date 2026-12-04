@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { autoOpen, chatContext, draftKey, editAnswer, isEmpty, mailContext, permissionContext, vorlageContext, pickMatrix, prefillTo, problems, readDraft, replySubject, splitAddrs,
-  writeDraft, UNDO_SECONDS } from "../src/messagelogic";
+  writeDraft, UNDO_SECONDS, historyStart, historyPush, historyUndo, historyRedo, canUndo, canRedo, HISTORY_MAX, textMaxHeight, useWide, signatureFor, withSignature, setDefault, newSignatureId } from "../src/messagelogic";
 
 const READ = { name: "mail_read", status: "ok", args: { zugang: "Mail", ordner: "INBOX" },
   content: JSON.stringify({ uid: "42", von: "Kim <kim@example.org>", betreff: "Termin", text: "Passt Montag?", ordner: "INBOX" }) };
@@ -36,7 +36,7 @@ test("Prüfung vor dem Senden", () => {
   assert.deepEqual(problems(ok), []);
   assert.deepEqual(problems({ ...ok, zugang: "", an: "", text: " " }), ["zugang", "an", "text"]);
   assert.deepEqual(problems({ ...ok, cc: "kaputt" }), ["adresse"]);
-  assert.equal(UNDO_SECONDS, 10);
+  assert.equal(UNDO_SECONDS, 5);
 });
 
 test("Empfänger vorschlagen nur bei einer Antwort und leerem Feld", () => {
@@ -102,4 +102,57 @@ test("Anhänge: Text darf an der Karte fehlen, Entwurf einer Aufgabe öffnet vor
   assert.equal(ctx.freigabe, undefined);                       // sendet selbst über message/send, keine Karte
   assert.equal(draftKey(ctx), "lm-message:vorlage:m5");
   assert.equal(vorlageContext({ id: "m6", name: "mail_send" }, null), null);
+});
+
+test("Überarbeitungsstände: mehrstufig zurück und vor, Handänderungen gehen nicht verloren", () => {
+  let h = historyStart("");
+  h = historyPush(h, "Entwurf 1");
+  h = historyPush(h, "Entwurf 2");
+  assert.equal(canUndo(h, "Entwurf 2"), true);
+  assert.equal(canRedo(h, "Entwurf 2"), false);
+  // von Hand geändert, dann zurück: die Handfassung wird ein Stand und lässt sich wiederholen
+  const u1 = historyUndo(h, "Entwurf 2 geändert")!;
+  assert.equal(u1.text, "Entwurf 2");
+  const u2 = historyUndo(u1.h, u1.text)!;
+  assert.equal(u2.text, "Entwurf 1");
+  const r1 = historyRedo(u2.h, u2.text)!;
+  assert.equal(r1.text, "Entwurf 2");
+  const r2 = historyRedo(r1.h, r1.text)!;
+  assert.equal(r2.text, "Entwurf 2 geändert");
+  assert.equal(historyRedo(r2.h, r2.text), null);
+  // nach dem Zurückgehen ein neuer Entwurf: die Stände dahinter fallen weg
+  const n = historyPush(u2.h, "Entwurf 3");
+  assert.deepEqual(n.stack, ["", "Entwurf 1", "Entwurf 3"]);
+  assert.equal(canRedo(n, "Entwurf 3"), false);
+  // nach einer Handänderung gibt es kein Vor mehr (sie wäre sonst überschrieben)
+  assert.equal(canRedo(u2.h, "anders"), false);
+  assert.equal(historyUndo(historyStart("x"), "x"), null);
+  assert.equal(historyPush(h, "Entwurf 2"), h);
+  let big = historyStart("0");
+  for (let i = 1; i <= 40; i++) big = historyPush(big, String(i));
+  assert.equal(big.stack.length, HISTORY_MAX);
+  assert.equal(big.stack[big.pos], "40");
+});
+
+test("Textfeld nie höher als Popup bzw. Fenster, breite Ansicht nur mit Platz", () => {
+  assert.equal(textMaxHeight(900, 400), 452);
+  assert.equal(textMaxHeight(500, 400), 120);
+  assert.equal(useWide(true, 1200), true);
+  assert.equal(useWide(true, 800), false);
+  assert.equal(useWide(false, 1600), false);
+});
+
+test("Signaturen: Standard je Zugang, unter den Text, nicht doppelt", () => {
+  const sigs = [{ id: "a", name: "Dienst", text: "Jo Beispiel\nTel. 0000" }, { id: "b", name: "Privat", text: "Jo" }];
+  assert.equal(signatureFor(sigs, { Dienstpostfach: "a" }, "dienstpostfach"), "a");
+  assert.equal(signatureFor(sigs, { Dienstpostfach: "weg" }, "Dienstpostfach"), "");
+  assert.equal(signatureFor(sigs, {}, "x"), "");
+  assert.equal(withSignature("Hallo Kim,\n\nja.\n", "Jo Beispiel\nTel. 0000"), "Hallo Kim,\n\nja.\n\nJo Beispiel\nTel. 0000");
+  assert.equal(withSignature("Hallo\n\nJo", "Jo"), "Hallo\n\nJo");
+  assert.equal(withSignature("Hallo", ""), "Hallo");
+  assert.equal(withSignature("", "Jo"), "Jo");
+  assert.deepEqual(setDefault({ Dienst: "b", Privat: "b" }, "Dienst", "a", true), { Privat: "b", Dienst: "a" });
+  assert.deepEqual(setDefault({ Dienst: "a" }, "dienst", "a", false), {});
+  assert.deepEqual(setDefault({ Dienst: "b" }, "Dienst", "a", false), { Dienst: "b" });
+  assert.match(newSignatureId(), /^sig[0-9a-f]{12}$/);
 });

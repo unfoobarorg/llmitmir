@@ -4,6 +4,21 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Popup „Nachricht schreiben“: größer, nebeneinander, Stände, Signaturen
+- **Größer:** Das Textfeld ist höher; zieht man es größer, wächst das Popup mit, bis es an den Fensterrand stößt – das
+  Textfeld ragt nie mehr über das Popup hinaus.
+- **Nebeneinander** (ab 1000 px Breite, Knopf oben): links Felder, Prompt und Stände, rechts der Text, der gesendet wird.
+  Der Browser merkt sich die Wahl; auf dem Handy bleibt es untereinander.
+- **Überarbeiten:** Steht schon ein Text da, verbessert das Modell ihn mit dem Prompt (auch im freien Popup; der Knopf
+  heißt dann „Überarbeiten“). Es bekommt dafür den Verlauf des Ursprungschats (nur Text, höchstens 6000 Zeichen). Das
+  bleibt ein einzelner Modellaufruf im Hintergrund – kein Chat wird angelegt oder gespeichert.
+- **Stände:** *Vorheriger/Nächster Stand* gehen mehrstufig durch die Entwürfe; eigene Änderungen dazwischen werden selbst
+  zu einem Stand und gehen nicht verloren.
+- **Signaturen (nur E-Mail):** wählen, anlegen, bearbeiten, löschen; je Person gespeichert, auf Wunsch Standard je
+  Mail-Zugang (`message/signatures`). Die Signatur steht sichtbar unter dem Text und wird beim Senden angehängt; das
+  Modell sieht sie nicht. Outlook-Signaturen liefert EWS nicht verlässlich, daher keine Übernahme.
+- **Rückgängig nach dem Senden:** 5 statt 10 Sekunden.
+
 ### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
 - Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann
   nur den Paketnamen und installiert die Pakete aus `matrix-nio[e2e]` nie – die Einrichtung brach mit „Unknown error“ ab.

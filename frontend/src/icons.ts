@@ -163,4 +163,8 @@ export {
   mdiLockOpenVariantOutline,
   mdiMessageTextOutline,
   mdiTextSearch,
+  mdiUndo,                // Popup „Nachricht schreiben“: Überarbeitungsstände
+  mdiRedo,
+  mdiViewSplitVertical,   // Popup „Nachricht schreiben“: nebeneinander
+  mdiSignatureFreehand,   // Popup „Nachricht schreiben“: Signatur
 } from "@mdi/js";
