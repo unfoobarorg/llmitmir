@@ -66,6 +66,9 @@ async def test_compact_by_hand_keeps_the_last_round_and_is_used_afterwards(hass,
     saved = await st.async_get_chat(chat["id"])
     summary = [x for x in saved["messages"] if x["role"] == "summary"]
     assert len(summary) == 1 and summary[0]["why"] == "manual" and summary[0]["ctx"] == 256_000 and summary[0]["covered"] == 18
+    # die Anzeige zeigt sofort die neue Füllung, nicht bis zur nächsten Antwort die alte (Rückmeldung 04.12.2026)
+    shown = [e for e in events if e.get("type") == "usage" and e.get("chat_id") == chat["id"]]
+    assert shown and 0 < shown[-1]["chat_usage"]["context"] < 600 and saved["usage"]["context"] < 600
     day = next(iter(m.ctxstats.data["days"].values()))
     assert day["gross"]["chat"]["summ"]["manual"] == 1          # Monitoring zählt „von Hand“ getrennt
 

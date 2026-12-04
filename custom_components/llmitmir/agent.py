@@ -860,12 +860,35 @@ class Manager:
         try:
             ctx = ToolContext(self, user, st, chat, run, None)
             ok = await self.summarize(run, ctx, st, chat, model, model, why=MW.WHY_MANUAL)
+            if ok:
+                await self._show_compacted(user.id, st, chat)
         finally:
             self.runs.pop(run.id, None)
             self._runs_changed()
             self.emit(user.id, {"type": "run", "chat_id": chat_id, "run_id": run.id, "status": "done"})
         await self._start_queued(user, st, chat)  # währenddessen geschriebene Nachricht kommt jetzt dran
         return {"summarized": ok, "reason": "" if ok else "failed"}
+
+    async def _show_compacted(self, user_id: str, st: UserStore, chat: dict) -> None:
+        """Nach „Session verdichten“: Kontext-Ring und Session Rail zeigen sofort die neue (geschätzte) Füllung statt
+        der Messung vor dem Verdichten – die nächste Anfrage misst wieder genau. Vorher stand die alte Zahl bis zur
+        nächsten Antwort da („spart nichts“, Rückmeldung 04.12.2026)."""
+        msgs = chat.get("messages") or []
+        model = chat.get("model") or ""
+        found = MW.active_summary(msgs, self.is_external(model))
+        if not found:
+            return
+        m_tok, t_tok, s_tok = MW.compacted_parts(msgs, found, MW.head(msgs, SC.is_sub(chat)))
+        snap = CP.compacted(chat.get("ctx"), m_tok, t_tok, s_tok, now())
+        cu = chat.setdefault("usage", {"prompt": 0, "completion": 0, "requests": 0, "context": 0})
+        if snap is not None:
+            chat["ctx"] = snap
+            cu["context"] = int(snap["prompt"])
+        else:
+            cu["context"] = m_tok + t_tok + s_tok
+        await st.async_save_chat(chat, keep_updated=True)
+        self.emit(user_id, {"type": "usage", "usage": self.usage_snapshot(user_id), "chat_id": chat["id"],
+                            "chat_usage": cu, "chat_ctx": chat.get("ctx")})
 
     def _check_chat_external(self, user_id: str, st: UserStore, chat: dict, model: str) -> None:
         if not self.is_external(model):

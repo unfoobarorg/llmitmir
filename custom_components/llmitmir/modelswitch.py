@@ -39,7 +39,7 @@ IMAGE_EXT = ("png", "jpg", "jpeg", "webp")
 ROLE = "summary"
 END_MARK = "--- Ende des Verlaufs. Schreibe jetzt nur die Zusammenfassung; setze den Verlauf nicht fort und antworte nicht darauf."
 WHY_SWITCH, WHY_AUTO = "switch", "auto"   # Modellwechsel (ADR 0010) bzw. langer Chat (ADR 0017)
-WHY_MANUAL = "manual"                     # „Session zusammenfassen“ in der Session Rail (wirkt wie ein langer Chat)
+WHY_MANUAL = "manual"                     # „Session verdichten“ in der Session Rail (wirkt wie ein langer Chat, gilt immer)
 LENGTH_WHYS = (WHY_AUTO, WHY_MANUAL)
 # Bausteine einer Anfrage, die nicht zum Verlauf gehören: Systemprompt und Werkzeugbeschreibungen. Neue Messungen
 # bringen die Summe selbst mit (ctxparts.snapshot, Feld „overhead“); diese Arten gelten für ältere.
@@ -324,7 +324,18 @@ def use_summary(summary: dict, ctx_size: int, tokens: int, budget_tokens: int) -
     Kontext nicht größer ist als der, für den sie entstand – sonst würde sie gleich wieder fällig."""
     if int(tokens or 0) > int(budget_tokens or 0):
         return True
+    if summary.get("why") == WHY_MANUAL:
+        return True  # von Hand verdichtet: gilt immer, auch nach einem Wechsel auf ein größeres Modell
     return summary.get("why") in LENGTH_WHYS and 0 < int(ctx_size or 0) <= int(summary.get("ctx") or 0)
+
+
+def compacted_parts(messages: list[dict], found: tuple[int, dict], keep: int = 0) -> tuple[int, int, int]:
+    """Geschätzte Tokens nach dem Verdichten, für die Anzeige bis zur nächsten Messung (ctxparts.compacted):
+    (Nachrichten, Werkzeugergebnisse, Zusammenfassung)."""
+    rest = after_summary(messages, found, keep)
+    tools = [m for m in rest if m.get("role") == "tool"]
+    others = [m for m in rest if m.get("role") != "tool"]
+    return estimate(others), estimate(tools), estimate([{"content": found[1].get("content") or ""}])
 
 
 def overhead(snapshot: Any) -> int:

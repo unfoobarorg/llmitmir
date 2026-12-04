@@ -245,3 +245,22 @@ def snapshot(m: dict, prompt_tokens: int, completion_tokens: int, model: str, at
         "skills": skills,
         "trimmed": dict(m.get("trimmed") or {"shortened": 0, "dropped": 0}),
     }
+
+
+def compacted(snapshot: Any, messages_tokens: int, tool_tokens: int, summary_tokens: int, at: float) -> dict | None:
+    """Anzeige direkt nach dem Verdichten (Session Rail, Kontext-Ring): Bis zur nächsten Anfrage gibt es keine neue
+    Messung. Systemprompt und Werkzeuge bleiben wie gemessen, Verlauf und Zusammenfassung werden neu geschätzt.
+    None ohne frühere Messung (dann zeigt die Oberfläche bis zur nächsten Antwort nichts Neues)."""
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("parts"), list):
+        return None
+    order = {k: i for i, k in enumerate(GROUPS)}
+    keep = [dict(p) for p in snapshot["parts"] if p.get("kind") not in ("messages", "tool_results", "summary")]
+    fresh = [{"kind": k, "tokens": int(n)} for k, n in (("messages", messages_tokens), ("tool_results", tool_tokens),
+                                                         ("summary", summary_tokens)) if int(n or 0) > 0]
+    parts = keep + fresh
+    parts.sort(key=lambda p: (-int(p.get("tokens") or 0), order.get(p.get("kind"), 99)))
+    out = dict(snapshot)
+    out.update(at=at, estimated=True, compacted=True, parts=parts, completion=0,
+               prompt=sum(int(p.get("tokens") or 0) for p in parts),
+               trimmed={"shortened": 0, "dropped": 0})
+    return out
