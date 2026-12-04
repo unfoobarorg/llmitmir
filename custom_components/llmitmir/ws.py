@@ -685,8 +685,8 @@ async def ws_chat_env_extra(hass, conn, msg, m, user, st):
         raise ValueError("Nur Code-Sessions haben Ordner")
     if SC.is_sub(chat):
         raise ValueError("Eine Teilaufgabe arbeitet in den Ordnern ihres Hauptchats")
-    if m.active_run(chat["id"]):
-        raise ValueError("Während eine Antwort läuft, lassen sich die Ordner nicht ändern")
+    # auch während einer Antwort und laufender Teilaufgaben (Rückmeldung 04.12.2026): Werkzeuge und Systemprompt lesen
+    # die Ordner bei jedem Schritt neu, der laufende Lauf arbeitet mit demselben Chat-Objekt (Cache des Speichers)
     extra = [dict(x) for x in CE.extras_of(chat)]
     if msg.get("add"):
         item = _code_extra_add(m, user.id, st, CE.env_of(chat), extra, msg["add"])
@@ -716,8 +716,7 @@ async def ws_chat_env(hass, conn, msg, m, user, st):
         raise ValueError("Nur Code-Sessions haben einen Ordner")
     if SC.is_sub(chat):
         raise ValueError("Eine Teilaufgabe arbeitet im Ordner ihres Hauptchats")
-    if m.active_run(chat["id"]):
-        raise ValueError("Während eine Antwort läuft, lässt sich der Ordner nicht wechseln")
+    # auch während einer Antwort: der nächste Schritt arbeitet im neuen Ordner (siehe chat/env_extra)
     env = _code_env_check(m, user.id, st, msg["env"])
     chat["env"] = env
     chat.pop("code_seen", None)  # gelesene Stände gelten nur im alten Ordner
