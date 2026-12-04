@@ -23,6 +23,7 @@ from . import chattitle as CT
 from . import ews as EWS
 from . import policy as P
 from . import skillcheck as SK
+from . import skillsauto as SA
 from . import connectors as CN
 from . import datarules as DR
 from . import datalock as DL
@@ -1474,7 +1475,7 @@ class Manager:
 
     async def create_chat(self, user_id: str, kind: str, project_id: str | None = None, model: str | None = None,
                           title: str = "", task_id: str | None = None, tools: list[str] | None = None,
-                          voice: bool = False, env: dict | None = None) -> dict:
+                          voice: bool = False, env: dict | None = None, skills: list[str] | None = None) -> dict:
         st = await self.user_store(user_id)
         if kind == KIND_COWORK:
             kind = KIND_CODE  # Code ersetzt Cowork (ADR-0016)
@@ -1520,6 +1521,13 @@ class Manager:
         if (CE.is_code_kind(kind) and st.meta["settings"].get("automode_new") and self.automode_allowed(user_id)
                 and not self.simple(user_id)):
             AM.set_mode(chat, True)  # „Neue Code-Sessions im Auto-Modus starten“ (Einstellungen, ADR 0012)
+        if kind in (KIND_CHAT, KIND_CODE):
+            # Standard-Skills (ADR-0022): die des Projekts und die globalen sind ab dem ersten Lauf geladen
+            loaded = SA.initial(st.meta["settings"], st.meta["projects"].get(project_id or ""), st.meta["skills"])
+            for sid in SA.clean_ids(skills or [], st.meta["skills"]):
+                loaded = SA.toggle(loaded, sid, True)  # „/skill …“ vor der ersten Nachricht
+            if loaded:
+                chat["skills_loaded"] = loaded
         await st.async_save_chat(chat)
         self.emit(user_id, {"type": "chat", "chat": st.chat_summary(chat)})
         return chat
@@ -3317,6 +3325,14 @@ class ToolContext:
             base = (set(skills) if base is None else set(base)) - hidden
         return base
 
+    def pinned_skills(self) -> tuple[list[dict], list[dict]]:
+        """(geladen, übersprungen): fest geladene Skills dieses Chats (ADR-0022), nur nutzbare und erlaubte, begrenzt."""
+        ids = self.chat.get("skills_loaded") or []
+        if not ids:
+            return [], []
+        allowed = self.allowed_skills
+        return SA.pick(ids, self.store.meta["skills"], lambda s: SK.usable(s) and (allowed is None or s["id"] in allowed))
+
     def has_internal(self) -> bool:
         """Sind interne Daten in diesem Chat oder seinem Hauptchat – unabhängig davon, ob die Sperre an ist?"""
         pid = SC.root_id(self.chat) if self.chat.get("parent_id") else None
@@ -3618,10 +3634,17 @@ class ToolContext:
         # zentrale Skills „bei Bedarf“: für alle oder für eine Rolle der Person (dazu der Skill einer Pflichtaufgabe)
         shared = [s for s in SK.on_demand(self.manager.config.data)
                   if SK.for_roles(s, self.roles) or s.get("id") == self.role_skill_id]
+        # fest geladene Skills dieses Chats (ADR-0022): global, Projekt, „/skill …“ – nur, was der Lauf nutzen darf
+        pinned, over = self.pinned_skills()
+        pinned_ids = {s["id"] for s in pinned}
         if (skills or shared) and "skills" in self.groups():
             add("skills_index", "## Skills\nLade einen Skill mit `skill_load`, bevor du an seinem Thema arbeitest:\n"
                          + "\n".join([f"- **{s['name']}** (zentral): {s.get('description', '')[:400]}" for s in shared]
-                                      + [f"- **{s['name']}**: {s.get('description', '')[:400]}" for s in skills]))
+                                      + [f"- **{s['name']}**{' (schon geladen)' if s['id'] in pinned_ids else ''}"
+                                         f"{' (für dieses Projekt)' if proj else ''}: {s.get('description', '')[:400]}"
+                                         for s, proj in SA.index_order(skills, self.project)]))
+        if pinned:
+            add("skills", SA.block(pinned, over))
         creds = C.describe_for_model(self.creds, self.allowed_creds)
         if creds and self.groups() & {"dav", "http"}:
             broken = [f"- {c.get('name')}: {CK.summary(c)}" for c in self.creds.values()
@@ -3754,7 +3777,9 @@ class ToolContext:
                       for s, chunk in rules] if self._prompt_sizes.get("admin") else []
             self.ctx_measure = CP.measure(sent, self._prompt_sizes, self.tool_sizes(), self.chat.get("messages") or [],
                                           always, trim, mcp=self.mcp_sizes(), deferred=sorted(self.askable_groups()),
-                                          project=(self.project or {}).get("name") or "")
+                                          project=(self.project or {}).get("name") or "",
+                                          pinned=[{"name": s["name"], "id": s["id"], "chars": len(SA.text(s))}
+                                                  for s in self.pinned_skills()[0]] if self._prompt_sizes.get("skills") else [])
         except Exception:  # noqa: BLE001 - die Anzeige ist Beiwerk
             _LOGGER.debug("Kontext nicht aufgeschlüsselt", exc_info=True)
             self.ctx_measure = None
