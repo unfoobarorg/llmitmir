@@ -445,3 +445,30 @@ async def test_subtask_settings_via_admin_save(hass, llmitmir, hass_ws_client, h
     msg = await _ws(other, "admin/save", config={"subchats": {**sub, "neigung": 0}})
     assert not msg["success"]
     assert m.config.data["subchats"]["neigung"] == 3
+
+
+async def test_a_zwischenprompt_resets_the_subtask_limit_of_the_run(hass, llmitmir, hass_admin_user):
+    """Grenze „Teilaufgaben je Lauf“ gilt je Nachricht der Person: Ein Zwischenprompt mitten im Lauf zählt neu
+    (Rückmeldung 04.12.2026: „höchstens 8 Teile je Antwort“ kam, obwohl die Person längst Neues verlangt hatte)."""
+    m = llmitmir["manager"]
+    _setup(m)
+    user, uid = hass_admin_user, hass_admin_user.id
+    chat = await m.create_chat(uid, "chat", model=MODEL)
+    seen: list[int] = []
+    bodies: list[dict] = []
+
+    async def fake(key, body, **kw):
+        bodies.append(body)
+        run = m.active_run(chat["id"])
+        seen.append(run.subs_started)
+        if len(bodies) == 1:
+            run.subs_started = 8                                       # Grenze schon erreicht
+            await m.send(user, chat["id"], "Und jetzt noch die Preise")
+            yield _calls(("llmitmir_info", {}))
+        else:
+            yield _text("Fertig.")
+
+    m.provider.chat_stream = _no_titles(fake)
+    run_id = await m.send(user, chat["id"], "Recherchiere Anbieter", tools=[])
+    await m.runs[run_id].task
+    assert seen[:2] == [0, 0]                                          # im zweiten Schritt wieder frei

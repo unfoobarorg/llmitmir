@@ -79,6 +79,15 @@ async def test_compact_by_hand_keeps_the_last_round_and_is_used_afterwards(hass,
     assert len(bodies) == 1
     sent = str(bodies[0]["messages"])
     assert "ZUSAMMENFASSUNG" in str(bodies[0]["messages"][0]["content"]) and "FRAGE0" not in sent and "FRAGE9" in sent
+
+    # meldet das Modell später einen größeren Kontext (oder es wird auf ein größeres gewechselt), gilt die von Hand
+    # verdichtete Fassung weiter – vorher bekam das Modell dann wieder den ganzen Verlauf
+    m.config.data["models"]["context"]["gross"] = 1_000_000
+    bodies.clear()
+    run_id = await m.send(hass_admin_user, chat["id"], "Und weiter")
+    await m.runs[run_id].task
+    assert len(bodies) == 1 and "FRAGE0" not in str(bodies[0]["messages"])
+    assert "ZUSAMMENFASSUNG" in str(bodies[0]["messages"][0]["content"])
     unsub()
 
 
