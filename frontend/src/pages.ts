@@ -6,6 +6,8 @@ import { switchCss, switchEl } from "./switch";
 import { store, navigate, isSimple, codeVisible } from "./api";
 import "./envpick";
 import { t, tb } from "./i18n";
+import { UploadTask } from "./uploadtask";
+import "./uploadui";
 import { defaultLabel } from "./modelpick";
 import { draftNew, draftProject, type SendDetail } from "./composer";
 import { explainer, explainerCss, more } from "./simple";
@@ -20,11 +22,27 @@ import { inModeItems, isCodeKind, sideMode } from "./codemode";
 
 export async function startChat(d: SendDetail) {
   const kind = d.mode === "code" ? "code" : "chat";
-  const chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model,
-    ...(kind === "chat" ? { tools: d.tools } : d.env ? { env: d.env, ...(d.env_extra?.length ? { env_extra: d.env_extra } : {}) } : {}) });
-  if (d.automode) await store.api.ws("chat/automode", { chat_id: chat.id, on: true, confirmed: true });  // vorher bestätigt (Moduswahl)
+  let chat: any;
+  try {
+    chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model,
+      ...(kind === "chat" ? { tools: d.tools } : d.env ? { env: d.env, ...(d.env_extra?.length ? { env_extra: d.env_extra } : {}) } : {}) });
+    if (d.automode) await store.api.ws("chat/automode", { chat_id: chat.id, on: true, confirmed: true });  // vorher bestätigt (Moduswahl)
+  } catch (err) {   // sonst bliebe das Eingabefeld beim Hochladen stehen; der Fehler steht dann dort
+    d.upload?.finish(err);
+    if (d.upload?.shown) return;
+    throw err;
+  }
   let names: string[] = [];
-  if (d.files.length) names = (await store.api.upload("chat", chat.id, d.files)).files.map((f: any) => f.name);
+  try {
+    if (d.files.length) names = (await store.api.upload("chat", chat.id, d.files, d.upload)).files.map((f: any) => f.name);
+    d.upload?.finish();
+  } catch (err) {
+    // Fehler und Abbruch zeigt das Eingabefeld; den leeren Chat gibt es nicht weiter
+    d.upload?.finish(err);
+    store.api.ws("chat/delete", { chat_id: chat.id }).catch(() => undefined);
+    if (d.upload?.shown) return;
+    throw err;
+  }
   store.chats.set(chat.id, { ...chat, messages: [], progress: [], usage: {} });
   navigate(`/chat/${chat.id}`);
   await store.api.ws("chat/send", { chat_id: chat.id, text: d.text || "(siehe Anhang)", attachments: names, model: d.model });  // i18n-ok: Kennung, wird nie angezeigt
@@ -155,6 +173,8 @@ export class ProjectPage extends StoreElement {
   @property() projectId = "";
   @state() private draft: any = null;
   @state() private files: any[] = [];
+  /** Upload von Projektdateien: Fortschritt, Abbrechen und Fehler stehen in der Karte „Dateien“. */
+  @state() private upTask: UploadTask | null = null;
   @state() private dirty = false;
   static styles = [base, explainerCss, switchCss, css`:host { display: block; height: 100%; overflow-y: auto; }
     .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
@@ -213,9 +233,14 @@ export class ProjectPage extends StoreElement {
     } catch (e: any) { store.notify(e.message); }
   }
   private async upload(e: any) {
-    try { await store.api.upload("project", this.projectId, e.target.files); this.files = await store.api.ws("files", { scope: "project", owner: this.projectId }); }
-    catch (err: any) { store.notify(err.message); }
-    e.target.value = "";
+    const files: File[] = Array.from(e.target.files || []); e.target.value = "";
+    if (!files.length) return;
+    const task = new UploadTask(files); this.upTask = task;
+    task.listen(() => this.requestUpdate());
+    try {
+      await store.api.upload("project", this.projectId!, files, task); task.finish();
+      this.files = await store.api.ws("files", { scope: "project", owner: this.projectId });
+    } catch (err: any) { task.finish(err); if (!task.shown) store.notify(err.message); }
   }
   render() {
     const p = this.draft;
@@ -270,7 +295,8 @@ export class ProjectPage extends StoreElement {
             <button class="iconbtn" title=${t("Herunterladen")} @click=${async () => { const a = document.createElement("a"); a.href = await store.api.fileUrl("project", p.id, f.name); a.download = f.name.split("/").pop() || "file"; document.body.appendChild(a); a.click(); a.remove(); }}>${icon("download", 16)}</button>
             <button class="iconbtn" title=${t("Entfernen")} @click=${async () => { if (!(await confirmDialog(t("Datei „{name}“ löschen?", { name: f.name })))) return;
               this.files = await store.api.ws("file/delete", { scope: "project", owner: p.id, name: f.name }); }}>${icon("trash", 16)}</button></div>`)}
-          <label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${this.upload}></label>
+          <lm-upload-status style="margin-top:6px" .task=${this.upTask} @close=${() => (this.upTask = null)}></lm-upload-status>
+          ${this.upTask?.running ? nothing : html`<label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${this.upload}></label>`}
           <div class="hint" style="margin-top:6px">${simple ? t("LLMitMir schaut in diese Dateien, wenn sie für eine Frage wichtig sind.") : t("Das Modell liest sie bei Bedarf mit „Datei lesen“ (Bereich Projekt).")}</div></div>
         <div class="card"><h3>${icon("hourglass", 18)} ${t("Lebensdauer")}</h3>
           <label class="row hint" style="align-items:center;gap:10px">${switchEl(pdays > 0, (on) => this.set("retention_days", on ? (d.retention?.suggest || 30) : 0))}

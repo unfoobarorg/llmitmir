@@ -15,12 +15,16 @@ import { tooSmall } from "./modelswitch";
 import "./envpick";
 import { favorites, menuSections, type Section } from "./modelgroups";
 import { hasFolder } from "./codemode";
+import { MAX_FILE, UploadTask, tooLarge, tooLargeText } from "./uploadtask";
+import "./uploadui";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
 const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen", "Entziffert Genuschel", "Setzt Satzzeichen",
   "Bringt es zu Papier"];
 
-export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "code"; tools: string[] | null; project_id: string | null; automode?: boolean; env?: any; env_extra?: any[]; }
+export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "code"; tools: string[] | null; project_id: string | null; automode?: boolean; env?: any; env_extra?: any[];
+  /** Upload der Anhänge: Fortschritt und Fehler zeigt das Eingabefeld (uploadui.ts). */
+  upload?: UploadTask; }
 
 const AUTO_OK = "llmitmir.automodeExplained";
 /** Auto-Modus einschalten (ADR 0012): beim ersten Mal in diesem Browser mit Erklärung und Bestätigung. */
@@ -35,6 +39,8 @@ export async function confirmAutomode(): Promise<boolean> {
  *  je Startseite bzw. Projektseite (neuer Chat/neue Code-Session). Nur im Browser – nach einem Neuladen
  *  der Seite fängt alles leer an. */
 const DRAFTS = new Map<string, { text: string; files: File[] }>();
+/** Laufende oder gescheiterte Uploads je Entwurfsschlüssel – bleiben beim Wechseln des Chats erhalten. */
+const UPLOADS = new Map<string, UploadTask>();
 
 /** Schlüssel der Entwürfe für die Felder, in denen ein neuer Chat oder eine Code-Session beginnt. */
 export const draftNew = "neu:startseite";
@@ -89,6 +95,9 @@ export class Composer extends LitElement {
   @state() private txNow = 0;
   @state() private drag = false;
   @state() private dismissed = new Set<string>();
+  /** Fehler vor dem Hochladen (Datei zu groß) – bleibt stehen, bis man ihn schließt. */
+  @state() private uploadNote = "";
+  private _uploadOff?: () => void;
   @query("textarea") private ta!: HTMLTextAreaElement;
   private _raf = 0;
   private _txTimer = 0;
@@ -221,11 +230,48 @@ export class Composer extends LitElement {
 
   private stopRun() { this.dispatchEvent(new CustomEvent("stop")); }
 
+  private get upload(): UploadTask | undefined { return UPLOADS.get(this.draftKey); }
+  private get uploading() { return !!this.upload?.running; }
+
+  /** Upload verfolgen: neu zeichnen; bei Fehler oder Abbruch kommen Text und Anhänge zurück ins Eingabefeld. */
+  private watchUpload() {
+    this._uploadOff?.(); this._uploadOff = undefined;
+    const task = this.upload; if (!task) return;
+    const seen = () => {
+      if (task.state === "ok" && UPLOADS.get(task.key) === task) UPLOADS.delete(task.key);
+      if (task.shown && !task.restored) {
+        task.restored = true;
+        if (this.isConnected && this.draftKey === task.key && !this.text && !this.files.length) {
+          this.text = task.text; this.files = [...task.files];
+          this.updateComplete.then(() => this.autosize());
+        } else if (task.key && !DRAFTS.has(task.key)) DRAFTS.set(task.key, { text: task.text, files: [...task.files] });
+      }
+      this.requestUpdate();
+    };
+    this._uploadOff = task.listen(seen);
+    if (!task.running) seen();   // während das Feld weg war, zu Ende gegangen
+  }
+  private closeUpload() {
+    this.uploadNote = "";
+    const u = this.upload; if (u && !u.running) UPLOADS.delete(this.draftKey);
+    this.requestUpdate();
+  }
+
   private send() {
     if (this.busy && !this.canQueue) { this.stopRun(); return; }
+    if (this.uploading) return;
     const text = this.text.trim();
     if (!text && !this.files.length) return;
-    const d: SendDetail = { text, files: this.files, model: this.model, mode: this.mode, tools: this.tools, project_id: this.projectId,
+    const big = tooLarge(this.files);
+    if (big.length) { this.uploadNote = big.map(tooLargeText).join(" "); return; }
+    this.uploadNote = "";
+    let task: UploadTask | undefined;
+    if (this.files.length) {
+      task = new UploadTask([...this.files], this.text, this.draftKey);
+      UPLOADS.set(this.draftKey, task);
+      this.watchUpload();
+    } else if (!this.upload?.running) UPLOADS.delete(this.draftKey);
+    const d: SendDetail = { text, files: this.files, ...(task ? { upload: task } : {}), model: this.model, mode: this.mode, tools: this.tools, project_id: this.projectId,
       ...(this.automode === "auto" ? { automode: true } : {}),
       ...(this.mode === "code" ? { env: this.env, ...(this.envExtra.length && !this.envChat ? { env_extra: this.envExtra } : {}) } : {}) };
     this.dispatchEvent(new CustomEvent<SendDetail>("send", { detail: d }));
@@ -240,7 +286,7 @@ export class Composer extends LitElement {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && enterSends && !touch) {
       e.preventDefault();
       // Enter stoppt nie eine laufende Antwort – es schickt die nächste Nachricht hinterher
-      if (!this.busy || this.canQueue) this.send();
+      if ((!this.busy || this.canQueue) && !this.uploading) this.send();
     }
   }
 
@@ -261,12 +307,18 @@ export class Composer extends LitElement {
     const d = this.draftKey ? DRAFTS.get(this.draftKey) : undefined;
     this.text = d?.text || "";
     this.files = d?.files ? [...d.files] : [];
+    this.uploadNote = "";
+    this.watchUpload();
     this.updateComplete.then(() => this.autosize());
   }
 
+  /** Zu große Dateien kommen gar nicht erst dazu – die Meldung steht sofort am Eingabefeld. */
   private addFiles(list: FileList | File[] | null) {
     if (!list) return;
-    this.files = [...this.files, ...Array.from(list)].slice(0, 10);
+    const all = Array.from(list);
+    const big = tooLarge(all);
+    this.uploadNote = big.map(tooLargeText).join(" ");
+    this.files = [...this.files, ...all.filter(f => f.size <= MAX_FILE)].slice(0, 10);
   }
 
   private async toggleRec() {
@@ -322,7 +374,9 @@ export class Composer extends LitElement {
     super.disconnectedCallback();
     this.saveDraft();  // halb Getipptes bleibt beim Wechsel des Chats oder der Seite erhalten
     clearInterval(this._txTimer); cancelAnimationFrame(this._raf);
+    this._uploadOff?.(); this._uploadOff = undefined;
   }
+  connectedCallback() { super.connectedCallback(); if (this.hasUpdated) this.watchUpload(); }
 
   // Shown while the recording is transcribed: sound bars turn into lines of text, next to a rotating, shimmering status.
   private transcribingRow() {
@@ -518,7 +572,7 @@ export class Composer extends LitElement {
     const qf = usedFrac(ulims);
     const ctx = contextLimit(this.chatUsage, this.model, this.modelInfo.context || 0);
     const secs = this.rec ? Math.floor((Date.now() - this.recStart) / 1000) : 0;
-    return html`${this.limitHint()}${this.busyHint()}${this.emergencyHint()}<div class="box ${this.big ? "big" : ""} ${this.drag ? "drag" : ""}"
+    return html`${this.limitHint()}${this.busyHint()}${this.emergencyHint()}${this.uploadRow()}<div class="box ${this.big ? "big" : ""} ${this.drag ? "drag" : ""}"
         @dragover=${(e: DragEvent) => { e.preventDefault(); this.drag = true; }} @dragleave=${() => (this.drag = false)}
         @drop=${(e: DragEvent) => { e.preventDefault(); this.drag = false; this.addFiles(e.dataTransfer?.files || null); }}>
       ${this.files.length ? html`<div class="files">${this.files.map((f, i) => html`<span class="file">${icon(f.type.startsWith("image/") ? "image" : "file", 16)}
@@ -561,7 +615,17 @@ export class Composer extends LitElement {
 
   /** Rechts unten: Senden, Stopp und Spracheingabe. Läuft eine Antwort, steht das Mikrofon rechts neben dem Stopp-
    *  bzw. Senden-Knopf – so lässt sich die nächste Nachricht schon diktieren. */
+  private uploadRow() {
+    const u = this.upload;
+    if (!this.uploadNote && (!u || u.state === "ok")) return nothing;
+    return html`<lm-upload-status .task=${u || null} note=${this.uploadNote} restored=${t("Text und Anhänge stehen wieder im Eingabefeld.")}
+      @close=${this.closeUpload}></lm-upload-status>`;
+  }
+
   private actionButtons() {
+    if (this.uploading) {
+      return html`<button class="send" disabled title=${t("Lädt hoch – Senden geht danach wieder")}>${icon("upload")}</button>`;
+    }
     const mic = html`<button class="send mic" title=${t("Spracheingabe")} @click=${this.toggleRec}
       ?disabled=${this.transcribing}>${icon("mic")}</button>`;
     const sendBtn = html`<button class="send" title=${this.busy ? t("Senden – kommt nach der laufenden Antwort dran") : t("Senden")}

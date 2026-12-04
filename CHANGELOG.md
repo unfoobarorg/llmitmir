@@ -14,6 +14,23 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Eingaben dürfen kurze Kennung oder volle ID sein. Unbekannte Kennungen und verstümmelte IDs (Längenangabe passt
   nicht zum Inhalt) gehen nicht mehr an Exchange; stattdessen kommt „Kennung … unbekannt – mail_list erneut aufrufen“.
   `ews_save` holt den ChangeKey immer selbst. IMAP bleibt unverändert.
+### Hochladen: Fortschritt, Abbrechen, schneller bei großen Dateien
+- **Fortschritt sichtbar**: Am Eingabefeld (auch in der einfachen Ansicht) und bei Projekt- und Skill-Dateien steht
+  während des Uploads Dateiname, Balken und „Lädt hoch … 42 % (78 von 187 MB)“ mit *Abbrechen*. Senden ist so lange
+  gesperrt. Bisher lief ein Upload von 187 MB minutenlang ohne jede Anzeige.
+- **Fehler bleiben stehen**: Zu groß, Netz weg oder ein Serverfehler erscheinen am Eingabefeld, bis man sie schließt;
+  Text und Anhänge stehen danach wieder im Eingabefeld. Scheitert der Upload für einen neuen Chat, wird der leere Chat
+  wieder entfernt. Dateien über 400 MB meldet die Oberfläche sofort beim Anhängen, nicht erst nach dem Hochladen.
+- **Schneller**: Große Dateien gehen weiter in Teilen von 768 KB (Proxys mit 1-MB-Grenze), aber bis zu vier Teile
+  gleichzeitig. Der Server legt jedes Teil einzeln ab und setzt die Datei beim letzten Teil nach Index zusammen
+  (`uploadparts.py`). Fehlt ein Teil, gibt es einen Fehler statt einer kaputten Datei; ein wiederholtes Teil wird nicht
+  mehr doppelt angehängt. Liegengebliebene Teile abgebrochener Uploads räumt der Server nach einem Tag weg. Ältere
+  Oberflächen (alles nacheinander) funktionieren weiter.
+- **Zu groß für einen Ordner**: Überschreitet eine Datei die Grenze je Datei in einem GitLab- oder Nextcloud-Ordner
+  (Admin → Code, Standard 50 MB), nennt die Meldung die Grenze und sagt, dass die Datei im Chat zum Herunterladen
+  bleibt – ohne Verweis auf die Nextcloud (dort gilt dieselbe Grenze) und ohne Vorschlag, lokal zu klonen. Mit
+  Werkbank erfährt das Modell zusätzlich, dass die Datei unter `/workspace/` liegt: dort entpacken oder umwandeln und
+  nur Ergebnisse unter der Grenze in den Ordner schreiben.
 
 ### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
 - Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann

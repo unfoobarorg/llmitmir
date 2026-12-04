@@ -433,14 +433,19 @@ export class ChatView extends LitElement {
   private get chat() { return store.chats.get(this.chatId); }
 
   private async send(e: CustomEvent<SendDetail>) {
-    const d = e.detail; const chat = this.chat; if (!chat) return;
+    const d = e.detail; const chat = this.chat;
+    if (!chat) { d.upload?.finish(new Error(t("Chat nicht gefunden"))); return; }
     try {
       let names: string[] = [];
-      if (d.files.length) names = (await store.api.upload("chat", this.fileOwner, d.files)).files.map((f: any) => f.name);
+      if (d.files.length) names = (await store.api.upload("chat", this.fileOwner, d.files, d.upload)).files.map((f: any) => f.name);
+      d.upload?.finish();
       this.stick = true;
       await store.api.ws("chat/send", { chat_id: chat.id, text: d.text || "(siehe Anhang)", attachments: names, model: d.model,
         ...(chat.kind === "chat" ? { tools: d.tools } : {}) });
-    } catch (err: any) { store.notify(String(err.message || err)); }
+    } catch (err: any) {
+      d.upload?.finish(err);   // Fehler beim Hochladen stehen am Eingabefeld, der Rest als kurzer Hinweis
+      if (!d.upload?.shown) store.notify(String(err.message || err));
+    }
   }
 
   private stop() { store.api.ws("chat/stop", { chat_id: this.chatId }); }

@@ -157,7 +157,8 @@ Ordner arbeitest du mit `code_list`, `code_read`, `code_write`, `code_edit`, `co
 außerhalb des Ordners liest und schreibst du nichts. Wie bei Claude Code gelten die `CLAUDE.md` des Ordners und aller \
 Ordner darüber von selbst, die eines Unterordners kommt dazu, sobald du dort arbeitest. Hat sich eine Datei seit dem \
 Lesen geändert, wählt die Person: neu lesen und anwenden, als Kopie speichern oder überschreiben; geplante Aufgaben \
-speichern immer eine Kopie. Dateien über 50 MB (Admin-Einstellung) gehören in die Nextcloud. Ein Projekt kann einen \
+speichern immer eine Kopie. Je Datei gilt eine Grenze (Admin-Einstellung, Standard 50 MB, für GitLab und Nextcloud gleich): Größeres legst du nicht im Ordner ab und schlägst auch keinen lokalen Klon vor – es bleibt im Chat zum Herunterladen (`file_write`). Mit Werkbank verarbeitest du es dort unter `/workspace/` \
+(z. B. entpacken, umwandeln) und schreibst nur Ergebnisse unter der Grenze in den Ordner. Ein Projekt kann einen \
 Standard-Ordner haben, eine geplante Aufgabe einen Ordner (`task_save` mit `ordner`, Schreiben braucht die Freigabe \
 `code_write`). Code gibt es nur in der Expertenansicht.
 - Besonders aufwändige geplante Aufgaben: Wer eine Aufgabe als „besonders aufwändig“ markiert, gibt ihr bis zu 150 \
