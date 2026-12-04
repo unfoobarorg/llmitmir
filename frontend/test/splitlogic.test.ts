@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CHAT_MIN, MIN_WIDTH, START_WIDTH, clampWidth, ctxRows, ctxView, isSideShortcut, keyWidth, layoutMode, parseState,
-  sideKind, skillGroups, skillRoute } from "../src/splitlogic";
+  pinnedSkills, sideKind, skillGroups, skillRoute } from "../src/splitlogic";
 
 test("clampWidth: zwischen 280 px und der Hälfte, der Chat bleibt mindestens 420 px breit", () => {
   assert.equal(clampWidth(360, 1400), 360);
@@ -78,7 +78,7 @@ test("skillGroups und skillRoute: immer aktiv getrennt, herausgefallene zuletzt"
   assert.equal(skillRoute(g.always[0]), "/skill/z/central");
   assert.equal(skillRoute(g.loaded[1]), "/skill/s1");
   assert.equal(skillRoute(g.loaded[0]), "");
-  assert.deepEqual(skillGroups(undefined), { always: [], loaded: [] });
+  assert.deepEqual(skillGroups(undefined), { always: [], pinned: [], loaded: [] });
 });
 
 test("ctxView: Gruppen mit Einzelheiten, Puffer bis zum Zusammenfassen", () => {
@@ -95,4 +95,14 @@ test("ctxView: Gruppen mit Einzelheiten, Puffer bis zum Zusammenfassen", () => {
     tools: [{ group: "web", tokens: 50 }] }, 100);
   assert.deepEqual(old.map(r => [r.kind, r.tokens]), [["tools", 50], ["instructions", 15]]);
   assert.deepEqual(old[0].items, [{ group: "web", tokens: 50 }]);
+});
+
+test("skillGroups: fest geladene Skills (ADR-0022) mit gemessenen Tokens, nicht unter „geladen“", () => {
+  const ctx = { skills: [{ name: "Alpha", id: "a", source: "pinned", tokens: 120 }, { name: "Beta", source: "loaded", tokens: 5 }] };
+  const pin = pinnedSkills({ skills_loaded: ["a", "x", "c"] }, [{ id: "a", name: "Alpha" }, { id: "c", name: "Gamma" }]);
+  assert.deepEqual(pin, [{ id: "a", name: "Alpha" }, { id: "c", name: "Gamma" }]);
+  const g = skillGroups(ctx, pin);
+  assert.deepEqual(g.pinned.map(s => [s.name, s.tokens]), [["Alpha", 120], ["Gamma", 0]]);
+  assert.deepEqual(g.loaded.map(s => s.name), ["Beta"]);
+  assert.deepEqual(pinnedSkills(null, []), []);
 });
