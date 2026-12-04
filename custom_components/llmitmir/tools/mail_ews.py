@@ -20,6 +20,7 @@ from email.policy import default as POLICY
 from .. import credentials as C
 from .. import ews as E
 from .. import ewscache as EC
+from .. import ewsids as IDS
 from .. import mailbox as MB
 
 MAX_ATTACH = 25_000_000
@@ -83,7 +84,34 @@ def _check(out: dict, what: str) -> dict:
 async def folders(ctx, cred: dict, baum: bool = False, tiefe: int | None = None) -> dict:
     """Alle Ordner mit vollem Pfad (aus der Elternkette), Trennzeichen, ID und Zählern."""
     out = _check(await call(ctx, cred, E.find_folders()), "Ordner lesen")
-    return MB.folder_out(E.folder_paths(E.parse_folders(out.get("raw") or "")), baum=baum, tiefe=tiefe)
+    result = MB.folder_out(E.folder_paths(E.parse_folders(out.get("raw") or "")), baum=baum, tiefe=tiefe)
+    for entry in result["ordner"]:
+        if entry.get("id"):
+            entry["id"] = IDS.short(_server_key(cred), entry["id"], "ordner")
+    return result
+
+
+def _full(cred: dict, value, what: str = "mail_list") -> str:
+    """Kurze Kennung oder volle ID → volle ID; Unbekanntes und Verstümmeltes als klare Meldung (ewsids.py)."""
+    try:
+        return IDS.resolve(_server_key(cred), str(value or ""), what)
+    except IDS.UnknownId as e:
+        raise MailEwsError(str(e)) from e
+
+
+def _public(cred: dict, rows: list[dict]) -> list[dict]:
+    """Nachrichten für das Modell: kurze Kennungen statt der langen Exchange-IDs (Mail und Ordner)."""
+    key = _server_key(cred)
+    out = []
+    for r in rows:
+        r = dict(r)
+        if r.get("uid"):
+            r["uid"] = IDS.short(key, r["uid"], "mail")
+        if r.get("ordner_id"):
+            r["ordner_id"] = IDS.short(key, r["ordner_id"], "ordner")
+        r.pop("conversation_id", None)
+        out.append(r)
+    return out
 
 
 def _cache(ctx, cred: dict) -> EC.Cache:
@@ -169,6 +197,14 @@ def _result(ordner: str, out: dict, rows: list[dict], who: str) -> dict:
 
 
 async def list_messages(ctx, cred: dict, a: dict) -> dict:
+    """mail_list über Exchange. Intern und im Zwischenspeicher mit den vollen IDs, nach außen mit kurzen Kennungen."""
+    if str(a.get("ordner_id") or "").strip():
+        a = dict(a, ordner_id=_full(cred, a["ordner_id"], "mail_folders"))
+    result = await _list_messages(ctx, cred, a)
+    return dict(result, nachrichten=_public(cred, result.get("nachrichten") or []))
+
+
+async def _list_messages(ctx, cred: dict, a: dict) -> dict:
     ordner = str(a.get("ordner") or "inbox")
     anzahl = max(1, min(int(a.get("anzahl") or 20), 100))
     cache = _cache(ctx, cred)
@@ -368,10 +404,13 @@ TEXT_MAX = 8000   # Zeichen je Mail, wenn nur eine gelesen wird; bei mehreren wi
 TOTAL_MAX = 18000  # alle Texte einer Antwort zusammen (das Werkzeugergebnis ist auf 24.000 Zeichen begrenzt)
 
 
-def _shape(r: dict, limit: int, ordner: str = "") -> dict:
-    """Eine Mail für das Modell: Kopf, Text (nur der neue Teil), Anhangsnamen. Ehrlich, wenn gekürzt."""
+def _shape(r: dict, limit: int, ordner: str = "", account: str = "") -> dict:
+    """Eine Mail für das Modell: Kopf, Text (nur der neue Teil), Anhangsnamen. Ehrlich, wenn gekürzt.
+    Mit ``account`` steht statt der ItemId die kurze Kennung drin."""
     text = str(r.get("text") or "")
-    out = {"uid": r.get("uid"), "betreff": r.get("betreff"), "von": r.get("von"), "an": r.get("an"),
+    uid = r.get("uid")
+    out = {"uid": IDS.short(account, uid) if account and uid else uid, "betreff": r.get("betreff"),
+           "von": r.get("von"), "an": r.get("an"),
            "datum": r.get("datum"), "text": text[:limit]}
     if r.get("cc"):
         out["cc"] = r["cc"]
@@ -449,15 +488,38 @@ async def _thread(ctx, cred: dict, conversation_ids: list[str]) -> list[dict]:
 
 async def read_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
     """mail_read über Exchange: eine oder mehrere Mails, kurz (nur der neue Teil) oder vollständig, auf Wunsch mit
-    dem ganzen Verlauf – so wenige Aufrufe wie möglich (ADR-0019)."""
-    uids = uids[:E.BATCH * 2]
+    dem ganzen Verlauf – so wenige Aufrufe wie möglich (ADR-0019).
+
+    ``uids`` sind kurze Kennungen oder volle ItemIds. Unbekannte oder verstümmelte gehen nicht an Exchange, sondern
+    kommen als Eintrag mit „fehler“ zurück; sind alle so, gibt es eine klare Fehlermeldung.
+    """
+    asked, uids, bad = uids[:E.BATCH * 2], [], {}
+    for uid in asked:
+        try:
+            uids.append(_full(cred, uid))
+        except MailEwsError as e:
+            bad[uid] = str(e)
+    if not uids:
+        raise MailEwsError(next(iter(bad.values())))
+    result = await _read_messages(ctx, cred, a, uids)
+    if bad:
+        keep = {k: v for k, v in result.items() if k in ("hinweis", "verlauf", "verlauf_anzahl", "verlauf_hinweis")}
+        found = result["nachrichten"] if "nachrichten" in result else [
+            {k: v for k, v in result.items() if k not in keep}]
+        result = {"nachrichten": found + [{"uid": u, "fehler": t} for u, t in bad.items()], **keep}
+    return result
+
+
+async def _read_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
+    key = _server_key(cred)
     if a.get("vollstaendig") or a.get("anhaenge_speichern"):
         msgs = [await read_message(ctx, cred, dict(a, uid=uid)) for uid in uids]
         return msgs[0] if len(msgs) == 1 else {"nachrichten": msgs}
     rows = await _texts(ctx, cred, uids)
     limit = max(1500, min(TEXT_MAX, TOTAL_MAX // max(1, len(rows))))
     ordner = str(a.get("ordner") or "")
-    shaped = [r if r.get("fehler") else _shape(r, limit, ordner) for r in rows]
+    shaped = [dict(r, uid=IDS.short(key, r.get("uid") or "")) if r.get("fehler") else _shape(r, limit, ordner, key)
+              for r in rows]
     result: dict = dict(shaped[0]) if len(shaped) == 1 else {"nachrichten": shaped}
     if any(r.get("nur_neuer_teil") for r in shaped):
         result["hinweis"] = ("Gezeigt ist nur der neue Teil jeder Mail; die zitierten älteren Mails liefert "
@@ -478,7 +540,7 @@ async def read_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
         asked = set(uids)
         others = [r for r in thread if r.get("uid") not in asked]
         each = max(600, min(4000, TOTAL_MAX // max(1, len(others) + len(shaped))))
-        result["verlauf"] = [_shape(r, each) for r in others]
+        result["verlauf"] = [_shape(r, each, "", key) for r in others]
         result["verlauf_anzahl"] = len(thread)
         if any(v.get("gekuerzt") for v in result["verlauf"]):
             result["verlauf_hinweis"] = ("Gekürzte Mails im Verlauf mit mail_read und ihren uids nachlesen (mehrere "
@@ -487,13 +549,13 @@ async def read_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
 
 
 async def read_message(ctx, cred: dict, a: dict) -> dict:
-    uid = str(a.get("uid") or "").strip()
+    uid = _full(cred, a.get("uid"))
     out = _check(await call(ctx, cred, E.get_mime(uid, str(a.get("change_key") or ""))), "Nachricht lesen")
     raw = E.mime_content(out.get("raw") or "")
     if not raw:
         raise MailEwsError("Exchange hat keinen Inhalt zu dieser Nachricht geliefert (uid aus mail_list verwenden)")
     msg = MB.parse_message(raw)
-    msg.update(uid=uid, ordner=str(a.get("ordner") or "inbox"))
+    msg.update(uid=IDS.short(_server_key(cred), uid), ordner=str(a.get("ordner") or "inbox"))
     if a.get("anhaenge_speichern"):
         saved = []
         for att in MB.attachments(email.message_from_bytes(raw, policy=POLICY)):
@@ -512,9 +574,17 @@ async def send_message(ctx, cred: dict, a: dict, files: list[tuple[str, bytes]],
     sender = str((cred.get("fields") or {}).get("from") or (cred.get("fields") or {}).get("absender")
                  or C.ews_sender(cred))
     ref = None
+    note = ""
     if reply and reply.get("uid"):
-        out = _check(await call(ctx, cred, E.get_mime(str(reply["uid"]))), "Ursprungsnachricht lesen")
-        raw = E.mime_content(out.get("raw") or "")
+        try:
+            orig_id = _full(cred, reply["uid"])
+        except MailEwsError:
+            # Kennung nach einem Neustart vergessen: die Mail trotzdem senden, nur ohne Bezug auf das Original
+            orig_id, note = "", "ohne Bezug auf die Ursprungsnachricht gesendet (Kennung nicht mehr bekannt)"
+        raw = b""
+        if orig_id:
+            out = _check(await call(ctx, cred, E.get_mime(orig_id)), "Ursprungsnachricht lesen")
+            raw = E.mime_content(out.get("raw") or "")
         if raw:
             orig = email.message_from_bytes(raw, policy=POLICY)
             ref = {"message_id": str(orig.get("Message-ID") or ""), "references": str(orig.get("References") or "")}
@@ -524,8 +594,11 @@ async def send_message(ctx, cred: dict, a: dict, files: list[tuple[str, bytes]],
     mime = base64.b64encode(MB.mime_bytes(msg)).decode()
     _check(await call(ctx, cred, E.create_message_mime(mime)), "Senden")
     _forget(ctx, cred)  # „Gesendete Elemente“ und der Verlauf haben sich geändert
-    return {"ok": True, "an": str(a.get("an") or ""), "betreff": msg["Subject"], "message_id": msg["Message-ID"],
-            "kopie": "in „Gesendete Elemente“ abgelegt"}
+    result = {"ok": True, "an": str(a.get("an") or ""), "betreff": msg["Subject"], "message_id": msg["Message-ID"],
+              "kopie": "in „Gesendete Elemente“ abgelegt"}
+    if note:
+        result["hinweis"] = note
+    return result
 
 
 async def _update_fields(ctx, cred: dict, uid: str, change_key: str) -> tuple[dict[str, str], bool]:
@@ -561,9 +634,14 @@ async def _folder_id(ctx, cred: dict, ziel: str, ordner_id: str | None = None) -
     „Microsoft 365“ hängt, ist über seinen Namen allein nicht eindeutig.
     """
     if str(ordner_id or "").strip():
-        return str(ordner_id).strip()
+        return _full(cred, ordner_id, "mail_folders")
     if ziel.casefold() in E.DISTINGUISHED:
         return ziel
+    if IDS.looks_short(ziel):  # kurze Ordner-Kennung als „ordner“ – ein Name, der nur so aussieht, bleibt ein Name
+        try:
+            return IDS.resolve(_server_key(cred), ziel, "mail_folders")
+        except IDS.UnknownId:
+            pass
     folders = await _folder_list(ctx, cred)
     if not folders:
         return ziel
@@ -612,6 +690,8 @@ async def _change_key(ctx, cred: dict, uid: str) -> str:
 
 
 async def change_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
+    shown = list(uids)
+    uids = [_full(cred, u) for u in uids]  # alles oder nichts: keine halbe Änderung wegen einer falschen Kennung
     _forget(ctx, cred)  # das Postfach ändert sich – Zwischengespeichertes gilt nicht mehr
     aktion = str(a.get("aktion") or "")
     flags = {"gelesen": {"gelesen": True}, "ungelesen": {"gelesen": False},
@@ -629,15 +709,15 @@ async def change_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
                 key = await _change_key(ctx, cred, uid) or key
             _check(await call(ctx, cred, E.update_message(uid, key, fields=fields, **flags[aktion])),
                    f"„{aktion}“")
-        return {"ok": True, "aktion": aktion, "uids": uids}
+        return {"ok": True, "aktion": aktion, "uids": shown}
     if aktion == "verschieben":
         ziel = str(a.get("ziel") or "").strip()
         if not ziel and not str(a.get("ziel_id") or "").strip():
             raise MailEwsError("ziel (Ordnername aus mail_folders) fehlt")
         folder_id = await _folder_id(ctx, cred, ziel, a.get("ziel_id"))
         _check(await call(ctx, cred, E.move_items(uids, folder_id)), "Verschieben")
-        return {"ok": True, "aktion": "verschoben", "ziel": ziel, "uids": uids}
+        return {"ok": True, "aktion": "verschoben", "ziel": ziel, "uids": shown}
     if aktion == "loeschen":  # in den Papierkorb, nicht endgültig
         _check(await call(ctx, cred, E.delete_messages(uids)), "Löschen")
-        return {"ok": True, "aktion": "in den Papierkorb verschoben", "uids": uids}
+        return {"ok": True, "aktion": "in den Papierkorb verschoben", "uids": shown}
     raise MailEwsError(f"Unbekannte aktion „{aktion}“")

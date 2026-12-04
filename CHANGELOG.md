@@ -4,6 +4,17 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Exchange: kurze Kennungen statt langer IDs – kein „Id is malformed“ mehr
+- Kleinere Modelle schrieben die rund 150 Zeichen langen EWS-ItemIds aus `mail_list` ab und ließen dabei den sich
+  wiederholenden Mittelteil weg. Exchange antwortete auf `mail_read` dann oft mit „Nachricht lesen fehlgeschlagen:
+  Id is malformed“.
+- Das Modell sieht jetzt kurze Kennungen (`uid`, `ordner_id`, `item_id`, z. B. `m4k2q7xa`) bei `mail_list`,
+  `mail_read`, `mail_folders`, `ews_events` und `ews_contacts` (`ewsids.py`). LLMitMir bildet sie je Konto auf die
+  echte ID ab, nur im Arbeitsspeicher; sie sind stabil und entstehen nach einem Neustart beim nächsten Auflisten neu.
+- Eingaben dürfen kurze Kennung oder volle ID sein. Unbekannte Kennungen und verstümmelte IDs (Längenangabe passt
+  nicht zum Inhalt) gehen nicht mehr an Exchange; stattdessen kommt „Kennung … unbekannt – mail_list erneut aufrufen“.
+  `ews_save` holt den ChangeKey immer selbst. IMAP bleibt unverändert.
+
 ### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
 - Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann
   nur den Paketnamen und installiert die Pakete aus `matrix-nio[e2e]` nie – die Einrichtung brach mit „Unknown error“ ab.
