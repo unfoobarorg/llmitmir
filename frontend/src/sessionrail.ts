@@ -1,5 +1,5 @@
 // Session Rail: der erste Reiter des Seitenbereichs (splitview.ts). Abschnitte untereinander, aufklappbar:
-// Kontext (Tokens nach Gruppe, absteigend, mit Einzelheiten und „Session zusammenfassen“), Geladene Skills,
+// Kontext (Tokens nach Gruppe, absteigend, mit Einzelheiten und „Session verdichten“), Geladene Skills,
 // bei Cowork Fortschritt und Dateien, dann Info.
 // Die Zahlen misst der Server bei jeder Modellanfrage (custom_components/llmitmir/ctxparts.py, chat.ctx).
 import { LitElement, css, html, nothing } from "lit";
@@ -160,7 +160,7 @@ export class SessionRail extends LitElement {
         <div class="r free"><span class="dot"></span><span>${t("Freier Platz")}</span><span class="n">${fmtNum(v.free)}</span>
           <span class="p">${fmtPct(v.max ? v.free / v.max : 0)}</span></div>
         ${v.buffer ? html`<div class="r free buf" title=${v.compactAt ? t("Ab hier fasst LLMitMir den älteren Verlauf zusammen") : t("Ab hier kürzt LLMitMir den Verlauf")}>
-          <span class="dot"></span><span>${v.compactAt ? t("Puffer bis zum Zusammenfassen") : t("Puffer bis zum Kürzen")}</span>
+          <span class="dot"></span><span>${v.compactAt ? t("Puffer bis zum Verdichten") : t("Puffer bis zum Kürzen")}</span>
           <span class="n">${fmtNum(v.buffer)}</span><span class="p">${fmtPct(v.max ? v.buffer / v.max : 0)}</span></div>` : nothing}
       </div>
       <div class="note">${icon("info", 15)}<span>${v.compactAt
@@ -192,25 +192,25 @@ export class SessionRail extends LitElement {
         <span class="n">${fmtNum(it.tokens)}</span><span class="p">${fmtPct(v.max ? it.tokens / v.max : 0)}</span></div>`) : nothing}`;
   }
 
-  /** „Session zusammenfassen“ (C5): fasst den älteren Verlauf jetzt zusammen, die letzte Runde bleibt wörtlich. */
+  /** „Session verdichten“ (C5): fasst den älteren Verlauf jetzt zusammen, die letzte Runde bleibt wörtlich. */
   private compactButton() {
     const chat = this.chat;
     if (!chat || (chat.messages?.length || 0) < 4) return nothing;
     const busy = this.compacting || !!store.runs[chat.id];
     return html`<div class="act"><button class="btn" ?disabled=${busy} @click=${() => this.compact()}
-        title=${t("Älteren Verlauf jetzt zusammenfassen; die letzte Runde bleibt wörtlich. Die Nachrichten bleiben sichtbar.")}>
-        ${this.compacting ? html`<span class="spin"></span>` : icon("sparkle", 16)} ${t("Session zusammenfassen")}</button></div>`;
+        title=${t("Älteren Verlauf jetzt verdichten: Das Modell bekommt statt der älteren Nachrichten eine Zusammenfassung, die letzte Runde bleibt wörtlich. Die Nachrichten bleiben sichtbar.")}>
+        ${this.compacting ? html`<span class="spin"></span>` : icon("sparkle", 16)} ${t("Session verdichten")}</button></div>`;
   }
 
   private async compact() {
     const chat = this.chat;
     if (!chat || this.compacting) return;
-    if (!(await confirmDialog(t("Den älteren Verlauf jetzt zusammenfassen? Das Modell sieht danach statt der älteren Nachrichten die Zusammenfassung; die Nachrichten bleiben im Chat sichtbar."), t("Zusammenfassen")))) return;
+    if (!(await confirmDialog(t("Den älteren Verlauf jetzt verdichten? Das Modell sieht danach statt der älteren Nachrichten eine Zusammenfassung; die Nachrichten bleiben im Chat sichtbar."), t("Verdichten")))) return;
     this.compacting = true;
     try {
       const r = await store.api.ws("chat/compact", { chat_id: chat.id });
-      store.notify(r?.summarized ? t("Verlauf zusammengefasst")
-        : r?.reason === "short" ? t("Der Chat ist noch zu kurz zum Zusammenfassen.") : t("Zusammenfassen hat nicht geklappt."));
+      store.notify(r?.summarized ? t("Verlauf verdichtet")
+        : r?.reason === "short" ? t("Der Chat ist noch zu kurz zum Verdichten.") : t("Verdichten hat nicht geklappt."));
     } catch (e: any) { store.notify(tb(String(e?.message || e))); }
     finally { this.compacting = false; }
   }

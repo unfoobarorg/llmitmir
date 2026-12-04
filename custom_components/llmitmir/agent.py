@@ -840,14 +840,14 @@ class Manager:
         return True
 
     async def compact_now(self, user, chat_id: str) -> dict:
-        """„Session zusammenfassen“ (Session Rail): den älteren Verlauf jetzt zusammenfassen, wie bei einem langen Chat
+        """„Session verdichten“ (Session Rail): den älteren Verlauf jetzt zusammenfassen, wie bei einem langen Chat
         (ADR 0017), nur von Hand und mit der letzten Runde wörtlich. Nicht während einer laufenden Antwort."""
         st = await self.user_store(user.id)
         chat = await st.async_get_chat(chat_id)
         if not chat:
             raise ValueError("Chat nicht gefunden")
         if self.active_run(chat_id):
-            raise ValueError("Gerade läuft eine Antwort – fasse danach zusammen.")
+            raise ValueError("Gerade läuft eine Antwort – verdichte danach.")
         msgs = chat.get("messages") or []
         model = chat.get("model") or ""
         tail = MW.tail_start(msgs, 0)

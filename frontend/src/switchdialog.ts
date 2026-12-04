@@ -94,11 +94,11 @@ export class SwitchDialog extends LitElement {
           ${icon(s.billed ? "euro" : s.external ? "external" : "check", 16)}<span class="grow">${t("{m} nehmen", { m: s.name })}</span>
           <span class="muted" style="font-size:12px">${fmtNum(s.context || 0)} ${t("Kontext")}</span></button>`; })}</div>` : nothing}
       <div class="sum"><button class="btn primary" @click=${() => this.done(c.model)}>${by
-        ? t("Trotzdem {m} – Verlauf zusammenfassen", { m: m.name }) : t("Trotzdem {m} – ältere Nachrichten weglassen", { m: m.name })}</button>
+        ? t("Trotzdem {m} – Verlauf verdichten", { m: m.name }) : t("Trotzdem {m} – ältere Nachrichten weglassen", { m: m.name })}</button>
         <div class="hint">${by
           ? t("{s} fasst die älteren Nachrichten zusammen, die letzte Runde bleibt wörtlich. Im Chat bleibt alles sichtbar.", { s: by.name })
             + (by.billed ? " " + t("Das ist ein zusätzlicher kostenpflichtiger Aufruf.") : "")
-          : t("Gerade kann kein Modell zusammenfassen. {m} bekommt nur die neueren Nachrichten.", { m: m.name })}</div></div>
+          : t("Gerade kann kein Modell verdichten. {m} bekommt nur die neueren Nachrichten.", { m: m.name })}</div></div>
       ${this.notes(m.name)}
       <div class="foot"><button class="btn" @click=${() => this.done(null)}>${t("Abbrechen")}</button></div>`;
   }

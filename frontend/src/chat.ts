@@ -562,7 +562,7 @@ export class ChatView extends LitElement {
    *  Die Originalnachrichten stehen weiter darüber; die Zusammenfassung lässt sich aufklappen. */
   private summaryRow(m: any) {
     if (m.why === "auto" || m.why === "manual") return html`<details class="sumrow"><summary>${icon("sparkle", 15)}
-      <span class="grow">${m.why === "manual" ? t("Verlauf auf Wunsch zusammengefasst") : t("Älterer Verlauf zusammengefasst")}${m.covered ? ` · ${t("{n} Nachrichten", { n: m.covered })}` : ""} · ${t("von {a}", { a: modelName(m.by) })}</span></summary>
+      <span class="grow">${m.why === "manual" ? t("Verlauf auf Wunsch verdichtet") : t("Älterer Verlauf verdichtet")}${m.covered ? ` · ${t("{n} Nachrichten", { n: m.covered })}` : ""} · ${t("von {a}", { a: modelName(m.by) })}</span></summary>
       <div class="md">${md(m.content || "")}</div>
       <div class="hint">${m.why === "manual" ? t("Statt der älteren Nachrichten bekommt das Modell diese Zusammenfassung; die Nachrichten oben bleiben sichtbar.")
         : t("Der Chat wurde zu lang für den Kontext des Modells. Statt der älteren Nachrichten bekommt es diese Zusammenfassung; die Nachrichten oben bleiben sichtbar.")}</div></details>`;
@@ -762,7 +762,7 @@ export class ChatView extends LitElement {
     if (run.status === "tool") text = (tb(d.label) || t("Werkzeug")) + " …";
     if (run.status === "tool" && String(d.tool || "").startsWith("unterchat_")) text = t("Wartet auf Teilaufgaben …");
     if (run.status === "retry") text = t("Modell ausgelastet – neuer Versuch in {s} s (Versuch {n})", { s: d.seconds, n: d.attempt });
-    if (run.status === "summarizing") text = d.why === "auto" || d.why === "manual" ? t("Fasst den älteren Verlauf zusammen …")
+    if (run.status === "summarizing") text = d.why === "auto" || d.why === "manual" ? t("Verdichtet den älteren Verlauf …")
       : t("Fasst den bisherigen Verlauf für {b} zusammen …", { b: modelName(d.target) });
     if (run.status === "quota_wait") text =t("Limit des Schlüssels erreicht – geht in {d} weiter", { d: fmtDuration(d.seconds) });
     if (run.status === "thinking" && d.switched_from) text = isBilled(chat.model) && d.auto

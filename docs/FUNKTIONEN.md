@@ -782,8 +782,10 @@
   (einzeln mit Konnektor), *Systemprompt*, *Anweisungen* (Vorgaben des Admins je Skill, persönliche Hinweise, Projekt),
   *Skills* (Verzeichnis und geladene), *Zugänge und Konnektoren*; Gruppen mit Einzelheiten lassen sich aufklappen. Dazu
   *Freier Platz* bis zur Schwelle, ab der zusammengefasst wird (sonst gekürzt), der *Puffer* darüber, was bei der letzten
-  Anfrage gekürzt wurde, und der Knopf **Session zusammenfassen**: Er fasst den älteren Verlauf sofort zusammen
-  (wie bei einem langen Chat, ADR 0017), die letzte Runde bleibt wörtlich, die Nachrichten bleiben sichtbar; die
+  Anfrage gekürzt wurde, und der Knopf **Session verdichten** (englisch *Compact session*): Er fasst den älteren
+  Verlauf sofort zusammen (wie bei einem langen Chat, ADR 0017), die letzte Runde bleibt wörtlich, die Nachrichten
+  bleiben sichtbar. Die Zusammenfassung gilt danach immer, auch nach einem Wechsel auf ein größeres Modell; Kontext-Ring
+  und Rail zeigen die neue Füllung sofort (geschätzt, bis die nächste Anfrage wieder misst); die
   **geladenen Skills** (vom Admin immer aktiv / in diesem Chat geladen, gekürzt oder herausgefallen); bei Code-Sessions
   *Fortschritt* und *Dateien* (früher die feste rechte Spalte); *Info*. Gemessen wird bei jeder Modellanfrage, hochgerechnet
   auf die Tokens, die der Anbieter meldet – nur Mengen, keine Inhalte (`ctxparts.py`). Nach einem Modellwechsel rechnet
@@ -851,7 +853,7 @@
   nutzen. Fehlt der Schlüssel, startet kein Lauf, und das Ergebnis nennt den Grund. Unter *Geplant* steht, wie viele Anfragen
   und Tokens alle Aufgaben auf diesem Schlüssel je Tag verbrauchen; Läufe auf einem eigenen Aufgaben-Schlüssel zählen nicht zum
   persönlichen Tageskontingent.
-- **Lange Chats zusammenfassen** (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 80 %,
+- **Lange Chats verdichten** (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 80 %,
   60–85 %; mindestens 5 Prozentpunkte vor der Kürzungsgrenze, ein 8k-Modell also ab 70 %), fasst das Modell des Chats den älteren Verlauf zusammen; danach gehen Zusammenfassung und neuere Runden
   mit, die Originale bleiben im Chat. Gleiche Technik wie beim Modellwechsel (Nachricht `summary`, `why: "auto"`).
   Scheitert es oder ist es ausgeschaltet, kürzt LLMitMir wie bisher.

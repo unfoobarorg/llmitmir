@@ -1,4 +1,4 @@
-"""„Session zusammenfassen“ in der Session Rail (Rückmeldung C5): von Hand zusammenfassen wie bei einem langen Chat
+"""„Session verdichten“ in der Session Rail (Rückmeldung C5): von Hand zusammenfassen wie bei einem langen Chat
 (ADR 0017), die letzte Runde bleibt wörtlich, und das Modell bekommt danach die Zusammenfassung."""
 from __future__ import annotations
 

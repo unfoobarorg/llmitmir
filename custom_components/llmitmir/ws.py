@@ -968,7 +968,7 @@ async def ws_chat_switch_model(hass, conn, msg, m, user, st):
 
 @command(_t("chat/compact") | {vol.Required("chat_id"): str})
 async def ws_chat_compact(hass, conn, msg, m, user, st):
-    """„Session zusammenfassen“ in der Session Rail: den älteren Verlauf jetzt zusammenfassen (ADR 0017, von Hand)."""
+    """„Session verdichten“ in der Session Rail: den älteren Verlauf jetzt zusammenfassen (ADR 0017, von Hand)."""
     return await m.compact_now(user, msg["chat_id"])
 
 
