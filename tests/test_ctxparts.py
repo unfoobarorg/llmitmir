@@ -134,3 +134,18 @@ def test_old_measurement_with_history_still_works():
     m = {"chars": {"system": 100, "history": 300}, "tools": {}, "skills": []}
     snap = CP.snapshot(m, 0, 0, "a", 0.0)
     assert {p["kind"] for p in snap["parts"]} == {"system", "messages"}
+
+
+def test_compacted_replaces_history_and_keeps_the_overhead():
+    """„Session verdichten“: Bis zur nächsten Messung zeigt die Anzeige die geschätzte Füllung danach."""
+    snap = {"at": 1, "model": "m", "estimated": False, "prompt": 98_000, "completion": 500, "overhead": 8_000,
+            "parts": [{"kind": "messages", "tokens": 60_000}, {"kind": "tool_results", "tokens": 30_000},
+                      {"kind": "system", "tokens": 5_000}, {"kind": "tools", "tokens": 3_000, "items": [{"k": 1}]}],
+            "skills": [], "trimmed": {"shortened": 2, "dropped": 1}, "compact_at": 70, "trim_at": 75}
+    out = CP.compacted(snap, 900, 100, 1_500, 9)
+    assert out["prompt"] == 10_500 and out["completion"] == 0 and out["estimated"] and out["compacted"]
+    assert [p["kind"] for p in out["parts"]] == ["system", "tools", "summary", "messages", "tool_results"]
+    assert out["parts"][1]["items"] == [{"k": 1}] and out["overhead"] == 8_000 and out["compact_at"] == 70
+    assert out["trimmed"] == {"shortened": 0, "dropped": 0} and out["at"] == 9
+    assert snap["prompt"] == 98_000  # die alte Messung bleibt unverändert
+    assert CP.compacted(None, 1, 1, 1, 0) is None and CP.compacted({"parts": None}, 1, 1, 1, 0) is None

@@ -39,7 +39,7 @@ def _data():
     CS.record_summary(d, "2026-11-30", "saia/llama", CS.LOCAL, "chat", "switch")
     CS.record_summary(d, "2026-11-30", "saia/llama", CS.LOCAL, "chat", "auto")
     CS.record_summary(d, "2026-11-30", "saia/llama", CS.LOCAL, "chat", "quatsch")  # zählt als auto
-    CS.record_summary(d, "2026-11-30", "saia/llama", CS.LOCAL, "chat", "manual")   # „Session zusammenfassen“: eigene Zahl
+    CS.record_summary(d, "2026-11-30", "saia/llama", CS.LOCAL, "chat", "manual")   # „Session verdichten“: eigene Zahl
     return d
 
 

@@ -646,17 +646,17 @@ export class Composer extends LitElement {
       <div class="bar">
         <input class="pick" type="file" multiple hidden @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}>
         ${this.plusMenu()}
-        ${this.mode === "code" && !this.simple ? html`<lm-env-pick class="envmain" .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed || (busy && !!this.envChat)}
+        ${this.mode === "code" && !this.simple ? html`<lm-env-pick class="envmain" .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed}
           @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>
           <span class="xlist">${this.envExtra.map(x => html`<span class="xchip" title=${this.extraTitle(x)}>
             ${icon(x.art === "gitlab" ? "gitlab" : "cloud", 13)}<span class="ellipsis">${x.name}</span>
-            ${this.envFixed ? nothing : html`<button title=${t("Ordner entfernen")} ?disabled=${busy && !!this.envChat} @click=${() => this.removeExtra(x.name)}>${icon("close", 13)}</button>`}</span>`)}</span>
+            ${this.envFixed ? nothing : html`<button title=${t("Ordner entfernen")} @click=${() => this.removeExtra(x.name)}>${icon("close", 13)}</button>`}</span>`)}</span>
           ${this.envExtra.length ? html`<lm-menu class="xmenu" direction="up"><button slot="trigger" class="xchip xcount" title=${this.envExtra.map(x => x.name).join(", ")}>
               ${icon("folder", 13)}+${this.envExtra.length}</button>
             <div class="mh">${t("Weitere Ordner")}</div>
             ${this.envExtra.map(x => html`<div class="mi">${icon(x.art === "gitlab" ? "gitlab" : "cloud", 18)}<span class="grow ellipsis">${x.name}
                 <div class="hint">${this.extraTitle(x)}</div></span>
-              ${this.envFixed ? nothing : html`<button class="iconbtn" title=${t("Ordner entfernen")} ?disabled=${busy && !!this.envChat} @click=${() => this.removeExtra(x.name)}>${icon("close", 16)}</button>`}</div>`)}
+              ${this.envFixed ? nothing : html`<button class="iconbtn" title=${t("Ordner entfernen")} @click=${() => this.removeExtra(x.name)}>${icon("close", 16)}</button>`}</div>`)}
           </lm-menu>` : nothing}
           <lm-env-pick addMode .chatId=${this.envChat} @extra=${(e: CustomEvent) => this.setExtra(e.detail)}
             @extra-add=${(e: CustomEvent) => this.setExtra([...this.envExtra, { ...e.detail, name: this.extraName(e.detail) }])}></lm-env-pick>` : nothing}
@@ -705,7 +705,7 @@ export class Composer extends LitElement {
     if (this.simple) {
       return html`<button class="iconbtn" title=${t("Dateien oder Fotos hinzufügen")} @click=${() => this.pickFiles()}>${icon("plus")}</button>`;
     }
-    const envOk = this.mode === "code" && !this.envFixed && !(this.busy && !!this.envChat);
+    const envOk = this.mode === "code" && !this.envFixed;  // auch während einer Antwort (wirkt ab dem nächsten Schritt)
     const on = this.mode === "chat" ? this.chatTools().size : 0;
     return html`<lm-menu direction="up"><button slot="trigger" class="iconbtn" title=${t("Hinzufügen")}>${icon("plus")}</button>
       <button class="mi" data-close @click=${() => this.pickFiles()}>${icon("attach", 18)}<span class="grow">${t("Dateien oder Fotos hinzufügen")}</span></button>
@@ -782,7 +782,7 @@ export class Composer extends LitElement {
     if (!sug.length) return nothing;
     const sel = Math.min(this.slashSel, sug.length - 1);
     const desc: Record<string, string> = {
-      skill: t("Skill in diesen Chat laden"), compact: t("Älteren Verlauf jetzt zusammenfassen"), folder: t("Weiteren Ordner hinzufügen"),
+      skill: t("Skill in diesen Chat laden"), compact: t("Älteren Verlauf jetzt verdichten"), folder: t("Weiteren Ordner hinzufügen"),
       model: t("Modell wechseln"), new: t("Neuen Chat beginnen"), usage: t("Nutzung und Limits ansehen"), help: t("Alle Befehle zeigen"),
     };
     return html`<div class="slash" role="listbox" aria-label=${t("Befehle")}>${sug.map((s, i) => html`<button role="option" aria-selected=${i === sel}
@@ -814,7 +814,7 @@ export class Composer extends LitElement {
       } else if (id === "compact") {
         const r = await store.api.ws("chat/compact", { chat_id: this.chatId });
         store.notify(r?.summarized ? t("Verlauf zusammengefasst")
-          : r?.reason === "short" ? t("Der Chat ist noch zu kurz zum Zusammenfassen.") : t("Zusammenfassen hat nicht geklappt."));
+          : r?.reason === "short" ? t("Der Chat ist noch zu kurz zum Verdichten.") : t("Verdichten hat nicht geklappt."));
       } else if (id === "folder") this.openExtra();
       else if (id === "model") await this.pickModel(s.value);
       else if (id === "new") navigate(this.mode === "code" ? "/code" : "/");

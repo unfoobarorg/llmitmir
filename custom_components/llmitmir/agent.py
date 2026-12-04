@@ -122,7 +122,7 @@ class Run:
     switch_auto: bool = False  # chosen by LLMitMir itself (scheduled task), not by the person
     hint: dict | None = None   # "model is overloaded – switch to …", shown in the chat while waiting
     parent_id: str | None = None  # Lauf einer Teilaufgabe: ihr Hauptchat ("Stopp" dort hält auch sie an)
-    subs_started: int = 0         # Teilaufgaben, die dieser Lauf gestartet hat (höchstens SUB_PER_RUN)
+    subs_started: int = 0         # Teilaufgaben dieses Laufs seit der letzten Nachricht der Person (höchstens SUB_PER_RUN)
     agent_id: str = ""            # Agent, zu dem der Lauf gehört (audit.py)
     ctx_factor: float = 1.0       # Anteil des Kontext-Budgets, nachdem der Server „zu lang“ gemeldet hat (ctxlimit.py)
     ctx_retries: int = 0          # so oft hat dieser Lauf schon deshalb gekürzt und neu gefragt
@@ -841,14 +841,14 @@ class Manager:
         return True
 
     async def compact_now(self, user, chat_id: str) -> dict:
-        """„Session zusammenfassen“ (Session Rail): den älteren Verlauf jetzt zusammenfassen, wie bei einem langen Chat
+        """„Session verdichten“ (Session Rail): den älteren Verlauf jetzt zusammenfassen, wie bei einem langen Chat
         (ADR 0017), nur von Hand und mit der letzten Runde wörtlich. Nicht während einer laufenden Antwort."""
         st = await self.user_store(user.id)
         chat = await st.async_get_chat(chat_id)
         if not chat:
             raise ValueError("Chat nicht gefunden")
         if self.active_run(chat_id):
-            raise ValueError("Gerade läuft eine Antwort – fasse danach zusammen.")
+            raise ValueError("Gerade läuft eine Antwort – verdichte danach.")
         msgs = chat.get("messages") or []
         model = chat.get("model") or ""
         tail = MW.tail_start(msgs, 0)
@@ -861,12 +861,35 @@ class Manager:
         try:
             ctx = ToolContext(self, user, st, chat, run, None)
             ok = await self.summarize(run, ctx, st, chat, model, model, why=MW.WHY_MANUAL)
+            if ok:
+                await self._show_compacted(user.id, st, chat)
         finally:
             self.runs.pop(run.id, None)
             self._runs_changed()
             self.emit(user.id, {"type": "run", "chat_id": chat_id, "run_id": run.id, "status": "done"})
         await self._start_queued(user, st, chat)  # währenddessen geschriebene Nachricht kommt jetzt dran
         return {"summarized": ok, "reason": "" if ok else "failed"}
+
+    async def _show_compacted(self, user_id: str, st: UserStore, chat: dict) -> None:
+        """Nach „Session verdichten“: Kontext-Ring und Session Rail zeigen sofort die neue (geschätzte) Füllung statt
+        der Messung vor dem Verdichten – die nächste Anfrage misst wieder genau. Vorher stand die alte Zahl bis zur
+        nächsten Antwort da („spart nichts“, Rückmeldung 04.12.2026)."""
+        msgs = chat.get("messages") or []
+        model = chat.get("model") or ""
+        found = MW.active_summary(msgs, self.is_external(model))
+        if not found:
+            return
+        m_tok, t_tok, s_tok = MW.compacted_parts(msgs, found, MW.head(msgs, SC.is_sub(chat)))
+        snap = CP.compacted(chat.get("ctx"), m_tok, t_tok, s_tok, now())
+        cu = chat.setdefault("usage", {"prompt": 0, "completion": 0, "requests": 0, "context": 0})
+        if snap is not None:
+            chat["ctx"] = snap
+            cu["context"] = int(snap["prompt"])
+        else:
+            cu["context"] = m_tok + t_tok + s_tok
+        await st.async_save_chat(chat, keep_updated=True)
+        self.emit(user_id, {"type": "usage", "usage": self.usage_snapshot(user_id), "chat_id": chat["id"],
+                            "chat_usage": cu, "chat_ctx": chat.get("ctx")})
 
     def _check_chat_external(self, user_id: str, st: UserStore, chat: dict, model: str) -> None:
         if not self.is_external(model):
@@ -1787,6 +1810,8 @@ class Manager:
             return ""
         for m in items:
             chat["messages"].append(m)
+        if any(m.get("role") == "user" for m in items):
+            run.subs_started = 0  # neue Nachricht der Person: die Grenze für Teilaufgaben gilt neu (je Nachricht)
         await st.async_save_chat(chat)
         for m in items:
             self.emit(user_id, {"type": "message", "chat_id": chat["id"], "message": m})
@@ -2472,8 +2497,7 @@ class Manager:
             return "Fehler: Eine Teilaufgabe dieser Ebene kann keine weiteren Teilaufgaben starten – erledige den Auftrag selbst."
         cap = SC.per_run_limit(self.sub_limits(ctx.user_id), SC.level(ctx.chat))
         if ctx.run.subs_started >= cap:
-            return (f"Fehler: Höchstens {cap} Teilaufgaben je Antwort – diese wurde nicht gestartet. Fasse Teile "
-                    "zusammen, erledige den Rest selbst oder nutze unterchat_nachricht für eine vorhandene Teilaufgabe.")
+            return SC.cap_error(cap, ctx.run.subs_started)
         auftrag = str(a.get("auftrag") or "").strip()
         if not auftrag:
             return "Fehler: Der Auftrag fehlt."
@@ -2942,15 +2966,31 @@ class Manager:
             if not chat or not CT.wanted(chat, "done"):
                 return
             stage = CT.stage(chat)
-            model = self.default_model(user_id, "sub")
-            if not model or self.is_external(model):
-                return
-            kw: dict[str, Any] = {"temperature": 0.2, "max_tokens": 400}
-            if self.provider.template_kwargs_ok:
-                kw["chat_template_kwargs"] = {"enable_thinking": False}
-            req = CT.request(chat, I18N.PROMPT_NAMES.get(self.lang(user_id)))  # Titel in der Sprache der Oberfläche
-            answer = await asyncio.wait_for(self.complete(user_id, model, req, interactive=False, **kw), 90)
-            title = CT.clean(answer)
+            chat_model = chat.get("model") or ""
+            # extern nur, wenn der Chat ohnehin extern läuft und nicht für externe Modelle gesperrt ist
+            ext_ok = (self.is_external(chat_model) or bool(chat.get("external_used"))) and not self.chat_lock(st, chat)
+            lang_name = I18N.PROMPT_NAMES.get(self.lang(user_id))  # Titel in der Sprache der Oberfläche
+            title, answered = "", False
+            for model in CT.pick_models(self.default_model(user_id, "sub"), chat_model, self.is_external, ext_ok):
+                ext = self.is_external(model)
+                kw: dict[str, Any] = {"temperature": 0.2, "max_tokens": 400}
+                if not ext and self.provider.template_kwargs_ok:
+                    kw["chat_template_kwargs"] = {"enable_thinking": False}
+                # Titel anderer Chats nur für interne Modelle: sie können verraten, was in anderen Chats steht
+                others = [] if ext else CT.similar_titles(st.meta["chats"], chat)
+                try:
+                    if ext:
+                        self.check_external(user_id, model)
+                    answer = await asyncio.wait_for(self.complete(user_id, model, CT.request(chat, lang_name, others),
+                                                                  interactive=False, **kw), 90)
+                except (asyncio.TimeoutError, ValueError, QuotaExhausted, ProviderError):  # QuotaError ist ein ValueError
+                    _LOGGER.debug("Chat %s: Titel mit %s nicht erzeugt", chat_id, model, exc_info=True)
+                    continue
+                answered, title = True, CT.clean(answer)
+                if title:
+                    break
+            if not answered:
+                return  # kein Modell erreichbar: beim nächsten Lauf neuer Versuch (title_gen bleibt)
             chat = await st.async_get_chat(chat_id)  # inzwischen umbenannt, gelöscht oder weitergeschrieben?
             if not chat or not CT.is_auto(chat):
                 return
@@ -3562,6 +3602,8 @@ class ToolContext:
                            self.manager.context_size(model), self.manager.sub_neigung(model))
             if sp:
                 parts.append(sp)
+                cap = SC.per_run_limit(self.manager.sub_limits(self.user_id), 0)
+                parts.append(SC.PROMPT_CAP.format(n=cap))
         if qmode and "unterchat" in self.groups():
             parts.append(SC.PROMPT_ASYNC)
         if self.task is not None:

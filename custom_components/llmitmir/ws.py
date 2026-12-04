@@ -688,8 +688,8 @@ async def ws_chat_env_extra(hass, conn, msg, m, user, st):
         raise ValueError("Nur Code-Sessions haben Ordner")
     if SC.is_sub(chat):
         raise ValueError("Eine Teilaufgabe arbeitet in den Ordnern ihres Hauptchats")
-    if m.active_run(chat["id"]):
-        raise ValueError("Während eine Antwort läuft, lassen sich die Ordner nicht ändern")
+    # auch während einer Antwort und laufender Teilaufgaben (Rückmeldung 04.12.2026): Werkzeuge und Systemprompt lesen
+    # die Ordner bei jedem Schritt neu, der laufende Lauf arbeitet mit demselben Chat-Objekt (Cache des Speichers)
     extra = [dict(x) for x in CE.extras_of(chat)]
     if msg.get("add"):
         item = _code_extra_add(m, user.id, st, CE.env_of(chat), extra, msg["add"])
@@ -738,8 +738,7 @@ async def ws_chat_env(hass, conn, msg, m, user, st):
         raise ValueError("Nur Code-Sessions haben einen Ordner")
     if SC.is_sub(chat):
         raise ValueError("Eine Teilaufgabe arbeitet im Ordner ihres Hauptchats")
-    if m.active_run(chat["id"]):
-        raise ValueError("Während eine Antwort läuft, lässt sich der Ordner nicht wechseln")
+    # auch während einer Antwort: der nächste Schritt arbeitet im neuen Ordner (siehe chat/env_extra)
     env = _code_env_check(m, user.id, st, msg["env"])
     chat["env"] = env
     chat.pop("code_seen", None)  # gelesene Stände gelten nur im alten Ordner
@@ -990,7 +989,7 @@ async def ws_chat_switch_model(hass, conn, msg, m, user, st):
 
 @command(_t("chat/compact") | {vol.Required("chat_id"): str})
 async def ws_chat_compact(hass, conn, msg, m, user, st):
-    """„Session zusammenfassen“ in der Session Rail: den älteren Verlauf jetzt zusammenfassen (ADR 0017, von Hand)."""
+    """„Session verdichten“ in der Session Rail: den älteren Verlauf jetzt zusammenfassen (ADR 0017, von Hand)."""
     return await m.compact_now(user, msg["chat_id"])
 
 
@@ -2687,6 +2686,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     if {"allowed_users", "org", "role_tasks"} & set(c):
         # Zugriff, Organisation oder Pflichtaufgaben geändert: Pflichtaufgaben bei allen Betroffenen angleichen
         await m.sync_all_role_tasks()
+    if "subchats" in c:
+        m.sub_slots.refill()  # höhere Grenze gilt sofort: wartende Teilaufgaben rücken nach
     for uid in list(m.subscribers):
         m.emit(uid, {"type": "meta", "section": "all"})
     m.emit_models()

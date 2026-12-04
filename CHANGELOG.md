@@ -90,6 +90,20 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Angezeigt wird der Name in der Sprache der Oberfläche (englisch `/model`, `/new`, `/help` …).
 - Im neuen Chat stehen die Standard-Skills als Chips am Eingabefeld und lassen sich für diesen Chat abwählen.
 
+### Chat-Logik: Verdichten wirkt sichtbar, Grenzen der Teilaufgaben, Titel, Ordner während eines Laufs
+- **Session verdichten** (vorher „Session zusammenfassen“, englisch *Compact session*): Kontext-Ring und Session Rail
+  zeigen die neue Füllung sofort – vorher stand bis zur nächsten Antwort die alte Messung da, als hätte es nichts
+  gespart. Eine von Hand verdichtete Fassung gilt jetzt immer, auch wenn das Modell später einen größeren Kontext meldet
+  oder auf ein größeres gewechselt wird. Einstellung und Popups sprechen einheitlich vom Verdichten.
+- **Gleichzeitige Teilaufgaben**: Eine höhere Grenze (z. B. 3 → 10) gilt sofort – vorher liefen weiter nur so viele wie
+  zuvor, weil ein frei werdender Platz nur an die nächste Wartende weiterging.
+- **Teilaufgaben je Lauf**: Die Grenze (Standard 8) zählt je Nachricht der Person, auch bei Zwischenprompts. Das Modell
+  kennt sie vorab, und die Meldung an der Grenze sagt, was zählt und wie es weitergeht.
+- **Chat-Titel**: Auch Chats mit externen Modellen (z. B. nur DeepSeek oder Gemini) bekommen einen Titel vom Modell
+  statt des abgeschnittenen Textanfangs. Interne Titelmodelle orientieren sich an den Titeln ähnlicher Chats;
+  zusammengehörige Teilaufgaben bekommen einen gemeinsamen Anfang („Welle 1 – …“).
+- **Code**: Ordner wählen, hinzufügen und entfernen geht auch, während eine Antwort oder Teilaufgaben laufen.
+
 ### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
 - Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann
   nur den Paketnamen und installiert die Pakete aus `matrix-nio[e2e]` nie – die Einrichtung brach mit „Unknown error“ ab.

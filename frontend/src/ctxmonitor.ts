@@ -14,7 +14,7 @@ import "./popup";
 /** compact_at: gewählte Schwelle oder null = Standard (ctxstats.COMPACT_DEFAULT, folgt späteren Änderungen). v: Format (ctxstats.CONFIG_V). */
 export type CtxCfg = { enabled: boolean; warn: number; compact: boolean; compact_at: number | null; v?: number };
 export const CTX_DEFAULT: CtxCfg = { enabled: true, warn: 60, compact: true, compact_at: null, v: 2 };
-/** Wie ctxstats.py: Standard und Auswahl für „Zusammenfassen ab“. */
+/** Wie ctxstats.py: Standard und Auswahl für „Verdichten ab“. */
 export const COMPACT_DEFAULT = 80, COMPACT_CHOICES = [60, 65, 70, 75, 80, 85];
 
 const KIND_LABEL: Record<string, string> = { chat: "Chats", code: "Code", task: "Geplante Aufgaben", sub: "Teilaufgaben" };
@@ -175,9 +175,9 @@ export class CtxMonitor extends StoreElement {
         ${choices("ctxwarn", [50, 60, 70].map(v => ({ value: String(v), label: `${v} %`, desc: v === 60 ? t("Empfohlen") : undefined })),
           String(warn), (v) => this.change({ ...c, warn: Number(v) }))}`)}
       ${group(t("Lange Chats"), html`
-        ${switchRow(t("Lange Chats zusammenfassen"), t("Wird ein Chat zu lang, fasst das Modell des Chats den älteren Verlauf zusammen, statt ihn später still wegzulassen. Die Nachrichten bleiben im Chat sichtbar. Der Aufruf zählt zum Kontingent der Person; bei einem kostenpflichtigen Modell kostet er Geld."),
+        ${switchRow(t("Lange Chats verdichten"), t("Wird ein Chat zu lang, verdichtet ihn das Modell des Chats: Es fasst den älteren Verlauf zusammen, statt ihn später still wegzulassen. Die Nachrichten bleiben im Chat sichtbar. Der Aufruf zählt zum Kontingent der Person; bei einem kostenpflichtigen Modell kostet er Geld."),
           c.compact !== false, (on) => this.change({ ...c, compact: on }))}
-        ${row(t("Zusammenfassen ab"), t("Füllung des Kontexts, ab der LLMitMir zusammenfasst. Kleine Modelle fassen früher zusammen, weil Antwort und Werkzeugergebnisse dort einen größeren Teil brauchen."), html`<select ?disabled=${c.compact === false}
+        ${row(t("Verdichten ab"), t("Füllung des Kontexts, ab der LLMitMir verdichtet. Kleine Modelle verdichten früher, weil Antwort und Werkzeugergebnisse dort einen größeren Teil brauchen."), html`<select ?disabled=${c.compact === false}
           @change=${(e: any) => this.change({ ...c, v: 2, compact_at: e.target.value ? Number(e.target.value) : null })}>
           <option value="" ?selected=${!c.compact_at}>${t("Standard ({p})", { p: `${COMPACT_DEFAULT} %` })}</option>
           ${COMPACT_CHOICES.map(v => html`<option value=${v} ?selected=${c.compact_at === v}>${v} %</option>`)}</select>`, { dim: c.compact === false })}

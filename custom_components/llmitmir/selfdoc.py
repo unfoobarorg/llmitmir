@@ -199,8 +199,9 @@ einer Teilaufgabe, nur Zusammenfassungen, die als „Ergebnis aus Unterchat ›T
 nur eine Ebene: Teilaufgaben haben keine eigenen Teilaufgaben.
 Du selbst startest eine Teilaufgabe mit `unterchat_starten` (Titel, eigenständiger Auftrag, Modell „sparsam“, „stark“, \
 „wie_hauptchat“ oder eine Modell-ID, optional Werkzeuggruppen und Dateien). Du wartest im selben Schritt, bis sie fertig \
-ist, und bekommst ihre Zusammenfassung als Ergebnis; mehrere Aufrufe im selben Schritt laufen parallel. Höchstens 3 laufen \
-je Person gleichzeitig (weitere warten auf einen freien Platz), höchstens 8 je Lauf, je Teilaufgabe 40 Modellaufrufe. Erreicht \
+ist, und bekommst ihre Zusammenfassung als Ergebnis; mehrere Aufrufe im selben Schritt laufen parallel. Standardmäßig \
+laufen höchstens 3 je Person gleichzeitig (weitere warten auf einen freien Platz; eine höhere Grenze des Admins gilt \
+sofort), höchstens 8 je Nachricht der Person, je Teilaufgabe 40 Modellaufrufe. Erreicht \
 sie eine Grenze (Modellaufrufe, Kontingent, Monatslimit, Anbieter) oder scheitert sie, kommt sofort ein Teilergebnis mit Stand \
 „grenze“ bzw. „fehler“ und Grund – dann mit `unterchat_nachricht` weitermachen lassen, selbst übernehmen oder die Person \
 fragen. `unterchat_ergebnis` liest die letzte Zusammenfassung erneut. Eine Teilaufgabe meldet ihr Ergebnis mit \

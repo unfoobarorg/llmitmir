@@ -19,7 +19,7 @@ export interface SlashCmd {
 
 export const COMMANDS: SlashCmd[] = [
   { id: "skill", names: ["skill"], en: "skill", arg: "skill" },
-  { id: "compact", names: ["compact", "zusammenfassen", "kuerzen"], en: "compact", needsChat: true },
+  { id: "compact", names: ["compact", "verdichten", "zusammenfassen", "kuerzen"], en: "compact", needsChat: true },
   { id: "folder", names: ["ordner", "folder", "add-dir"], en: "folder", codeOnly: true },
   { id: "model", names: ["modell", "model"], en: "model", arg: "model" },
   { id: "new", names: ["neu", "new", "clear"], en: "new" },

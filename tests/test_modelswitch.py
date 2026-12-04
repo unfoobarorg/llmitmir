@@ -251,10 +251,13 @@ def test_bitte_bei_langem_chat_nennt_kein_neues_modell():
 
 
 def test_manual_summary_counts_like_a_long_chat():
-    """„Session zusammenfassen“ (Session Rail): why „manual“ bleibt erhalten und gilt wie ein langer Chat."""
+    """„Session verdichten“ (Session Rail): why „manual“ bleibt erhalten und gilt immer – auch bei einem größeren
+    Kontext (vorher nur bis zur Größe, für die sie entstand: Rückmeldung 04.12.2026, Compact sparte nichts)."""
     msg = MW.summary_message("Kurz.", "m9", "a", "a", False, "s1", "2026-11-30", covered=4, why=MW.WHY_MANUAL, ctx_size=32768)
     assert msg["why"] == "manual" and msg["ctx"] == 32768
-    assert MW.use_summary(msg, 32768, 10, 99999) and not MW.use_summary(msg, 65536, 10, 99999)
+    assert MW.use_summary(msg, 32768, 10, 99999) and MW.use_summary(msg, 1_000_000, 10, 999_999)
+    auto = dict(msg, why=MW.WHY_AUTO)
+    assert not MW.use_summary(auto, 65536, 10, 99999)  # automatisch: nur bis zur Größe, für die sie entstand
     assert MW.summary_message("x", "m", "a", "b", False, "s", "t", why="egal")["why"] == MW.WHY_SWITCH
     req = MW.summary_request([{"role": "user", "content": "Hallo"}], "", 200, "Modell A", why=MW.WHY_MANUAL)
     assert "Die Person möchte" in req[0]["content"]
@@ -263,3 +266,16 @@ def test_manual_summary_counts_like_a_long_chat():
 def test_overhead_prefers_the_sum_from_the_snapshot():
     assert MW.overhead({"overhead": 1234, "parts": [{"kind": "system", "tokens": 5}]}) == 1234
     assert MW.overhead({"parts": [{"kind": "system", "tokens": 5}, {"kind": "history", "tokens": 9}]}) == 5
+
+
+def test_compacted_parts_count_only_what_is_still_sent():
+    """Nach dem Verdichten: nur Zusammenfassung und die Nachrichten danach zählen, Werkzeugergebnisse getrennt."""
+    msgs = [{"id": "u0", "role": "user", "content": "a" * 32_000}, {"id": "a0", "role": "assistant", "content": "b" * 32_000},
+            {"id": "u1", "role": "user", "content": "c" * 320},
+            {"id": "a1", "role": "assistant", "content": "", "tool_calls": [{"id": "t"}]},
+            {"id": "t1", "role": "tool", "content": "d" * 640}]
+    msgs.append(MW.summary_message("s" * 320, "a0", "m", "m", False, "s1", "t", covered=2, why=MW.WHY_MANUAL, ctx_size=1_000_000))
+    found = MW.active_summary(msgs, False)
+    m, t, s = MW.compacted_parts(msgs, found)
+    assert s == 100 and t == 200 and 100 <= m < 120       # vorher rund 20.000 Tokens Verlauf
+    assert m + t + s < MW.estimate(msgs[:5]) / 20
