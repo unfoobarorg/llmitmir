@@ -76,7 +76,9 @@ register(Tool(
     "laufen parallel. Gut für unabhängige Teile, viel Lesematerial (lange PDFs, viele Mails, Recherche je Eintrag) und "
     "lange Werkbank-Arbeit. Nicht für kurze Fragen oder Schritte, die aufeinander aufbauen. Der Auftrag muss für sich "
     "allein verständlich sein – die Teilaufgabe kennt den Hauptchat nicht.",
-    obj({"titel": {"type": "string", "description": "kurzer Titel (wird in der Seitenleiste gezeigt)"},
+    obj({"titel": {"type": "string", "description": "kurzer Titel für die Seitenleiste: 2 bis 6 Wörter, nennt das Thema, "
+                   "nicht den Anfang des Auftrags. Teilaufgaben, die zusammengehören (eine Welle, ein Vorhaben), "
+                   "bekommen denselben Anfang, z. B. „Welle 1 – Anbieter recherchieren“, „Welle 1 – Preise vergleichen“"},
          "auftrag": {"type": "string", "description": "vollständiger, eigenständiger Auftrag mit allem Nötigen: Ziel, "
                      "Material (Dateinamen, Links, Zeiträume), gewünschte Form des Ergebnisses"},
          "modell": {"type": "string", "description": "„sparsam“ (Standard, schnell und günstig), „stark“ (für schwierige "

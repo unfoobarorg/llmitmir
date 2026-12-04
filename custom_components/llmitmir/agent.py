@@ -2956,15 +2956,31 @@ class Manager:
             if not chat or not CT.wanted(chat, "done"):
                 return
             stage = CT.stage(chat)
-            model = self.default_model(user_id, "sub")
-            if not model or self.is_external(model):
-                return
-            kw: dict[str, Any] = {"temperature": 0.2, "max_tokens": 400}
-            if self.provider.template_kwargs_ok:
-                kw["chat_template_kwargs"] = {"enable_thinking": False}
-            req = CT.request(chat, I18N.PROMPT_NAMES.get(self.lang(user_id)))  # Titel in der Sprache der Oberfläche
-            answer = await asyncio.wait_for(self.complete(user_id, model, req, interactive=False, **kw), 90)
-            title = CT.clean(answer)
+            chat_model = chat.get("model") or ""
+            # extern nur, wenn der Chat ohnehin extern läuft und nicht für externe Modelle gesperrt ist
+            ext_ok = (self.is_external(chat_model) or bool(chat.get("external_used"))) and not self.chat_lock(st, chat)
+            lang_name = I18N.PROMPT_NAMES.get(self.lang(user_id))  # Titel in der Sprache der Oberfläche
+            title, answered = "", False
+            for model in CT.pick_models(self.default_model(user_id, "sub"), chat_model, self.is_external, ext_ok):
+                ext = self.is_external(model)
+                kw: dict[str, Any] = {"temperature": 0.2, "max_tokens": 400}
+                if not ext and self.provider.template_kwargs_ok:
+                    kw["chat_template_kwargs"] = {"enable_thinking": False}
+                # Titel anderer Chats nur für interne Modelle: sie können verraten, was in anderen Chats steht
+                others = [] if ext else CT.similar_titles(st.meta["chats"], chat)
+                try:
+                    if ext:
+                        self.check_external(user_id, model)
+                    answer = await asyncio.wait_for(self.complete(user_id, model, CT.request(chat, lang_name, others),
+                                                                  interactive=False, **kw), 90)
+                except (asyncio.TimeoutError, ValueError, QuotaExhausted, ProviderError):  # QuotaError ist ein ValueError
+                    _LOGGER.debug("Chat %s: Titel mit %s nicht erzeugt", chat_id, model, exc_info=True)
+                    continue
+                answered, title = True, CT.clean(answer)
+                if title:
+                    break
+            if not answered:
+                return  # kein Modell erreichbar: beim nächsten Lauf neuer Versuch (title_gen bleibt)
             chat = await st.async_get_chat(chat_id)  # inzwischen umbenannt, gelöscht oder weitergeschrieben?
             if not chat or not CT.is_auto(chat):
                 return
