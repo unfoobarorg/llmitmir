@@ -12,6 +12,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   beim Start der Anmeldung, bevor man sich im Browser anmeldet und Kennwort und Sicherheitsschlüssel eingibt. Ebenso
   beim Einrichten (eine bestehende Verbindung bleibt dann erhalten), Entsperren, in den Werkzeugen und bei der Prüfung
   auf der Seite „Zugänge“ (`matrix_client.require_encryption`).
+- Die Meldung hat eine englische Fassung (`locales/en.json`); ein Test hält sie aktuell (nächtliche Prüfung 04.12.2026).
 
 ### Code statt Cowork: letzte alte Texte (ADR-0016)
 - Sichtbare Texte sagen jetzt überall *Code* bzw. *Code-Session*: Hinweis vor einem Neustart, Nachtzugriffe im
