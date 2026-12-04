@@ -386,7 +386,8 @@ class Slots:
             return True
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
         self.queue.setdefault(user, []).append(fut)
-        if on_wait:
+        self.refill(user)  # die Grenze kann seit dem letzten Freigeben gestiegen sein
+        if on_wait and not fut.done():
             await on_wait()
         waiters = {fut}
         stop = asyncio.ensure_future(cancel.wait()) if cancel else None
@@ -407,12 +408,33 @@ class Slots:
         return False
 
     def release(self, user: str) -> None:
-        for f in self.queue.get(user, []):
-            if not f.done():
-                self.queue[user].remove(f)
-                f.set_result(True)  # der Platz geht direkt weiter, die Zahl bleibt gleich
-                return
+        if self.used.get(user, 0) <= self.limit_of(user):
+            for f in self.queue.get(user, []):
+                if not f.done():
+                    self.queue[user].remove(f)
+                    f.set_result(True)  # der Platz geht direkt weiter, die Zahl bleibt gleich
+                    self.refill(user)
+                    return
+        # mehr belegt als erlaubt (Grenze gesenkt): der Platz verfällt, bis es wieder passt
         self.used[user] = max(0, self.used.get(user, 0) - 1)
+        self.refill(user)
+
+    def refill(self, user: str | None = None) -> int:
+        """Wartende nachrücken lassen, solange die (inzwischen vielleicht höhere) Grenze Platz hat. Vorher gab
+        ``release`` nur den eigenen Platz weiter: Nach dem Erhöhen von 3 auf 10 liefen weiter nur 3 (Rückmeldung
+        04.12.2026). Ohne ``user`` für alle Personen, etwa nachdem der Admin die Grenzen geändert hat."""
+        started = 0
+        for u in [user] if user is not None else list(self.queue):
+            for f in list(self.queue.get(u, [])):
+                if self.used.get(u, 0) >= self.limit_of(u):
+                    break
+                self.queue[u].remove(f)
+                if f.done():
+                    continue
+                self.used[u] = self.used.get(u, 0) + 1
+                f.set_result(True)
+                started += 1
+        return started
 
 
 # ---------------------------------------------------------------- Freigaben zentral im Hauptchat
@@ -597,9 +619,24 @@ def prompt(mode_value: str, usage: dict | None = None, size: int = 0, neigung: i
 
 PROMPT_LEVEL1 = (
     "## Eigene Teilaufgaben\nDu bist selbst eine Teilaufgabe. Ist dein Auftrag groß, darfst du ihn mit "
-    "`unterchat_starten` weiter aufteilen (höchstens {n} je Antwort; deine Teilaufgaben können nicht weiter "
+    "`unterchat_starten` weiter aufteilen (höchstens {n} je Auftrag bzw. Folgeauftrag; deine Teilaufgaben können nicht weiter "
     "aufteilen). Sie laufen im Hintergrund; brauchst du ihre Ergebnisse, rufe `unterchat_warten` auf, bevor du "
     "`ergebnis_melden` schreibst. Kleine Aufträge erledigst du selbst.")
+
+PROMPT_CAP = ("Grenze: Je Nachricht der Person startest du höchstens {n} Teilaufgaben (`unterchat_starten`). "
+              "Plane größere Vorhaben in Wellen und gib zusammengehörigen Teilaufgaben Titel mit gemeinsamem Anfang, "
+              "z. B. „Welle 1 – Anbieter recherchieren“, „Welle 1 – Preise vergleichen“.")
+
+
+def cap_error(cap: int, started: int) -> str:
+    """Meldung ans Modell, wenn ein Lauf seine Grenze für Teilaufgaben erreicht hat (Admin → Teilaufgaben,
+    „je Lauf“). Vorher hieß es nur „je Antwort“ – unklar, was eine Antwort ist und wie es weitergeht."""
+    return (f"Fehler: Grenze erreicht – diese Teilaufgabe wurde nicht gestartet. Seit der letzten Nachricht der Person "
+            f"hast du schon {started} Teilaufgaben gestartet; erlaubt sind höchstens {cap} (Einstellung des Admins). "
+            "Laufende Teilaufgaben arbeiten weiter. So geht es weiter: mehrere Teile in einer Teilaufgabe bündeln, "
+            "einer vorhandenen Teilaufgabe mit unterchat_nachricht einen Folgeauftrag geben, den Rest selbst erledigen "
+            "oder der Person sagen, was noch offen ist – mit ihrer nächsten Nachricht gilt die Grenze neu.")
+
 
 PROMPT_ASYNC = (
     "## Teilaufgaben im Hintergrund\n`unterchat_starten` und `unterchat_nachricht` warten nicht: Die Teilaufgabe läuft "

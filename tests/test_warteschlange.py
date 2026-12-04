@@ -247,3 +247,51 @@ def test_slots_no_deadlock_when_parents_give_their_place_back():
         await asyncio.wait_for(asyncio.gather(*(b(f"b{i}") for i in range(3))), 5)
         assert len(done) == 9 and slots.busy("u") == 0
     asyncio.run(go())
+
+
+def test_slots_follow_a_raised_limit_at_once():
+    """Rückmeldung 04.12.2026: Grenze von 3 auf 10 erhöht, es liefen weiter nur 3 – Plätze gingen nur 1:1 weiter."""
+    async def go():
+        limit = {"n": 3}
+        slots = SC.Slots(3, limit_for=lambda u: limit["n"])
+        for _ in range(3):
+            assert await slots.acquire("u")
+        waiters = [asyncio.ensure_future(slots.acquire("u")) for _ in range(7)]
+        await asyncio.sleep(0)
+        assert slots.waiting("u") == 7 and slots.busy("u") == 3
+        limit["n"] = 10
+        assert slots.refill() == 7                # Admin speichert: alle Wartenden starten sofort
+        assert all(await asyncio.gather(*waiters)) and slots.busy("u") == 10 and slots.waiting("u") == 0
+        # ohne refill(): Eine neue Teilaufgabe holt die Wartenden mit nach vorn, ein Freigeben ebenfalls
+        limit["n"] = 12
+        assert await slots.acquire("u") and slots.busy("u") == 11
+    asyncio.run(go())
+
+
+def test_slots_follow_a_lowered_limit_without_stopping_anything():
+    async def go():
+        limit = {"n": 4}
+        slots = SC.Slots(4, limit_for=lambda u: limit["n"])
+        for _ in range(4):
+            assert await slots.acquire("u")
+        waiter = asyncio.ensure_future(slots.acquire("u"))
+        await asyncio.sleep(0)
+        limit["n"] = 2
+        slots.release("u")                        # 3 belegt, Grenze 2: der Platz verfällt
+        slots.release("u")                        # 2 belegt: noch kein Platz frei
+        await asyncio.sleep(0)
+        assert not waiter.done() and slots.busy("u") == 2
+        slots.release("u")                        # 1 belegt: der Wartende rückt nach
+        assert await waiter and slots.busy("u") == 2
+    asyncio.run(go())
+
+
+def test_cap_message_says_what_counts_and_how_to_go_on():
+    """Rückmeldung 04.12.2026: „höchstens 8 Teile je Antwort“ – was ist eine Antwort, wie geht es weiter?"""
+    msg = SC.cap_error(8, 8)
+    assert msg.startswith("Fehler: Grenze erreicht") and "Seit der letzten Nachricht der Person" in msg
+    assert "schon 8 Teilaufgaben" in msg and "höchstens 8" in msg and "unterchat_nachricht" in msg
+    assert "Laufende Teilaufgaben arbeiten weiter" in msg and "je Antwort" not in msg
+    cap = SC.PROMPT_CAP.format(n=8)
+    assert "höchstens 8 Teilaufgaben" in cap and "Welle 1 –" in cap
+    assert "je Antwort" not in SC.PROMPT_LEVEL1

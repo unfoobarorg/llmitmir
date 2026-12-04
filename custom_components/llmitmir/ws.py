@@ -2659,6 +2659,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     if {"allowed_users", "org", "role_tasks"} & set(c):
         # Zugriff, Organisation oder Pflichtaufgaben geändert: Pflichtaufgaben bei allen Betroffenen angleichen
         await m.sync_all_role_tasks()
+    if "subchats" in c:
+        m.sub_slots.refill()  # höhere Grenze gilt sofort: wartende Teilaufgaben rücken nach
     for uid in list(m.subscribers):
         m.emit(uid, {"type": "meta", "section": "all"})
     m.emit_models()

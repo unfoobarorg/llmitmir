@@ -121,7 +121,7 @@ class Run:
     switch_auto: bool = False  # chosen by LLMitMir itself (scheduled task), not by the person
     hint: dict | None = None   # "model is overloaded – switch to …", shown in the chat while waiting
     parent_id: str | None = None  # Lauf einer Teilaufgabe: ihr Hauptchat ("Stopp" dort hält auch sie an)
-    subs_started: int = 0         # Teilaufgaben, die dieser Lauf gestartet hat (höchstens SUB_PER_RUN)
+    subs_started: int = 0         # Teilaufgaben dieses Laufs seit der letzten Nachricht der Person (höchstens SUB_PER_RUN)
     agent_id: str = ""            # Agent, zu dem der Lauf gehört (audit.py)
     ctx_factor: float = 1.0       # Anteil des Kontext-Budgets, nachdem der Server „zu lang“ gemeldet hat (ctxlimit.py)
     ctx_retries: int = 0          # so oft hat dieser Lauf schon deshalb gekürzt und neu gefragt
@@ -1800,6 +1800,8 @@ class Manager:
             return ""
         for m in items:
             chat["messages"].append(m)
+        if any(m.get("role") == "user" for m in items):
+            run.subs_started = 0  # neue Nachricht der Person: die Grenze für Teilaufgaben gilt neu (je Nachricht)
         await st.async_save_chat(chat)
         for m in items:
             self.emit(user_id, {"type": "message", "chat_id": chat["id"], "message": m})
@@ -2485,8 +2487,7 @@ class Manager:
             return "Fehler: Eine Teilaufgabe dieser Ebene kann keine weiteren Teilaufgaben starten – erledige den Auftrag selbst."
         cap = SC.per_run_limit(self.sub_limits(ctx.user_id), SC.level(ctx.chat))
         if ctx.run.subs_started >= cap:
-            return (f"Fehler: Höchstens {cap} Teilaufgaben je Antwort – diese wurde nicht gestartet. Fasse Teile "
-                    "zusammen, erledige den Rest selbst oder nutze unterchat_nachricht für eine vorhandene Teilaufgabe.")
+            return SC.cap_error(cap, ctx.run.subs_started)
         auftrag = str(a.get("auftrag") or "").strip()
         if not auftrag:
             return "Fehler: Der Auftrag fehlt."
@@ -3567,6 +3568,8 @@ class ToolContext:
                            self.manager.context_size(model), self.manager.sub_neigung(model))
             if sp:
                 parts.append(sp)
+                cap = SC.per_run_limit(self.manager.sub_limits(self.user_id), 0)
+                parts.append(SC.PROMPT_CAP.format(n=cap))
         if qmode and "unterchat" in self.groups():
             parts.append(SC.PROMPT_ASYNC)
         if self.task is not None:
