@@ -5,6 +5,7 @@ freigegeben, lehnen ``ews_save`` und ``caldav_entry`` jede Änderung ab. Das Pas
 
 Warum EWS statt CalDAV: Der Server filtert den Zeitraum selbst (CalendarView), jeder Eintrag hat eine stabile
 ItemId samt ChangeKey, und Ändern/Löschen adressiert genau diesen Eintrag – unabhängig von Dateinamen oder href.
+Das Modell sieht statt der langen ItemId eine kurze Kennung (``ewsids.py``); den ChangeKey holt ``ews_save`` selbst.
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 from .. import credentials as C
 from .. import ews as E
+from .. import ewsids as IDS
 from . import Tool, obj, register
 from .dav import _cred
 
@@ -39,6 +41,12 @@ def _account(ctx, name: str, service: str, write: bool = False) -> dict:
 async def _call(ctx, cred: dict, body: str) -> dict:
     user, password = C.ews_account(cred)
     return await E.call(ctx.session, C.ews_endpoint(cred), user, password, body, domain=C.ews_domain(cred))
+
+
+def _key(cred: dict) -> str:
+    """Konto für die kurzen Kennungen – dieselbe Schreibweise wie beim Mailweg (tools/mail_ews.py)."""
+    user, _ = C.ews_account(cred)
+    return f"{C.ews_endpoint(cred)}|{user}"
 
 
 def _tz():
@@ -136,11 +144,16 @@ def _fmt(dt: datetime) -> str:
     return f"{dt.strftime('%Y-%m-%dT%H:%M:%S')}{sign}{hours:02d}:{minutes:02d}"
 
 
-def _shape(items: list[dict]) -> list[dict]:
-    """Termine für das Modell: Zeiten lesbar, ItemId zum Wiederfinden."""
+def _shape(items: list[dict], account: str = "") -> list[dict]:
+    """Termine und Kontakte für das Modell: Zeiten lesbar, kurze Kennung statt ItemId und ChangeKey."""
     out = []
     for it in items:
         row = dict(it)
+        if account and row.get("item_id"):
+            kind = "kontakt" if str(row.get("art") or "").casefold() == "contact" else "termin"
+            row["item_id"] = IDS.short(account, row["item_id"], kind)
+        if account:
+            row.pop("change_key", None)
         for key in ("start", "ende"):
             if row.get(key):
                 row[key] = _local(row[key])
@@ -156,7 +169,7 @@ async def ews_events(ctx, a: dict):
     out = await _call(ctx, cred, E.find_calendar(von, bis, int(a.get("anzahl") or 200)))
     if not out["ok"]:
         return f"Fehler: {E.describe_error(out)}"
-    termine = _shape(out["items"])
+    termine = _shape(out["items"], _key(cred))
     return {"zugang": cred.get("name"), "von": _local(von), "bis": _local(bis),
             "anzahl": len(termine), "termine": sorted(termine, key=lambda e: e.get("start") or "")}
 
@@ -212,7 +225,7 @@ async def ews_contacts(ctx, a: dict):
             if needle not in hay and needle not in mails:
                 continue
         rows.append(it)
-    return {"zugang": cred.get("name"), "anzahl": len(rows), "kontakte": rows}
+    return {"zugang": cred.get("name"), "anzahl": len(rows), "kontakte": _shape(rows, _key(cred))}
 
 
 async def ews_save(ctx, a: dict):
@@ -241,11 +254,15 @@ async def ews_save(ctx, a: dict):
             return f"Fehler: {E.describe_error(out)}"
         ids = E.item_ids(out.get("raw") or "") or []
         return {"ok": True, "aktion": "angelegt", "betreff": a.get("betreff"), "start": _local(start),
-                "ende": _local(ende), "item_id": (ids[0]["item_id"] if ids else ""),
+                "ende": _local(ende), "item_id": IDS.short(_key(cred), ids[0]["item_id"], "termin") if ids else "",
                 "hinweis": "Zum Ändern oder Löschen die item_id merken (oder mit ews_events neu holen)."}
-    item_id = str(a.get("item_id") or "").strip()
-    if not item_id:
+    shown = str(a.get("item_id") or "").strip()
+    if not shown:
         return "Fehler: Für ändern und löschen brauche ich die item_id (aus ews_events)."
+    try:
+        item_id = IDS.resolve(_key(cred), shown, "ews_events")
+    except IDS.UnknownId as e:
+        return f"Fehler: {e}"
     change_key = str(a.get("change_key") or "").strip()
     if not change_key:
         # Exchange verlangt beim Aendern und Loeschen einen ChangeKey (ErrorChangeKeyRequiredForWriteOperations).
@@ -258,7 +275,7 @@ async def ews_save(ctx, a: dict):
         out = await _call(ctx, cred, E.delete_item(item_id, change_key, send_cancellations=senden))
         if not out["ok"]:
             return f"Fehler: {E.describe_error(out)}"
-        return {"ok": True, "aktion": "geloescht", "item_id": item_id,
+        return {"ok": True, "aktion": "geloescht", "item_id": shown,
                 "hinweis": "Der Termin liegt im Papierkorb des Postfachs."}
     if aktion != "aendern":
         return f"Fehler: Unbekannte Aktion „{aktion}“ (anlegen, aendern, loeschen)."
@@ -277,11 +294,11 @@ async def ews_save(ctx, a: dict):
     out = await _call(ctx, cred, E.update_appointment(item_id, change_key, fields, send_invitations=senden))
     if not out["ok"]:
         return f"Fehler: {E.describe_error(out)}"
-    return {"ok": True, "aktion": "geaendert", "item_id": item_id, "felder": sorted(fields)}
+    return {"ok": True, "aktion": "geaendert", "item_id": shown, "felder": sorted(fields)}
 
 
 register(Tool("ews_events", "ews", "Liest Termine eines Exchange-Kalenders (EWS) in einem Zeitraum – der Server filtert, "
-              "es kommt kein Archiv. Liefert je Termin item_id und change_key für Ändern und Löschen.",
+              "es kommt kein Archiv. Liefert je Termin eine kurze item_id für Ändern und Löschen.",
               obj({"zugang": Z, "von": {"type": "string", "description": "JJJJ-MM-TT oder ISO-Zeit (Standard heute)"},
                    "bis": {"type": "string", "description": "JJJJ-MM-TT oder ISO-Zeit (Standard 14 Tage später)"},
                    "anzahl": {"type": "integer", "description": "höchstens so viele Termine (Standard 200)"}}, ["zugang"]),
@@ -293,8 +310,8 @@ register(Tool("ews_contacts", "ews", "Sucht Kontakte im Exchange-Adressbuch (EWS
 register(Tool("ews_save", "ews", "Legt einen Exchange-Termin an oder ändert/löscht einen bestehenden über seine item_id "
               "(aus ews_events). Einladungen an Teilnehmer optional.",
               obj({"zugang": Z, "aktion": ACTION,
-                   "item_id": {"type": "string", "description": "nur bei ändern und löschen"},
-                   "change_key": {"type": "string", "description": "optional, aus ews_events"},
+                   "item_id": {"type": "string", "description": "nur bei ändern und löschen: die Kennung aus "
+                               "ews_events, unverändert übernehmen"},
                    "betreff": {"type": "string"}, "start": {"type": "string", "description": "ISO-Zeit oder JJJJ-MM-TT"},
                    "ende": {"type": "string", "description": "ISO-Zeit oder JJJJ-MM-TT"},
                    "ganztaegig": {"type": "boolean"}, "ort": {"type": "string"}, "text": {"type": "string"},

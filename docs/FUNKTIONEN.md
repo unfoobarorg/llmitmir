@@ -663,7 +663,7 @@
   Person, wie viele Zugänge welcher Art es gibt.
 - **Exchange über EWS** (Typ „Exchange (EWS)“ und GWDG-Exchange): Kalender und Kontakte laufen über Exchange Web
   Services statt über CalDAV. Der Server beantwortet die Zeitraumabfrage selbst (`FindItem` mit `CalendarView`), es
-  kommt also kein Archiv mit; jeder Eintrag hat eine stabile `item_id` samt `ChangeKey`, und Ändern wie Löschen
+  kommt also kein Archiv mit; jeder Eintrag hat eine stabile ItemId samt `ChangeKey`, und Ändern wie Löschen
   adressieren genau diesen Eintrag – unabhängig von Dateinamen oder href. Werkzeuge: `ews_events` (Zeitraum),
   `ews_save` (anlegen, ändern, löschen, optional Einladungen an Teilnehmer), `ews_contacts` (Adressbuch). `caldav_events`
   bleibt für Nextcloud und leitet bei einem Exchange-Zugang an `ews_events` weiter, damit bestehende Skills gültig
@@ -685,8 +685,18 @@
   oder Benutzername nicht.
   Für Postfach und Kontakte gilt `BaseShape=Default` (bei `IdOnly` kennt Exchange `IsRead`, `From` und die
   Empfängerlisten nicht und antwortet mit HTTP 500). Ein reines Datum ist immer der lokale Kalendertag – auch bei
-  ganztägigen Terminen, deren Ende genau einen Tag nach dem Start liegt. Fehlt beim Ändern der `change_key`, holt
-  LLMitMir ihn selbst.
+  ganztägigen Terminen, deren Ende genau einen Tag nach dem Start liegt. Den `ChangeKey` zum Ändern und Löschen holt
+  LLMitMir selbst.
+- **Kurze Kennungen statt langer Exchange-IDs** (`ewsids.py`): Eine EWS-ItemId ist rund 150 Zeichen Base64. Kleinere
+  Modelle schreiben sie nicht zuverlässig ab – sie lassen den sich wiederholenden Mittelteil weg, und Exchange
+  antwortet mit „Id is malformed“. Deshalb sieht das Modell bei `mail_list`, `mail_read`, `mail_folders`,
+  `ews_events` und `ews_contacts` nur kurze Kennungen (`uid`, `ordner_id`, `item_id`, z. B. `m4k2q7xa`; erster
+  Buchstabe: **m**ail, **o**rdner, **t**ermin, **k**ontakt). Sie entstehen aus einem Hash von ID und Konto, sind also
+  stabil; die Zuordnung zur echten ID liegt nur im Arbeitsspeicher (ADR-0019) und entsteht nach einem Neustart beim
+  nächsten Auflisten neu. Eingaben dürfen die kurze Kennung oder die volle ID sein. Eine unbekannte Kennung oder eine
+  volle ID, deren Längenangaben nicht zum Inhalt passen, geht nicht an Exchange; das Modell bekommt „Kennung …
+  unbekannt – mail_list erneut aufrufen …“. Eine Antwort über das Popup „Nachricht schreiben“ geht auch dann raus,
+  nur ohne Bezug auf die Ursprungsnachricht. IMAP bleibt bei seinen UIDs (Zahlen).
 - **Postfach über EWS:** Bei einem Exchange-Zugang laufen auch die `mail_*`-Werkzeuge über EWS – so beschreibt die
   GWDG den Zugang für Exchange-Konten (Apple Mail, „manuell konfigurieren“); IMAP nennt sie nur als eingeschränkte
   Alternative. Ordner, Nachrichten, Senden, Zustände und Verschieben sind dieselben Werkzeuge wie bei IMAP; der

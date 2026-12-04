@@ -102,7 +102,8 @@ _CONNECT: dict = {}  # Tests setzen hier Ersatz-Verbindungen ein
 
 
 def _uids(a: dict, ews: bool = False) -> list[str]:
-    """uids aus mail_list. Über IMAP sind das Zahlen, über EWS die ItemIds (lange Zeichenketten)."""
+    """uids aus mail_list. Über IMAP sind das Zahlen, über EWS kurze Kennungen (``ewsids.py``) oder volle ItemIds –
+    aufgelöst und geprüft wird in ``mail_ews``."""
     raw = a.get("uids") if a.get("uids") is not None else [a.get("uid")]
     out = [str(x).strip() for x in (raw if isinstance(raw, list) else [raw]) if str(x or "").strip()]
     if not out or (not ews and not all(x.isdigit() for x in out)):
@@ -298,7 +299,8 @@ async def mail_change(ctx, a: dict):
 Z = {"type": "string", "description": "Name des Zugangs (E-Mail- oder Exchange-Zugang mit Postfach)"}
 O = {"type": "string", "description": "Ordner: voller Pfad aus mail_folders (z. B. „Microsoft 365/MPG“), "
                                       "ein eindeutiger Ordnername oder eine Ordner-ID; Standard INBOX"}
-OID = {"type": "string", "description": "Ordner-ID aus mail_folders – stabile Adresse, unabhängig vom Namen"}
+OID = {"type": "string", "description": "Ordner-ID aus mail_folders (unverändert übernehmen) – stabile Adresse, "
+                                        "unabhängig vom Namen"}
 # Für mail_list: Kleine Modelle setzen sonst immer einen Ordner und suchen damit nur dort (Messung 30.11.2026)
 OL = {"type": "string", "description": "nur angeben, wenn die Mail sicher in diesem Ordner liegt. Bei einer Suche "
                                        "(suche/absender) weglassen – dann werden alle Mailordner durchsucht"}
@@ -330,9 +332,9 @@ register(Tool("mail_read", "mail",
               "Mailverlauf (alle Ordner) in einem Aufruf – der schnellste Weg zu Kontext, statt viele Suchen. "
               "Anhänge auf Wunsch in den Arbeitsbereich.",
               obj({"zugang": Z, "ordner": O, "ordner_id": OID,
-                   "uid": {"type": "string", "description": "UID bzw. Kennung aus mail_list"},
+                   "uid": {"type": "string", "description": "uid aus mail_list, unverändert übernehmen"},
                    "uids": {"type": "array", "items": {"type": "string"},
-                            "description": "mehrere Kennungen aus mail_list (Exchange)"},
+                            "description": "mehrere uids aus mail_list (Exchange), unverändert übernehmen"},
                    "verlauf": {"type": "boolean", "description": "Exchange: den ganzen Verlauf dazu (Antworten, "
                                "Weiterleitungen, auch Gesendetes)"},
                    "vollstaendig": {"type": "boolean", "description": "Exchange: ganzer Text samt Zitaten statt nur "
@@ -353,7 +355,9 @@ register(Tool("mail_send", "mail",
 register(Tool("mail_change", "mail",
               "Ändert Nachrichten (nur bei „lesen und schreiben“): gelesen/ungelesen, markieren/entmarkieren, verschieben, "
               "loeschen (= in den Papierkorb).",
-              obj({"zugang": Z, "ordner": O, "ordner_id": OID, "uids": {"type": "array", "items": {"type": "string"}},
+              obj({"zugang": Z, "ordner": O, "ordner_id": OID,
+                   "uids": {"type": "array", "items": {"type": "string"},
+                            "description": "uids aus mail_list, unverändert übernehmen"},
                    "aktion": {"type": "string", "enum": [*ACTIONS, "verschieben", "loeschen"]},
                    "ziel": {"type": "string", "description": "Zielordner bei verschieben (Pfad oder Name)"},
                    "ziel_id": {"type": "string", "description": "Ordner-ID des Ziels bei verschieben"}},

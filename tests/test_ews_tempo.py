@@ -26,6 +26,7 @@ E = _pkg("ews")
 T = _pkg("ewstakt")
 EC = _pkg("ewscache")
 EW = _pkg("tools.mail_ews")
+IDS = _pkg("ewsids")
 
 NS = ('xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" '
       'xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"')
@@ -39,9 +40,11 @@ def _clean():
     E._NTLM_ONLY.clear()
     E._NO_REUSE.clear()
     E._LAST_OK.clear()
+    IDS.reset()
     yield
     T.reset()
     EC.reset()
+    IDS.reset()
 
 
 # ------------------------------------------------------------------ Takt
@@ -280,6 +283,14 @@ class _Store:
 
 
 CRED = {"type": "ews", "fields": {"url": "https://x/EWS/Exchange.asmx", "username": "u", "password": "p"}}
+KEY = "https://x/EWS/Exchange.asmx|u"
+
+
+def _long(rows: list[dict]) -> list[str]:
+    """Die Ausgabe trägt kurze Kennungen – für den Vergleich zurück auf die ItemIds der Testantworten."""
+    return [IDS.resolve(KEY, r["uid"]) for r in rows]
+
+
 FOLDERS = f"""<s:Envelope {NS}><s:Body><m:FindFolderResponse><m:ResponseMessages><m:FindFolderResponseMessage
 ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:RootFolder><t:Folders>
 <t:Folder><t:FolderId Id="F1"/><t:ParentFolderId Id="R"/><t:DisplayName>Posteingang</t:DisplayName><t:FolderClass>IPF.Note</t:FolderClass></t:Folder>
@@ -338,7 +349,7 @@ def test_mail_list_fulltext_over_all_folders_in_one_call(monkeypatch):
     assert len(bodies) == n and again["zwischengespeichert"]
     # Zeitraum und „ungelesen“ filtert der Client
     out = asyncio.run(EW.list_messages(ctx, CRED, {"suche": "Haushalt", "von": "2026-11-01", "ungelesen": True}))
-    assert [r["uid"] for r in out["nachrichten"]] == ["U1"]
+    assert _long(out["nachrichten"]) == ["U1"]
 
 
 def test_mail_list_falls_back_when_the_server_has_no_fulltext(monkeypatch):
@@ -418,16 +429,16 @@ def test_mail_read_batch_cache_and_thread(monkeypatch):
     bodies = _fake(monkeypatch, _answer)
     ctx = _ctx()
     out = asyncio.run(EW.read_messages(ctx, CRED, {}, ["U1", "U2"]))
-    assert len(bodies) == 1 and [m["uid"] for m in out["nachrichten"]] == ["U1", "U2"]
+    assert len(bodies) == 1 and _long(out["nachrichten"]) == ["U1", "U2"]
     assert out["nachrichten"][0]["text"] == "Passt so." and out["nachrichten"][0]["nur_neuer_teil"]
     assert out["nachrichten"][1]["gekuerzt"] and "hinweis" in out
     # gelesen ist gelesen: kein zweiter Aufruf
     single = asyncio.run(EW.read_messages(ctx, CRED, {"ordner": "inbox"}, ["U1"]))
-    assert len(bodies) == 1 and single["uid"] == "U1" and single["ordner"] == "inbox"
+    assert len(bodies) == 1 and _long([single]) == ["U1"] and single["ordner"] == "inbox"
     # mit Verlauf: ein Aufruf für den ganzen Verlauf (+ Ordnerliste), ohne die schon gelesene Mail
     out = asyncio.run(EW.read_messages(ctx, CRED, {"verlauf": True}, ["U1"]))
     assert sum("<m:GetConversationItems" in b for b in bodies) == 1
-    assert [m["uid"] for m in out["verlauf"]] == ["U0", "U2"] and out["verlauf_anzahl"] == 3
+    assert _long(out["verlauf"]) == ["U0", "U2"] and out["verlauf_anzahl"] == 3
     assert out["verlauf"][0]["ordner"] == "Gesendete Elemente"
 
 
@@ -461,7 +472,7 @@ def test_mail_read_falls_back_to_mime_when_text_shape_is_rejected(monkeypatch):
 
     monkeypatch.setattr(EW, "read_message", fake_read)
     out = asyncio.run(EW.read_messages(_ctx(), CRED, {}, ["U9"]))
-    assert out["uid"] == "U9" and out["text"] == "MIME-Text"
+    assert _long([out]) == ["U9"] and out["text"] == "MIME-Text"
 
 
 def test_busy_stops_the_thread_and_keeps_the_mail(monkeypatch):
