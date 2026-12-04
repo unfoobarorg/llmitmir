@@ -85,7 +85,7 @@ export class MessagePopup extends StoreElement {
     .prompt textarea { min-height: 44px; max-height: 160px; }
     /* Standard höher (Rückmeldung 04.12.2026); mit dem Griff vergrößert wächst das Popup mit, bis es an den Fensterrand
        stößt – weiter nicht: --text-max hält das Textfeld immer im Popup (fit()). */
-    textarea.text { min-height: 300px; resize: vertical; max-height: var(--text-max, 60vh); }
+    textarea.text { min-height: min(300px, var(--text-max, 300px)); resize: vertical; max-height: var(--text-max, 60vh); }
     .tools { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--lm-muted); }
     .tools .iconbtn { width: 30px; height: 30px; }
     /* Nebeneinander: links überarbeiten (Felder, Prompt, Stände), rechts der Text, der gesendet wird */
@@ -153,7 +153,8 @@ export class MessagePopup extends StoreElement {
     const ta = this.renderRoot.querySelector("textarea.text");
     if (!ta || typeof ResizeObserver === "undefined") return;
     if (!this.ro) this.ro = new ResizeObserver(() => this.fit());
-    if ((this.ro as any)._el !== ta) { this.ro.disconnect(); this.ro.observe(ta); (this.ro as any)._el = ta; this.fit(); }
+    if ((this.ro as any)._el !== ta) { this.ro.disconnect(); this.ro.observe(ta); (this.ro as any)._el = ta; }
+    this.fit();   // auch ohne ResizeObserver-Takt (z. B. Hintergrund-Tab): nach jedem Rendern und nach dem Ziehen (pointerup)
   }
 
   private fit() {
@@ -539,6 +540,7 @@ export class MessagePopup extends StoreElement {
         </div>`;
     const text = html`<textarea class="text" .value=${this.text} ?disabled=${locked} aria-label=${t("Text der Nachricht")}
           placeholder=${t("Hier erscheint der Entwurf – oder selbst schreiben.")}
+          @pointerup=${() => this.fit()}
           @input=${(e: any) => { this.text = e.target.value; this.save(); }}></textarea>`;
     const err = this.err ? html`<div class="err" role="alert">${this.err}</div>` : nothing;
     return html`<div class="head">${icon("compose", 20)}<b class="grow">${t("Nachricht schreiben")}</b>

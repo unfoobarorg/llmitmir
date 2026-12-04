@@ -1175,10 +1175,11 @@ export class LLMitMirPanel extends LitElement {
       ${this.popupView()}
       <lm-popup .open=${this.searchOpen} label=${t("Suchen")} width="720px" height="560px" @close=${() => { this.searchOpen = false; }}>
         <lm-search .open=${this.searchOpen}></lm-search>${this.searchOpen ? this.toastView() : nothing}</lm-popup>
-      <!-- Höhe: untereinander passt sich das Popup dem Inhalt an (bis zum Fensterrand), damit es mit dem Textfeld wächst;
+      <!-- Höhe: untereinander passt sich das Popup dem Inhalt an (fit-content, bis zum Fensterrand; „auto“ würde das mittige
+           Modal auf volle Höhe ziehen), damit es mit dem Textfeld wächst;
            nebeneinander ist es fest hoch, das Textfeld füllt die rechte Spalte (message.ts). -->
       <lm-popup .open=${this.msgOpen} label=${t("Nachricht schreiben")} width=${this.msgWide ? "1180px" : "760px"}
-        place="center" height=${this.msgWide ? "860px" : "auto"} maxHeight="1600px" @close=${() => { this.msgOpen = false; }}>
+        place="center" height=${this.msgWide ? "860px" : "fit-content"} maxHeight="1600px" @close=${() => { this.msgOpen = false; }}>
         <lm-message .open=${this.msgOpen} .context=${this.msgCtx} @done=${() => { this.msgOpen = false; }}
           @layout=${(e: CustomEvent) => { this.msgWide = !!e.detail?.wide; }}></lm-message>${this.msgOpen && !this.searchOpen ? this.toastView() : nothing}</lm-popup>
       ${this.drag ? html`<div class="dragghost" style="left:${this.drag.x}px;top:${this.drag.y}px">${icon(this.drag.kind === "project" ? "project" : "chat", 15)}
