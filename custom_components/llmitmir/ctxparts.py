@@ -45,7 +45,8 @@ OVERHEAD = ("system", "admin", "skills_index", "memory", "project", "creds", "co
 
 def prompt_sizes(total: int, sizes: dict[str, int]) -> dict[str, int]:
     """Bausteine des Systemprompts in Zeichen. Was keinem Baustein gehört, sind die Grundregeln („system“)."""
-    known = {k: int(v) for k, v in sizes.items() if k in PROMPT_KINDS and k != "system" and v}
+    # „skills“: fest geladene Skills im Systemprompt (ADR-0022) – zählen zum Teil „Skills“, nicht zu den Grundregeln
+    known = {k: int(v) for k, v in sizes.items() if (k in PROMPT_KINDS or k == "skills") and k != "system" and v}
     return {"system": max(0, int(total) - sum(known.values())), **known}
 
 
@@ -87,7 +88,7 @@ def skill_name(content: str) -> str:
 
 def measure(sent: list[dict], prompt: dict[str, int], tools: dict[str, int], chat_messages: list[dict],
             always: list[dict] | None = None, stats: dict | None = None, mcp: list[dict] | None = None,
-            deferred: list[str] | None = None, project: str = "") -> dict:
+            deferred: list[str] | None = None, project: str = "", pinned: list[dict] | None = None) -> dict:
     """Teile einer Anfrage in Zeichen.
 
     ``sent``: die Nachrichten, wie sie (nach dem Kürzen) an das Modell gehen; die erste ist der Systemprompt.
@@ -95,7 +96,8 @@ def measure(sent: list[dict], prompt: dict[str, int], tools: dict[str, int], cha
     ``chat_messages``: der gespeicherte Verlauf (für Werkzeugnamen und Skills). ``always``: Skills „immer aktiv“ des
     Admins mit ``name``, ``id`` und ``chars``. ``stats``: was ``_fit_context`` gekürzt hat. ``mcp``: MCP-Werkzeuge
     einzeln (``name``, ``connector``, ``chars``). ``deferred``: Werkzeuggruppen, die erst nach Rückfrage gelten.
-    ``project``: Name des Projekts (Anweisungen).
+    ``project``: Name des Projekts (Anweisungen). ``pinned``: fest geladene Skills im Systemprompt (ADR-0022) mit
+    ``name``, ``id`` und ``chars``.
     """
     stats = stats or {}
     chars = {k: 0 for k in KINDS}
@@ -142,6 +144,8 @@ def measure(sent: list[dict], prompt: dict[str, int], tools: dict[str, int], cha
             gone.setdefault(nm.casefold(), {"name": nm, "chars": 0, "gone": True})
     skills = [{"name": s["name"], "id": s.get("id"), "central": True, "source": "always", "chars": int(s.get("chars") or 0)}
               for s in always or []]
+    skills += [{"name": s["name"], "id": s.get("id"), "source": "pinned", "chars": int(s.get("chars") or 0)}
+               for s in pinned or []]
     skills += [{"name": e["name"], "source": "loaded", "chars": e["chars"],
                 "state": "gekuerzt" if e["shortened"] else "ok"} for e in loaded.values()]
     skills += [{"name": e["name"], "source": "loaded", "chars": 0, "state": "weg"} for e in gone.values()]

@@ -72,6 +72,18 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Modell sieht sie nicht und schreibt dann keinen eigenen Gruß; Platzhalter wie „[Vorname]“ vermeidet es.
   Outlook-Signaturen liefert EWS nicht verlässlich, daher keine Übernahme.
 - **Rückgängig nach dem Senden:** 5 statt 10 Sekunden.
+### Standard-Skills und Slash-Befehle (ADR-0022)
+- **Befund:** Die Skill-Auswahl am Projekt wirkte nur zusammen mit „Nur diese Skills anbieten“ und filterte dann nur das
+  Skill-Verzeichnis; geladen wurde nie etwas von selbst.
+- **Standard-Skills:** *Einstellungen → Plugins → Skills* hat je Skill den Schalter *Bei jedem Chat laden*. Die Projektkarte
+  „Skills“ hat zwei Abschnitte: *Verfügbar* (oben im Verzeichnis, „für dieses Projekt“) und *Bei jedem neuen Chat geladen*.
+- Geladene Skills merkt sich der Chat; ihr Text steht bei jeder Anfrage im Systemprompt (höchstens 5 Skills und
+  30 000 Zeichen), übersteht das Zusammenfassen und erscheint in der Session Rail unter *Fest geladen* (mit Entfernen) und
+  im Kontext-Popup unter „Skills“. Rechte wie bisher (Projekt, intern/extern, Prüfung, Verbindungen).
+- **Slash-Befehle im Eingabefeld** mit Vorschlagsliste beim Tippen von „/“: `/skill`, `/compact`, `/ordner` (Code),
+  `/modell`, `/neu`, `/usage`, `/hilfe` (auch englisch). Sie laufen nur in der Oberfläche; anderer Text mit „/“ geht normal.
+  Angezeigt wird der Name in der Sprache der Oberfläche (englisch `/model`, `/new`, `/help` …).
+- Im neuen Chat stehen die Standard-Skills als Chips am Eingabefeld und lassen sich für diesen Chat abwählen.
 
 ### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
 - Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann

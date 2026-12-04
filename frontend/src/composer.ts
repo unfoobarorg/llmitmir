@@ -6,7 +6,7 @@ import { base, icon, menuItemStyles, fmtNum, fmtDuration, VoiceRecorder, safeEle
 import { store, navigate } from "./api";
 import { openSide } from "./splitview";
 import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limitsCss, limitsTip, showAbsolute, usedFrac, userLimits } from "./limits";
-import { t, tb, dateLocale } from "./i18n";
+import { t, tb, dateLocale, lang } from "./i18n";
 import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
@@ -17,6 +17,7 @@ import { favorites, menuSections, type Section } from "./modelgroups";
 import { hasFolder } from "./codemode";
 import { MAX_FILE, UploadTask, tooLarge, tooLargeText } from "./uploadtask";
 import "./uploadui";
+import { isIncomplete, newChatSkills, parse as parseSlash, suggest as suggestSlash, type SlashCtx, type Suggestion } from "./slash";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
 const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen", "Entziffert Genuschel", "Setzt Satzzeichen",
@@ -24,7 +25,11 @@ const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen"
 
 export interface SendDetail { text: string; files: File[]; model: string; mode: "chat" | "code"; tools: string[] | null; project_id: string | null; automode?: boolean; env?: any; env_extra?: any[];
   /** Upload der Anhänge: Fortschritt und Fehler zeigt das Eingabefeld (uploadui.ts). */
-  upload?: UploadTask; }
+  upload?: UploadTask;
+  /** Mit „/skill“ vor der ersten Nachricht vorgemerkte Skills (ADR-0022). */
+  skills?: string[];
+  /** Standard-Skills, die für diesen neuen Chat abgewählt sind. */
+  skills_off?: string[]; }
 
 const AUTO_OK = "llmitmir.automodeExplained";
 /** Auto-Modus einschalten (ADR 0012): beim ersten Mal in diesem Browser mit Erklärung und Bestätigung. */
@@ -98,13 +103,24 @@ export class Composer extends LitElement {
   /** Fehler vor dem Hochladen (Datei zu groß) – bleibt stehen, bis man ihn schließt. */
   @state() private uploadNote = "";
   private _uploadOff?: () => void;
+  /** Slash-Befehle (ADR-0022): gewählter Vorschlag, Liste mit Escape geschlossen, vorgemerkte Skills für den neuen Chat. */
+  @state() private slashSel = 0;
+  @state() private slashOff = false;
+  @state() private skillsNew: string[] = [];
+  /** Standard-Skills (Einstellungen, Projekt), die für den neuen Chat abgewählt sind. */
+  @state() private skillsOff: string[] = [];
   @query("textarea") private ta!: HTMLTextAreaElement;
   private _raf = 0;
   private _txTimer = 0;
   private _txRun = 0;
 
   static styles = [base, menuItemStyles, limitsCss, css`
-    :host { display: block; container-type: inline-size; }
+    :host { display: block; container-type: inline-size; position: relative; }
+    /* Slash-Befehle (ADR-0022): Liste über dem Eingabefeld */
+    .slash { position: absolute; left: 8px; right: 8px; bottom: calc(100% + 6px); z-index: 20; max-height: 50vh; overflow-y: auto;
+      background: var(--lm-raise); border: 1px solid var(--lm-line); border-radius: 14px; box-shadow: var(--lm-shadow); padding: 6px; }
+    .slash .mi { width: 100%; } .slash .mi .hint { margin-left: 6px; }
+    .slash .legend { padding: 6px 10px 2px; font-size: 12px; }
     .box { background: var(--lm-raise); border: 1px solid var(--lm-line); border-radius: 22px; box-shadow: var(--lm-shadow);
       padding: 12px 12px 8px 16px; transition: border-color .2s, box-shadow .2s; position: relative; }
     .box:focus-within { border-color: color-mix(in srgb, var(--lm-accent) 45%, var(--lm-line)); }
@@ -275,6 +291,7 @@ export class Composer extends LitElement {
   private send() {
     if (this.busy && !this.canQueue) { this.stopRun(); return; }
     if (this.uploading) return;
+    if (!this.files.length && this.slashTry()) return;  // Slash-Befehl (ADR-0022): nie als Nachricht senden
     const text = this.text.trim();
     if (!text && !this.files.length) return;
     const big = tooLarge(this.files);
@@ -288,9 +305,11 @@ export class Composer extends LitElement {
     } else if (!this.upload?.running) UPLOADS.delete(this.draftKey);
     const d: SendDetail = { text, files: this.files, ...(task ? { upload: task } : {}), model: this.model, mode: this.mode, tools: this.tools, project_id: this.projectId,
       ...(this.automode === "auto" ? { automode: true } : {}),
+      ...(!this.chatId && this.skillsNew.length ? { skills: this.skillsNew } : {}),
+      ...(!this.chatId && this.skillsOff.length ? { skills_off: this.skillsOff } : {}),
       ...(this.mode === "code" ? { env: this.env, ...(this.envExtra.length && !this.envChat ? { env_extra: this.envExtra } : {}) } : {}) };
     this.dispatchEvent(new CustomEvent<SendDetail>("send", { detail: d }));
-    this.text = ""; this.files = [];
+    this.text = ""; this.files = []; this.skillsNew = []; this.skillsOff = [];
     if (this.draftKey) DRAFTS.delete(this.draftKey);
     this.updateComplete.then(() => this.autosize());
   }
@@ -298,6 +317,17 @@ export class Composer extends LitElement {
   private key(e: KeyboardEvent) {
     const enterSends = store.data?.settings?.send_on_enter !== false;
     const touch = matchMedia("(pointer: coarse)").matches;
+    const sug = this.slashList();
+    if (sug.length && !e.isComposing) {
+      // Vorschlagsliste der Slash-Befehle: Pfeile wählen, Tab ergänzt, Enter führt aus (oder ergänzt), Escape schließt
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault(); this.slashSel = (this.slashSel + (e.key === "ArrowDown" ? 1 : sug.length - 1)) % sug.length; return;
+      }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); this.slashOff = true; return; }
+      const cur = sug[Math.min(this.slashSel, sug.length - 1)];
+      if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); this.slashFill(cur); return; }
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); if (cur.ready) this.slashRun(cur); else this.slashFill(cur); return; }
+    }
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing && enterSends && !touch) {
       e.preventDefault();
       // Enter stoppt nie eine laufende Antwort – es schickt die nächste Nachricht hinterher
@@ -599,9 +629,10 @@ export class Composer extends LitElement {
     const qf = usedFrac(ulims);
     const ctx = contextLimit(this.chatUsage, this.model, this.modelInfo.context || 0);
     const secs = this.rec ? Math.floor((Date.now() - this.recStart) / 1000) : 0;
-    return html`${this.limitHint()}${this.busyHint()}${this.emergencyHint()}${this.uploadRow()}<div class="box ${this.big ? "big" : ""} ${this.drag ? "drag" : ""}"
+    return html`${this.limitHint()}${this.busyHint()}${this.emergencyHint()}${this.uploadRow()}${this.slashMenu()}<div class="box ${this.big ? "big" : ""} ${this.drag ? "drag" : ""}"
         @dragover=${(e: DragEvent) => { e.preventDefault(); this.drag = true; }} @dragleave=${() => (this.drag = false)}
         @drop=${(e: DragEvent) => { e.preventDefault(); this.drag = false; this.addFiles(e.dataTransfer?.files || null); }}>
+      ${this.newSkillChips()}
       ${this.files.length ? html`<div class="files">${this.files.map((f, i) => html`<span class="file">${icon(f.type.startsWith("image/") ? "image" : "file", 16)}
         <span class="ellipsis">${f.name}</span><button @click=${() => (this.files = this.files.filter((_, j) => j !== i))}>${icon("close", 16)}</button></span>`)}</div>` : nothing}
       ${this.rec ? html`<div class="rec"><span class="dot"></span><span class="muted">${fmtDuration(secs)}</span>
@@ -610,7 +641,7 @@ export class Composer extends LitElement {
           <button class="send" title=${t("Fertig")} @click=${() => this.stopRec(true)}>${icon("check")}</button></div>`
         : this.transcribing ? this.transcribingRow()
         : html`<textarea rows="1" .value=${this.text} placeholder=${this.placeholder}
-          @input=${(e: any) => { this.text = e.target.value; this.autosize(); }} @keydown=${this.key}
+          @input=${(e: any) => { this.text = e.target.value; this.slashSel = 0; if (!this.text.startsWith("/")) this.slashOff = false; this.autosize(); }} @keydown=${this.key}
           @paste=${(e: ClipboardEvent) => { const f = e.clipboardData?.files; if (f?.length) { e.preventDefault(); this.addFiles(f); } }}></textarea>`}
       <div class="bar">
         <input class="pick" type="file" multiple hidden @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}>
@@ -688,6 +719,107 @@ export class Composer extends LitElement {
         : html`<div class="hint" style="padding:4px 10px 6px">${t("In Code stehen alle Werkzeuge zur Verfügung; schreibende Aktionen fragen nach.")}</div>`}
       <button class="mi" data-close @click=${() => navigate("/plugins/connectors")}>${icon("mdi:connection", 18)}<span class="grow">${t("Konnektoren und Zugänge")}</span>${icon("right", 16)}</button>
     </lm-menu>`;
+  }
+
+  // ---------------------------------------------------------------- Slash-Befehle (ADR-0022, slash.ts)
+  private slashCtx(): SlashCtx {
+    const d = store.data || {};
+    const chat = this.chatId ? (store.chats.get(this.chatId) || (Array.isArray(d.chats) ? d.chats : []).find((c: any) => c.id === this.chatId)) : null;
+    return {
+      mode: this.mode, hasChat: !!this.chatId,
+      canFolder: this.mode === "code" && !this.simple && !this.envFixed && hasFolder(this.env) && this.envExtra.length < 5,
+      skills: (d.skills || []).filter((s: any) => s.enabled !== false).map((s: any) => ({ id: s.id, name: s.name })),
+      models: this.simple ? [] : this.models.map((m: any) => ({ id: m.id, name: m.name || m.id })),
+      loaded: this.chatId ? (chat?.skills_loaded || []) : this.newSkills().map(s => s.id),
+      lang: lang(),
+    };
+  }
+
+  private slashList(): Suggestion[] {
+    return this.slashOff || this.rec || this.transcribing ? [] : suggestSlash(this.text, this.slashCtx());
+  }
+
+  /** Skills, die der neue Chat geladen haben wird (Projekt, Einstellungen, „/skill“) – wie im Backend (skillsauto.initial). */
+  private newSkills() {
+    const d = store.data || {};
+    const proj = (d.projects || []).find((p: any) => p.id === this.projectId);
+    const skills = (d.skills || []).filter((s: any) => s.enabled !== false).map((s: any) => ({ id: s.id, name: s.name }));
+    return newChatSkills(proj?.skills_auto, d.settings?.skills_auto, this.skillsNew, this.skillsOff, skills);
+  }
+
+  /** Neuer Chat: Chips der Skills, die mit der ersten Nachricht geladen werden; × wählt sie für diesen Chat ab. */
+  private newSkillChips() {
+    if (this.chatId) return nothing;
+    const list = this.newSkills();
+    if (!list.length) return nothing;
+    const why = (src: string) => src === "project" ? t("Aus dem Projekt – wird in jedem neuen Chat geladen")
+      : src === "settings" ? t("Aus den Einstellungen – wird in jedem neuen Chat geladen") : t("Wird mit der ersten Nachricht geladen");
+    return html`<div class="files">${list.map(s => html`<span class="file" title=${why(s.source)}>${icon("skill", 16)}
+      <span class="ellipsis">${s.name}</span><button title=${t("Für diesen Chat nicht laden")} @click=${() => this.dropNewSkill(s.id)}>${icon("close", 16)}</button></span>`)}</div>`;
+  }
+
+  private dropNewSkill(id: string) {
+    this.skillsNew = this.skillsNew.filter(x => x !== id);
+    if (!this.skillsOff.includes(id)) this.skillsOff = [...this.skillsOff, id];
+  }
+
+  private slashFill(s: Suggestion) {
+    this.text = s.insert; this.slashSel = 0;
+    this.updateComplete.then(() => { const ta = this.ta; if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } this.autosize(); });
+  }
+
+  /** Enter ohne offene Liste: ein vollständiger Befehl wird ausgeführt, ein unvollständiger nicht gesendet. */
+  private slashTry(): boolean {
+    const ctx = this.slashCtx();
+    const hit = parseSlash(this.text, ctx);
+    if (hit) { this.slashRun(hit); return true; }
+    if (isIncomplete(this.text, ctx)) { store.notify(t("Befehl unvollständig – wähle einen Eintrag aus der Liste.")); this.slashOff = false; return true; }
+    return false;
+  }
+
+  private slashMenu() {
+    const sug = this.slashList();
+    if (!sug.length) return nothing;
+    const sel = Math.min(this.slashSel, sug.length - 1);
+    const desc: Record<string, string> = {
+      skill: t("Skill in diesen Chat laden"), compact: t("Älteren Verlauf jetzt zusammenfassen"), folder: t("Weiteren Ordner hinzufügen"),
+      model: t("Modell wechseln"), new: t("Neuen Chat beginnen"), usage: t("Nutzung und Limits ansehen"), help: t("Alle Befehle zeigen"),
+    };
+    return html`<div class="slash" role="listbox" aria-label=${t("Befehle")}>${sug.map((s, i) => html`<button role="option" aria-selected=${i === sel}
+        class="mi ${i === sel ? "sel" : ""}" @mousedown=${(e: Event) => e.preventDefault()} @mouseenter=${() => (this.slashSel = i)}
+        @click=${() => (s.ready ? this.slashRun(s) : this.slashFill(s))}>
+        ${icon(s.cmd.id === "skill" ? "skill" : s.cmd.id === "model" ? "sparkle" : s.cmd.id === "folder" ? "folder" : "mdi:console", 18)}
+        <span class="grow ellipsis">${s.label}${s.value ? nothing : html` <span class="hint">${desc[s.cmd.id]}</span>`}</span>
+        ${s.remove ? html`<span class="hint">${t("geladen – entfernen")}</span>` : nothing}</button>`)}
+      <div class="hint legend">${t("↑↓ wählen · Tab ergänzen · Enter ausführen · Esc schließen")}</div></div>`;
+  }
+
+  private async slashRun(s: Suggestion) {
+    const clear = () => { this.text = ""; this.slashSel = 0; if (this.draftKey) DRAFTS.delete(this.draftKey); this.updateComplete.then(() => this.autosize()); };
+    const id = s.cmd.id;
+    if (id === "help") { this.text = "/"; this.slashOff = false; this.slashSel = 0; return; }
+    clear();
+    try {
+      if (id === "skill") {
+        const on = !s.remove;
+        if (!this.chatId) {
+          if (on) { this.skillsOff = this.skillsOff.filter(x => x !== s.value); this.skillsNew = [...this.skillsNew.filter(x => x !== s.value), s.value]; }
+          else this.dropNewSkill(s.value);
+          store.notify(on ? t("„{name}“ wird mit der ersten Nachricht geladen.", { name: s.label }) : t("„{name}“ entfernt.", { name: s.label }));
+          return;
+        }
+        const r = await store.api.ws("chat/skills", { chat_id: this.chatId, skill_id: s.value, on });
+        const c = store.chats.get(this.chatId); if (c) c.skills_loaded = r?.skills_loaded || [];
+        store.notify(on ? t("„{name}“ ist in diesem Chat geladen.", { name: s.label }) : t("„{name}“ entfernt.", { name: s.label }));
+      } else if (id === "compact") {
+        const r = await store.api.ws("chat/compact", { chat_id: this.chatId });
+        store.notify(r?.summarized ? t("Verlauf zusammengefasst")
+          : r?.reason === "short" ? t("Der Chat ist noch zu kurz zum Zusammenfassen.") : t("Zusammenfassen hat nicht geklappt."));
+      } else if (id === "folder") this.openExtra();
+      else if (id === "model") await this.pickModel(s.value);
+      else if (id === "new") navigate(this.mode === "code" ? "/code" : "/");
+      else if (id === "usage") navigate("/settings/usage");
+    } catch (e: any) { store.notify(tb(String(e?.message || e))); }
   }
 
   private openEnv() { (this.renderRoot.querySelector("lm-env-pick:not([addMode])") as any)?.show?.(); }

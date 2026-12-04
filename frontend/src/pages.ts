@@ -24,7 +24,7 @@ export async function startChat(d: SendDetail) {
   const kind = d.mode === "code" ? "code" : "chat";
   let chat: any;
   try {
-    chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model,
+    chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model, ...(d.skills?.length ? { skills: d.skills } : {}), ...(d.skills_off?.length ? { skills_off: d.skills_off } : {}),
       ...(kind === "chat" ? { tools: d.tools } : d.env ? { env: d.env, ...(d.env_extra?.length ? { env_extra: d.env_extra } : {}) } : {}) });
     if (d.automode) await store.api.ws("chat/automode", { chat_id: chat.id, on: true, confirmed: true });  // vorher bestätigt (Moduswahl)
   } catch (err) {   // sonst bliebe das Eingabefeld beim Hochladen stehen; der Fehler steht dann dort
@@ -316,10 +316,14 @@ export class ProjectPage extends StoreElement {
         ${d.external?.any_access || p.no_external ? html`<div class="card"><h3>${icon("external", 18)} ${t("Externe Modelle")}</h3>
           <label class="row hint" style="gap:10px">${switchEl(!!p.no_external, (on) => this.set("no_external", on))} ${t("Nie an externe Modelle senden")}</label>
           <div class="hint" style="margin-top:6px">${t("Für Projekte mit sensiblen Inhalten: Chats und Aufgaben dieses Projekts laufen dann nur im Rechenzentrum des Hauptanbieters – weder mit kostenpflichtigen externen Modellen (auch nicht im Notfall) noch mit Modellen, die der Hauptanbieter als extern kennzeichnet.")}</div></div>` : nothing}
-        <div class="card"><h3>${icon("skill", 18)} ${t("Skills")}</h3><div class="chips">
-          ${(d.skills || []).map((s: any) => html`<button class=${(p.skills || []).includes(s.id) ? "on" : ""} @click=${() => this.toggle("skills", s.id)}>${s.name}</button>`)}
-          ${!(d.skills || []).length ? html`<span class="hint">${t("Noch keine Skills angelegt.")}</span>` : nothing}</div>
-          <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.skills_only, (on) => this.set("skills_only", on))} ${t("Nur diese Skills anbieten")}</label></div>
+        <div class="card"><h3>${icon("skill", 18)} ${t("Skills")}</h3>
+          ${!(d.skills || []).length ? html`<span class="hint">${t("Noch keine Skills angelegt.")}</span>` : html`
+          <div class="hint" style="margin:0 0 6px"><b>${t("Verfügbar")}</b> – ${t("stehen im Skill-Verzeichnis oben; das Modell lädt sie, wenn sie passen.")}</div>
+          <div class="chips">${(d.skills || []).map((s: any) => html`<button class=${(p.skills || []).includes(s.id) ? "on" : ""} @click=${() => this.toggle("skills", s.id)}>${s.name}</button>`)}</div>
+          <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.skills_only, (on) => this.set("skills_only", on))} ${t("Nur diese Skills anbieten")}</label>
+          <div class="hint" style="margin:14px 0 6px"><b>${t("Bei jedem neuen Chat geladen")}</b> – ${t("die ganze Anleitung steht von Anfang an im Kontext (kostet bei jeder Anfrage Tokens).")}</div>
+          <div class="chips">${(d.skills || []).map((s: any) => html`<button class=${(p.skills_auto || []).includes(s.id) ? "on" : ""} @click=${() => this.toggle("skills_auto", s.id)}>${s.name}</button>`)}</div>
+          <div class="hint" style="margin-top:8px">${t("Dazu kommen die Skills, die in den Einstellungen unter Plugins → Skills bei jedem Chat geladen sind. Im Chat lädst du weitere mit „/skill“.")}</div>`}</div>
         ${simple ? nothing : html`<div class="card"><h3>${icon("sparkle", 18)} ${t("Modelle")}</h3>
           <label class="f"><span>${t("Chat")}</span><select @change=${(e: any) => this.set("model_chat", e.target.value || null)}>
             <option value="">${defaultLabel("chat")}</option>${models.filter((m: any) => !m.external).map((m: any) => html`<option value=${m.id} ?selected=${p.model_chat === m.id}>${m.name}</option>`)}</select></label>

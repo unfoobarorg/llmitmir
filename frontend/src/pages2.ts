@@ -541,17 +541,27 @@ export class Skills extends StoreElement {
     };
     // zentrale Skills, die die Person über eine eingerichtete Aufgabe nutzt (nur lesen)
     const zs: any[] = store.data?.used_central_skills || [];
+    // „Bei jedem Chat laden“ (ADR-0022): Standard-Skills, die in jedem neuen Chat schon geladen sind
+    const auto: string[] = store.data?.settings?.skills_auto || [];
+    const setAuto = async (id: string, on: boolean) => {
+      const next = on ? [...auto.filter(x => x !== id), id] : auto.filter(x => x !== id);
+      try { await store.api.ws("settings/save", { settings: { skills_auto: next } }); await store.load(); }
+      catch (e: any) { store.notify(tb(String(e?.message || e))); return false; }
+    };
     const item = (s: any) => html`<div class="item" @click=${() => navigate(`/skill/${s.id}`)}>
         ${icon("skill")}<div class="grow"><div class="ellipsis">${s.name}</div><div class="hint clamp2">${s.description}</div></div>
         ${connChip(s)}
         ${(s.credentials || []).length ? html`<span class="chip">${icon("key", 13)} ${s.credentials.length}</span>` : nothing}
         ${s.internal_only ? html`<span class="chip" title=${t("Nur für interne Modelle")}>${icon("lock", 13)} ${t("intern")}</span>` : nothing}
         ${s.enabled === false ? html`<span class="chip">${t("aus")}</span>` : nothing}
-        ${checkStateChip(s)}</div>`;
+        ${checkStateChip(s)}
+        <span class="autoload" title=${t("Bei jedem neuen Chat laden: Die ganze Anleitung steht dann von Anfang an im Kontext (kostet bei jeder Anfrage Tokens).")}>
+          ${switchEl(auto.includes(s.id), (on) => setAuto(s.id, on), { stop: true, label: t("Bei jedem Chat laden") })}</span></div>`;
     return html`<div class=${this.embedded ? "" : "page"}><div class="row">${this.embedded ? html`<span class="grow"></span>` : html`<h1 class="grow">${t("Skills")}</h1>`}
       <button class="btn primary" @click=${() => navigate("/skill/new")}>${icon("plus", 18)} ${t("Neuer Skill")}</button></div>
       ${isSimple() ? explainer("skills", !sk.length) : html`
-      <p class="hint">${t("Skills sind Anleitungen für wiederkehrende Themen. Das Modell sieht Name und Beschreibung und lädt die ganze Anleitung, wenn sie passt. Zugangsdaten gehören nicht in den Skill-Text, sondern unter „Zugänge“ – im Skill verweist du nur darauf.")}</p>`}
+      <p class="hint">${t("Skills sind Anleitungen für wiederkehrende Themen. Das Modell sieht Name und Beschreibung und lädt die ganze Anleitung, wenn sie passt. Zugangsdaten gehören nicht in den Skill-Text, sondern unter „Zugänge“ – im Skill verweist du nur darauf.")}</p>
+      <p class="hint">${t("Mit dem Schalter rechts ist ein Skill in jedem neuen Chat schon geladen. Im Chat lädst du einen Skill mit „/skill“.")}</p>`}
       <div class="list">${sk.length ? sk.map(item) : html`<div class="hint">${t("Noch keine eigenen Skills.")}</div>`}</div>
       ${zs.length ? html`<h3 class="sub">${icon("shield", 16)} ${t("Zentrale Skills")}</h3>
         <p class="hint">${t("Diese Skills stellt der Admin bereit. Du siehst sie, weil eine deiner geplanten Aufgaben auf ihnen beruht oder weil sie für deine Rolle gelten – ändern kann sie nur der Admin.")}</p>
