@@ -38,6 +38,26 @@ def test_generate_messages_puts_style_context_and_task():
     assert "Stil der Person" not in plain[0]["content"] and "Alter Entwurf" in plain[1]["content"]
 
 
+def test_chat_history_only_text_newest_first_and_limited():
+    msgs = [{"role": "user", "content": "Erste Frage"}, {"role": "tool", "content": "geheimes Werkzeugergebnis"},
+            {"role": "assistant", "content": "<think>intern</think>Antwort eins"},
+            {"role": "user", "content": [{"type": "text", "text": "Mit Bild"}, {"type": "image_url", "image_url": {}}]},
+            {"role": "assistant", "content": ""}, "kaputt"]
+    h = MS.chat_history(msgs)
+    assert h == "Person: Erste Frage\n\nAntwort: Antwort eins\n\nPerson: Mit Bild"
+    assert "Werkzeug" not in h and "intern" not in h
+    long = [{"role": "user", "content": "alt " * 1000}, {"role": "assistant", "content": "neu " * 100}]
+    cut = MS.chat_history(long, limit=1000)
+    assert len(cut) <= 1000 and cut.endswith("neu") and "…" in cut
+    assert MS.chat_history(None) == "" and MS.chat_history([]) == ""
+
+
+def test_generate_messages_uses_history_as_background():
+    user = MS.generate_messages("mail", {"art": "chat"}, "kürzer", previous="Entwurf", history="Person: Termin Montag")[1]["content"]
+    assert "Verlauf des Chats" in user and "Termin Montag" in user and user.endswith("kürzer")
+    assert "Verlauf" not in MS.generate_messages("mail", {}, "x")[1]["content"]
+
+
 def test_parse_draft_json_and_fallback():
     assert MS.parse_draft('{"betreff": "Hallo", "text": "Text"}') == {"betreff": "Hallo", "text": "Text"}
     assert MS.parse_draft("Betreff: Termin\nHallo Kim,\nja.") == {"betreff": "Termin", "text": "Hallo Kim,\nja."}

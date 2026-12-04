@@ -2,7 +2,7 @@
 
 Generieren: ein Modellaufruf ohne Werkzeuge (``Manager.complete``) mit dem internen Standardmodell – das Modell
 schreibt nur Text, es sendet nie. Senden: erst, wenn die Person „Annehmen + Versenden“ drückt (das Popup wartet davor
-zehn Sekunden auf „Rückgängig“). Dafür gelten dieselben Regeln wie beim Werkzeug ``mail_send``: Der Zugang muss senden
+fünf Sekunden auf „Rückgängig“). Dafür gelten dieselben Regeln wie beim Werkzeug ``mail_send``: Der Zugang muss senden
 dürfen und darf nicht auf „nur lesen“ stehen; das Zugriffsprotokoll hält Zugang und Ergebnis fest, nie den Inhalt.
 
 Matrix (Paket 19b): Senden über ``tools.matrix.matrix_send`` mit dem persönlichen Konto, nur in freigegebene Räume. Ein
@@ -106,7 +106,7 @@ async def ws_message_generate(hass, conn, msg, m, user, st):
     prof = _profile(m, st) if msg["style"] else None
     hints = [o["text"] for o in SP.observations(prof)] if prof else None
     messages = MSG.generate_messages(msg["channel"], context, msg["prompt"], (prof or {}).get("body") or "", hints,
-                                     msg["previous"], msg["reference"])
+                                     msg["previous"], msg["reference"], await _history(st, context))
     model = m.default_model(user.id, "chat")  # nie ein externes Modell (Stilprofil und Kontext bleiben intern)
     try:
         text = await m.complete(user.id, model, messages)
@@ -118,6 +118,21 @@ async def ws_message_generate(hass, conn, msg, m, user, st):
     if MSG.CHANNELS[msg["channel"]]["betreff"] and not draft.get("betreff") and context.get("betreff"):
         draft["betreff"] = MSG.reply_subject(context["betreff"])
     return dict(draft, model=model, stil=prof is not None)
+
+
+async def _history(st, context: dict) -> str:
+    """Verlauf des Ursprungschats (nur eigene Chats der Person), im Hintergrund gelesen – es entsteht kein Chat.
+
+    Überarbeiten im Popup kannte vorher nur den Text einer Antwort; jetzt kennt das Modell das Gespräch
+    (Rückmeldung 04.12.2026). Fehlt der Chat oder ist die ID ungültig, geht es ohne Verlauf weiter."""
+    cid = context.get("chat_id")
+    if not cid:
+        return ""
+    try:
+        chat = await st.async_get_chat(cid)
+    except (ValueError, OSError):
+        return ""
+    return MSG.chat_history((chat or {}).get("messages"))
 
 
 @command(_t("message/send") | {vol.Required("channel"): str, vol.Required("zugang"): str, vol.Optional("an", default=""): str,

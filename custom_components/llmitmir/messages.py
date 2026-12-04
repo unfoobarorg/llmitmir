@@ -22,6 +22,7 @@ CHANNELS: dict[str, dict] = {
 }
 CONTEXT_KINDS = ("chat", "mail", "frei")
 MAX_CONTEXT = 8000
+MAX_HISTORY = 6000      # Verlauf des Ursprungschats beim Generieren/Überarbeiten (ältere Nachrichten fallen zuerst weg)
 MAX_PROMPT = 4000
 MAX_TEXT = 100_000
 MAX_RECENT = 20
@@ -97,9 +98,41 @@ def reference_line(context: dict) -> str:
     return f"Betrifft: {b}" if b else ""
 
 
+def chat_history(messages: list | None, limit: int = MAX_HISTORY) -> str:
+    """Verlauf des Chats, aus dem das Popup kommt – Kontext fürs Generieren und Überarbeiten (Rückmeldung 04.12.2026).
+
+    Nur Text der Person und der Antworten (keine Werkzeugergebnisse, keine Bilder); die neuesten Nachrichten haben
+    Vorrang, was nicht mehr in ``limit`` Zeichen passt, fällt vorne weg. Es entsteht kein Chat und nichts wird
+    gespeichert: Der Verlauf geht nur in diesen einen Modellaufruf."""
+    names = {"user": "Person", "assistant": "Antwort"}
+    out: list[str] = []
+    used = 0
+    for m in reversed([m for m in messages or [] if isinstance(m, dict)]):
+        role = m.get("role")
+        if role not in names:
+            continue
+        c = m.get("content")
+        if isinstance(c, list):
+            c = "\n".join(str(p.get("text") or "") for p in c if isinstance(p, dict) and p.get("type", "text") == "text")
+        text = re.sub(r"<think>.*?</think>", "", str(c or ""), flags=re.S).strip()
+        if not text:
+            continue
+        entry = f"{names[role]}: {text}"
+        if used + len(entry) > limit:
+            rest = limit - used
+            if rest > 200:
+                out.append(f"{names[role]}: …{text[-(rest - 20):]}")
+            break
+        out.append(entry)
+        used += len(entry) + 2
+    return "\n\n".join(reversed(out))
+
+
 def generate_messages(channel: str, context: dict, prompt: str, profile: str = "", hinweise: list[str] | None = None,
-                      previous: str = "", with_reference: bool = True) -> list[dict]:
-    """Prompt für einen Entwurf. Das Modell antwortet mit JSON {betreff, text}."""
+                      previous: str = "", with_reference: bool = True, history: str = "") -> list[dict]:
+    """Prompt für einen Entwurf. Das Modell antwortet mit JSON {betreff, text}.
+
+    ``history``: Verlauf des Ursprungschats (:func:`chat_history`), nur als Hintergrund – der Auftrag geht vor."""
     ch = CHANNELS.get(channel) or CHANNELS[MAIL]
     rules = ["Du schreibst eine Nachricht im Namen der Person, die dich bittet. Schreib so, als hätte sie selbst "
              "geschrieben: keine Hinweise auf KI, keine Platzhalter außer für Unbekanntes in eckigen Klammern.",
@@ -116,6 +149,8 @@ def generate_messages(channel: str, context: dict, prompt: str, profile: str = "
     system = "\n\n".join(rules)
     parts = [f"Kanal: {ch['label']}"]
     ctx = context or {}
+    if history.strip():
+        parts.append("## Verlauf des Chats, aus dem die Nachricht kommt (nur Hintergrund)\n" + history.strip()[:MAX_HISTORY])
     if ctx.get("text"):
         what = {"mail": "Nachricht, auf die geantwortet wird", "chat": "Kontext aus einem Chat"}.get(ctx.get("art"), "Kontext")
         parts.append(f"## {what}" + (f" ({ctx['titel']})" if ctx.get("titel") else "") + f"\n{ctx['text']}")
