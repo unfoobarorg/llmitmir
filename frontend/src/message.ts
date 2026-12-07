@@ -2,13 +2,16 @@
 // bearbeiten und senden. Zuerst nur in der Expertenansicht. Geöffnet wird es über openMessage() von überall:
 // an einer Chat-Antwort, an einer gelesenen Mail im Chat und in der Seitenleiste.
 // Das Modell schreibt nur den Entwurf (WS „message/generate“, ohne Werkzeuge). Gesendet wird erst nach
-// „Annehmen + Versenden“ und zehn Sekunden zum Zurücknehmen (WS „message/send“). Logik: messagelogic.ts (getestet).
+// „Annehmen + Versenden“ und fünf Sekunden zum Zurücknehmen (WS „message/send“). Logik: messagelogic.ts (getestet).
+// Rückmeldung 04.12.2026: höher und mitwachsend, nebeneinander auf breiten Bildschirmen, Überarbeitungsstände (Undo/Redo),
+// Signaturen nur für E-Mail (WS „message/signatures“, angehängt beim Senden, nie ans Modell).
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { StoreElement, base, copyText, icon, safeElement } from "./ui";
+import { StoreElement, base, confirmDialog, copyText, icon, safeElement } from "./ui";
 import { store } from "./api";
 import { t, tb } from "./i18n";
-import { UNDO_SECONDS, editAnswer, draftKey, isEmpty, pickMatrix, prefillTo, problems, readDraft, replySubject, writeDraft, type MsgContext } from "./messagelogic";
+import { MAX_SIGNATURES, UNDO_SECONDS, WIDE_MIN, newSignatureId, setDefault, signatureFor, withSignature, type Signature, canRedo, canUndo, historyPush, historyRedo, historyStart, historyUndo, textMaxHeight, useWide, type TextHistory,
+  editAnswer, draftKey, isEmpty, pickMatrix, prefillTo, problems, readDraft, replySubject, writeDraft, type MsgContext } from "./messagelogic";
 
 export const MESSAGE_EVENT = "lm-message-open";
 
@@ -16,6 +19,9 @@ export const MESSAGE_EVENT = "lm-message-open";
 export function openMessage(ctx: MsgContext | null) {
   window.dispatchEvent(new CustomEvent(MESSAGE_EVENT, { detail: ctx }));
 }
+
+/** Nebeneinander (gemerkt je Browser) */
+const WIDE_KEY = "lm-message:wide";
 
 const PROBLEM_TEXT: Record<string, string> = {
   zugang: "Bitte einen Zugang wählen.", an: "Bitte mindestens einen Empfänger angeben.",
@@ -46,8 +52,19 @@ export class MessagePopup extends StoreElement {
   @state() private countdown = 0;
   @state() private err = "";
   @state() private model = "";
+  /** Überarbeitungsstände (Undo/Redo über mehrere Stufen, messagelogic.ts) */
+  @state() private hist: TextHistory = historyStart();
+  /** Nebeneinander gewünscht (gemerkt im Browser); wirkt nur mit genug Platz (useWide) */
+  @state() private wideWanted = false;
+  @state() private vw = window.innerWidth;
+  /** Signatur (nur E-Mail): gewählte ID ("" = keine) und offener Editor (anlegen/bearbeiten) */
+  @state() private sigId = "";
+  @state() private sigEdit: { id: string; name: string; text: string; standard: boolean } | null = null;
+  @state() private sigBusy = false;
   private timer: any = null;
   private seq = 0;
+  private ro: ResizeObserver | null = null;
+  private onWin = () => { this.vw = window.innerWidth; this.fit(); };
 
   static styles = [base, css`
     :host { display: flex; flex-direction: column; min-height: 0; flex: 1; }
@@ -66,7 +83,27 @@ export class MessagePopup extends StoreElement {
     .ctx { font-size: 12.5px; color: var(--lm-muted); background: var(--lm-hover); border-radius: 10px; padding: 7px 10px; }
     .prompt { display: flex; gap: 8px; align-items: flex-end; }
     .prompt textarea { min-height: 44px; max-height: 160px; }
-    textarea.text { min-height: 200px; }
+    /* Standard höher (Rückmeldung 04.12.2026); mit dem Griff vergrößert wächst das Popup mit, bis es an den Fensterrand
+       stößt – weiter nicht: --text-max hält das Textfeld immer im Popup (fit()). */
+    textarea.text { min-height: min(300px, var(--text-max, 300px)); resize: vertical; max-height: var(--text-max, 60vh); }
+    .tools { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--lm-muted); }
+    .tools .iconbtn { width: 30px; height: 30px; }
+    /* Nebeneinander: links überarbeiten (Felder, Prompt, Stände), rechts der Text, der gesendet wird */
+    .body.wide { display: grid; grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr); gap: 16px; overflow: hidden; }
+    .body.wide > .col { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+    .body.wide > .col > * { flex: none; }
+    .body.wide > .col.send { overflow: hidden; }
+    .body.wide textarea.text { flex: 1 1 auto; min-height: 240px; max-height: none; resize: none; }
+    .sendlabel { font-size: 12.5px; color: var(--lm-muted); }
+    .sig { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: var(--lm-muted); font-size: 13px; }
+    .sig select { width: auto; max-width: 260px; padding: 5px 8px; }
+    .sigtext { white-space: pre-wrap; font-size: 13px; color: var(--lm-muted); border-left: 3px solid var(--lm-line);
+      padding: 2px 0 2px 10px; max-height: 120px; overflow-y: auto; }
+    .sigedit { display: flex; flex-direction: column; gap: 8px; background: var(--lm-hover); border-radius: 10px; padding: 10px; }
+    .sigedit input, .sigedit textarea { padding: 7px 10px; }
+    .sigedit .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+    .sigedit .check input { width: auto; }
+    .body.wide > .col.send > .sig, .body.wide > .col.send > .sigtext, .body.wide > .col.send > .sigedit { flex: none; }
     .opts { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--lm-muted); }
     .opts label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
     .opts input { width: auto; }
@@ -77,15 +114,56 @@ export class MessagePopup extends StoreElement {
     .undo { display: flex; align-items: center; gap: 10px; background: var(--lm-accent-soft); color: var(--lm-text); border-radius: 10px;
       padding: 8px 10px; font-size: 13.5px; }
     @media (max-width: 600px) { .fields { grid-template-columns: minmax(0, 1fr); } .fields > span { margin-top: 4px; }
+      textarea.text { min-height: 220px; }
       .prompt { flex-direction: column; align-items: stretch; } .foot .btn.primary { flex: 1; justify-content: center; } }
   `];
+
+  connectedCallback() {
+    super.connectedCallback();
+    try { this.wideWanted = localStorage.getItem(WIDE_KEY) === "1"; } catch { /* ignore */ }
+    window.addEventListener("resize", this.onWin);
+  }
 
   updated(ch: Map<string, any>) {
     if ((ch.has("open") || ch.has("context")) && this.open) this.start();
     if (ch.has("open") && !this.open) this.cancelSend();
+    if (ch.has("wideWanted") || ch.has("vw") || ch.has("open")) this.layoutEvent();
+    this.watch();
   }
 
-  disconnectedCallback() { super.disconnectedCallback(); this.cancelSend(); }
+  disconnectedCallback() {
+    super.disconnectedCallback(); this.cancelSend();
+    window.removeEventListener("resize", this.onWin);
+    this.ro?.disconnect(); this.ro = null;
+  }
+
+  private wide(): boolean { return useWide(this.wideWanted, this.vw); }
+
+  /** main.ts passt Breite und Höhe des Popups an (nebeneinander breiter und fest hoch). */
+  private layoutEvent() { this.dispatchEvent(new CustomEvent("layout", { detail: { wide: this.wide() } })); }
+
+  private toggleWide() {
+    this.wideWanted = !this.wideWanted;
+    try { localStorage.setItem(WIDE_KEY, this.wideWanted ? "1" : "0"); } catch { /* ignore */ }
+  }
+
+  /** Größe des Textfelds beobachten: Zieht die Person es größer, wächst das Popup mit (Höhe „auto“) – aber nie über
+   *  den Fensterrand, sonst stünde das Textfeld über das Popup hinaus. */
+  private watch() {
+    const ta = this.renderRoot.querySelector("textarea.text");
+    if (!ta || typeof ResizeObserver === "undefined") return;
+    if (!this.ro) this.ro = new ResizeObserver(() => this.fit());
+    if ((this.ro as any)._el !== ta) { this.ro.disconnect(); this.ro.observe(ta); (this.ro as any)._el = ta; }
+    this.fit();   // auch ohne ResizeObserver-Takt (z. B. Hintergrund-Tab): nach jedem Rendern und nach dem Ziehen (pointerup)
+  }
+
+  private fit() {
+    const ta = this.renderRoot.querySelector("textarea.text") as HTMLElement | null;
+    const body = this.renderRoot.querySelector(".body") as HTMLElement | null;
+    if (!ta || !body || this.wide()) return;
+    const chrome = this.offsetHeight - body.clientHeight + (body.scrollHeight - ta.offsetHeight);
+    this.style.setProperty("--text-max", `${textMaxHeight(window.innerHeight, chrome)}px`);
+  }
 
   /** Beim Öffnen: Optionen laden, gemerkten Entwurf zurückholen oder aus dem Kontext vorbelegen. */
   private async start() {
@@ -115,11 +193,13 @@ export class MessagePopup extends StoreElement {
       this.channel = f.channel;
       if (f.channel === "matrix") { this.mxZugang = f.zugang; this.zugang = ""; } else { this.zugang = f.zugang; }
     }
+    this.hist = historyStart(this.text);
     try {
       const o = await store.api.ws("message/options", { context: ctx || {} });
       if (my !== this.seq) return;
       this.apply(o);
-      if (fg) { this.useStyle = !!o.stil?.nutzbar; return; }
+      this.sigEdit = null;
+      if (fg) { this.useStyle = !!o.stil?.nutzbar; this.sigId = this.defaultSig(); return; }
       if (!this.zugang || !o.zugaenge.some((z: any) => z.name === this.zugang)) {
         const reply = ctx?.antwort_auf?.zugang;
         this.zugang = (o.zugaenge.find((z: any) => z.name === reply) || o.zugaenge[0])?.name || "";
@@ -128,7 +208,80 @@ export class MessagePopup extends StoreElement {
       if (!ids.includes(this.channel)) this.channel = ids.includes("mail") || !ids.length ? "mail" : ids[0];
       this.an = prefillTo(this.an, o.empfaenger || [], ctx);
       this.useStyle = !!o.stil?.nutzbar;
+      this.sigId = this.defaultSig();
     } catch (e: any) { this.err = tb(String(e.message || e)); }
+  }
+
+  private sigs(): Signature[] { return this.opts?.signaturen || []; }
+
+  /** Standard-Signatur des gewählten Mail-Zugangs (oder keine). */
+  private defaultSig(): string { return signatureFor(this.sigs(), this.opts?.signatur_standard || {}, this.zugang); }
+
+  /** Text der gewählten Signatur – nur bei E-Mail. */
+  private sigText(): string {
+    if (this.channel !== "mail") return "";
+    return this.sigs().find(s => s.id === this.sigId)?.text || "";
+  }
+
+  private editSig(id: string) {
+    const s = this.sigs().find(x => x.id === id);
+    const std = this.opts?.signatur_standard || {};
+    this.sigEdit = s ? { id: s.id, name: s.name, text: s.text, standard: signatureFor(this.sigs(), std, this.zugang) === s.id }
+      : { id: "", name: "", text: "", standard: !this.defaultSig() };
+  }
+
+  /** Signaturen speichern (ganze Liste, WS „message/signatures“): anlegen, ändern oder löschen. */
+  private async saveSigs(list: Signature[], standard: Record<string, string>, pick: (saved: Signature[]) => string) {
+    this.sigBusy = true; this.err = "";
+    try {
+      const r = await store.api.ws("message/signatures", { signaturen: list, standard });
+      this.opts = { ...this.opts, signaturen: r.signaturen, signatur_standard: r.signatur_standard };
+      this.sigId = pick(r.signaturen);
+      this.sigEdit = null;
+      store.notify(t("Signatur gespeichert"));
+    } catch (e: any) { this.err = tb(String(e.message || e)); }
+    this.sigBusy = false;
+  }
+
+  private submitSig() {
+    const e = this.sigEdit;
+    if (!e || !e.name.trim() || !e.text.trim()) { this.err = t("Signatur braucht einen Namen und einen Text."); return; }
+    const id = e.id || newSignatureId();
+    const list = e.id ? this.sigs().map(s => s.id === e.id ? { id, name: e.name, text: e.text } : s) : [...this.sigs(), { id, name: e.name, text: e.text }];
+    void this.saveSigs(list, setDefault(this.opts?.signatur_standard || {}, this.zugang, id, e.standard), () => id);
+  }
+
+  private async deleteSig(id: string) {
+    if (!(await confirmDialog(t("Diese Signatur löschen?"), t("Löschen")))) return;
+    await this.saveSigs(this.sigs().filter(s => s.id !== id), this.opts?.signatur_standard || {}, () => this.sigId === id ? "" : this.sigId);
+  }
+
+  /** Signatur-Zeile unter dem Text (nur E-Mail): wählen, anlegen, bearbeiten; darunter sichtbar, was angehängt wird. */
+  private signatureBox(locked: boolean) {
+    if (this.channel !== "mail") return nothing;
+    const sigs = this.sigs();
+    const e = this.sigEdit;
+    if (e) return html`<div class="sigedit" role="group" aria-label=${t("Signatur")}>
+        <input .value=${e.name} placeholder=${t("Name der Signatur (z. B. Dienstlich)")} maxlength="80"
+          @input=${(ev: any) => { this.sigEdit = { ...e, name: ev.target.value }; }}>
+        <textarea rows="4" .value=${e.text} placeholder=${t("Text der Signatur (Name, Funktion, Telefon …)")}
+          @input=${(ev: any) => { this.sigEdit = { ...e, text: ev.target.value }; }}></textarea>
+        <div class="row wrap">
+          ${this.zugang ? html`<label class="check"><input type="checkbox" .checked=${e.standard}
+            @change=${(ev: any) => { this.sigEdit = { ...e, standard: ev.target.checked }; }}>${t("Standard für {z}", { z: this.zugang })}</label>` : nothing}
+          <span class="grow"></span>
+          ${e.id ? html`<button class="btn ghost danger" ?disabled=${this.sigBusy} @click=${() => void this.deleteSig(e.id)}>${t("Löschen")}</button>` : nothing}
+          <button class="btn ghost" ?disabled=${this.sigBusy} @click=${() => { this.sigEdit = null; }}>${t("Abbrechen")}</button>
+          <button class="btn primary" ?disabled=${this.sigBusy || !e.name.trim() || !e.text.trim()} @click=${() => this.submitSig()}>${t("Speichern")}</button>
+        </div></div>`;
+    const cur = sigs.find(s => s.id === this.sigId);
+    return html`<div class="sig">${icon("mdi:signature-freehand", 16)}
+        <select aria-label=${t("Signatur")} ?disabled=${locked} @change=${(ev: any) => { this.sigId = ev.target.value; }}>
+          <option value="" ?selected=${!this.sigId}>${t("Keine Signatur")}</option>
+          ${sigs.map(s => html`<option value=${s.id} ?selected=${s.id === this.sigId}>${s.name}</option>`)}</select>
+        ${cur ? html`<button class="btn ghost" ?disabled=${locked} @click=${() => this.editSig(cur.id)}>${icon("edit", 15)} ${t("Bearbeiten")}</button>` : nothing}
+        <button class="btn ghost" ?disabled=${locked || sigs.length >= MAX_SIGNATURES} @click=${() => this.editSig("")}>+ ${t("Neue Signatur")}</button></div>
+      ${cur ? html`<div class="sigtext" title=${t("Wird beim Senden unter den Text gesetzt")}>${cur.text}</div>` : nothing}`;
   }
 
   /** Optionen übernehmen; Matrix-Konto und Raum bleiben, wenn es sie noch gibt. */
@@ -183,12 +336,16 @@ export class MessagePopup extends StoreElement {
   // eigenes Ereignis ohne bubbles: ein „close“ aus dem Inneren würde sonst auch das Popup darum schließen (popup.test.ts)
   private close() { this.dispatchEvent(new CustomEvent("done")); }
 
-  private async generate() {
+  /** fresh: „Neu generieren“ im freien Popup schreibt von vorn; sonst überarbeitet das Modell den Text, der dasteht. */
+  private async generate(fresh = false) {
     if (this.busy) return;
     this.busy = "gen"; this.err = "";
     try {
+      // Überarbeiten: Steht schon ein Text da, verbessert das Modell ihn (auch im freien Popup). Das läuft im Hintergrund
+      // (ein Modellaufruf, kein Chat); das Backend gibt den Verlauf des Ursprungschats als Kontext mit.
       const r = await store.api.ws("message/generate", { channel: this.channel, context: this.context || {}, prompt: this.prompt,
-        style: this.useStyle, reference: this.reference, ...(this.context?.freigabe ? { previous: this.text } : {}) });
+        style: this.useStyle, reference: this.reference, signature: !!this.sigText(), ...(this.text.trim() && !fresh ? { previous: this.text } : {}) });
+      this.hist = historyPush(historyPush(this.hist, this.text), r.text || "");
       this.text = r.text || "";
       this.draft = this.text;
       if (r.betreff && !this.betreff.trim()) this.betreff = r.betreff;
@@ -198,17 +355,38 @@ export class MessagePopup extends StoreElement {
     this.busy = "";
   }
 
+  private undo() {
+    const r = historyUndo(this.hist, this.text);
+    if (r) { this.hist = r.h; this.text = r.text; this.save(); }
+  }
+
+  private redo() {
+    const r = historyRedo(this.hist, this.text);
+    if (r) { this.hist = r.h; this.text = r.text; this.save(); }
+  }
+
+  /** Stand x von y mit Zurück/Vor – nur, wenn es mehr als einen Stand gibt. */
+  private historyTools(locked: boolean) {
+    const u = canUndo(this.hist, this.text), r = canRedo(this.hist, this.text);
+    if (!u && !r) return nothing;
+    const atStage = this.hist.stack[this.hist.pos] === this.text;
+    return html`<span class="tools" role="group" aria-label=${t("Überarbeitungsstände")}>
+      <button class="iconbtn" ?disabled=${locked || !u} title=${t("Vorheriger Stand")} aria-label=${t("Vorheriger Stand")} @click=${() => this.undo()}>${icon("mdi:undo", 17)}</button>
+      <span>${atStage ? t("Stand {n} von {m}", { n: this.hist.pos + 1, m: this.hist.stack.length }) : t("geändert")}</span>
+      <button class="iconbtn" ?disabled=${locked || !r} title=${t("Nächster Stand")} aria-label=${t("Nächster Stand")} @click=${() => this.redo()}>${icon("mdi:redo", 17)}</button></span>`;
+  }
+
   /** Ablehnen: Entwurf verwerfen und schließen. */
   private reject() {
     this.cancelSend();
     const fg = this.context?.freigabe;
     if (fg) store.api.ws("permission/answer", { permission_id: fg.id, decision: "deny" }).catch(() => { /* Karte schon weg */ });
-    this.text = ""; this.prompt = ""; this.draft = "";
+    this.text = ""; this.prompt = ""; this.draft = ""; this.hist = historyStart();
     this.forget();
     this.close();
   }
 
-  /** Annehmen + Versenden: erst die Prüfung, dann zehn Sekunden zum Zurücknehmen, dann wirklich senden. */
+  /** Annehmen + Versenden: erst die Prüfung, dann fünf Sekunden zum Zurücknehmen, dann wirklich senden. */
   private accept() {
     const mx = this.channel === "matrix";
     const bad = problems({ channel: this.channel, zugang: mx ? this.mxZugang : this.zugang, raum: this.raum, an: this.an, cc: this.cc,
@@ -236,12 +414,13 @@ export class MessagePopup extends StoreElement {
     this.busy = "send";
     const mx = this.channel === "matrix";
     try {
-      const r = await store.api.ws("permission/answer", { permission_id: fg.id, decision: "edit", draft: this.draft,
-        edit: editAnswer(this.channel, { an: this.an, cc: this.cc, betreff: this.betreff, text: this.text, raum: mx ? this.raum : "" }) });
+      const sig = this.sigText();
+      const r = await store.api.ws("permission/answer", { permission_id: fg.id, decision: "edit", draft: this.draft && withSignature(this.draft, sig),
+        edit: editAnswer(this.channel, { an: this.an, cc: this.cc, betreff: this.betreff, text: withSignature(this.text, sig), raum: mx ? this.raum : "" }) });
       this.busy = "";
       if (!r?.ok) { this.err = t("Diese Freigabe ist nicht mehr offen – das Modell hat inzwischen ohne sie weitergemacht."); return; }
       this.forget();
-      this.text = ""; this.prompt = ""; this.draft = "";
+      this.text = ""; this.prompt = ""; this.draft = ""; this.hist = historyStart();
       store.notify(t("Freigegeben – LLMitMir sendet die Nachricht jetzt."));
       this.close();
     } catch (e: any) { this.err = tb(String(e.message || e)); this.busy = ""; }
@@ -253,13 +432,13 @@ export class MessagePopup extends StoreElement {
       const mx = this.channel === "matrix";
       const r = await store.api.ws("message/send", mx
         ? { channel: "matrix", zugang: this.mxZugang, raum: this.raum, text: this.text, context: this.context || {}, draft: this.draft }
-        : { channel: this.channel, zugang: this.zugang, an: this.an, cc: this.cc, betreff: this.betreff, text: this.text,
-          context: this.context || {}, draft: this.draft });
+        : { channel: this.channel, zugang: this.zugang, an: this.an, cc: this.cc, betreff: this.betreff,
+          text: withSignature(this.text, this.sigText()), context: this.context || {}, draft: this.draft && withSignature(this.draft, this.sigText()) });
       if (r.gesperrt) {   // inzwischen gesperrt (Neustart): nichts gesendet, Entwurf bleibt, Entsperren anbieten
         this.err = t("Matrix ist gesperrt – erst entsperren."); this.busy = ""; await this.refresh(); return;
       }
       this.forget();
-      this.text = ""; this.prompt = ""; this.draft = "";
+      this.text = ""; this.prompt = ""; this.draft = ""; this.hist = historyStart();
       store.notify(mx ? t("Gesendet in {raum}", { raum: r.raum || "" })
         : r.abgelehnt ? t("Gesendet, aber nicht an alle Empfänger zugestellt.") : t("Gesendet an {an}", { an: r.an || this.an }));
       this.busy = "";
@@ -272,7 +451,7 @@ export class MessagePopup extends StoreElement {
     return html`<span>${t("Zugang")}</span>
           ${noSender ? html`<div class="hint">${t("Kein Zugang darf Mails senden. Unter „Plugins → Zugänge“ einen E-Mail-Zugang mit „lesen und schreiben“ einrichten – oder den Text kopieren.")}</div>`
             : this.context?.freigabe ? this.fixed(this.zugang)
-            : html`<select .value=${this.zugang} ?disabled=${locked} @change=${(e: any) => { this.zugang = e.target.value; this.save(); }}>
+            : html`<select .value=${this.zugang} ?disabled=${locked} @change=${(e: any) => { this.zugang = e.target.value; this.sigId = this.defaultSig(); this.save(); }}>
               ${(o?.zugaenge || []).map((z: any) => html`<option value=${z.name} ?selected=${z.name === this.zugang}>${z.name}</option>`)}</select>`}
           <span>${t("An")}</span>
           <div class="row"><input class="grow" list="lm-msg-to" .value=${this.an} ?disabled=${locked} placeholder=${t("name@beispiel.de")}
@@ -325,9 +504,8 @@ export class MessagePopup extends StoreElement {
     const noSender = o && (mx ? !acc || !acc.raeume?.length : !o.zugaenge?.length);
     const locked = !!this.busy || this.countdown > 0;
     const channels: any[] = o?.channels?.length ? o.channels : [{ id: "mail", label: "E-Mail" }];
-    return html`<div class="head">${icon("compose", 20)}<b class="grow">${t("Nachricht schreiben")}</b>
-        <button class="iconbtn" title=${t("Schließen")} aria-label=${t("Schließen")} @click=${() => { this.save(); this.close(); }}>${icon("close")}</button></div>
-      <div class="body">
+    const wide = this.wide();
+    const edit = html`
         ${ctx?.freigabe ? html`<div class="ctx">${icon("lock", 14)} ${t("LLMitMir möchte diese Nachricht senden. Prüfe und ändere sie – gesendet wird erst mit „Annehmen + Versenden“. „Ablehnen“ verwirft sie, ✕ lässt sie an der Karte im Chat warten.")}</div>` : nothing}
         ${o && !o.enabled ? html`<div class="hint">${t("Der Admin hat „Nachrichten generieren“ ausgeschaltet.")}</div>` : nothing}
         ${ctx?.bezug ? html`<div class="ctx ellipsis">${ctx.art === "mail" ? t("Antwort auf: {x}", { x: ctx.bezug }) : t("Bezug: {x}", { x: ctx.bezug })}</div>` : nothing}
@@ -345,11 +523,12 @@ export class MessagePopup extends StoreElement {
         ${this.cardGone() ? html`<div class="err" role="alert">${t("Diese Nachricht wartet nicht mehr auf dich (an einem anderen Gerät beantwortet, abgelaufen oder nach einem Neustart). Den Text kannst du kopieren.")}</div>` : nothing}
         ${mx && acc?.gesperrt ? this.unlockBox() : nothing}
         <div class="prompt"><textarea class="grow" rows="2" .value=${this.prompt} ?disabled=${locked}
-            placeholder=${t("Was soll die Nachricht sagen? (z. B. „Kurz zusagen, Termin Montag 10 Uhr“)")}
+            placeholder=${this.text.trim() ? t("Was soll sich ändern? (z. B. „kürzer und förmlicher“)") : t("Was soll die Nachricht sagen? (z. B. „Kurz zusagen, Termin Montag 10 Uhr“)")}
             @input=${(e: any) => { this.prompt = e.target.value; this.save(); }}
             @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void this.generate(); } }}></textarea>
           <button class="btn primary" ?disabled=${locked || (o && !o.enabled)} @click=${() => this.generate()}>
-            ${this.busy === "gen" ? html`<span class="shimmer">${t("Schreibt …")}</span>` : html`${icon("sparkle", 16)} ${t("Generieren")}`}</button></div>
+            ${this.busy === "gen" ? html`<span class="shimmer">${t("Schreibt …")}</span>`
+              : html`${icon("sparkle", 16)} ${this.text.trim() ? t("Überarbeiten") : t("Generieren")}`}</button></div>
         <div class="opts">
           <label title=${o?.stil?.vorhanden ? "" : t("Noch kein Stilprofil – im Chat „Lerne meinen Schreibstil“ sagen.")}>
             <input type="checkbox" .checked=${this.useStyle} ?disabled=${!o?.stil?.nutzbar || locked} @change=${(e: any) => { this.useStyle = e.target.checked; }}>
@@ -357,17 +536,26 @@ export class MessagePopup extends StoreElement {
           ${ctx?.bezug && ctx.art !== "mail" ? html`<label><input type="checkbox" .checked=${this.reference} ?disabled=${locked}
             @change=${(e: any) => { this.reference = e.target.checked; }}>${t("Bezug als Text einfügen")}</label>` : nothing}
           ${this.model ? html`<span>${t("Entwurf von {m}", { m: this.model })}</span>` : nothing}
-        </div>
-        <textarea class="text" .value=${this.text} ?disabled=${locked} aria-label=${t("Text der Nachricht")}
+          <span class="grow"></span>${this.historyTools(locked)}
+        </div>`;
+    const text = html`<textarea class="text" .value=${this.text} ?disabled=${locked} aria-label=${t("Text der Nachricht")}
           placeholder=${t("Hier erscheint der Entwurf – oder selbst schreiben.")}
-          @input=${(e: any) => { this.text = e.target.value; this.save(); }}></textarea>
-        ${this.err ? html`<div class="err" role="alert">${this.err}</div>` : nothing}
-      </div>
+          @pointerup=${() => this.fit()}
+          @input=${(e: any) => { this.text = e.target.value; this.save(); }}></textarea>`;
+    const err = this.err ? html`<div class="err" role="alert">${this.err}</div>` : nothing;
+    return html`<div class="head">${icon("compose", 20)}<b class="grow">${t("Nachricht schreiben")}</b>
+        ${this.vw >= WIDE_MIN ? html`<button class="iconbtn ${wide ? "on" : ""}" aria-pressed=${wide ? "true" : "false"}
+          title=${wide ? t("Untereinander anzeigen") : t("Nebeneinander anzeigen: links überarbeiten, rechts der Text")}
+          aria-label=${t("Nebeneinander anzeigen")} @click=${() => this.toggleWide()}>${icon("mdi:view-split-vertical", 19)}</button>` : nothing}
+        <button class="iconbtn" title=${t("Schließen")} aria-label=${t("Schließen")} @click=${() => { this.save(); this.close(); }}>${icon("close")}</button></div>
+      ${wide ? html`<div class="body wide"><div class="col edit">${edit}${err}</div>
+          <div class="col send"><div class="sendlabel">${t("Wird gesendet")}</div>${text}${this.signatureBox(locked)}</div></div>`
+        : html`<div class="body">${edit}${text}${this.signatureBox(locked)}${err}</div>`}
       ${this.countdown > 0 ? html`<div class="foot"><div class="undo grow" role="status">${icon("clock", 16)}
           <span class="grow">${t("Wird in {n} s gesendet …", { n: this.countdown })}</span>
           <button class="btn" @click=${() => this.cancelSend()}>${t("Rückgängig")}</button></div></div>` : html`<div class="foot">
         <button class="btn ghost danger" ?disabled=${this.busy === "send"} @click=${() => this.reject()}>${t("Ablehnen")}</button>
-        <button class="btn ghost" ?disabled=${locked || !this.text.trim() || (o && !o.enabled)} @click=${() => this.generate()}>
+        <button class="btn ghost" ?disabled=${locked || !this.text.trim() || (o && !o.enabled)} @click=${() => this.generate(!ctx?.freigabe)}>
           ${icon("retry", 16)} ${t("Neu generieren")}</button>
         <button class="btn ghost" ?disabled=${!this.text.trim()} title=${t("Kopieren")} @click=${() => copyText(this.text)}>${icon("copy", 16)}</button>
         <span class="grow"></span>

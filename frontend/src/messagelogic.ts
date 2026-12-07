@@ -36,8 +36,8 @@ export interface MsgForm {
   text: string;
 }
 
-/** So lange kann die Person das Senden noch zurücknehmen (Q3: Klick = Freigabe, davor 10 s Rückgängig). */
-export const UNDO_SECONDS = 10;
+/** So lange kann die Person das Senden noch zurücknehmen (Q3: Klick = Freigabe, davor kurz Rückgängig; Rückmeldung 04.12.2026: 5 s statt 10 s). */
+export const UNDO_SECONDS = 5;
 const MAX_CONTEXT = 8000;
 const ADDR = /^[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+$/;
 
@@ -158,4 +158,86 @@ export function vorlageContext(step: any, chat: { id?: string; title?: string } 
   if (!step?.id || !f || !["mail", "matrix"].includes(f.channel)) return null;
   const titel = String(chat?.title || "").slice(0, 200);
   return { art: "chat", titel, bezug: "", chat_id: chat?.id || undefined, vorlage: { id: String(step.id), form: { ...f } } };
+}
+
+/** Überarbeitungsstände des Textes (Rückmeldung 04.12.2026): Undo/Redo über mehrere Stufen. Ein Stand entsteht bei
+ *  jedem Entwurf des Modells; was die Person dazwischen von Hand ändert, wird beim nächsten Entwurf oder beim Zurückgehen
+ *  selbst zu einem Stand – so geht keine eigene Änderung verloren. Nur im Speicher des Popups. */
+export interface TextHistory { stack: string[]; pos: number }
+export const HISTORY_MAX = 30;
+
+export function historyStart(text = ""): TextHistory { return { stack: [text], pos: 0 }; }
+
+/** Neuen Stand anhängen (Redo-Stände dahinter fallen weg); gleicher Text wie der aktuelle Stand zählt nicht doppelt. */
+export function historyPush(h: TextHistory, text: string, max = HISTORY_MAX): TextHistory {
+  if (h.stack[h.pos] === text) return h;
+  const stack = [...h.stack.slice(0, h.pos + 1), text].slice(-max);
+  return { stack, pos: stack.length - 1 };
+}
+
+/** Von Hand geändert seit dem aktuellen Stand? Dann wird das erst ein eigener Stand. */
+function settle(h: TextHistory, current: string): TextHistory { return historyPush(h, current); }
+
+export function canUndo(h: TextHistory, current: string): boolean { return settle(h, current).pos > 0; }
+export function canRedo(h: TextHistory, current: string): boolean { return h.stack[h.pos] === current && h.pos < h.stack.length - 1; }
+
+export function historyUndo(h: TextHistory, current: string): { h: TextHistory; text: string } | null {
+  const s = settle(h, current);
+  if (s.pos <= 0) return null;
+  const n = { stack: s.stack, pos: s.pos - 1 };
+  return { h: n, text: n.stack[n.pos] };
+}
+
+export function historyRedo(h: TextHistory, current: string): { h: TextHistory; text: string } | null {
+  if (!canRedo(h, current)) return null;
+  const n = { stack: h.stack, pos: h.pos + 1 };
+  return { h: n, text: n.stack[n.pos] };
+}
+
+/** Größte Höhe des Textfelds, damit es nie über das Popup bzw. Fenster hinausragt: Fensterhöhe minus Rand des Popups
+ *  minus alles andere im Popup (Kopf, Felder, Fuß). Mindestens `min`, damit man auf kleinen Bildschirmen noch schreiben kann. */
+export function textMaxHeight(viewport: number, popupChrome: number, margin = 48, min = 120): number {
+  return Math.max(min, Math.floor(viewport - margin - popupChrome));
+}
+
+/** Breite Ansicht nebeneinander (links überarbeiten, rechts der Text): nur, wenn gewünscht und genug Platz ist. */
+export const WIDE_MIN = 1000;
+export function useWide(wanted: boolean, viewportWidth: number): boolean { return wanted && viewportWidth >= WIDE_MIN; }
+
+/** Signatur (nur E-Mail, Rückmeldung 04.12.2026) – wie messages.py: je Person gespeichert, Standard je Mail-Zugang. */
+export interface Signature { id: string; name: string; text: string }
+
+/** ID der Standard-Signatur für diesen Zugang (Groß-/Kleinschreibung egal) oder "". */
+export function signatureFor(sigs: Signature[], defaults: Record<string, string>, zugang: string): string {
+  const ids = new Set(sigs.map(s => s.id));
+  const z = String(zugang || "").toLowerCase();
+  for (const [k, v] of Object.entries(defaults || {})) if (k.toLowerCase() === z && ids.has(v)) return v;
+  return "";
+}
+
+/** Text mit Signatur darunter (eine Leerzeile dazwischen); steht sie schon am Ende, nicht noch einmal. */
+export function withSignature(text: string, signature: string): string {
+  const body = String(text || "").replace(/\s+$/, "");
+  const sig = String(signature || "").replace(/^\n+/, "").replace(/\s+$/, "");
+  if (!sig.trim()) return body;
+  if (body.endsWith(sig)) return body;
+  return body ? `${body}\n\n${sig}` : sig;
+}
+
+/** Standard je Zugang nach dem Speichern einer Signatur: setzen, wegnehmen (nur wenn sie es war) oder lassen. */
+export function setDefault(defaults: Record<string, string>, zugang: string, id: string, on: boolean): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(defaults || {})) if (k.toLowerCase() !== String(zugang).toLowerCase()) out[k] = v;
+  const cur = Object.entries(defaults || {}).find(([k]) => k.toLowerCase() === String(zugang).toLowerCase());
+  if (on && zugang) out[zugang] = id;
+  else if (cur && cur[1] !== id) out[cur[0]] = cur[1];
+  return out;
+}
+
+/** Höchstens so viele Signaturen je Person (wie messages.MAX_SIGNATURES). */
+export const MAX_SIGNATURES = 20;
+
+/** ID für eine neue Signatur (das Backend nimmt sie, wenn sie nur aus Buchstaben, Ziffern, _ und - besteht). */
+export function newSignatureId(rand: () => number = Math.random): string {
+  return "sig" + Array.from({ length: 12 }, () => Math.floor(rand() * 16).toString(16)).join("");
 }

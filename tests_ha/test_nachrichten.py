@@ -72,6 +72,54 @@ async def test_generate_uses_an_internal_model_without_tools(hass, llmitmir, has
     assert "Passt Montag?" in bodies[0]["messages"][1]["content"]
 
 
+async def test_revise_in_background_with_the_history_of_the_chat(hass, llmitmir, hass_ws_client, hass_admin_user):
+    """Überarbeiten (Rückmeldung 04.12.2026): Verlauf des Ursprungschats geht mit, es entsteht kein Chat."""
+    m = llmitmir["manager"]
+    _with_models(m)
+    uid = hass_admin_user.id
+    st = await m.user_store(uid)
+    chat = await m.create_chat(uid, "chat")
+    chat["messages"] = [{"id": "u1", "role": "user", "content": "Workshop mit Kim am Montag planen"},
+                        {"id": "a1", "role": "assistant", "content": "Montag 10 Uhr im Raum B."}]
+    await st.async_save_chat(chat)
+    before = set(st.meta["chats"])
+    bodies: list[dict] = []
+
+    async def fake_stream(key, body, **kw):
+        bodies.append(body)
+        yield {"choices": [{"delta": {"content": json.dumps({"betreff": "Workshop", "text": "Hi Kim, kürzer."})},
+                            "finish_reason": "stop"}]}
+
+    m.provider.chat_stream = fake_stream
+    client = await hass_ws_client(hass)
+    msg = await _ws(client, "message/generate", channel="mail", prompt="kürzer", previous="Hallo Kim, lang …",
+                    signature=True, context={"art": "chat", "chat_id": chat["id"]})
+    assert msg["success"], msg
+    system, user = bodies[0]["messages"][0]["content"], bodies[0]["messages"][1]["content"]
+    assert "Raum B" in user and "Hallo Kim, lang" in user
+    assert "Signatur der Person ist vorhanden" in system and "keine Grußformel" in system   # kein eigener Gruß
+    assert "keine Unterschrift" in system
+    assert set(st.meta["chats"]) == before                     # kein neuer (sichtbarer) Chat
+    # fremde oder kaputte Chat-ID: ohne Verlauf weiter
+    msg = await _ws(client, "message/generate", channel="mail", prompt="x", context={"art": "chat", "chat_id": "../x"})
+    assert msg["success"], msg
+
+
+async def test_signatures_are_stored_per_person(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m = llmitmir["manager"]
+    await _creds(m, hass_admin_user.id)
+    client = await hass_ws_client(hass)
+    msg = await _ws(client, "message/signatures", signaturen=[{"name": "Dienst", "text": "Jo Beispiel\nTel. 0000"},
+                                                              {"name": "", "text": "fällt weg"}],
+                    standard={"Testpostfach": "gibt-es-nicht"})
+    assert msg["success"], msg
+    sigs = msg["result"]["signaturen"]
+    assert [s["name"] for s in sigs] == ["Dienst"] and sigs[0]["id"] and msg["result"]["signatur_standard"] == {}
+    msg = await _ws(client, "message/signatures", signaturen=sigs, standard={"Testpostfach": sigs[0]["id"]})
+    opts = (await _ws(client, "message/options"))["result"]
+    assert opts["signaturen"] == sigs and opts["signatur_standard"] == {"Testpostfach": sigs[0]["id"]}
+
+
 async def test_send_checks_rights_and_writes_the_audit_log(hass, llmitmir, hass_ws_client, hass_admin_user, monkeypatch):
     from custom_components.llmitmir.tools import mail as ML
 

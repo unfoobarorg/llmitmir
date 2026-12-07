@@ -6,7 +6,7 @@ import { StoreElement, base, icon, md, fmtNum, fmtTime, daysText, copyText, safe
 import { store, navigate, isSimple } from "./api";
 import { t, tb, lang, dateLocale, LANGUAGES, resolveLang } from "./i18n";
 import { SPEECH_LANGS } from "./sttplan";
-import { fmtInt, fmtPct, limitRow, limitsCss, userLimits } from "./limits";
+import { fmtInt, fmtPct, keyLimitInfo, limitRow, limitsCss, userLimits } from "./limits";
 import { claudeImportPrompt } from "./importprompt";
 import "./plugins";
 import { modelName } from "./modelpick";
@@ -430,25 +430,29 @@ export class SettingsPage extends StoreElement {
     const names = this.history?.external?.names || {};
     const cur = months[months.length - 1];
     const ls = userLimits(u, d.external);
+    const keyInfo = keyLimitInfo(u);
     const dayLabel = (day: string) => new Date(day + "T12:00:00").toLocaleDateString(dateLocale(), { weekday: "short", day: "numeric", month: "short" });
     return html`
       ${group(t("Nutzungslimits"), html`
-        ${ls.length ? pad(html`<div class="lims wide">${ls.map(l => limitRow(l, { abs, hover: !isSimple() }))}</div>`)
+        ${ls.length ? pad(html`<div class="lims wide">${ls.map(l => limitRow(l, { abs: true, hover: !isSimple() }))}</div>`)
           : pad(html`<div class="hint">${u.has_key === false ? t("Noch kein API-Schlüssel hinterlegt.") : t("Für dich gilt kein Tageskontingent. Die Limits des Schlüssels erscheinen nach der ersten Anfrage.")}</div>`)}
         ${pad(html`<div class="row hint" style="gap:6px">${t("Stand: {time}", { time: fmtTime(this.usageAt / 1000) })}
           <button class="iconbtn" style="width:26px;height:26px" title=${t("Aktualisieren")} @click=${() => this.loadUsage()}>${icon("retry", 15)}</button></div>`)}
         ${pad(more(t("„Diese Stunde“ und „Heute“ zeigen, wie viel vom Schlüssel beim KI-Anbieter und von deinem Tageskontingent schon verbraucht ist – maßgeblich ist jeweils das, was zuerst ausgeht. Das Tageskontingent beginnt um Mitternacht neu, das Budget für externe Modelle am Monatsersten."), t("Wie funktionieren die Limits?")))}`,
         { desc: t("Wie viel du schon verbraucht hast und wann es wieder losgeht.") })}
+      ${group(t("Limit deines Anbieters"), pad(keyInfo.known
+        ? html`<div class="hint">${t("Der Anbieter meldet für deinen Schlüssel ein Limit je {w}. Die Werte stehen oben unter „Diese Stunde“ und „Heute“ und kommen aus seinen Antworten.", { w: [keyInfo.hour ? t("Stunde") : "", keyInfo.day ? t("Tag") : ""].filter(Boolean).join(" + ") })}</div>`
+        : html`<div class="hint">${t("LLMitMir kennt das Limit deines Anbieters (z. B. Anfragen pro Stunde oder Tag bei SAIA) noch nicht. Es erscheint hier, sobald der Anbieter es in seinen Antworten mitschickt (Kopfzeilen „x-ratelimit-…“). Bis dahin zählt LLMitMir nur deine eigenen Anfragen und Tokens.")}</div>`))}
       ${this.byModel()}
       ${group(t("Anzeige"), switchRow(t("Genaue Zahlen anzeigen"),
           t("Zeigt zu den Prozenten auch, wie viele Anfragen, Tokens und Euro das sind – hier und am Eingabefeld."),
           abs, (on) => this.set("usage_absolute", on)))}
       ${group(t("Verlauf"), html`
-        ${abs ? html`<div class="kv">
+        ${html`<div class="kv">
           <div><span class="hint">${t("Heute")}</span><b>${fmtInt(u.today.requests)}</b><span class="hint">${t("Anfragen")} · ${fmtNum(tok(u.today))} ${t("Tokens")}</span></div>
           ${u.week ? html`<div><span class="hint">${t("Diese Woche")}</span><b>${fmtInt(u.week.requests)}</b><span class="hint">${t("Anfragen")} · ${fmtNum(tok(u.week))} ${t("Tokens")}</span></div>` : nothing}
           ${u.month ? html`<div><span class="hint">${t("Diesen Monat")}</span><b>${fmtInt(u.month.requests)}</b><span class="hint">${t("Anfragen")} · ${fmtNum(tok(u.month))} ${t("Tokens")}</span></div>` : nothing}</div>
-          ${u.today.task_requests ? pad(html`<div class="hint">${t("Davon heute geplante Aufgaben: {r} Anfragen · {n} Tokens", { r: u.today.task_requests, n: fmtNum((u.today.task_prompt || 0) + (u.today.task_completion || 0)) })}</div>`) : nothing}` : nothing}
+          ${u.today.task_requests ? pad(html`<div class="hint">${t("Davon heute geplante Aufgaben: {r} Anfragen · {n} Tokens", { r: u.today.task_requests, n: fmtNum((u.today.task_prompt || 0) + (u.today.task_completion || 0)) })}</div>`) : nothing}`}
         ${days.length ? pad(html`<div class="bars">${days.map(([day, v]: any) => html`<div title=${abs ? t("{day}: {r} Anfragen, {n} Tokens", { day, r: v.requests, n: fmtNum(v.prompt + v.completion) }) : dayLabel(day)}
             style="height:${Math.max(2, ((v.prompt + v.completion) / max) * 110)}px"></div>`)}</div><div class="hint">${t("Nutzung je Tag, letzte {n} Tage", { n: days.length })}</div>`)
           : pad(html`<div class="hint">${t("Noch keine Nutzung.")}</div>`)}`)}

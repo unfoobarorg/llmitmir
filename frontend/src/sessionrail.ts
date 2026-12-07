@@ -1,5 +1,5 @@
 // Session Rail: der erste Reiter des Seitenbereichs (splitview.ts). Abschnitte untereinander, aufklappbar:
-// Kontext (Tokens nach Gruppe, absteigend, mit Einzelheiten und „Session zusammenfassen“), Geladene Skills,
+// Kontext (Tokens nach Gruppe, absteigend, mit Einzelheiten und „Session verdichten“), Geladene Skills,
 // bei Cowork Fortschritt und Dateien, dann Info.
 // Die Zahlen misst der Server bei jeder Modellanfrage (custom_components/llmitmir/ctxparts.py, chat.ctx).
 import { LitElement, css, html, nothing } from "lit";
@@ -10,7 +10,7 @@ import { t, tb } from "./i18n";
 import { modelById, modelName } from "./modelpick";
 import { openFileViewer } from "./viewer";
 import { fmtPct } from "./limits";
-import { ctxView, skillGroups, skillRoute, sideKind, type CtxView } from "./splitlogic";
+import { ctxView, pinnedSkills, skillGroups, skillRoute, sideKind, type CtxView } from "./splitlogic";
 import { registerSideTab, side } from "./splitview";
 
 /** Name und Farbe je Gruppe (Schlüssel aus ctxparts.GROUPS, Rückmeldung C3 vom 30.11.2026). */
@@ -73,6 +73,7 @@ export class SessionRail extends LitElement {
     .bar span { height: 100%; min-width: 2px; }
     .trim { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--lm-text); opacity: .55; }
     .rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .pinrow { display: flex; align-items: center; gap: 2px; } .pinrow > :first-child { flex: 1; min-width: 0; }
     .r { display: flex; align-items: center; gap: 8px; padding: 4px 4px; border-radius: 7px; min-height: 26px; min-width: 0; }
     .r > .ellipsis { min-width: 0; flex: 0 1 auto; }
     .r .chip { flex: none; white-space: nowrap; }
@@ -160,7 +161,7 @@ export class SessionRail extends LitElement {
         <div class="r free"><span class="dot"></span><span>${t("Freier Platz")}</span><span class="n">${fmtNum(v.free)}</span>
           <span class="p">${fmtPct(v.max ? v.free / v.max : 0)}</span></div>
         ${v.buffer ? html`<div class="r free buf" title=${v.compactAt ? t("Ab hier fasst LLMitMir den älteren Verlauf zusammen") : t("Ab hier kürzt LLMitMir den Verlauf")}>
-          <span class="dot"></span><span>${v.compactAt ? t("Puffer bis zum Zusammenfassen") : t("Puffer bis zum Kürzen")}</span>
+          <span class="dot"></span><span>${v.compactAt ? t("Puffer bis zum Verdichten") : t("Puffer bis zum Kürzen")}</span>
           <span class="n">${fmtNum(v.buffer)}</span><span class="p">${fmtPct(v.max ? v.buffer / v.max : 0)}</span></div>` : nothing}
       </div>
       <div class="note">${icon("info", 15)}<span>${v.compactAt
@@ -192,33 +193,33 @@ export class SessionRail extends LitElement {
         <span class="n">${fmtNum(it.tokens)}</span><span class="p">${fmtPct(v.max ? it.tokens / v.max : 0)}</span></div>`) : nothing}`;
   }
 
-  /** „Session zusammenfassen“ (C5): fasst den älteren Verlauf jetzt zusammen, die letzte Runde bleibt wörtlich. */
+  /** „Session verdichten“ (C5): fasst den älteren Verlauf jetzt zusammen, die letzte Runde bleibt wörtlich. */
   private compactButton() {
     const chat = this.chat;
     if (!chat || (chat.messages?.length || 0) < 4) return nothing;
     const busy = this.compacting || !!store.runs[chat.id];
     return html`<div class="act"><button class="btn" ?disabled=${busy} @click=${() => this.compact()}
-        title=${t("Älteren Verlauf jetzt zusammenfassen; die letzte Runde bleibt wörtlich. Die Nachrichten bleiben sichtbar.")}>
-        ${this.compacting ? html`<span class="spin"></span>` : icon("sparkle", 16)} ${t("Session zusammenfassen")}</button></div>`;
+        title=${t("Älteren Verlauf jetzt verdichten: Das Modell bekommt statt der älteren Nachrichten eine Zusammenfassung, die letzte Runde bleibt wörtlich. Die Nachrichten bleiben sichtbar.")}>
+        ${this.compacting ? html`<span class="spin"></span>` : icon("sparkle", 16)} ${t("Session verdichten")}</button></div>`;
   }
 
   private async compact() {
     const chat = this.chat;
     if (!chat || this.compacting) return;
-    if (!(await confirmDialog(t("Den älteren Verlauf jetzt zusammenfassen? Das Modell sieht danach statt der älteren Nachrichten die Zusammenfassung; die Nachrichten bleiben im Chat sichtbar."), t("Zusammenfassen")))) return;
+    if (!(await confirmDialog(t("Den älteren Verlauf jetzt verdichten? Das Modell sieht danach statt der älteren Nachrichten eine Zusammenfassung; die Nachrichten bleiben im Chat sichtbar."), t("Verdichten")))) return;
     this.compacting = true;
     try {
       const r = await store.api.ws("chat/compact", { chat_id: chat.id });
-      store.notify(r?.summarized ? t("Verlauf zusammengefasst")
-        : r?.reason === "short" ? t("Der Chat ist noch zu kurz zum Zusammenfassen.") : t("Zusammenfassen hat nicht geklappt."));
+      store.notify(r?.summarized ? t("Verlauf verdichtet")
+        : r?.reason === "short" ? t("Der Chat ist noch zu kurz zum Verdichten.") : t("Verdichten hat nicht geklappt."));
     } catch (e: any) { store.notify(tb(String(e?.message || e))); }
     finally { this.compacting = false; }
   }
 
   // ---------------------------------------------------------------- Skills
   private skills() {
-    const g = skillGroups(this.chat?.ctx);
-    if (!g.always.length && !g.loaded.length) return html`<div class="note">${icon("info", 15)}<span>${this.chat?.ctx ? t("In diesem Chat ist noch kein Skill geladen.") : t("Erscheint nach der ersten Antwort.")}</span></div>`;
+    const g = skillGroups(this.chat?.ctx, pinnedSkills(this.chat, store.data?.skills || []));
+    if (!g.always.length && !g.loaded.length && !g.pinned.length) return html`<div class="note">${icon("info", 15)}<span>${this.chat?.ctx ? t("In diesem Chat ist noch kein Skill geladen.") : t("Erscheint nach der ersten Antwort.")}</span></div>`;
     const row = (s: any) => {
       const route = skillRoute(s);
       const inner = html`<span class="grow ellipsis ${s.state === "weg" ? "gone" : ""}">${s.name}</span>
@@ -229,7 +230,18 @@ export class SessionRail extends LitElement {
     };
     return html`
       ${g.always.length ? html`<div class="gh">${t("Immer aktiv (vom Admin)")}</div><div class="rows">${g.always.map(row)}</div>` : nothing}
+      ${g.pinned.length ? html`<div class="gh">${t("Fest geladen")}</div><div class="rows">${g.pinned.map((s: any) => html`<div class="pinrow">${row(s)}
+        <button class="iconbtn" title=${t("Aus diesem Chat entfernen")} @click=${() => this.unpin(s.id)}>${icon("close", 14)}</button></div>`)}</div>` : nothing}
       ${g.loaded.length ? html`<div class="gh">${t("In diesem Chat geladen")}</div><div class="rows">${g.loaded.map(row)}</div>` : nothing}`;
+  }
+
+  /** Einen fest geladenen Skill aus dem Chat nehmen (ADR-0022): gilt ab der nächsten Anfrage. */
+  private async unpin(id: string) {
+    try {
+      const r = await store.api.ws("chat/skills", { chat_id: this.chat.id, skill_id: id, on: false });
+      this.chat.skills_loaded = r?.skills_loaded || []; this.requestUpdate();
+    }
+    catch (e: any) { store.notify(tb(String(e?.message || e))); }
   }
 
   // ---------------------------------------------------------------- Cowork: Fortschritt, Dateien
@@ -270,8 +282,8 @@ export class SessionRail extends LitElement {
     const chat = this.chat;
     if (!chat) return nothing;
     const v = this.view();
-    const sk = skillGroups(chat.ctx);
-    const nSkills = sk.always.length + sk.loaded.filter((s: any) => s.state !== "weg").length;
+    const sk = skillGroups(chat.ctx, pinnedSkills(chat, store.data?.skills || []));
+    const nSkills = sk.always.length + sk.pinned.length + sk.loaded.filter((s: any) => s.state !== "weg").length;
     const work = sideKind(chat) === "work";
     const files = work ? store.chatFiles.get(chat.root_id || chat.parent_id || chat.id) || [] : [];
     const prog = chat.progress || [];

@@ -157,7 +157,8 @@ Ordner arbeitest du mit `code_list`, `code_read`, `code_write`, `code_edit`, `co
 außerhalb des Ordners liest und schreibst du nichts. Wie bei Claude Code gelten die `CLAUDE.md` des Ordners und aller \
 Ordner darüber von selbst, die eines Unterordners kommt dazu, sobald du dort arbeitest. Hat sich eine Datei seit dem \
 Lesen geändert, wählt die Person: neu lesen und anwenden, als Kopie speichern oder überschreiben; geplante Aufgaben \
-speichern immer eine Kopie. Dateien über 50 MB (Admin-Einstellung) gehören in die Nextcloud. Ein Projekt kann einen \
+speichern immer eine Kopie. Je Datei gilt eine Grenze (Admin-Einstellung, Standard 50 MB, für GitLab und Nextcloud gleich): Größeres legst du nicht im Ordner ab und schlägst auch keinen lokalen Klon vor – es bleibt im Chat zum Herunterladen (`file_write`). Mit Werkbank verarbeitest du es dort unter `/workspace/` \
+(z. B. entpacken, umwandeln) und schreibst nur Ergebnisse unter der Grenze in den Ordner. Ein Projekt kann einen \
 Standard-Ordner haben, eine geplante Aufgabe einen Ordner (`task_save` mit `ordner`, Schreiben braucht die Freigabe \
 `code_write`). Code gibt es nur in der Expertenansicht.
 - Besonders aufwändige geplante Aufgaben: Wer eine Aufgabe als „besonders aufwändig“ markiert, gibt ihr bis zu 150 \
@@ -198,8 +199,9 @@ einer Teilaufgabe, nur Zusammenfassungen, die als „Ergebnis aus Unterchat ›T
 nur eine Ebene: Teilaufgaben haben keine eigenen Teilaufgaben.
 Du selbst startest eine Teilaufgabe mit `unterchat_starten` (Titel, eigenständiger Auftrag, Modell „sparsam“, „stark“, \
 „wie_hauptchat“ oder eine Modell-ID, optional Werkzeuggruppen und Dateien). Du wartest im selben Schritt, bis sie fertig \
-ist, und bekommst ihre Zusammenfassung als Ergebnis; mehrere Aufrufe im selben Schritt laufen parallel. Höchstens 3 laufen \
-je Person gleichzeitig (weitere warten auf einen freien Platz), höchstens 8 je Lauf, je Teilaufgabe 40 Modellaufrufe. Erreicht \
+ist, und bekommst ihre Zusammenfassung als Ergebnis; mehrere Aufrufe im selben Schritt laufen parallel. Standardmäßig \
+laufen höchstens 3 je Person gleichzeitig (weitere warten auf einen freien Platz; eine höhere Grenze des Admins gilt \
+sofort), höchstens 8 je Nachricht der Person, je Teilaufgabe 40 Modellaufrufe. Erreicht \
 sie eine Grenze (Modellaufrufe, Kontingent, Monatslimit, Anbieter) oder scheitert sie, kommt sofort ein Teilergebnis mit Stand \
 „grenze“ bzw. „fehler“ und Grund – dann mit `unterchat_nachricht` weitermachen lassen, selbst übernehmen oder die Person \
 fragen. `unterchat_ergebnis` liest die letzte Zusammenfassung erneut. Eine Teilaufgabe meldet ihr Ergebnis mit \

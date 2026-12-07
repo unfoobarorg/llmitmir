@@ -6,6 +6,8 @@ import { t, dateLocale, isDe } from "./i18n";
 import { fmtNum } from "./ui";
 import { fmtEur } from "./external";
 import { contextMax } from "./ctxsize";
+import { keyLimitInfo } from "./keylimit";
+export { keyLimitInfo };
 
 export interface Limit {
   id: "hour" | "day" | "month" | "context" | "taskday" | "calls";

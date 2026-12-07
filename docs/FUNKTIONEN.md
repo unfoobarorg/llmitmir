@@ -146,13 +146,23 @@
 - **Farbmarken**: Chats (Menü → *Farbe*) und Projekte (Projektseite → *Farbe*) bekommen eine von zwölf Grundfarben. Sie
   erscheint als Punkt in der Seitenleiste und in der Suche, die danach filtert (`/farbe`) und sortiert. Gespeichert wird nur
   der Name der Farbe; spätere Hintergründe hängen sich an diese Grundfarbe.
-- **Nachricht schreiben** (Expertenansicht): An jeder Antwort im Chat, an gelesenen Mails (*Antworten*) und in der
-  Seitenleiste öffnet das Icon „Blatt mit Stift“ ein Popup. Kanal (zunächst E-Mail), Zugang, An/Cc und Betreff stehen oben,
+- **Nachricht schreiben** (Expertenansicht): An jeder Antwort im Chat und an gelesenen Mails (*Antworten*) öffnet das
+  Icon „Blatt mit Stift“ ein Popup. Kanal (zunächst E-Mail), Zugang, An/Cc und Betreff stehen oben,
   bei einer Antwort vorbelegt; das Promptfeld bleibt offen. *Generieren* schreibt einen Entwurf (ohne Werkzeuge, mit dem
   internen Standardmodell, auf Wunsch im eigenen Stil), der sich frei bearbeiten lässt – oder man schreibt selbst.
-  *Annehmen + Versenden* sendet nach 10 Sekunden, in denen *Rückgängig* das Senden abbricht. Es gelten dieselben Rechte wie
+  *Annehmen + Versenden* sendet nach 5 Sekunden, in denen *Rückgängig* das Senden abbricht. Es gelten dieselben Rechte wie
   beim Werkzeug `mail_send`; das Zugriffsprotokoll nennt Zugang und Ergebnis, nie den Inhalt. Bezug zum Chat steht als
   Text in der Mail (abschaltbar), nie als Link. Zuletzt benutzte Empfänger werden vorgeschlagen.
+  Steht schon ein Text da, *überarbeitet* das Modell ihn mit dem Prompt (z. B. „kürzer und förmlicher“). Dafür bekommt es
+  den Verlauf des Chats, aus dem das Popup kommt (nur Text, höchstens 6000 Zeichen); das ist ein einzelner Modellaufruf im
+  Hintergrund, es entsteht kein Chat. *Vorheriger/Nächster Stand* gehen mehrstufig durch die Entwürfe; eigene Änderungen
+  dazwischen bleiben als Stand erhalten. Das Popup ist höher als früher und wächst mit, wenn man das Textfeld größer
+  zieht, aber nie über den Fensterrand. Auf breiten Bildschirmen (ab 1000 px) zeigt *Nebeneinander* links Felder und
+  Prompt, rechts den Text, der gesendet wird; die Wahl merkt sich der Browser, auf dem Handy bleibt es untereinander.
+  **Signaturen (nur E-Mail):** Unter dem Text wählt man eine Signatur, legt neue an oder bearbeitet sie; sie liegen je
+  Person in LLMitMir, eine kann Standard für einen Mail-Zugang sein. Die Signatur steht sichtbar unter dem Text und wird
+  beim Senden angehängt; das Modell sieht sie nicht (es weiß nur, dass eine da ist, und schreibt dann keinen eigenen
+  Gruß). Outlook-Signaturen lassen sich über EWS nicht zuverlässig lesen und werden deshalb nicht übernommen.
   **Kanal Matrix (Element):** Mit einem Matrix-Zugang wählt man Konto und Raum statt Empfänger und Betreff. Gesendet wird
   über das persönliche Konto, nur in Räume, die am Zugang freigegeben sind (auch bestehende Direktnachrichten), neue
   Direktnachrichten legt LLMitMir nicht an. Ist der Zugang nach einem Neustart gesperrt, entsperrt man ihn direkt im Popup
@@ -162,7 +172,7 @@
   (`matrix_send`) senden – etwa auf „Sende Kim eine Nachricht …“ –, öffnet sich dieses Popup von selbst mit seinem
   Entwurf (auf dem Gerät, das den Chat zeigt). Kanal und Zugang bleiben fest, Empfänger bzw. Raum, Betreff und Text lassen
   sich ändern, Anhänge stehen fest dabei, *Neu generieren* verbessert den Entwurf mit dem Prompt. Erst *Annehmen +
-  Versenden* (nach 10 Sekunden mit *Rückgängig*) sendet: Das Werkzeug sendet genau einmal mit den Feldern aus dem Popup,
+  Versenden* (nach 5 Sekunden mit *Rückgängig*) sendet: Das Werkzeug sendet genau einmal mit den Feldern aus dem Popup,
   und das Modell erfährt, was wirklich gesendet wurde. Die Karte im Chat hat nur *Nachricht öffnen* und *Verwerfen*; mit ✕
   geschlossen, wartet die Nachricht dort. Es gibt kein „Immer erlauben“ und keine Dauerfreigabe (Einstellungen, Projekt,
   Teilaufgabe, Sprachgespräch, Auto-Modus). Im Sprachgespräch zeigt „Ja“ die Nachricht im Chat. Geplante Aufgaben senden
@@ -204,7 +214,11 @@
   mir bei einem Brief helfen“), in der Sprache des Gesprächs. Nach der vierten Nachricht wird der Titel einmal
   nachgeschärft, weil sich das Thema oft erst dann zeigt. Selbst umbenannte Chats, geplante Aufgaben, Einrichtungs-Chats
   und Teilaufgaben behalten ihren Titel. Ältere Chats, deren Titel noch der Anfang der ersten Nachricht ist, bekommen
-  beim nächsten Lauf einen neuen. Schlägt der Aufruf fehl, bleibt der bisherige Titel stehen.
+  beim nächsten Lauf einen neuen. Schlägt der Aufruf fehl, bleibt der bisherige Titel stehen. Ein internes Titelmodell
+  sieht die Titel von bis zu acht anderen Chats (zuerst aus demselben Projekt) und nimmt für dasselbe Vorhaben denselben
+  Anfang. Ist kein internes Modell da, schreibt das (externe) Modell des Chats den Titel – nur, wenn der Chat ohnehin
+  extern läuft und nicht gesperrt ist, und ohne die Titel anderer Chats. Teilaufgaben, die zusammengehören, benennt das
+  Modell mit gemeinsamem Anfang („Welle 1 – …“).
 - **Teilaufgaben (Unterchats)**: Ein Chat oder eine Code-Session kann Teilaufgaben haben – eigene Chats mit eigenem Verlauf, die in
   der Seitenleiste leicht eingerückt unter ihrem Hauptchat stehen, mit Symbol und Status-Punkt (läuft, wartet, fertig,
   Fehler); ein Pfeil am Hauptchat klappt sie ein und aus. Unter jeder Antwort legt *Als Teilaufgabe weiterarbeiten* eine
@@ -352,14 +366,15 @@
     Unterordners kommt dazu, sobald dort gearbeitet wird. Geschrieben wird nur im gewählten Ordner.
   - **Mehrere Ordner** (ADR 0018): Über „+“ → *Weiteren Ordner hinzufügen* bekommt eine Session bis zu fünf weitere Ordner
     (auch schon vor dem Start) – gleichwertig mit dem Hauptordner; sie stehen als Chips neben dem Ordner-Chip und lassen
-    sich dort entfernen. Braucht das Modell unterwegs einen anderen Ordner, fragt es mit einer Karte: *Lesen erlauben*,
+    sich dort entfernen. Ordner wählen, hinzufügen und entfernen geht auch, während eine Antwort oder Teilaufgaben laufen:
+    Der nächste Schritt arbeitet schon mit den neuen Ordnern. Braucht das Modell unterwegs einen anderen Ordner, fragt es mit einer Karte: *Lesen erlauben*,
     *Lesen und schreiben* oder *Ablehnen* (immer, auch im Auto-Modus; geplante Aufgaben fragen nie). Nextcloud- und
     HTTP-Werkzeuge bleiben mit dem Zugang eines Ordners in den Ordnern der Session (bei GitLab in deren Projekten).
   - **Konflikte**: Eine vorhandene Datei überschreibt das Modell nur, wenn es sie gelesen hat. Hat sie sich seitdem
     geändert, fragt eine Karte: *Neu lesen und Änderung neu anwenden*, *Als Kopie speichern* oder *Überschreiben*.
     Geplante Aufgaben speichern immer eine Kopie (`Name (Konflikt LLMitMir JJJJ-MM-TT HH-MM).ext`).
-  - **Grenzen**: höchstens 50 MB je Datei (große Dateien wie Videos gehören in die Nextcloud). Unter *Admin → Code*
-    stellt der Admin die Grenze ein (0–300 MB; ganz aufheben fragt nach) und schaltet je Person Code, GitLab und
+  - **Grenzen**: höchstens 50 MB je Datei, in GitLab- und Nextcloud-Ordnern gleich; größere Dateien bleiben im Chat
+    zum Herunterladen (kein Verweis auf einen lokalen Klon). Unter *Admin → Code* stellt der Admin die Grenze ein (0–300 MB; ganz aufheben fragt nach) und schaltet je Person Code, GitLab und
     Nextcloud ein oder aus – wer Code nicht nutzen darf, sieht den Schalter Chat | Code nicht.
   - **Projekte und Aufgaben**: Ein Projekt kann einen Standard-Ordner haben (`code_env`), eine geplante Aufgabe einen
     Ordner (`env`, nur die Eigentümerin bzw. der Eigentümer; Schreiben braucht die Freigabe `code_write`, bei GitLab ein
@@ -512,6 +527,21 @@
 - **Skills** im Format von `SKILL.md` (Name, Beschreibung, Anleitung, Dateien) – das Modell lädt sie bei Bedarf. Mit
   **„Nur für interne Modelle“** sehen externe Modelle einen Skill gar nicht, und ein Chat, der ihn geladen hat, nimmt kein
   externes Modell mehr an (siehe „Chats mit internen Daten für externe Modelle sperren“).
+- **Standard-Skills** (ADR-0022): Unter *Einstellungen → Plugins → Skills* ist ein Skill mit *Bei jedem Chat laden* in jedem
+  neuen Chat und jeder neuen Code-Session schon geladen. Am Projekt gibt es zwei Abschnitte: *Verfügbar* (stehen im
+  Skill-Verzeichnis des Modells oben, mit „für dieses Projekt“; mit *Nur diese Skills anbieten* sind es die einzigen) und
+  *Bei jedem neuen Chat geladen*. Geladene Skills merkt sich der Chat (`skills_loaded`); ihr Text steht bei jeder Anfrage
+  im Systemprompt unter „Geladene Skills“ – höchstens 5 Skills und 30 000 Zeichen, der Rest bleibt im Verzeichnis
+  (`skillsauto.py`). Was der Lauf nicht nutzen darf (Projekt, „Nur für interne Modelle“, gesperrte oder ungeprüfte Skills,
+  Verbindungen), fällt still heraus. Die Session Rail zeigt sie unter *Fest geladen* (entfernen mit ×), das Kontext-Popup
+  zählt sie zum Teil „Skills“. Teilaufgaben erben sie nicht. Vor der ersten Nachricht zeigt das Eingabefeld sie als Chips
+  (Herkunft im Tooltip); × wählt einen Standard-Skill nur für diesen Chat ab.
+- **Slash-Befehle im Chat** (ADR-0022, `frontend/src/slash.ts`): Ein „/“ am Anfang des Eingabefelds öffnet eine Liste
+  (Pfeile, Tab ergänzt, Enter führt aus, Esc schließt). `/skill <Name>` lädt einen Skill in diesen Chat (auf der Startseite
+  für den neuen Chat; ein schon geladener wird entfernt), `/compact` fasst den älteren Verlauf zusammen, `/ordner` fügt in
+  Code einen weiteren Ordner hinzu, `/modell <Name>` wechselt das Modell, `/neu` beginnt einen neuen Chat, `/usage` öffnet
+  die Nutzung, `/hilfe` zeigt alle Befehle; angezeigt werden die Namen in der Sprache der Oberfläche (englisch `/model`, `/folder`, `/new`, `/help`), beide gehen immer. Befehle
+  führt die Oberfläche aus, nichts geht ans Modell. Text, der zu keinem Befehl passt (etwa ein Pfad), wird normal gesendet.
 - **Zentrale Skills** (*Admin → Zentrale Skills*): gelten für alle Personen, erscheinen in deren Oberfläche nicht (die
   Inhalte sind nicht geheim). *Immer aktiv* steht als „Verbindliche Vorgaben dieser Installation“ im Systemprompt jedes
   Laufs, vor persönlichen Hinweisen und Projekt-Anweisungen und mit Vorrang vor ihnen, vor eigenen Skills und vor Bitten im
@@ -792,8 +822,10 @@
   (einzeln mit Konnektor), *Systemprompt*, *Anweisungen* (Vorgaben des Admins je Skill, persönliche Hinweise, Projekt),
   *Skills* (Verzeichnis und geladene), *Zugänge und Konnektoren*; Gruppen mit Einzelheiten lassen sich aufklappen. Dazu
   *Freier Platz* bis zur Schwelle, ab der zusammengefasst wird (sonst gekürzt), der *Puffer* darüber, was bei der letzten
-  Anfrage gekürzt wurde, und der Knopf **Session zusammenfassen**: Er fasst den älteren Verlauf sofort zusammen
-  (wie bei einem langen Chat, ADR 0017), die letzte Runde bleibt wörtlich, die Nachrichten bleiben sichtbar; die
+  Anfrage gekürzt wurde, und der Knopf **Session verdichten** (englisch *Compact session*): Er fasst den älteren
+  Verlauf sofort zusammen (wie bei einem langen Chat, ADR 0017), die letzte Runde bleibt wörtlich, die Nachrichten
+  bleiben sichtbar. Die Zusammenfassung gilt danach immer, auch nach einem Wechsel auf ein größeres Modell; Kontext-Ring
+  und Rail zeigen die neue Füllung sofort (geschätzt, bis die nächste Anfrage wieder misst); die
   **geladenen Skills** (vom Admin immer aktiv / in diesem Chat geladen, gekürzt oder herausgefallen); bei Code-Sessions
   *Fortschritt* und *Dateien* (früher die feste rechte Spalte); *Info*. Gemessen wird bei jeder Modellanfrage, hochgerechnet
   auf die Tokens, die der Anbieter meldet – nur Mengen, keine Inhalte (`ctxparts.py`). Nach einem Modellwechsel rechnet
@@ -861,7 +893,7 @@
   nutzen. Fehlt der Schlüssel, startet kein Lauf, und das Ergebnis nennt den Grund. Unter *Geplant* steht, wie viele Anfragen
   und Tokens alle Aufgaben auf diesem Schlüssel je Tag verbrauchen; Läufe auf einem eigenen Aufgaben-Schlüssel zählen nicht zum
   persönlichen Tageskontingent.
-- **Lange Chats zusammenfassen** (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 80 %,
+- **Lange Chats verdichten** (ADR 0017): Liegt die nächste Anfrage über der Schwelle des Admins (Standard 80 %,
   60–85 %; mindestens 5 Prozentpunkte vor der Kürzungsgrenze, ein 8k-Modell also ab 70 %), fasst das Modell des Chats den älteren Verlauf zusammen; danach gehen Zusammenfassung und neuere Runden
   mit, die Originale bleiben im Chat. Gleiche Technik wie beim Modellwechsel (Nachricht `summary`, `why: "auto"`).
   Scheitert es oder ist es ausgeschaltet, kürzt LLMitMir wie bisher.

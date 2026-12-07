@@ -124,13 +124,23 @@ export function ctxView(ctx: any, model: string, max: number): CtxView | null {
 }
 
 /** Geladene Skills, aufgeteilt: „immer aktiv“ (vom Admin) und „in diesem Chat geladen“. */
-export function skillGroups(ctx: any): { always: any[]; loaded: any[] } {
+export function skillGroups(ctx: any, pinned: { id: string; name: string }[] = []): { always: any[]; pinned: any[]; loaded: any[] } {
   const all = Array.isArray(ctx?.skills) ? ctx.skills : [];
   const rank = (s: any) => (s.state === "weg" ? 1 : 0);
+  // fest geladen (ADR-0022): was der Chat jetzt geladen hat, mit den Tokens der letzten Anfrage, soweit gemessen
+  const measured = new Map(all.filter((s: any) => s.source === "pinned" && s.id).map((s: any) => [s.id, s]));
   return {
     always: all.filter((s: any) => s.source === "always"),
-    loaded: all.filter((s: any) => s.source !== "always").sort((a: any, b: any) => rank(a) - rank(b) || (b.tokens || 0) - (a.tokens || 0)),
+    pinned: pinned.map(p => ({ ...p, source: "pinned", tokens: (measured.get(p.id) as any)?.tokens || 0 })),
+    loaded: all.filter((s: any) => s.source !== "always" && s.source !== "pinned")
+      .sort((a: any, b: any) => rank(a) - rank(b) || (b.tokens || 0) - (a.tokens || 0)),
   };
+}
+
+/** Fest geladene Skills eines Chats (`skills_loaded`) mit Namen, unbekannte Ids fallen weg. */
+export function pinnedSkills(chat: any, skills: any[]): { id: string; name: string }[] {
+  const by = new Map((skills || []).map((s: any) => [s.id, s]));
+  return (chat?.skills_loaded || []).filter((id: string) => by.has(id)).map((id: string) => ({ id, name: (by.get(id) as any).name }));
 }
 
 /** Adresse der Skill-Seite (zentral oder eigen), leer ohne ID. */

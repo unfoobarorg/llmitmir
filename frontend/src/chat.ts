@@ -433,14 +433,19 @@ export class ChatView extends LitElement {
   private get chat() { return store.chats.get(this.chatId); }
 
   private async send(e: CustomEvent<SendDetail>) {
-    const d = e.detail; const chat = this.chat; if (!chat) return;
+    const d = e.detail; const chat = this.chat;
+    if (!chat) { d.upload?.finish(new Error(t("Chat nicht gefunden"))); return; }
     try {
       let names: string[] = [];
-      if (d.files.length) names = (await store.api.upload("chat", this.fileOwner, d.files)).files.map((f: any) => f.name);
+      if (d.files.length) names = (await store.api.upload("chat", this.fileOwner, d.files, d.upload)).files.map((f: any) => f.name);
+      d.upload?.finish();
       this.stick = true;
       await store.api.ws("chat/send", { chat_id: chat.id, text: d.text || "(siehe Anhang)", attachments: names, model: d.model,
         ...(chat.kind === "chat" ? { tools: d.tools } : {}) });
-    } catch (err: any) { store.notify(String(err.message || err)); }
+    } catch (err: any) {
+      d.upload?.finish(err);   // Fehler beim Hochladen stehen am Eingabefeld, der Rest als kurzer Hinweis
+      if (!d.upload?.shown) store.notify(String(err.message || err));
+    }
   }
 
   private stop() { store.api.ws("chat/stop", { chat_id: this.chatId }); }
@@ -562,7 +567,7 @@ export class ChatView extends LitElement {
    *  Die Originalnachrichten stehen weiter darüber; die Zusammenfassung lässt sich aufklappen. */
   private summaryRow(m: any) {
     if (m.why === "auto" || m.why === "manual") return html`<details class="sumrow"><summary>${icon("sparkle", 15)}
-      <span class="grow">${m.why === "manual" ? t("Verlauf auf Wunsch zusammengefasst") : t("Älterer Verlauf zusammengefasst")}${m.covered ? ` · ${t("{n} Nachrichten", { n: m.covered })}` : ""} · ${t("von {a}", { a: modelName(m.by) })}</span></summary>
+      <span class="grow">${m.why === "manual" ? t("Verlauf auf Wunsch verdichtet") : t("Älterer Verlauf verdichtet")}${m.covered ? ` · ${t("{n} Nachrichten", { n: m.covered })}` : ""} · ${t("von {a}", { a: modelName(m.by) })}</span></summary>
       <div class="md">${md(m.content || "")}</div>
       <div class="hint">${m.why === "manual" ? t("Statt der älteren Nachrichten bekommt das Modell diese Zusammenfassung; die Nachrichten oben bleiben sichtbar.")
         : t("Der Chat wurde zu lang für den Kontext des Modells. Statt der älteren Nachrichten bekommt es diese Zusammenfassung; die Nachrichten oben bleiben sichtbar.")}</div></details>`;
@@ -762,7 +767,7 @@ export class ChatView extends LitElement {
     if (run.status === "tool") text = (tb(d.label) || t("Werkzeug")) + " …";
     if (run.status === "tool" && String(d.tool || "").startsWith("unterchat_")) text = t("Wartet auf Teilaufgaben …");
     if (run.status === "retry") text = t("Modell ausgelastet – neuer Versuch in {s} s (Versuch {n})", { s: d.seconds, n: d.attempt });
-    if (run.status === "summarizing") text = d.why === "auto" || d.why === "manual" ? t("Fasst den älteren Verlauf zusammen …")
+    if (run.status === "summarizing") text = d.why === "auto" || d.why === "manual" ? t("Verdichtet den älteren Verlauf …")
       : t("Fasst den bisherigen Verlauf für {b} zusammen …", { b: modelName(d.target) });
     if (run.status === "quota_wait") text =t("Limit des Schlüssels erreicht – geht in {d} weiter", { d: fmtDuration(d.seconds) });
     if (run.status === "thinking" && d.switched_from) text = isBilled(chat.model) && d.auto

@@ -1105,7 +1105,7 @@ export class AdminPage extends StoreElement {
   private messagesGroup() {
     const m = this.a.messages || {};
     return group(t("Nachrichten"), html`
-      ${switchRow(t("Nachrichten generieren"), t("Popup „Nachricht schreiben“ an Chat-Antworten, gelesenen Mails und in der Seitenleiste (Expertenansicht). Entwürfe schreibt ein internes Modell ohne Werkzeuge; gesendet wird nur auf Knopfdruck der Person."),
+      ${switchRow(t("Nachrichten generieren"), t("Popup „Nachricht schreiben“ an Chat-Antworten und gelesenen Mails (Expertenansicht). Entwürfe schreibt ein internes Modell ohne Werkzeuge; gesendet wird nur auf Knopfdruck der Person."),
         m.enabled !== false, (on) => this.set("messages", { ...m, enabled: on }))}
       ${switchRow(t("Schreibstil lernen"), t("Personen können aus eigenen Texten (gesendete Mails, Dokumente) ein Stilprofil lernen lassen, und Korrekturen an Entwürfen werden als Beobachtung gemerkt. Nur mit internen Modellen; Rohtexte werden nicht gespeichert. Ausschalten, wenn der Datenschutz das in deiner Organisation verlangt – vorhandene Profile bleiben nutzbar."),
         m.style !== false, (on) => this.set("messages", { ...m, style: on }))}`);
@@ -1189,7 +1189,7 @@ export class AdminPage extends StoreElement {
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],
       notifications: [t("Benachrichtigungen"), t("Welches Handy zu welcher Person gehört."), () => this.notifications()],
       services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe, Dashboards und Chatsuche."), () => this.services()],
-      context: [t("Kontextauslastung"), t("Wie voll der Kontext der Modelle im Alltag ist, wie oft LLMitMir kürzen oder zusammenfassen muss – je Modell, ohne Personen und ohne Inhalte."),
+      context: [t("Kontextauslastung"), t("Wie voll der Kontext der Modelle im Alltag ist, wie oft LLMitMir kürzen oder verdichten muss – je Modell, ohne Personen und ohne Inhalte."),
         () => html`<lm-ctx-monitor .cfg=${{ ...CTX_DEFAULT, ...(this.a.ctx_monitor || {}) }} .change=${(v: any) => this.set("ctx_monitor", v)}></lm-ctx-monitor>`],
       monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jede Code-Session und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<lm-monitoring embedded></lm-monitoring>`],
     };

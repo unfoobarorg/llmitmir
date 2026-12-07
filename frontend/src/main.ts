@@ -20,13 +20,13 @@ import "./connectors";
 import "./plugins";
 import "./voice";
 import "./popup";
-import { MESSAGE_EVENT, openMessage } from "./message";
+import { MESSAGE_EVENT } from "./message";
 import type { MsgContext } from "./messagelogic";
 import { secretDraftIn } from "./secretfield";
 import { INITIAL, closeAction, isPopupPath, nextPopupState, splitPath, type PopupState } from "./popuproute";
 import { searchKeyLabel } from "./search";
 import { isSearchShortcut } from "./searchquery";
-import { COLORS, colorCss, colorDot, colorLabel, colorTokens } from "./colors";
+import { COLORS, colorBar, colorCss, colorDot, colorLabel, colorTokens } from "./colors";
 import { projectOpen, toggleProject as foldProject } from "./fold";
 import { group, dropRule, moveTo, secTarget, isSecTarget, secOf, sectionCss, type DragKind } from "./sections";
 import { bgAttrs } from "./backgrounds";
@@ -51,6 +51,7 @@ export class LLMitMirPanel extends LitElement {
   @state() private searchOpen = false;   // globale Suche (search.ts)
   @state() private msgOpen = false;      // „Nachricht schreiben“ (message.ts)
   @state() private msgCtx: MsgContext | null = null;
+  @state() private msgWide = false;      // „Nachricht schreiben“ nebeneinander: breiter und fest hoch
   private _onMsg = (e: Event) => { this.msgCtx = (e as CustomEvent).detail || null; this.msgOpen = true; this.drawer = false; };
   /** Einstellungen und Admin als Popup (popuproute.ts): Seite dahinter und offenes Popup. */
   @state() private pop: PopupState = INITIAL;
@@ -89,7 +90,10 @@ export class LLMitMirPanel extends LitElement {
       padding-right: var(--safe-area-content-inset-right, var(--safe-area-inset-right, env(safe-area-inset-right, 0px))); }
     .app { display: flex; height: 100%; }
     nav { width: var(--nav-w, 272px); position: relative; flex: none; background: var(--lm-side); border-right: 1px solid var(--lm-line); display: flex; flex-direction: column;
-      height: 100%; transition: width .22s ease, transform .25s ease; overflow: hidden; }
+      height: 100%; transition: width .22s ease, transform .25s ease; overflow: hidden;
+      /* eigene Stapelebene über dem Hauptbereich: Menüs und Untermenüs (Farbe, Hintergrund) aus der Leiste liegen sonst
+         unter dem Chat, sobald eine Zeile mit Hintergrund (isolation) sie einschließt – so bei Sektionen in Safari */
+      z-index: 4; }
     nav.col { width: 60px; }
     nav.sizing { transition: none; }
     /* Griff am rechten Rand: Ziehen ändert die Breite (sidebarwidth.ts); auf dem Handy und eingeklappt gibt es ihn nicht */
@@ -98,8 +102,19 @@ export class LLMitMirPanel extends LitElement {
     .grip:hover::after, .grip:focus-visible::after, nav.sizing .grip::after { background: var(--lm-accent); }
     .grip:focus-visible { outline: none; }
     .small .grip, .col .grip { display: none; }
-    .brand { display: flex; align-items: center; gap: 8px; padding: 12px 10px 8px 14px; min-height: 56px; }
-    .brand b { font-family: var(--lm-head); font-size: 18px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
+    /* Kopfzeile: Logo, Schriftzug, Schalter Chat | Code, Einklappen. Schmale Leiste: der Schalter rutscht in eine zweite
+       Zeile unter den Schriftzug, statt darüber zu liegen (container query auf .brand, Safari ab 16) */
+    .brand { container-type: inline-size; padding: 12px 10px 8px 14px; min-height: 56px; }
+    .brandin { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+    .brand b { font-family: var(--lm-head); font-size: 18px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis; }
+    @container (max-width: 246px) {
+      .brandin { flex-wrap: wrap; row-gap: 0; }
+      .brand b { flex: 1 0 auto; }
+      .brandin .tog { order: 2; }
+      .brandin::after { content: ""; order: 2; flex-basis: 100%; height: 0; }   /* erzwingt den Umbruch vor dem Schalter */
+      .brandin .modesw { order: 3; margin: 6px 0 0 30px; }
+    }
     /* Navigation als Liste untereinander: Symbol links, Text rechts, Tastenkürzel und Badge rechtsbündig */
     .nv { display: grid; gap: 2px; padding: 4px 8px; }
     .ni { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 10px; cursor: pointer; color: var(--lm-text);
@@ -113,13 +128,16 @@ export class LLMitMirPanel extends LitElement {
     .recents { flex: 1; overflow-y: auto; padding: 6px 8px; min-height: 0; }
     .rh { font-size: 11.5px; color: var(--lm-faint); padding: 12px 10px 4px; font-weight: 550; }
     /* Höhen von groß nach klein: Sektion 40 > Projekt 36 > Chat 32 > Teilaufgabe 28 (alles auf dem 4-px-Raster) */
-    .rc { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 0 0 10px; border-radius: 9px; cursor: pointer; font-size: 13px; color: var(--lm-text); }
+    .rc { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 0 0 10px; border-radius: 9px; cursor: pointer; font-size: 13px; color: var(--lm-text);
+      position: relative; min-width: 0; }
+    /* Farbmarke eines Chats: dünner senkrechter Balken am linken Rand der Zeile (statt Punkt vor dem Titel) */
+    .rc .cbar { position: absolute; left: 2px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; pointer-events: none; }
     .rc .unread { font-weight: 600; }
     /* Status-Punkt ganz rechts, in jeder Zeile (Chat, Projekt, Sektion) in derselben senkrechten Linie; beim Überfahren wird er zum Menü */
-    .st { position: relative; flex: none; width: 32px; align-self: stretch; display: grid; place-items: center; }
+    .st { position: relative; flex: 0 0 32px; min-width: 32px; align-self: stretch; display: grid; place-items: center; }
     .st .more { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; }
     .st .more .iconbtn { width: 28px; height: 28px; }
-    .sd { width: 8px; height: 8px; border-radius: 50%; background: var(--lm-faint); transition: opacity .1s; }
+    .sd { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--lm-faint); transition: opacity .1s; }
     .sd.working { animation: pulse 1.4s ease-in-out infinite; }
     .sd.unread { background: var(--lm-c-blue); }
     .sd.action { background: var(--lm-c-yellow); }
@@ -151,7 +169,7 @@ export class LLMitMirPanel extends LitElement {
     .box { width: 18px; height: 18px; flex: none; border-radius: 5px; border: 1.5px solid var(--lm-line); display: grid;
       place-items: center; color: var(--lm-on-accent); }
     .box.on { background: var(--lm-accent); border-color: var(--lm-accent); }
-    .foot { border-top: 1px solid var(--lm-line); padding: 8px; display: flex; align-items: center; gap: 6px; }
+    .foot { border-top: 1px solid var(--lm-line); padding: 8px; display: flex; align-items: center; gap: 6px; margin-top: auto; }
     .ver { position: absolute; left: 12px; bottom: 6px; z-index: 1; font-size: 11px; line-height: 1.2; color: var(--lm-faint);
       font-variant-numeric: tabular-nums; pointer-events: none; user-select: none; }
     .avatar { width: 32px; height: 32px; border-radius: 50%; background: var(--lm-text); color: var(--lm-bg); display: grid; place-items: center;
@@ -201,6 +219,12 @@ export class LLMitMirPanel extends LitElement {
     @media (hover: none) { .ni .kbd { display: none; } }
     .col .ni { justify-content: center; padding: 8px; }
     .col .foot { flex-direction: column; }
+    /* eingeklappt: Aufklappen geht über den Menü-Knopf im Hauptbereich – der Knopf in der Leiste wäre doppelt */
+    .col .brand .tog { display: none; }
+    .col .brandin { justify-content: center; }
+    /* eingeklappt: ein Sammelpunkt zeigt, ob ein Chat läuft, wartet oder Neues hat (die Liste ist ja zu) */
+    .colst { display: none; }
+    .col .colst { display: grid; margin: 4px auto 0; }
     /* Schalter Chat | Code (codemode.ts) */
     .modesw { display: inline-flex; border: 1px solid var(--lm-line); border-radius: 999px; padding: 2px; gap: 2px; }
     .modesw button { border: 0; background: transparent; color: var(--lm-muted); font: inherit; padding: 4px 9px; position: relative;
@@ -247,10 +271,16 @@ export class LLMitMirPanel extends LitElement {
     this.requestUpdate();
   }
   /** Ein Chat aus dem anderen Modus wird geöffnet (Suche, Link, Benachrichtigung): der Schalter zieht mit. */
+  /*  Nur einmal je geöffnetem Chat: Sonst stellte der Schalter sich beim Klick auf „Chat“ in einer Code-Session sofort
+   *  zurück (die Adresse wechselt erst danach) – man landete auf der Startseite und musste ein zweites Mal klicken. */
+  private followed = "";
   private followChat() {
-    if (this.path[0] !== "chat" || !codeVisible()) return;
+    if (this.path[0] !== "chat") { this.followed = ""; return; }
+    if (!codeVisible() || this.path[1] === this.followed) return;
     const c = (store.data?.chats || []).find((x: any) => x.id === this.path[1]);
-    if (c && c.kind !== "task_run" && !inMode(c, this.mode)) setSideMode(isCodeKind(c.kind) ? "code" : "chat", store.data?.user?.id || "");
+    if (!c) return;   // Liste noch nicht da: beim nächsten Durchlauf
+    this.followed = c.id;
+    if (c.kind !== "task_run" && !inMode(c, this.mode)) setSideMode(isCodeKind(c.kind) ? "code" : "chat", store.data?.user?.id || "");
   }
 
   connectedCallback() {
@@ -961,6 +991,12 @@ export class LLMitMirPanel extends LitElement {
     return s ? html`<span class="sd ${s}" title=${label[s]}></span>` : nothing;
   }
 
+  /** Eingeklappte Leiste: ein Punkt für alle Chats des Modus; Klick klappt die Leiste auf. */
+  private collapsedStatus() {
+    const s = this.statusOfAll(this.modeChats().filter((c: any) => !c.parent_id));
+    return s ? html`<button class="iconbtn colst" title=${t("Seitenleiste")} @click=${this.toggleCollapse}>${this.statusDot(s)}</button>` : nothing;
+  }
+
   /** Neues Ergebnis, seit der Chat zuletzt offen war? (Punkt in der Liste) */
   private unread(c: any): boolean {
     if (!c?.updated || c.id === (this.path[0] === "chat" ? this.path[1] : "")) return false;
@@ -1025,7 +1061,7 @@ export class LLMitMirPanel extends LitElement {
             if (e.key === "Enter") this.finishRename(c, (e.target as HTMLInputElement).value, true);
             else if (e.key === "Escape") this.finishRename(c, "", false); }}
           @blur=${(e: Event) => this.finishRename(c, (e.target as HTMLInputElement).value, true)} />`
-        : html`${colorDot(c.color, 8)}<span class="grow ellipsis ${unread ? "unread" : ""}">${c.title || t("Neuer Chat")}</span>`}
+        : html`${colorBar(c.color)}<span class="grow ellipsis ${unread ? "unread" : ""}">${c.title || t("Neuer Chat")}</span>`}
 
       ${tree ? html`<button class="iconbtn subt" title=${tree.open ? t("Teilaufgaben zuklappen") : t("Teilaufgaben aufklappen")}
         @click=${(e: Event) => { e.stopPropagation(); tree.toggle(); }}>${icon(tree.open ? "down" : "right", 15)}</button>` : nothing}
@@ -1087,11 +1123,11 @@ export class LLMitMirPanel extends LitElement {
       <div class="grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label=${t("Breite der Seitenleiste")} title=${t("Zum Ändern der Breite ziehen, Doppelklick setzt sie zurück")}
         aria-valuemin=${NAV_MIN} aria-valuemax=${NAV_MAX} aria-valuenow=${this.navW}
         @pointerdown=${this.gripDown} @keydown=${this.gripKey} @dblclick=${this.gripReset}></div>
-      <div class="brand">${this.small ? html`<button class="iconbtn" title="Home Assistant" @click=${this.haMenu}>${icon("mdi:home-assistant")}</button>` : nothing}
+      <div class="brand"><div class="brandin">${this.small ? html`<button class="iconbtn" title="Home Assistant" @click=${this.haMenu}>${icon("mdi:home-assistant")}</button>` : nothing}
         <lm-spark size="22" .active=${running > 0}></lm-spark><b class="grow">LLMitMir</b>
         ${codeVisible() ? html`<span class="modesw" role="group" aria-label=${t("Chat oder Code")}>
           ${modeBtn("chat", "chat", t("Chat"))}${modeBtn("code", "code", t("Code"))}</span>` : nothing}
-        <button class="iconbtn" title=${t("Seitenleiste")} @click=${this.toggleCollapse}>${icon(this.small ? "close" : "sidebar")}</button></div>
+        <button class="iconbtn tog" title=${t("Seitenleiste")} @click=${this.toggleCollapse}>${icon(this.small ? "close" : "sidebar")}</button></div></div>
       <div class="nv">
         ${mode === "code"
           ? html`<button class="ni new" title=${t("Neue Code-Session")} @click=${() => navigate("/code")}><span class="plus">${icon("plus", 18)}</span><span class="lbl">${t("Neue Code-Session")}</span></button>`
@@ -1099,13 +1135,12 @@ export class LLMitMirPanel extends LitElement {
         ${ni("/voice", "voice", t("Gespräch"), p === "voice")}`}
         <button class="ni ${this.searchOpen ? "on" : ""}" title=${t("Suchen ({key})", { key: searchKeyLabel() })} @click=${() => this.openSearch()}>
           ${icon("search")}<span class="lbl">${t("Suchen")}</span><span class="kbd">${searchKeyLabel()}</span></button>
-        ${isSimple() || mode !== "chat" || d?.messages?.enabled === false ? nothing : html`<button class="ni ${this.msgOpen ? "on" : ""}" title=${t("Nachricht schreiben")} @click=${() => openMessage(null)}>
-          ${icon("compose")}<span class="lbl">${t("Nachricht schreiben")}</span></button>`}
         ${mode === "chat" ? ni("/dashboards", "dashboard", t("Dashboards"), p === "dashboards", boardErrors || null) : nothing}
         ${ni("/projects", "project", t("Projekte"), p === "projects" || p === "project")}
         ${ni("/tasks", "task", isSimple() ? t("Geplante Aufgaben") : t("Geplant"), p === "tasks" || p === "task", taskBusy || null)}
         ${ni("/plugins", "plugins", t("Plugins"), ["plugins", "skills", "skill", "credentials", "credential", "connectors"].includes(p))}
       </div>
+      ${this.collapsed && !this.small ? this.collapsedStatus() : nothing}
       ${this.selecting ? nothing : this.selectStart()}
       <div class="recents">${this.selecting ? nothing : html`${this.pinnedBlock()}${this.sectionTree()}${this.projectTree()}`}${this.recents()}</div>
       <div class="foot"><span class="avatar">${(d?.user?.name || "?").slice(0, 1).toUpperCase()}</span>
@@ -1174,8 +1209,13 @@ export class LLMitMirPanel extends LitElement {
       ${this.popupView()}
       <lm-popup .open=${this.searchOpen} label=${t("Suchen")} width="720px" height="560px" @close=${() => { this.searchOpen = false; }}>
         <lm-search .open=${this.searchOpen}></lm-search>${this.searchOpen ? this.toastView() : nothing}</lm-popup>
-      <lm-popup .open=${this.msgOpen} label=${t("Nachricht schreiben")} width="720px" @close=${() => { this.msgOpen = false; }}>
-        <lm-message .open=${this.msgOpen} .context=${this.msgCtx} @done=${() => { this.msgOpen = false; }}></lm-message>${this.msgOpen && !this.searchOpen ? this.toastView() : nothing}</lm-popup>
+      <!-- Höhe: untereinander passt sich das Popup dem Inhalt an (fit-content, bis zum Fensterrand; „auto“ würde das mittige
+           Modal auf volle Höhe ziehen), damit es mit dem Textfeld wächst;
+           nebeneinander ist es fest hoch, das Textfeld füllt die rechte Spalte (message.ts). -->
+      <lm-popup .open=${this.msgOpen} label=${t("Nachricht schreiben")} width=${this.msgWide ? "1180px" : "760px"}
+        place="center" height=${this.msgWide ? "860px" : "fit-content"} maxHeight="1600px" @close=${() => { this.msgOpen = false; }}>
+        <lm-message .open=${this.msgOpen} .context=${this.msgCtx} @done=${() => { this.msgOpen = false; }}
+          @layout=${(e: CustomEvent) => { this.msgWide = !!e.detail?.wide; }}></lm-message>${this.msgOpen && !this.searchOpen ? this.toastView() : nothing}</lm-popup>
       ${this.drag ? html`<div class="dragghost" style="left:${this.drag.x}px;top:${this.drag.y}px">${icon(this.drag.kind === "project" ? "project" : "chat", 15)}
         <span class="ellipsis">${this.drag.title}</span></div>` : nothing}
       ${store.newVersion && store.newVersion !== this.later ? html`<div class="update" role="status">

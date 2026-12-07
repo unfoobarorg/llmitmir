@@ -15,6 +15,95 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   nicht zum Inhalt) gehen nicht mehr an Exchange; stattdessen kommt „Kennung … unbekannt – mail_list erneut aufrufen“.
   `ews_save` holt den ChangeKey immer selbst. IMAP bleibt unverändert.
 
+### Hochladen: Fortschritt, Abbrechen, schneller bei großen Dateien
+- **Fortschritt sichtbar**: Am Eingabefeld (auch in der einfachen Ansicht) und bei Projekt- und Skill-Dateien steht
+  während des Uploads Dateiname, Balken und „Lädt hoch … 42 % (78 von 187 MB)“ mit *Abbrechen*. Senden ist so lange
+  gesperrt. Bisher lief ein Upload von 187 MB minutenlang ohne jede Anzeige.
+- **Fehler bleiben stehen**: Zu groß, Netz weg oder ein Serverfehler erscheinen am Eingabefeld, bis man sie schließt;
+  Text und Anhänge stehen danach wieder im Eingabefeld. Scheitert der Upload für einen neuen Chat, wird der leere Chat
+  wieder entfernt. Dateien über 400 MB meldet die Oberfläche sofort beim Anhängen, nicht erst nach dem Hochladen.
+- **Schneller**: Große Dateien gehen weiter in Teilen von 768 KB (Proxys mit 1-MB-Grenze), aber bis zu vier Teile
+  gleichzeitig. Der Server legt jedes Teil einzeln ab und setzt die Datei beim letzten Teil nach Index zusammen
+  (`uploadparts.py`). Fehlt ein Teil, gibt es einen Fehler statt einer kaputten Datei; ein wiederholtes Teil wird nicht
+  mehr doppelt angehängt. Liegengebliebene Teile abgebrochener Uploads räumt der Server nach einem Tag weg. Ältere
+  Oberflächen (alles nacheinander) funktionieren weiter.
+- **Zu groß für einen Ordner**: Überschreitet eine Datei die Grenze je Datei in einem GitLab- oder Nextcloud-Ordner
+  (Admin → Code, Standard 50 MB), nennt die Meldung die Grenze und sagt, dass die Datei im Chat zum Herunterladen
+  bleibt – ohne Verweis auf die Nextcloud (dort gilt dieselbe Grenze) und ohne Vorschlag, lokal zu klonen. Mit
+  Werkbank erfährt das Modell zusätzlich, dass die Datei unter `/workspace/` liegt: dort entpacken oder umwandeln und
+  nur Ergebnisse unter der Grenze in den Ordner schreiben.
+
+### Seitenleiste und Layout: Rückmeldungen aus Safari
+- **Eingabefeld** (Chat, Projekte): lässt sich leer nicht mehr seitlich oder senkrecht schieben; es scrollt nur, wenn
+  der Text höher als 40 % des Fensters ist, und passt seine Höhe schon beim ersten Zeichnen an.
+- **Eingeklappte Seitenleiste**: Der Einklapp-Knopf in der Leiste ist weg (aufgeklappt wird über den Menü-Knopf im
+  Hauptbereich). Profilbild, Admin und Einstellungen bleiben unten. Ein Sammelpunkt zeigt, ob ein Chat läuft, wartet
+  oder Neues hat.
+- **Menüs aus der Seitenleiste** (Farbe, Hintergrund einer Sektion) liegen über dem Chatbereich statt darunter.
+- **Status-Punkte** etwas kleiner (7 px) und mit fest reservierter Spalte, auch in einer schmalen Leiste.
+- **Schmale Leiste**: Der Schalter Chat | Code rutscht in eine zweite Zeile, statt über dem Schriftzug zu liegen.
+- **Farbmarke eines Chats**: dünner senkrechter Balken am linken Rand der Zeile statt Punkt vor dem Titel.
+- **„Nachricht schreiben“** steht nicht mehr in der Seitenleiste; das Popup gibt es weiter an Chat-Antworten und Mails.
+- **Schalter Chat | Code** schaltet beim ersten Klick um, auch aus einer offenen Code-Session heraus (vorher stellte
+  er sich zurück, und man landete erst auf der Startseite).
+- **Code-Session**: Bei geschlossenem Seitenbereich zeigt die Kopfzeile nur das Symbol der Session Rail; Umgebung,
+  Dateien und Editor erst bei offenem Bereich.
+- **Englisch**: amerikanische Schreibweise (*Color*, *Gray*, *center*, *organization*, *analyze*, *canceled* …).
+
+### Kontext-Popup schlanker, Nutzung ausführlicher, Dateiansicht mit Escape und endlosen PDFs
+- Das Popup am Eingabefeld ist schmaler und ohne die beschreibenden Sätze unter „Kontext“ und „Modellaufrufe“. Oben rechts
+  führt „Nutzung ›“ in jedem Chat zu Einstellungen → Nutzung.
+- Neuer Schalter „Mehr Zahlen“ / „Weniger Zahlen“ im Popup (dieselbe Einstellung wie „Genaue Zahlen anzeigen“). Mit mehr
+  Zahlen steht auch der Verbrauch des ganzen Chats (Anfragen, Tokens) darin.
+- Einstellungen → Nutzung zeigt Limits, Anfragen und Tokens immer genau. Neu: „Limit deines Anbieters“ – LLMitMir zeigt
+  das Limit des Schlüssels (z. B. bei SAIA), wenn der Anbieter es in den Antwort-Kopfzeilen `x-ratelimit-*` mitschickt,
+  und sagt sonst klar, woher es käme (nichts wird geraten).
+- Dateiansicht: Escape schließt sie. PDFs zeigen alle Seiten untereinander (endloses Scrollen); eine Seite lädt erst, wenn
+  sie fast sichtbar ist.
+
+### Popup „Nachricht schreiben“: größer, nebeneinander, Stände, Signaturen
+- **Größer:** Das Textfeld ist höher; zieht man es größer, wächst das Popup mit, bis es an den Fensterrand stößt – das
+  Textfeld ragt nie mehr über das Popup hinaus.
+- **Nebeneinander** (ab 1000 px Breite, Knopf oben): links Felder, Prompt und Stände, rechts der Text, der gesendet wird.
+  Der Browser merkt sich die Wahl; auf dem Handy bleibt es untereinander.
+- **Überarbeiten:** Steht schon ein Text da, verbessert das Modell ihn mit dem Prompt (auch im freien Popup; der Knopf
+  heißt dann „Überarbeiten“). Es bekommt dafür den Verlauf des Ursprungschats (nur Text, höchstens 6000 Zeichen). Das
+  bleibt ein einzelner Modellaufruf im Hintergrund – kein Chat wird angelegt oder gespeichert.
+- **Stände:** *Vorheriger/Nächster Stand* gehen mehrstufig durch die Entwürfe; eigene Änderungen dazwischen werden selbst
+  zu einem Stand und gehen nicht verloren.
+- **Signaturen (nur E-Mail):** wählen, anlegen, bearbeiten, löschen; je Person gespeichert, auf Wunsch Standard je
+  Mail-Zugang (`message/signatures`). Die Signatur steht sichtbar unter dem Text und wird beim Senden angehängt; das
+  Modell sieht sie nicht und schreibt dann keinen eigenen Gruß; Platzhalter wie „[Vorname]“ vermeidet es.
+  Outlook-Signaturen liefert EWS nicht verlässlich, daher keine Übernahme.
+- **Rückgängig nach dem Senden:** 5 statt 10 Sekunden.
+
+### Standard-Skills und Slash-Befehle (ADR-0022)
+- **Befund:** Die Skill-Auswahl am Projekt wirkte nur zusammen mit „Nur diese Skills anbieten“ und filterte dann nur das
+  Skill-Verzeichnis; geladen wurde nie etwas von selbst.
+- **Standard-Skills:** *Einstellungen → Plugins → Skills* hat je Skill den Schalter *Bei jedem Chat laden*. Die Projektkarte
+  „Skills“ hat zwei Abschnitte: *Verfügbar* (oben im Verzeichnis, „für dieses Projekt“) und *Bei jedem neuen Chat geladen*.
+- Geladene Skills merkt sich der Chat; ihr Text steht bei jeder Anfrage im Systemprompt (höchstens 5 Skills und
+  30 000 Zeichen), übersteht das Zusammenfassen und erscheint in der Session Rail unter *Fest geladen* (mit Entfernen) und
+  im Kontext-Popup unter „Skills“. Rechte wie bisher (Projekt, intern/extern, Prüfung, Verbindungen).
+- **Slash-Befehle im Eingabefeld** mit Vorschlagsliste beim Tippen von „/“: `/skill`, `/compact`, `/ordner` (Code),
+  `/modell`, `/neu`, `/usage`, `/hilfe` (auch englisch). Sie laufen nur in der Oberfläche; anderer Text mit „/“ geht normal.
+  Angezeigt wird der Name in der Sprache der Oberfläche (englisch `/model`, `/new`, `/help` …).
+- Im neuen Chat stehen die Standard-Skills als Chips am Eingabefeld und lassen sich für diesen Chat abwählen.
+
+### Chat-Logik: Verdichten wirkt sichtbar, Grenzen der Teilaufgaben, Titel, Ordner während eines Laufs
+- **Session verdichten** (vorher „Session zusammenfassen“, englisch *Compact session*): Kontext-Ring und Session Rail
+  zeigen die neue Füllung sofort – vorher stand bis zur nächsten Antwort die alte Messung da, als hätte es nichts
+  gespart. Eine von Hand verdichtete Fassung gilt jetzt immer, auch wenn das Modell später einen größeren Kontext meldet
+  oder auf ein größeres gewechselt wird. Einstellung und Popups sprechen einheitlich vom Verdichten.
+- **Gleichzeitige Teilaufgaben**: Eine höhere Grenze (z. B. 3 → 10) gilt sofort – vorher liefen weiter nur so viele wie
+  zuvor, weil ein frei werdender Platz nur an die nächste Wartende weiterging.
+- **Teilaufgaben je Lauf**: Die Grenze (Standard 8) zählt je Nachricht der Person, auch bei Zwischenprompts. Das Modell
+  kennt sie vorab, und die Meldung an der Grenze sagt, was zählt und wie es weitergeht.
+- **Chat-Titel**: Auch Chats mit externen Modellen (z. B. nur DeepSeek oder Gemini) bekommen einen Titel vom Modell
+  statt des abgeschnittenen Textanfangs. Interne Titelmodelle orientieren sich an den Titeln ähnlicher Chats;
+  zusammengehörige Teilaufgaben bekommen einen gemeinsamen Anfang („Welle 1 – …“).
+- **Code**: Ordner wählen, hinzufügen und entfernen geht auch, während eine Antwort oder Teilaufgaben laufen.
+
 ### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
 - Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann
   nur den Paketnamen und installiert die Pakete aus `matrix-nio[e2e]` nie – die Einrichtung brach mit „Unknown error“ ab.
@@ -23,6 +112,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   beim Start der Anmeldung, bevor man sich im Browser anmeldet und Kennwort und Sicherheitsschlüssel eingibt. Ebenso
   beim Einrichten (eine bestehende Verbindung bleibt dann erhalten), Entsperren, in den Werkzeugen und bei der Prüfung
   auf der Seite „Zugänge“ (`matrix_client.require_encryption`).
+- Die Meldung hat eine englische Fassung (`locales/en.json`); ein Test hält sie aktuell (nächtliche Prüfung 04.12.2026).
 
 ### Code statt Cowork: letzte alte Texte (ADR-0016)
 - Sichtbare Texte sagen jetzt überall *Code* bzw. *Code-Session*: Hinweis vor einem Neustart, Nachtzugriffe im

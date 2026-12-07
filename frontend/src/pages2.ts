@@ -5,6 +5,8 @@ import { StoreElement, base, icon, md, fmtTime, fmtDuration, confirmDialog, copy
 import { store, navigate, isSimple, codeVisible } from "./api";
 import "./envpick";
 import { t, tb, dateLocale } from "./i18n";
+import { UploadTask } from "./uploadtask";
+import "./uploadui";
 import { defaultLabel } from "./modelpick";
 import { taskUsageCard, taskUsageCss } from "./taskusage";
 import { explainer, explainerCss, more } from "./simple";
@@ -539,17 +541,27 @@ export class Skills extends StoreElement {
     };
     // zentrale Skills, die die Person über eine eingerichtete Aufgabe nutzt (nur lesen)
     const zs: any[] = store.data?.used_central_skills || [];
+    // „Bei jedem Chat laden“ (ADR-0022): Standard-Skills, die in jedem neuen Chat schon geladen sind
+    const auto: string[] = store.data?.settings?.skills_auto || [];
+    const setAuto = async (id: string, on: boolean) => {
+      const next = on ? [...auto.filter(x => x !== id), id] : auto.filter(x => x !== id);
+      try { await store.api.ws("settings/save", { settings: { skills_auto: next } }); await store.load(); }
+      catch (e: any) { store.notify(tb(String(e?.message || e))); return false; }
+    };
     const item = (s: any) => html`<div class="item" @click=${() => navigate(`/skill/${s.id}`)}>
         ${icon("skill")}<div class="grow"><div class="ellipsis">${s.name}</div><div class="hint clamp2">${s.description}</div></div>
         ${connChip(s)}
         ${(s.credentials || []).length ? html`<span class="chip">${icon("key", 13)} ${s.credentials.length}</span>` : nothing}
         ${s.internal_only ? html`<span class="chip" title=${t("Nur für interne Modelle")}>${icon("lock", 13)} ${t("intern")}</span>` : nothing}
         ${s.enabled === false ? html`<span class="chip">${t("aus")}</span>` : nothing}
-        ${checkStateChip(s)}</div>`;
+        ${checkStateChip(s)}
+        <span class="autoload" title=${t("Bei jedem neuen Chat laden: Die ganze Anleitung steht dann von Anfang an im Kontext (kostet bei jeder Anfrage Tokens).")}>
+          ${switchEl(auto.includes(s.id), (on) => setAuto(s.id, on), { stop: true, label: t("Bei jedem Chat laden") })}</span></div>`;
     return html`<div class=${this.embedded ? "" : "page"}><div class="row">${this.embedded ? html`<span class="grow"></span>` : html`<h1 class="grow">${t("Skills")}</h1>`}
       <button class="btn primary" @click=${() => navigate("/skill/new")}>${icon("plus", 18)} ${t("Neuer Skill")}</button></div>
       ${isSimple() ? explainer("skills", !sk.length) : html`
-      <p class="hint">${t("Skills sind Anleitungen für wiederkehrende Themen. Das Modell sieht Name und Beschreibung und lädt die ganze Anleitung, wenn sie passt. Zugangsdaten gehören nicht in den Skill-Text, sondern unter „Zugänge“ – im Skill verweist du nur darauf.")}</p>`}
+      <p class="hint">${t("Skills sind Anleitungen für wiederkehrende Themen. Das Modell sieht Name und Beschreibung und lädt die ganze Anleitung, wenn sie passt. Zugangsdaten gehören nicht in den Skill-Text, sondern unter „Zugänge“ – im Skill verweist du nur darauf.")}</p>
+      <p class="hint">${t("Mit dem Schalter rechts ist ein Skill in jedem neuen Chat schon geladen. Im Chat lädst du einen Skill mit „/skill“.")}</p>`}
       <div class="list">${sk.length ? sk.map(item) : html`<div class="hint">${t("Noch keine eigenen Skills.")}</div>`}</div>
       ${zs.length ? html`<h3 class="sub">${icon("shield", 16)} ${t("Zentrale Skills")}</h3>
         <p class="hint">${t("Diese Skills stellt der Admin bereit. Du siehst sie, weil eine deiner geplanten Aufgaben auf ihnen beruht oder weil sie für deine Rolle gelten – ändern kann sie nur der Admin.")}</p>
@@ -608,7 +620,19 @@ export class SkillPage extends StoreElement {
   @property() connectionId = "";
   @state() private d: any = null;
   @state() private files: any[] = [];
+  /** Upload von Skill-Dateien: Fortschritt, Abbrechen und Fehler stehen in der Karte „Dateien“. */
+  @state() private upTask: UploadTask | null = null;
   @state() private tab = "edit";
+  private async uploadFiles(id: string, e: any) {
+    const files: File[] = Array.from(e.target.files || []); e.target.value = "";
+    if (!files.length) return;
+    const task = new UploadTask(files); this.upTask = task;
+    task.listen(() => this.requestUpdate());
+    try {
+      await store.api.upload("skill", id, files, task); task.finish();
+      this.files = await store.api.ws("files", { scope: "skill", owner: id });
+    } catch (err: any) { task.finish(err); if (!task.shown) store.notify(err.message); }
+  }
   @state() private dirty = false;
   static styles = [base, pageCss, css`.chips { display: flex; flex-wrap: wrap; gap: 6px; }
     .chips button { border: 1px solid var(--lm-line); background: var(--lm-panel); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
@@ -659,8 +683,8 @@ export class SkillPage extends StoreElement {
             <button class="iconbtn" title=${t("Herunterladen")} @click=${async () => { const a = document.createElement("a"); a.href = await store.api.fileUrl("skill", s.id, f.name); a.download = f.name.split("/").pop() || "file"; document.body.appendChild(a); a.click(); a.remove(); }}>${icon("download", 16)}</button>
             <button class="iconbtn" title=${t("Entfernen")} @click=${async () => { if (!(await confirmDialog(t("Datei „{name}“ löschen?", { name: f.name })))) return;
               this.files = await store.api.ws("file/delete", { scope: "skill", owner: s.id, name: f.name }); }}>${icon("trash", 16)}</button></div>`)}
-          <label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${async (e: any) => {
-            await store.api.upload("skill", s.id, e.target.files); this.files = await store.api.ws("files", { scope: "skill", owner: s.id }); e.target.value = ""; }}></label>
+          <lm-upload-status style="margin-top:6px" .task=${this.upTask} @close=${() => (this.upTask = null)}></lm-upload-status>
+          ${this.upTask?.running ? nothing : html`<label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${(e: any) => this.uploadFiles(s.id, e)}></label>`}
           <div class="hint" style="margin-top:6px">${t("Skripte werden erst mit der Werkbank ausführbar; bis dahin kann das Modell sie lesen.")}</div></div>` : nothing}`;
     return html`<div class="page">
       <div class="row"><button class="iconbtn" @click=${() => navigate(back)}>${icon("left")}</button><h1 class="grow">${s.id ? s.name : t("Neuer Skill")}</h1>

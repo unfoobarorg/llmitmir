@@ -6,6 +6,8 @@ import { switchCss, switchEl } from "./switch";
 import { store, navigate, isSimple, codeVisible } from "./api";
 import "./envpick";
 import { t, tb } from "./i18n";
+import { UploadTask } from "./uploadtask";
+import "./uploadui";
 import { defaultLabel } from "./modelpick";
 import { draftNew, draftProject, type SendDetail } from "./composer";
 import { explainer, explainerCss, more } from "./simple";
@@ -20,11 +22,27 @@ import { inModeItems, isCodeKind, sideMode } from "./codemode";
 
 export async function startChat(d: SendDetail) {
   const kind = d.mode === "code" ? "code" : "chat";
-  const chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model,
-    ...(kind === "chat" ? { tools: d.tools } : d.env ? { env: d.env, ...(d.env_extra?.length ? { env_extra: d.env_extra } : {}) } : {}) });
-  if (d.automode) await store.api.ws("chat/automode", { chat_id: chat.id, on: true, confirmed: true });  // vorher bestätigt (Moduswahl)
+  let chat: any;
+  try {
+    chat = await store.api.ws("chat/create", { kind, project_id: d.project_id, model: d.model, ...(d.skills?.length ? { skills: d.skills } : {}), ...(d.skills_off?.length ? { skills_off: d.skills_off } : {}),
+      ...(kind === "chat" ? { tools: d.tools } : d.env ? { env: d.env, ...(d.env_extra?.length ? { env_extra: d.env_extra } : {}) } : {}) });
+    if (d.automode) await store.api.ws("chat/automode", { chat_id: chat.id, on: true, confirmed: true });  // vorher bestätigt (Moduswahl)
+  } catch (err) {   // sonst bliebe das Eingabefeld beim Hochladen stehen; der Fehler steht dann dort
+    d.upload?.finish(err);
+    if (d.upload?.shown) return;
+    throw err;
+  }
   let names: string[] = [];
-  if (d.files.length) names = (await store.api.upload("chat", chat.id, d.files)).files.map((f: any) => f.name);
+  try {
+    if (d.files.length) names = (await store.api.upload("chat", chat.id, d.files, d.upload)).files.map((f: any) => f.name);
+    d.upload?.finish();
+  } catch (err) {
+    // Fehler und Abbruch zeigt das Eingabefeld; den leeren Chat gibt es nicht weiter
+    d.upload?.finish(err);
+    store.api.ws("chat/delete", { chat_id: chat.id }).catch(() => undefined);
+    if (d.upload?.shown) return;
+    throw err;
+  }
   store.chats.set(chat.id, { ...chat, messages: [], progress: [], usage: {} });
   navigate(`/chat/${chat.id}`);
   await store.api.ws("chat/send", { chat_id: chat.id, text: d.text || "(siehe Anhang)", attachments: names, model: d.model });  // i18n-ok: Kennung, wird nie angezeigt
@@ -155,6 +173,8 @@ export class ProjectPage extends StoreElement {
   @property() projectId = "";
   @state() private draft: any = null;
   @state() private files: any[] = [];
+  /** Upload von Projektdateien: Fortschritt, Abbrechen und Fehler stehen in der Karte „Dateien“. */
+  @state() private upTask: UploadTask | null = null;
   @state() private dirty = false;
   static styles = [base, explainerCss, switchCss, css`:host { display: block; height: 100%; overflow-y: auto; }
     .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
@@ -213,9 +233,14 @@ export class ProjectPage extends StoreElement {
     } catch (e: any) { store.notify(e.message); }
   }
   private async upload(e: any) {
-    try { await store.api.upload("project", this.projectId, e.target.files); this.files = await store.api.ws("files", { scope: "project", owner: this.projectId }); }
-    catch (err: any) { store.notify(err.message); }
-    e.target.value = "";
+    const files: File[] = Array.from(e.target.files || []); e.target.value = "";
+    if (!files.length) return;
+    const task = new UploadTask(files); this.upTask = task;
+    task.listen(() => this.requestUpdate());
+    try {
+      await store.api.upload("project", this.projectId!, files, task); task.finish();
+      this.files = await store.api.ws("files", { scope: "project", owner: this.projectId });
+    } catch (err: any) { task.finish(err); if (!task.shown) store.notify(err.message); }
   }
   render() {
     const p = this.draft;
@@ -270,7 +295,8 @@ export class ProjectPage extends StoreElement {
             <button class="iconbtn" title=${t("Herunterladen")} @click=${async () => { const a = document.createElement("a"); a.href = await store.api.fileUrl("project", p.id, f.name); a.download = f.name.split("/").pop() || "file"; document.body.appendChild(a); a.click(); a.remove(); }}>${icon("download", 16)}</button>
             <button class="iconbtn" title=${t("Entfernen")} @click=${async () => { if (!(await confirmDialog(t("Datei „{name}“ löschen?", { name: f.name })))) return;
               this.files = await store.api.ws("file/delete", { scope: "project", owner: p.id, name: f.name }); }}>${icon("trash", 16)}</button></div>`)}
-          <label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${this.upload}></label>
+          <lm-upload-status style="margin-top:6px" .task=${this.upTask} @close=${() => (this.upTask = null)}></lm-upload-status>
+          ${this.upTask?.running ? nothing : html`<label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${this.upload}></label>`}
           <div class="hint" style="margin-top:6px">${simple ? t("LLMitMir schaut in diese Dateien, wenn sie für eine Frage wichtig sind.") : t("Das Modell liest sie bei Bedarf mit „Datei lesen“ (Bereich Projekt).")}</div></div>
         <div class="card"><h3>${icon("hourglass", 18)} ${t("Lebensdauer")}</h3>
           <label class="row hint" style="align-items:center;gap:10px">${switchEl(pdays > 0, (on) => this.set("retention_days", on ? (d.retention?.suggest || 30) : 0))}
@@ -290,10 +316,14 @@ export class ProjectPage extends StoreElement {
         ${d.external?.any_access || p.no_external ? html`<div class="card"><h3>${icon("external", 18)} ${t("Externe Modelle")}</h3>
           <label class="row hint" style="gap:10px">${switchEl(!!p.no_external, (on) => this.set("no_external", on))} ${t("Nie an externe Modelle senden")}</label>
           <div class="hint" style="margin-top:6px">${t("Für Projekte mit sensiblen Inhalten: Chats und Aufgaben dieses Projekts laufen dann nur im Rechenzentrum des Hauptanbieters – weder mit kostenpflichtigen externen Modellen (auch nicht im Notfall) noch mit Modellen, die der Hauptanbieter als extern kennzeichnet.")}</div></div>` : nothing}
-        <div class="card"><h3>${icon("skill", 18)} ${t("Skills")}</h3><div class="chips">
-          ${(d.skills || []).map((s: any) => html`<button class=${(p.skills || []).includes(s.id) ? "on" : ""} @click=${() => this.toggle("skills", s.id)}>${s.name}</button>`)}
-          ${!(d.skills || []).length ? html`<span class="hint">${t("Noch keine Skills angelegt.")}</span>` : nothing}</div>
-          <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.skills_only, (on) => this.set("skills_only", on))} ${t("Nur diese Skills anbieten")}</label></div>
+        <div class="card"><h3>${icon("skill", 18)} ${t("Skills")}</h3>
+          ${!(d.skills || []).length ? html`<span class="hint">${t("Noch keine Skills angelegt.")}</span>` : html`
+          <div class="hint" style="margin:0 0 6px"><b>${t("Verfügbar")}</b> – ${t("stehen im Skill-Verzeichnis oben; das Modell lädt sie, wenn sie passen.")}</div>
+          <div class="chips">${(d.skills || []).map((s: any) => html`<button class=${(p.skills || []).includes(s.id) ? "on" : ""} @click=${() => this.toggle("skills", s.id)}>${s.name}</button>`)}</div>
+          <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.skills_only, (on) => this.set("skills_only", on))} ${t("Nur diese Skills anbieten")}</label>
+          <div class="hint" style="margin:14px 0 6px"><b>${t("Bei jedem neuen Chat geladen")}</b> – ${t("die ganze Anleitung steht von Anfang an im Kontext (kostet bei jeder Anfrage Tokens).")}</div>
+          <div class="chips">${(d.skills || []).map((s: any) => html`<button class=${(p.skills_auto || []).includes(s.id) ? "on" : ""} @click=${() => this.toggle("skills_auto", s.id)}>${s.name}</button>`)}</div>
+          <div class="hint" style="margin-top:8px">${t("Dazu kommen die Skills, die in den Einstellungen unter Plugins → Skills bei jedem Chat geladen sind. Im Chat lädst du weitere mit „/skill“.")}</div>`}</div>
         ${simple ? nothing : html`<div class="card"><h3>${icon("sparkle", 18)} ${t("Modelle")}</h3>
           <label class="f"><span>${t("Chat")}</span><select @change=${(e: any) => this.set("model_chat", e.target.value || null)}>
             <option value="">${defaultLabel("chat")}</option>${models.filter((m: any) => !m.external).map((m: any) => html`<option value=${m.id} ?selected=${p.model_chat === m.id}>${m.name}</option>`)}</select></label>

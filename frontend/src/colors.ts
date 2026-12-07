@@ -34,6 +34,12 @@ export const colorCss = css`
   .cdot.none { background: transparent; box-shadow: inset 0 0 0 1.5px var(--lm-faint); }`;
 
 /** Kleiner Farbpunkt (nichts, wenn keine Farbe gesetzt ist). */
+/** Farbmarke als dünner senkrechter Balken (Chatzeilen der Seitenleiste); die Zeile setzt Lage und Höhe (.cbar). */
+export function colorBar(c: any) {
+  if (!isColor(c)) return nothing;
+  return html`<span class="cbar" style="background:var(--lm-c-${c})" title=${colorLabel(c)}></span>`;
+}
+
 export function colorDot(c: any, size = 9) {
   if (!isColor(c)) return nothing;
   return html`<span class="cdot" style="background:var(--lm-c-${c});width:${size}px;height:${size}px" title=${colorLabel(c)}></span>`;

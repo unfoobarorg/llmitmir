@@ -438,7 +438,7 @@ async def _store(ctx, be, full: str, data: bytes, last_id: str | None, a: dict, 
 async def _write_checked(ctx, be, full: str, data: bytes, a: dict, verb: str, seen_id: str | None = None) -> Any:
     """Schreiben mit Konfliktprüfung: vorhandene Dateien nur mit bekanntem, aktuellem Stand."""
     rel = _rel(ctx, full)
-    if (why := CE.too_big(len(data), _max_mb(ctx))):
+    if (why := CE.too_big(len(data), _max_mb(ctx), getattr(ctx.manager, "werkbank", None) is not None)):
         return f"Fehler: {why}"
     pend = _state(ctx)["pending"].get(full) if be.art == CE.ART_GITLAB else None
     if pend is not None and pend["action"] in ("create", "update"):

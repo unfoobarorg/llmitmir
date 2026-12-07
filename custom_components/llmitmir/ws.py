@@ -57,6 +57,7 @@ from . import websearch as WSR
 from . import i18n as I18N
 from . import messages as MSG
 from . import styleprofile as SPR
+from . import skillsauto as SA
 from .const import (DOMAIN, KEY_MODES, KEY_SHARED, KIND_CHAT, KIND_CODE, KIND_COWORK, KIND_TASK_RUN, KNOWN_CONTEXT, ORIGIN_DASHBOARD,
                     PRESETS, TASK_KEY_CHOICES, TASK_KEY_MODES, TASK_KEY_OWN, TILE_RUN_BUDGET, VERSION)
 from .scheduler import describe, next_run, schedule_to_cron
@@ -499,7 +500,8 @@ async def ws_chat_branch(hass, conn, msg, m, user, st):
 @command(_t("chat/create") | {vol.Optional("kind", default=KIND_CHAT): vol.In([KIND_CHAT, KIND_CODE, KIND_COWORK]),
                                vol.Optional("project_id"): vol.Any(str, None), vol.Optional("model"): vol.Any(str, None),
                                vol.Optional("tools"): vol.Any([str], None), vol.Optional("voice", default=False): bool,
-                               vol.Optional("env"): vol.Any(dict, None), vol.Optional("env_extra"): vol.Any([dict], None)})
+                               vol.Optional("env"): vol.Any(dict, None), vol.Optional("env_extra"): vol.Any([dict], None),
+                               vol.Optional("skills"): vol.Any([str], None), vol.Optional("skills_off"): vol.Any([str], None)})
 async def ws_chat_create(hass, conn, msg, m, user, st):
     env = None
     if msg["kind"] in (KIND_CODE, KIND_COWORK):
@@ -508,7 +510,8 @@ async def ws_chat_create(hass, conn, msg, m, user, st):
     for x in (msg.get("env_extra") or []) if env is not None else []:
         _code_extra_add(m, user.id, st, env, extra, x)
     chat = await m.create_chat(user.id, msg["kind"], msg.get("project_id"), msg.get("model"), tools=msg.get("tools"),
-                               voice=msg["voice"], env=env)
+                               voice=msg["voice"], env=env, skills=msg.get("skills"),
+                               skills_off=msg.get("skills_off"))
     if extra:
         chat["env_extra"] = extra
         for x in extra:
@@ -685,8 +688,8 @@ async def ws_chat_env_extra(hass, conn, msg, m, user, st):
         raise ValueError("Nur Code-Sessions haben Ordner")
     if SC.is_sub(chat):
         raise ValueError("Eine Teilaufgabe arbeitet in den Ordnern ihres Hauptchats")
-    if m.active_run(chat["id"]):
-        raise ValueError("Während eine Antwort läuft, lassen sich die Ordner nicht ändern")
+    # auch während einer Antwort und laufender Teilaufgaben (Rückmeldung 04.12.2026): Werkzeuge und Systemprompt lesen
+    # die Ordner bei jedem Schritt neu, der laufende Lauf arbeitet mit demselben Chat-Objekt (Cache des Speichers)
     extra = [dict(x) for x in CE.extras_of(chat)]
     if msg.get("add"):
         item = _code_extra_add(m, user.id, st, CE.env_of(chat), extra, msg["add"])
@@ -708,6 +711,25 @@ async def ws_chat_env_extra(hass, conn, msg, m, user, st):
     return {"env_extra": extra}
 
 
+@command(_t("chat/skills") | {vol.Required("chat_id"): str, vol.Required("skill_id"): str, vol.Required("on"): bool})
+async def ws_chat_skills(hass, conn, msg, m, user, st):
+    """Einen eigenen Skill in diesem Chat fest laden oder wieder herausnehmen (`/skill`, Session Rail, ADR-0022).
+    Gilt ab der nächsten Anfrage, auch während eine Antwort läuft."""
+    chat = await st.async_get_chat(msg["chat_id"])
+    if not chat or chat.get("kind") not in (KIND_CHAT, KIND_CODE):
+        raise ValueError("Chat nicht gefunden")
+    if msg["on"] and msg["skill_id"] not in st.meta["skills"]:
+        raise ValueError("Skill nicht gefunden")
+    loaded = SA.toggle(chat.get("skills_loaded") or [], msg["skill_id"], msg["on"])
+    if loaded:
+        chat["skills_loaded"] = loaded
+    else:
+        chat.pop("skills_loaded", None)
+    await st.async_save_chat(chat, keep_updated=True)
+    m.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+    return {"skills_loaded": loaded}
+
+
 @command(_t("chat/env") | {vol.Required("chat_id"): str, vol.Required("env"): vol.Any(dict, None)})
 async def ws_chat_env(hass, conn, msg, m, user, st):
     """Ordner einer Code-Session wählen oder wechseln (beim Start und während der Arbeit)."""
@@ -716,8 +738,7 @@ async def ws_chat_env(hass, conn, msg, m, user, st):
         raise ValueError("Nur Code-Sessions haben einen Ordner")
     if SC.is_sub(chat):
         raise ValueError("Eine Teilaufgabe arbeitet im Ordner ihres Hauptchats")
-    if m.active_run(chat["id"]):
-        raise ValueError("Während eine Antwort läuft, lässt sich der Ordner nicht wechseln")
+    # auch während einer Antwort: der nächste Schritt arbeitet im neuen Ordner (siehe chat/env_extra)
     env = _code_env_check(m, user.id, st, msg["env"])
     chat["env"] = env
     chat.pop("code_seen", None)  # gelesene Stände gelten nur im alten Ordner
@@ -968,7 +989,7 @@ async def ws_chat_switch_model(hass, conn, msg, m, user, st):
 
 @command(_t("chat/compact") | {vol.Required("chat_id"): str})
 async def ws_chat_compact(hass, conn, msg, m, user, st):
-    """„Session zusammenfassen“ in der Session Rail: den älteren Verlauf jetzt zusammenfassen (ADR 0017, von Hand)."""
+    """„Session verdichten“ in der Session Rail: den älteren Verlauf jetzt zusammenfassen (ADR 0017, von Hand)."""
     return await m.compact_now(user, msg["chat_id"])
 
 
@@ -1036,6 +1057,9 @@ async def ws_project_save(hass, conn, msg, m, user, st):
         if m.is_external(p.get(k) or ""):
             raise ValueError("Externe Modelle lassen sich nicht als Standard eines Projekts festlegen – nur im Chat auswählen.")
     proj = dict(old, **{k: p[k] for k in keep if k in p}, id=pid, updated=now())
+    for k in ("skills", "skills_auto"):  # verfügbar / bei jedem neuen Chat geladen (ADR-0022)
+        if k in p:
+            proj[k] = SA.clean_ids(p[k], st.meta["skills"])
     if "code_env" in p:  # Standard-Ordner für neue Code-Sessions im Projekt (codeenv.py)
         env = CE.clean_env(p["code_env"], _code_creds(m, st)) if p["code_env"] else None
         if env and CE.active(env):
@@ -2199,6 +2223,9 @@ async def ws_settings_save(hass, conn, msg, m, user, st):
     for k in ("model_chat", "model_agent", "model_sub", "permissions", "chat_tools", "show_reasoning", "send_on_enter"):
         if k in s:
             cur[k] = s[k]
+    if "skills_auto" in s:
+        # Skills, die in jedem neuen Chat geladen sind (Einstellungen → Plugins → Skills, ADR-0022)
+        cur["skills_auto"] = SA.clean_ids(s["skills_auto"], st.meta["skills"])
     if "switch_quiet" in s:
         # Modellwechsel: „Nicht mehr nachfragen“ für den Hinweis auf viele Tokens bei kostenlosen Modellen (modelswitch.py)
         cur["switch_quiet"] = bool(s["switch_quiet"])
@@ -2659,6 +2686,8 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
     if {"allowed_users", "org", "role_tasks"} & set(c):
         # Zugriff, Organisation oder Pflichtaufgaben geändert: Pflichtaufgaben bei allen Betroffenen angleichen
         await m.sync_all_role_tasks()
+    if "subchats" in c:
+        m.sub_slots.refill()  # höhere Grenze gilt sofort: wartende Teilaufgaben rücken nach
     for uid in list(m.subscribers):
         m.emit(uid, {"type": "meta", "section": "all"})
     m.emit_models()

@@ -124,8 +124,47 @@ TARGET_LINE = {"Englisch": "Write the title in English. If the conversation is i
 TARGET_ASK = {"Englisch": "Title in English:"}
 
 
-def request(chat: dict, lang_name: str | None = None) -> list[dict]:
+SIMILAR_MAX = 8  # so viele Titel anderer Chats sieht das Titelmodell zur Orientierung
+
+
+def similar_titles(chats: dict | list, chat: dict, limit: int = SIMILAR_MAX) -> list[str]:
+    """Titel anderer Chats der Person, an denen sich ein neuer Titel orientiert (gleiche Begriffe, gleicher Stil):
+    zuerst aus demselben Projekt, dann die zuletzt geänderten. Ohne Teilaufgaben, Aufgabenläufe und Platzhalter."""
+    items = list(chats.values()) if isinstance(chats, dict) else list(chats or [])
+    pid = chat.get("project_id") or ""
+    kind = chat.get("kind") or "chat"
+    pool = [c for c in items if isinstance(c, dict) and c.get("id") != chat.get("id") and not c.get("parent_id")
+            and not c.get("task_id") and (c.get("kind") or "chat") == kind
+            and _squash(c.get("title")) and c.get("title") != FALLBACK]
+    pool.sort(key=lambda c: str(c.get("updated") or c.get("created") or ""), reverse=True)
+    if pid:
+        pool.sort(key=lambda c: c.get("project_id") != pid)  # stabil: dasselbe Projekt zuerst, sonst neueste zuerst
+    out: list[str] = []
+    for c in pool:
+        t = _clip(_squash(c.get("title")), MAX_CHARS + 10)
+        if t not in out:
+            out.append(t)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def pick_models(sub_model: str, chat_model: str, is_external: Any, external_ok: bool) -> list[str]:
+    """Welche Modelle den Titel schreiben dürfen, in dieser Reihenfolge (das zweite nur, wenn das erste scheitert):
+    das sparsame Modell für Teilaufgaben, sonst das Modell des Chats. Ein externes Modell nur, wenn der Chat ohnehin
+    extern läuft und nicht für externe Modelle gesperrt ist (``external_ok``) – dann sieht der Anbieter nichts Neues.
+    Vorher gab es ohne internes Modell (etwa nur DeepSeek oder Gemini) nie einen Titel, nur den Textanfang."""
+    out: list[str] = []
+    for m in (sub_model, chat_model):
+        if m and m not in out and (external_ok or not is_external(m)):
+            out.append(m)
+    return out
+
+
+def request(chat: dict, lang_name: str | None = None, others: list[str] | None = None) -> list[dict]:
     """Bitte an ein sparsames Modell, einen kurzen, aussagekräftigen Titel für den Chat zu schreiben.
+
+    ``others``: Titel anderer Chats (``similar_titles``) – nur für interne Modelle, Titel können Internes verraten.
 
     ``lang_name`` ist die Sprache der Oberfläche (i18n.PROMPT_NAMES): Titel stehen in der Seitenleiste und folgen ihr,
     auch wenn das Gespräch eine andere Sprache hat. Ohne Angabe die Sprache des Gesprächs.
@@ -143,8 +182,13 @@ def request(chat: dict, lang_name: str | None = None) -> list[dict]:
         "Überschrift (z. B. „Heizungsautomation Wohnzimmer“, „Kündigung Fitnessstudio“, „Python: CSV nach Excel“, "
         "„Urlaubsplanung Südtirol Juli“). Eigennamen, Geräte, Orte und Fachbegriffe aus dem Gespräch übernehmen. "
         "Keine Floskeln wie „Frage zu“, „Hilfe bei“, „Gespräch über“, keine Anführungszeichen, kein Punkt am Ende, "
-        "keine Emojis. Antworte nur mit dem Titel.")},
-        {"role": "user", "content": f"Verlauf:\n{_transcript(chat)}\n\n{ask}"}]
+        "keine Emojis. Antworte nur mit dem Titel." + (
+            "\nUnten stehen Titel anderer Chats der Person. Orientiere dich an ihren Begriffen und ihrem Stil, damit "
+            "Zusammengehöriges in der Seitenleiste ähnlich heißt; geht es um dasselbe Vorhaben, nimm denselben Anfang "
+            "(z. B. „Umzug Berlin – Kisten“, „Umzug Berlin – Ummeldung“). Den Titel eines anderen Chats nie genau "
+            "übernehmen." if others else ""))},
+        {"role": "user", "content": (("Titel anderer Chats:\n" + "\n".join(f"- {t}" for t in others) + "\n\n") if others else "")
+         + f"Verlauf:\n{_transcript(chat)}\n\n{ask}"}]
 
 
 def clean(answer: Any) -> str:
