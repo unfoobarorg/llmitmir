@@ -4,6 +4,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Abhängigkeit: DOMPurify 3.5.1
+- Das Frontend nutzt jetzt DOMPurify 3.5.1 statt 3.4.17. Die Sicherheitshinweise GHSA-qm7q-q8h9-jg8q und
+  GHSA-hrxw-jjj6-2g2j betreffen Versionen bis 3.4.18 mit der Option `SAFE_FOR_TEMPLATES`. LLMitMir nutzt diese Option
+  nicht, die Aktualisierung schließt die Lücke trotzdem vorsorglich.
+
 ### Exchange: kurze Kennungen statt langer IDs – kein „Id is malformed“ mehr
 - Kleinere Modelle schrieben die rund 150 Zeichen langen EWS-ItemIds aus `mail_list` ab und ließen dabei den sich
   wiederholenden Mittelteil weg. Exchange antwortete auf `mail_read` dann oft mit „Nachricht lesen fehlgeschlagen:
