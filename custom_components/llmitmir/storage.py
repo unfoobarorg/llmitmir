@@ -508,6 +508,19 @@ class UserStore:
 
         return await self.hass.async_add_executor_job(_r)
 
+    async def async_iter_file(self, scope: str, owner: str, name: str, chunk: int = 1024 * 1024):
+        """Datei in Stücken lesen (große Dateien nicht ganz in den Arbeitsspeicher, z. B. für die Werkbank)."""
+        path = self.file_path(scope, owner, name)
+        fh = await self.hass.async_add_executor_job(lambda: open(path, "rb"))
+        try:
+            while True:
+                part = await self.hass.async_add_executor_job(fh.read, chunk)
+                if not part:
+                    break
+                yield part
+        finally:
+            await self.hass.async_add_executor_job(fh.close)
+
     async def async_delete_file(self, scope: str, owner: str, name: str) -> None:
         path = self.file_path(scope, owner, name)
         await self.hass.async_add_executor_job(lambda: os.path.exists(path) and os.remove(path))

@@ -39,8 +39,9 @@ class Werkbank:
         return await self._req("POST", f"/v1/sessions/{key}/exec", timeout=timeout + 90,
                                json={"cmd": cmd, "timeout": timeout, "workdir": workdir})
 
-    async def put(self, key: str, path: str, data: bytes) -> dict:
-        return await self._req("PUT", f"/v1/sessions/{key}/files?path={urllib.parse.quote(path)}", timeout=300, data=data)
+    async def put(self, key: str, path: str, data) -> dict:
+        """``data``: Bytes oder ein asynchroner Iterator über Bytes-Stücke (wird gestreamt, nicht ganz in den RAM gelesen)."""
+        return await self._req("PUT", f"/v1/sessions/{key}/files?path={urllib.parse.quote(path)}", timeout=900, data=data)
 
     async def get(self, key: str, path: str) -> bytes:
         return await self._req("GET", f"/v1/sessions/{key}/files?path={urllib.parse.quote(path)}", timeout=300, raw=True)
