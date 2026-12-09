@@ -21,9 +21,29 @@ TYPES: dict[str, dict[str, Any]] = {
                "secret": {"password"}, "hint": "url = Basis-URL, z. B. https://cloud.example.org (oder Freigabe-Link)"},
     "basic": {"label": "HTTP Basic Auth", "fields": ["url", "username", "password"], "secret": {"password"}},
     "bearer": {"label": "Bearer-Token", "fields": ["url", "token"], "secret": {"token"}},
+    # GitLab als eigener Typ (wie Bearer-Token, aber für Laien verständlich): nur Adresse und Token. LLMitMir liest bei der
+    # Prüfung Ablauf und Rechte des Tokens selbst aus (credcheck.py) und meldet fehlende Rechte.
+    "gitlab": {"label": "GitLab", "fields": ["url", "token"], "secret": {"token"},
+               "labels": {"url": "Adresse des GitLab-Servers", "token": "Access Token"},
+               "placeholders": {"url": "https://gitlab.example.org"},
+               "hint": "Adresse deines GitLab-Servers und ein eigener Access Token (GitLab: Profil → Access Tokens, mindestens "
+                       "das Recht read_api, mit Ablaufdatum). Soll LLMitMir Code damit Dateien anlegen und ändern, braucht der "
+                       "Token das Recht api – read_repository und write_repository gelten nur für git selbst, nicht für die "
+                       "GitLab-API. LLMitMir prüft den Token selbst: Gültigkeit, Ablaufdatum und Rechte."},
     "header": {"label": "API-Key im Header", "fields": ["url", "header", "key"], "secret": {"key"}},
     "telegram": {"label": "Telegram-Bot", "fields": ["token", "chat_ids"], "secret": {"token"}},
     "imap": {"label": "E-Mail (IMAP/SMTP)", "fields": ["imap_host", "smtp_host", "username", "password"], "secret": {"password"}},
+    # Matrix (Element) mit dem persönlichen Konto: entsteht nur über die Geräte-Anmeldung eines Konnektors (ws.py,
+    # matrix_auth.py). Tokens und Schlüssel liegen verschlüsselt im Tresor (matrix_vault.py) – entsperrt nur mit dem
+    # Kennwort der Person, nach jedem Neustart gesperrt. Räume sind opt-in (Liste „rooms“ am Zugang).
+    "matrix": {"label": "Matrix (Element)", "fields": ["url", "auth_url", "user_id", "device_id", "client_id", "vault"],
+               "secret": {"vault"},
+               "hidden": ["auth_url", "user_id", "device_id", "client_id", "vault"],
+               "labels": {"url": "Matrix-Server", "user_id": "Konto", "device_id": "Gerät"},
+               "placeholders": {"url": "https://matrix.example.org"},
+               "hint": "Matrix-Konto (z. B. Element): Anmeldung im Browser als eigenes Gerät „LLMitMir“, dann einmal den "
+                       "Sicherheitsschlüssel aus Element eingeben und ein Entsperr-Kennwort festlegen. Nach jedem "
+                       "Neustart von Home Assistant ist der Zugang gesperrt, bis du ihn entsperrst."},
     "other": {"label": "Sonstiges (Schlüssel/Wert)", "fields": [], "secret": set()},
     # Exchange Web Services als eigener Typ: beliebiger Exchange-Server mit eigenen Endpunkten (Kalender, Kontakte).
     # Wer nur einen Exchange hat (nicht die GWDG), trägt Adresse, Benutzer und Passwort selbst ein.
@@ -60,6 +80,12 @@ TYPES: dict[str, dict[str, Any]] = {
                      "(email.gwdg.de/EWS/Exchange.asmx): Postfach, Kalender und Kontakte – so wie die GWDG es für "
                      "Exchange-Konten beschreibt. Weitere Adressen brauchst du nicht."},
 }
+
+MATRIX_USAGE = ("matrix_rooms (freigegebene Räume), matrix_read, matrix_search, matrix_members (wer ist im Raum, mit "
+                "welcher Rolle); matrix_send nur nach Freigabe und nicht "
+                "bei „nur lesen“. Nur die freigegebenen Räume, auch verschlüsselte. Ist der Zugang gesperrt, ohne ihn "
+                "weiterarbeiten und die Person bitten, ihn zu entsperren. Tokens gibt LLMitMir nicht heraus.")
+MATRIX_NO_SECRET = "Die Anmeldedaten eines Matrix-Zugangs gibt LLMitMir nicht heraus. Nutze die matrix_*-Werkzeuge."
 
 GWDG_DAVMAIL = "https://davmail.gwdg.de:1080"
 GWDG_EWS = "https://email.gwdg.de/EWS/Exchange.asmx"  # Exchange Web Services der GWDG
@@ -115,6 +141,37 @@ def is_ews(cred: dict) -> bool:
         return False
     f = cred.get("fields") or {}
     return not str(f.get("url") or "").startswith("http") or "davmail.gwdg.de" not in str(f.get("url") or "")
+
+
+GITLAB_TOKEN_PREFIX = "glpat-"  # Vorgabe von GitLab für Personal-, Project- und Group-Access-Tokens
+
+
+def is_gitlab(cred: dict) -> bool:
+    """Ist das ein GitLab-Token, dessen Ablauf und Rechte LLMitMir selbst auslesen darf?
+
+    Ja beim Typ „GitLab“ und bei einem Bearer-Token, den die Person als GitLab-Token markiert hat (``gitlab``), dessen Token mit dem Vorsatz
+    ``glpat-`` beginnt oder dessen Servername „gitlab“ enthält (``gitlab.example.org``, ``git-gitlab.example.org``).
+    Viele Instanzen vergeben andere Vorsätze, deshalb zählt der Vorsatz allein nicht. Die Adresse der GitLab-Instanz
+    ist frei (``fields.url``) – fest eingetragen ist nichts.
+    """
+    if cred.get("type") == "gitlab":
+        return True
+    if cred.get("type") != "bearer":
+        return False
+    if cred.get("gitlab"):
+        return True
+    f = cred.get("fields") or {}
+    return str(f.get("token") or "").strip().startswith(GITLAB_TOKEN_PREFIX) or "gitlab" in host_of(f.get("url") or "")
+
+
+def gitlab_base(url: str) -> str:
+    """Stamm der GitLab-Instanz aus der eingetragenen Adresse – auch mit Unterpfad (``https://host/gitlab``).
+
+    Eine Adresse, die schon auf ``/api/v4`` oder eine Seite der Instanz zeigt, wird auf den Stamm gekürzt.
+    """
+    v = str(url or "").strip().split("?")[0].split("#")[0].rstrip("/")
+    i = v.find("/api/")
+    return v[:i] if i > 0 else v
 
 
 def ews_endpoint(cred: dict) -> str:
@@ -268,7 +325,7 @@ PLACEHOLDER = re.compile(r"\{\{\s*cred:([^:}]+):([A-Za-z0-9_]+)\s*\}\}")
 MAX_HOSTS = 30
 HOST_RE = re.compile(r"^(\*\.)?[a-z0-9]([a-z0-9\-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9\-]{0,62}[a-z0-9])?)*$|^\[?[0-9a-f:.]+\]?$")
 TYPE_HOSTS = {"telegram": ["api.telegram.org"], "gwdg": ["email.gwdg.de"]}
-_URL_FIELDS = ("url", "ews_url", "contacts_url")
+_URL_FIELDS = ("url", "ews_url", "contacts_url", "auth_url")
 _HOST_FIELDS = ("imap_host", "smtp_host")
 
 
@@ -440,7 +497,12 @@ def describe_for_model(creds: dict[str, dict], allowed: set[str] | None = None) 
             # wofür die Person den GWDG-Zugang freigegeben hat, mit welchem Recht – und womit das Modell ihn nutzt
             item["dienste"] = access_text(c)
             item["nutzung"] = GWDG_USAGE
-        elif read_only(c):
+        if c.get("type") == "matrix":
+            item["felder"] = {k: v for k, v in item["felder"].items() if k in ("url", "user_id")}
+            item["raeume"] = [r.get("name") or r.get("id") for r in c.get("rooms") or [] if isinstance(r, dict)] \
+                or "noch keiner freigegeben"
+            item["nutzung"] = MATRIX_USAGE
+        if read_only(c) and not is_gwdg(c):
             item["recht"] = "nur lesen – schreibende Aufrufe (POST, PUT, DELETE, Schreibwerkzeuge, Werkbank-Befehle) lehnt LLMitMir ab"
         out.append(item)
     return out
@@ -454,6 +516,9 @@ def resolve_placeholders(text: str, creds: dict[str, dict], allowed: set[str] | 
         if is_gwdg(c) and m.group(2) in secret_fields(c):
             # mit dem Passwort ließe sich jede Lese-/Schreib-Einstellung umgehen (IMAP, SMTP, DavMail direkt)
             raise PermissionError(GWDG_NO_SECRET)
+        if c.get("type") == "matrix":
+            # Raumauswahl, „nur lesen“ und Sperre gelten nur über die matrix_*-Werkzeuge
+            raise PermissionError(MATRIX_NO_SECRET)
         val = (c.get("fields") or {}).get(m.group(2))
         if val is None:
             raise KeyError(f"Zugang „{m.group(1)}“ hat kein Feld „{m.group(2)}“")
@@ -558,8 +623,55 @@ def auth_for(cred: dict) -> tuple[dict, Any]:
     if t in ("webdav", "basic", "imap"):
         user = f.get("username") or f.get("share_token") or ""
         return {}, aiohttp.BasicAuth(user, f.get("password") or "")
-    if t == "bearer":
+    if t in ("bearer", "gitlab"):
         return {"Authorization": f"Bearer {f.get('token', '')}"}, None
     if t == "header":
         return {f.get("header") or "X-API-Key": f.get("key", "")}, None
     return {}, None
+
+
+# ---------------------------------------------------------------- Menü der Liste: Umbenennen, Duplizieren
+def clean_name(creds: dict[str, dict], cid: str, name: Any) -> str:
+    """Neuer Name eines Zugangs: nicht leer, höchstens 80 Zeichen, unter den Zugängen eindeutig (Groß/Klein egal)."""
+    new = str(name or "").strip()[:80]
+    if not new:
+        raise ValueError("Name fehlt")
+    if any(o.get("id") != cid and str(o.get("name", "")).casefold() == new.casefold() for o in creds.values()):
+        raise ValueError("Es gibt schon einen Zugang mit diesem Namen")
+    return new
+
+
+def copy_name(creds: dict[str, dict], name: str) -> str:
+    """Name einer Kopie: „X (Kopie)“, bei Bedarf „X (Kopie 2)“ … (der Name bleibt unter 80 Zeichen)."""
+    names = {str(c.get("name", "")).casefold() for c in creds.values()}
+    base = str(name)[:70]
+    for n in range(1, 100):
+        cand = f"{base} (Kopie)" if n == 1 else f"{base} (Kopie {n})"
+        if cand.casefold() not in names:
+            return cand
+    raise ValueError("Zu viele Kopien dieses Zugangs")
+
+
+# Was eine Kopie übernimmt: Einstellungen, nicht die Geschichte des Zugangs (Prüfung, Nutzung, Änderungen des Geheimnisses)
+_COPY_KEYS = ("type", "notes", "valid_until", "secret_fields", "external", "hosts", "readonly", "scope", "services", "access", "gitlab")
+
+
+def duplicate(old: dict, new_id: str, name: str, ts: Any) -> dict:
+    """Kopie eines Zugangs: gleiche Einstellungen (auch die Freigabe für externe Modelle), aber **ohne Geheimnisse** –
+    Passwort und Token trägt die Person neu ein. Keine Verknüpfungen (Skills, Projekte, Aufgaben), keine Prüfung, keine
+    Nutzungszähler. Das „Gültig bis“ eines GitLab-Zugangs gehört zum alten Token und bleibt weg (die Prüfung liest das des neuen).
+    Eine Kopie eines Konnektor-Zugangs gibt es nicht (er gehört zur Verbindung)."""
+    if old.get("type") == "matrix":
+        # Konto, Gerät und Client-ID sind nicht geheim, gehören aber zum Gerät „LLMitMir“ und seinem Tresor – eine Kopie
+        # wäre dasselbe Gerät ohne Schlüssel. Ein weiteres Gerät entsteht nur über eine neue Anmeldung beim Konnektor.
+        raise ValueError("Einen Matrix-Zugang kann man nicht kopieren – verbinde den Konnektor ein weiteres Mal "
+                         "(neues Gerät, eigene Anmeldung).")
+    if old.get("connector_id"):
+        raise ValueError("Der Zugang gehört zu einem Konnektor und lässt sich nicht kopieren.")
+    secret = secret_fields(old)
+    cred = {k: json.loads(json.dumps(old[k])) for k in _COPY_KEYS if k in old}
+    cred["fields"] = {k: v for k, v in (old.get("fields") or {}).items() if k not in secret}
+    if is_gitlab(old):
+        cred.pop("valid_until", None)  # bei GitLab-Zugängen aus dem Token gelesen: Ablauf des alten Tokens, nicht des neuen
+    cred.update(id=new_id, name=name, created=ts, updated=ts)
+    return cred

@@ -7,9 +7,11 @@ mit ``connector_id`` – die festen Felder setzt LLMitMir bei jedem Speichern un
 eigenen Felder ein (oder bekommt sie vom Login Flow: ein App-Passwort in ihrem Nutzerkontext).
 
 Eine Person kann denselben Konnektor mehrfach verbinden (z. B. GitLab mit je einem Token für mehrere Projekte): jede
-Verbindung ist ein eigener Zugang mit eigenem Namen. Zu jeder Verbindung kann ein Skill gehören (``connection_id`` am
-Skill), der festhält, wie dieser Zugang immer verwendet wird. Zugang und Skill einer Verbindung ändert die Person nur über
-die Seite „Plugins → Konnektoren“ – in den Listen „Zugänge“ und „Skills“ sind sie ausgegraut, damit nichts versehentlich verloren geht.
+Verbindung ist ein eigener Zugang mit eigenem Namen. Skills und Verbindungen sind frei zugeordnet (n:n, ADR-0021): Steht
+die Id einer Verbindung in ``skill["credentials"]``, gehört der Skill zu ihr – ein Skill kann an mehreren Verbindungen
+hängen, eine Verbindung mehrere Skills haben. Skills sind normale Skills (auf der Seite „Skills“ änderbar); „Trennen“ einer
+Verbindung löst nur die Zuordnung. Der Zugang einer Verbindung selbst ändert die Person nur über die Seite „Plugins →
+Konnektoren“ – in der Liste „Zugänge“ ist er ausgegraut, damit nichts versehentlich verloren geht.
 
 Eingerichtet wird ein Konnektor in einem geführten Chat: Der Admin hinterlegt dafür eine Einrichtungsanleitung
 (``setup``), das Modell führt Frage für Frage durch, Geheimnisse trägt die Person in ein Formular ein (``konnektor_verbinden``),
@@ -32,8 +34,13 @@ from typing import Any
 from . import credentials as C
 from . import datarules as DR
 
-LOGIN_FORM, LOGIN_NEXTCLOUD = "form", "nextcloud_flow"
-LOGINS = (LOGIN_FORM, LOGIN_NEXTCLOUD)
+LOGIN_FORM, LOGIN_NEXTCLOUD, LOGIN_MATRIX = "form", "nextcloud_flow", "matrix_device"
+LOGINS = (LOGIN_FORM, LOGIN_NEXTCLOUD, LOGIN_MATRIX)
+MAX_USERS = 200
+# Wer einen Konnektor verbinden darf (Nutzer, 29.11.2026): alle Personen oder nur die eingetragenen – leer heißt dann
+# niemand. Neue Konnektoren beginnen mit „Nur diese Personen“ (Oberfläche); keine Black-List.
+AUD_ALL, AUD_LIST = "all", "list"
+AUDIENCES = (AUD_ALL, AUD_LIST)
 MAX_CONNECTORS = 30
 MAX_CONNECTIONS = 10          # Verbindungen je Person und Konnektor
 FLOW_TIMEOUT = 20 * 60        # so lange wartet LLMitMir auf die Anmeldung im Login Flow
@@ -183,6 +190,14 @@ def clean(raw: Any) -> list[dict]:
         login = k.get("login") if k.get("login") in LOGINS else LOGIN_FORM
         if login == LOGIN_NEXTCLOUD and (typ != "webdav" or not fixed.get("url")):
             raise ValueError(f"„{name}“: Der Nextcloud Login Flow braucht den Typ Nextcloud/WebDAV mit fester Adresse.")
+        if typ == "matrix":
+            # Matrix gibt es nur mit Geräte-Anmeldung (kein Formular für Tokens) und fester https-Adresse des Servers
+            login = LOGIN_MATRIX
+            if not str(fixed.get("url") or "").startswith("https://"):
+                raise ValueError(f"„{name}“: Ein Matrix-Konnektor braucht die feste https-Adresse des Matrix-Servers.")
+            fixed = {"url": fixed["url"].rstrip("/")}
+        elif login == LOGIN_MATRIX:
+            raise ValueError(f"„{name}“: Die Matrix-Anmeldung gibt es nur beim Typ Matrix.")
         if login == LOGIN_NEXTCLOUD and {"username", "password"} & set(disabled):
             raise ValueError(f"„{name}“: Der Nextcloud Login Flow braucht die Felder Benutzername und Passwort.")
         mcp = None
@@ -206,10 +221,52 @@ def clean(raw: Any) -> list[dict]:
                     # Einrichtungsanleitung für den geführten Chat (nur das Modell im Einrichtungs-Chat sieht sie)
                     "setup": _clip(k.get("setup"), INSTRUCTIONS_MAX),
                     "rules": DR.clean_rules(k.get("rules"), name), "mcp": mcp,
+                    **_audience(k),
                     "enabled": k.get("enabled", True) is not False})
     if len(out) > MAX_CONNECTORS:
         raise ValueError(f"Höchstens {MAX_CONNECTORS} Konnektoren.")
     return out
+
+
+def _users(raw: Any) -> list[str]:
+    items = raw if isinstance(raw, list) else []
+    out = [str(u).strip()[:64] for u in items if str(u or "").strip()]
+    if len(out) > MAX_USERS:
+        raise ValueError(f"Höchstens {MAX_USERS} Personen je Konnektor.")
+    return list(dict.fromkeys(out))
+
+
+def audience(k: dict) -> str:
+    """Stellung des Schalters. Ältere Konnektoren ohne Schalter: mit Liste „Nur diese Personen“, ohne Liste „Alle
+    Personen“ – so ändert sich für sie nichts (bisher hieß eine leere Liste alle)."""
+    aud = k.get("audience")
+    if aud in AUDIENCES:
+        return aud
+    return AUD_LIST if k.get("users") else AUD_ALL
+
+
+def new_audience(raw: Any, old: Any) -> Any:
+    """Neue Konnektoren (ID noch nicht gespeichert) ohne Schalter bekommen „Nur diese Personen“ – also erst für niemanden.
+    Bestehende ohne Schalter behalten ihr bisheriges Verhalten (audience)."""
+    known = {k.get("id") for k in old or [] if isinstance(k, dict)}
+    for k in raw if isinstance(raw, list) else []:
+        if isinstance(k, dict) and k.get("audience") not in AUDIENCES and (not k.get("id") or k.get("id") not in known):
+            k["audience"] = AUD_LIST
+    return raw
+
+
+def _audience(k: dict) -> dict:
+    """Schalter und Liste für die gespeicherte Fassung: bei „Alle Personen“ gibt es keine Liste."""
+    aud = audience(k)
+    return {"audience": aud, "users": _users(k.get("users")) if aud == AUD_LIST else []}
+
+
+def allowed_for(k: dict, user_id: str) -> bool:
+    """Darf diese Person den Konnektor verbinden und nutzen? „Alle Personen“: ja; „Nur diese Personen“: nur wer in der
+    Liste steht – eine leere Liste heißt niemand."""
+    if audience(k) == AUD_ALL:
+        return True
+    return user_id in (k.get("users") or [])
 
 
 def by_id(cfg: dict, cid: str | None) -> dict | None:
@@ -224,13 +281,16 @@ def free_allowed(cfg: dict) -> bool:
     return (cfg.get("credentials_policy") or {}).get("free_credentials", True) is not False
 
 
-def locked(cred: dict, cfg: dict) -> bool:
-    """Zugang eines Konnektors, den es nicht (mehr) gibt oder der ausgeschaltet ist: gesperrt."""
+def locked(cred: dict, cfg: dict, user_id: str | None = None) -> bool:
+    """Zugang eines Konnektors, den es nicht (mehr) gibt, der ausgeschaltet ist oder den diese Person nicht (mehr) nutzen
+    darf (Schalter „Nur diese Personen“): gesperrt."""
     cid = cred.get("connector_id")
     if not cid:
         return False
     k = by_id(cfg, cid)
-    return k is None or not k.get("enabled", True)
+    if k is None or not k.get("enabled", True):
+        return True
+    return user_id is not None and not allowed_for(k, user_id)
 
 
 def public_view(k: dict) -> dict:
@@ -280,7 +340,8 @@ def enforce(cred: dict, k: dict) -> bool:
     else:
         cred.pop("unused_fields", None)
     cred["hosts"] = list(k.get("hosts") or [])
-    cred["scope"] = "dedicated"
+    # Matrix läuft über das persönliche Konto der Person (vom Admin mit dem Konnektor freigegeben), sonst eigener Zugang
+    cred["scope"] = "personal" if k["type"] == "matrix" else "dedicated"
     if k.get("services") is not None:
         cred["services"] = list(k["services"])
         cred["access"] = {s: (cred.get("access") or {}).get(s, "read") for s in k["services"]}
@@ -307,16 +368,67 @@ def connections_of(creds: dict, cid: str) -> list[dict]:
     return sorted((c for c in creds.values() if c.get("connector_id") == cid), key=lambda c: c.get("created") or 0)
 
 
-def skill_of(skills: dict, cred_id: str) -> dict | None:
-    """Der Skill, der zu einer Verbindung gehört (höchstens einer)."""
-    return next((s for s in skills.values() if s.get("connection_id") == cred_id), None)
+def connection_ids(skill: dict, creds: dict) -> list[str]:
+    """Die Verbindungen (Zugänge eines Konnektors), zu denen der Skill gehört – in der Reihenfolge seiner Zugangsliste."""
+    return [cid for cid in skill.get("credentials") or [] if (creds.get(cid) or {}).get("connector_id")]
 
 
-def owner_hint(cred_or_skill: dict, cfg: dict, what: str) -> str:
-    """Meldung, wenn ein Zugang oder Skill eines Konnektors außerhalb der Konnektor-Seite geändert werden soll."""
-    k = by_id(cfg, cred_or_skill.get("connector_id"))
+def skills_of(skills: dict, cred_id: str) -> list[dict]:
+    """Alle Skills, die zu einer Verbindung gehören (nach Name sortiert)."""
+    return sorted((s for s in skills.values() if cred_id in (s.get("credentials") or [])),
+                  key=lambda s: str(s.get("name") or "").casefold())
+
+
+def hidden_skills(skills: dict, creds: dict, usable: dict) -> set[str]:
+    """Skills, die ein Lauf nicht sieht: Sie haben Verbindungen, aber keine davon ist hier nutzbar (Konnektor aus oder
+    gesperrt, bei einem externen Modell nicht freigegeben). Ein Skill ohne Verbindung ist nie betroffen; mit mehreren
+    reicht eine nutzbare."""
+    out = set()
+    for sid, s in skills.items():
+        conns = connection_ids(s, creds)
+        if conns and not any(c in usable for c in conns):
+            out.add(sid)
+    return out
+
+
+def set_links(skills: dict, cred_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> list[str]:
+    """Skills einer Verbindung zuordnen (``add``) oder lösen (``remove``), je als Skill-Ids. Gibt die Ids der geänderten Skills
+    zurück. Der Skill bleibt, wie er ist; nur seine Zugangsliste ändert sich."""
+    changed = []
+    for sid in add or []:
+        s = skills.get(sid)
+        if s is not None and cred_id not in (s.get("credentials") or []):
+            s["credentials"] = [*(s.get("credentials") or []), cred_id]
+            changed.append(sid)
+    for sid in remove or []:
+        s = skills.get(sid)
+        if s is not None and cred_id in (s.get("credentials") or []):
+            s["credentials"] = [c for c in s["credentials"] if c != cred_id]
+            changed.append(sid)
+    return changed
+
+
+def migrate_skills(meta: dict) -> int:
+    """Vor ADR-0021 gehörte ein Skill über ``connection_id`` (und ``connector_id``) fest zu einer Verbindung; die Id stand schon
+    in seiner Zugangsliste. Jetzt zählt nur die Zugangsliste: die beiden Felder entfallen (Rückgabe: Zahl geänderter Skills)."""
+    n = 0
+    creds = meta.get("credentials") or {}
+    for s in (meta.get("skills") or {}).values():
+        if "connection_id" not in s and "connector_id" not in s:
+            continue
+        cid = s.pop("connection_id", None)
+        s.pop("connector_id", None)
+        if cid and cid in creds and cid not in (s.get("credentials") or []):
+            s["credentials"] = [*(s.get("credentials") or []), cid]
+        n += 1
+    return n
+
+
+def owner_hint(cred: dict, cfg: dict, what: str) -> str:
+    """Meldung, wenn der Zugang einer Verbindung außerhalb der Konnektor-Seite geändert werden soll."""
+    k = by_id(cfg, cred.get("connector_id"))
     name = k["name"] if k else "einem Konnektor"
-    return (f"{what} „{cred_or_skill.get('name')}“ gehört zum Konnektor „{name}“ und lässt sich nur auf der Seite "
+    return (f"{what} „{cred.get('name')}“ gehört zum Konnektor „{name}“ und lässt sich nur auf der Seite "
             "„Konnektoren“ ändern oder löschen – sonst funktioniert der Konnektor nicht mehr.")
 
 
@@ -355,7 +467,7 @@ def options_text(cred: dict) -> str:
     return "; ".join(parts)
 
 
-def setup_prompt(k: dict, cred: dict | None, skill: dict | None, person: str) -> str:
+def setup_prompt(k: dict, cred: dict | None, skills: list[dict] | None, person: str) -> str:
     """Abschnitt im Systemprompt des geführten Einrichtungs-Chats."""
     spec = C.TYPES.get(k["type"]) or {}
     labels = labels_of(k)
@@ -379,8 +491,8 @@ def setup_prompt(k: dict, cred: dict | None, skill: dict | None, person: str) ->
         "rufe das Werkzeug erneut auf.",
         "3. Nach erfolgreicher Verbindung frag, ob ein Skill hinterlegt werden soll, damit LLMitMir diesen Zugang immer "
         "auf eine bestimmte Art verwendet (z. B. welches Projekt, welche Ordner, welche Regeln). Wenn ja: Erfrage das "
-        "Nötige, formuliere den Skill und lege ihn mit `konnektor_skill` an – die Person bestätigt ihn. Der Skill gehört "
-        "dann fest zu dieser Verbindung.",
+        "Nötige, formuliere den Skill und lege ihn mit `konnektor_skill` an – die Person bestätigt ihn. Der Skill wird "
+        "dieser Verbindung zugeordnet; ein vorhandener Skill lässt sich mit `skill_save` (Feld `zugaenge`) zuordnen.",
         "4. Fasse zum Schluss in zwei, drei Sätzen zusammen, was eingerichtet ist. Zugang und Skill findet die Person "
         "später auf der Seite „Plugins → Konnektoren“.",
         f"Die Person trägt selbst ein: {', '.join(own) or 'nichts (Anmeldung im Browser)'}."
@@ -388,6 +500,11 @@ def setup_prompt(k: dict, cred: dict | None, skill: dict | None, person: str) ->
         + (f" Nicht verwendet (nicht danach fragen): {', '.join(labels.get(f, f) for f in k['disabled'])}."
            if k.get("disabled") else ""),
     ]
+    if k.get("login") == LOGIN_MATRIX:
+        lines.append("Anmeldung mit dem Matrix-Konto: Im Formular klickt die Person auf „Mit Matrix anmelden“, öffnet den "
+                     "Link und bestätigt den Code mit ihrem Konto. Danach gibt sie einmal den Sicherheitsschlüssel aus "
+                     "Element ein (Element: Einstellungen → Sicherheit → Sicherung) und legt ein Entsperr-Kennwort fest. "
+                     "Beides nie in den Chat. Danach wählt sie die Räume, die LLMitMir sehen darf.")
     if k.get("login") == LOGIN_NEXTCLOUD:
         lines.append("Anmeldung über den Nextcloud Login Flow: Im Formular klickt die Person auf „Mit Nextcloud anmelden“, "
                      "meldet sich im neuen Fenster an und erlaubt den Zugriff; LLMitMir bekommt ein eigenes App-Passwort.")
@@ -400,7 +517,8 @@ def setup_prompt(k: dict, cred: dict | None, skill: dict | None, person: str) ->
                  "Token mit möglichst wenigen Rechten.)"))
     if cred:
         lines.append(f"Bestehende Verbindung „{cred['name']}“: {options_text(cred)}."
-                     + (f" Zugehöriger Skill: „{skill['name']}“ – ändern mit `konnektor_skill`." if skill else ""))
+                     + (f" Zugehörige Skills: {', '.join('„' + s['name'] + '“' for s in skills)} – ändern mit `konnektor_skill` "
+                        "(Name angeben)." if skills else ""))
     return "\n".join(lines)
 
 

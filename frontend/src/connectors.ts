@@ -3,11 +3,15 @@
 // geführten Chat; das Formular (lm-connector-form) gibt es dort und hier auf der Seite: erst Anmeldedaten und Prüfung,
 // danach „Wofür darf der Zugang verwendet werden?“. Zugang und Skill einer Verbindung bearbeitet man nur von hier aus.
 import { css, html, nothing } from "lit";
+import { FOLD_IGNORE, isExpanded, openConnector, toggled } from "./connfold";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, confirmDialog, safeElement } from "./ui";
 import { store, navigate } from "./api";
 import { t, tb } from "./i18n";
 import { ext } from "./external";
+import { isMatrix } from "./matrix";
+import { flipped, skillsOf } from "./skillconn";
+import "./skilllinks";
 
 const LABELS: Record<string, string> = { url: "Adresse", username: "Benutzername", password: "Passwort", token: "Token",
   share_token: "Freigabe-Token", header: "Header-Name", key: "Schlüssel", chat_ids: "Chat-IDs", imap_host: "IMAP-Server",
@@ -27,6 +31,7 @@ export function connectorFieldLabel(k: any, f: string): string {
 /** Symbol eines Konnektors nach seinem Typ. */
 export function connectorIcon(k: any): string {
   if (k?.mcp_tools) return "mdi:connection";
+  if (isMatrix(k)) return "mdi:forum-outline";
   return k?.type === "webdav" ? "cloud" : ["imap", "ews", "gwdg"].includes(k?.type) ? "mdi:email-outline" : "key";
 }
 
@@ -159,6 +164,9 @@ export class ConnectorForm extends StoreElement {
 
   private credsStep() {
     const k = this.connector;
+    // Matrix: Anmeldung mit Gerät-Code, Sicherheitsschlüssel und Räume (matrix.ts), danach weiter mit den Rechten
+    if (isMatrix(k)) return html`<lm-matrix-connect .connector=${k} .credential=${this.cred} .name=${this.name}
+      @connected=${(e: CustomEvent) => this.toOptions(e.detail)} @abort=${(e: Event) => { e.stopPropagation(); void this.cancel(); }}></lm-matrix-connect>`;
     const ty = store.data?.credential_types?.[k.type] || {};
     const secret = new Set<string>([...(ty.secret || []), ...(k.secret || [])]);
     const c = this.cred;
@@ -189,6 +197,10 @@ export class ConnectorForm extends StoreElement {
 
   private optionsStep() {
     const c = this.cred; const o = this.opts;
+    // Matrix: Rechte im Stil der übrigen Einrichtung (matrix.ts), gleiche Logik (finish, cancel)
+    if (isMatrix(c)) return html`<lm-matrix-rights .credential=${c} .opts=${o} ?ext=${this.extShown()} ?busy=${this.busy} ?steps=${!this.optionsOnly}
+      @change=${(e: CustomEvent) => (this.opts = { ...this.opts, ...e.detail })} @finish=${() => this.finish()}
+      @abort=${(e: Event) => { e.stopPropagation(); void this.cancel(); }}></lm-matrix-rights>`;
     const svcDefs: Record<string, string> = store.data?.credential_types?.[c.type]?.services || {};
     const svc: string[] = c.services || [];
     const set = (patch: any) => (this.opts = { ...this.opts, ...patch });
@@ -206,18 +218,20 @@ export class ConnectorForm extends StoreElement {
             <div><b>${l}</b><div class="hint">${d}</div></div></label>`)}`}
       ${this.extShown() ? html`<label class="opt ${o.external ? "on" : ""}"><input type="checkbox" .checked=${!!o.external} @change=${(e: any) => set({ external: e.target.checked })}>
           <div><b>${t("Auch für externe Modelle freigeben")}</b><div class="hint">${t("Aus (Standard): Externe Modelle sehen diesen Zugang nicht. An: Was sie damit abrufen, geht an den externen Anbieter – das Passwort selbst nie.")}</div></div></label>` : nothing}
-      <label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
+      ${isMatrix(c) ? nothing : html`<label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
         <input type="date" .value=${o.valid_until || ""} @input=${(e: any) => set({ valid_until: e.target.value })}>
-        <span class="hint">${t("Läuft dein Token ab, warnt LLMitMir zwei Wochen vorher.")}</span></label>
+        <span class="hint">${t("Läuft dein Token ab, warnt LLMitMir zwei Wochen vorher.")}</span></label>`}
       <div class="row" style="flex-wrap:wrap">
         <button class="btn primary" ?disabled=${this.busy} @click=${() => this.finish()}>${icon("check", 16)} ${t("Fertig")}</button>
-        ${this.optionsOnly ? nothing : html`<button class="btn ghost" @click=${() => (this.step = "creds")}>${t("Zurück")}</button>`}
+        ${this.optionsOnly || isMatrix(c) ? nothing : html`<button class="btn ghost" @click=${() => (this.step = "creds")}>${t("Zurück")}</button>`}
         <button class="btn ghost" @click=${() => this.cancel()}>${t("Abbrechen")}</button></div>`;
   }
 
   render() {
     if (!this.connector) return nothing;
-    return html`<div class="cf">${this.optionsOnly ? nothing : this.stepper()}${this.step === "creds" ? this.credsStep() : this.optionsStep()}</div>`;
+    // Matrix hat eine eigene Schrittanzeige (Anmelden, Sicherheitsschlüssel, Räume)
+    const own = isMatrix(this.connector);
+    return html`<div class="cf">${this.optionsOnly || own ? nothing : this.stepper()}${this.step === "creds" ? this.credsStep() : this.optionsStep()}</div>`;
   }
 }
 
@@ -225,12 +239,15 @@ const styles = css`:host { display: block; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 12px; align-items: start; }
   .kn { display: flex; flex-direction: column; gap: 10px; }
   .kn .head { display: flex; gap: 10px; align-items: center; }
+  .kn .head.fold { cursor: pointer; border-radius: 10px; margin: -4px; padding: 4px; }
+  .kn .head.fold:hover { background: var(--lm-hover); }
+  .kn .head.fold:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: 0; }
+  .kn .chev { color: var(--lm-muted); flex: none; display: inline-flex; }
   .kn .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--lm-accent-soft); color: var(--lm-accent); flex: none; }
   .conn { border: 1px solid var(--lm-line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 6px; background: var(--lm-bg); }
   .conn .row { flex-wrap: wrap; row-gap: 4px; }
   .conn .acts { display: flex; flex-wrap: wrap; gap: 4px; }
   .conn .acts .btn, .kn .more .btn { padding: 4px 10px; font-size: 12.5px; min-height: 30px; }
-  .sk { display: flex; gap: 6px; align-items: center; font-size: 13px; }
   .btn.tiny { padding: 2px 9px; font-size: 12px; border-radius: 8px; min-height: 26px; }`;
 
 @safeElement("lm-connectors")
@@ -239,59 +256,96 @@ export class ConnectorsPage extends StoreElement {
   @property({ type: Boolean }) embedded = false;
   /** Offenes Formular: "<connector>:new" (ohne Chat einrichten), "<credential>" (Anmeldedaten) oder "<credential>:opts" (Rechte). */
   @state() private open = "";
+  /** Konnektoren, die die Person aufgeklappt hat (nicht gespeichert: beim nächsten Öffnen der Seite sind sie wieder zu). */
+  @state() private expanded: ReadonlySet<string> = new Set();
+  /** Matrix-Verbindungen, bei denen die Skill-Zuordnung unter der Karte offen ist (die anderen zeigen sie immer). */
+  @state() private skillsOpen: ReadonlySet<string> = new Set();
   static styles = [base, styles];
 
+  /** Wer ein Formular öffnet, hat die Karte offen: sie bleibt es, wenn das Formular schließt (auch nach dem Verbinden). */
+  willUpdate(ch: Map<string, any>) {
+    if (!ch.has("open")) return;
+    const kid = openConnector(this.open, id => (store.data?.credentials || []).find((c: any) => c.id === id)?.connector_id);
+    if (kid && !this.expanded.has(kid)) this.expanded = new Set([...this.expanded, kid]);
+  }
+
   private async disconnect(k: any, c: any) {
-    const sk = (store.data?.skills || []).find((s: any) => s.connection_id === c.id);
+    const sk = skillsOf(store.data?.skills || [], c.id);
     if (!(await confirmDialog(t("Verbindung {name} trennen? Der Zugang wird gelöscht; Aufgaben und Skills, die ihn nutzen, gehen dann nicht mehr.", { name: `„${c.name}“` })
-      + (sk ? " " + t("Der Skill {name} dieser Verbindung wird ebenfalls gelöscht.", { name: `„${sk.name}“` }) : ""), t("Trennen")))) return;
+      + (sk.length ? " " + t("Die Skills {names} bleiben erhalten, sind dann aber keiner Verbindung mehr zugeordnet.", { names: sk.map((s: any) => `„${s.name}“`).join(", ") }) : ""), t("Trennen")))) return;
     try { await store.api.ws("connector/disconnect", { credential_id: c.id }); await store.load(); store.notify(t("Getrennt")); } catch (e: any) { store.notify(e.message); }
   }
 
   private connection(k: any, c: any) {
     const bad = c.check && !c.check.ok;
-    const sk = (store.data?.skills || []).find((s: any) => s.connection_id === c.id);
-    if (this.open === c.id || this.open === `${c.id}:opts`) return html`<div class="conn">
-      <lm-connector-form .connector=${k} .credential=${c} ?optionsOnly=${this.open === `${c.id}:opts`}
-        @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form></div>`;
+    const sk = skillsOf(store.data?.skills || [], c.id);
+    if (this.open === c.id || this.open === `${c.id}:opts`) {
+      const form = html`<lm-connector-form .connector=${k} .credential=${c} ?optionsOnly=${this.open === `${c.id}:opts`}
+        @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form>`;
+      // Matrix bringt beim Neu-Anmelden einen eigenen Rahmen mit (Schrittliste)
+      return isMatrix(c) ? form : html`<div class="conn">${form}</div>`;
+    }
+    if (isMatrix(c)) {
+      // Variante B (Nutzer, 30.11.2026): Verbindung als Schlüsselanhänger, eigene Karte in matrix.ts
+      const manage = this.skillsOpen.has(c.id);
+      return html`<lm-matrix-card .credential=${c} .skills=${sk} .rights=${rightsText(c) + (c.external ? ` · ${t("extern frei")}` : ` · ${t("externe Modelle gesperrt")}`)}
+        @matrix-reconnect=${() => (this.open = c.id)} @matrix-rights=${() => (this.open = `${c.id}:opts`)}
+        @matrix-skills=${() => (this.skillsOpen = flipped(this.skillsOpen, c.id))}
+        @matrix-new=${() => (this.open = `${k.id}:new`)} @matrix-disconnect=${() => this.disconnect(k, c)}></lm-matrix-card>
+        ${manage ? html`<div class="conn"><lm-skill-links .credential=${c}></lm-skill-links></div>` : nothing}`;
+    }
     return html`<div class="conn">
       <div class="row"><b class="grow ellipsis">${c.name}</b>
-        ${bad ? html`<span class="chip err" title=${tb(c.check.message)}>${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : html`<span class="chip ok">${icon("check", 13)} ${t("verbunden")}</span>`}</div>
+        ${c.setup_pending ? html`<span class="chip warn" title=${t("Räume und Rechte festlegen, dann „Fertig“.")}>${t("Einrichtung nicht abgeschlossen")}</span>`
+          : bad ? html`<span class="chip err" title=${tb(c.check.message)}>${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : html`<span class="chip ok">${icon("check", 13)} ${t("verbunden")}</span>`}</div>
       <div class="hint">${icon("shield", 13)} ${rightsText(c)}${c.external ? ` · ${t("extern frei")}` : ""}${c.valid_until ? ` · ${t("bis")} ${c.valid_until.split("-").reverse().join(".")}` : ""}</div>
       ${bad ? html`<div class="hint" style="color:var(--lm-err)">${tb(c.check.message)}</div>` : nothing}
-      <div class="sk">${icon("skill", 15)} ${sk ? html`<span class="grow ellipsis">${t("Skill")}: ${sk.name}</span>
-          <button class="btn ghost tiny" @click=${() => navigate(`/skill/${sk.id}/connector`)}>${t("Bearbeiten")}</button>`
-        : html`<span class="grow hint">${t("Kein Skill")}</span>
-          <button class="btn ghost tiny" @click=${() => navigate(`/skill/new/connector/${c.id}`)}>${icon("plus", 14)} ${t("Skill hinterlegen")}</button>`}</div>
+      <lm-skill-links .credential=${c}></lm-skill-links>
       <div class="acts">
-        <button class="btn" @click=${() => (this.open = c.id)}>${icon("edit", 14)} ${t("Anmeldedaten")}</button>
+        <button class="btn" @click=${() => (this.open = c.id)}>${icon("edit", 14)} ${isMatrix(c) ? t("Neu anmelden") : t("Anmeldedaten")}</button>
         <button class="btn" @click=${() => (this.open = `${c.id}:opts`)}>${icon("shield", 14)} ${t("Rechte")}</button>
-        <button class="btn" @click=${() => openSetupChat(k, c.id)}>${icon("chat", 14)} ${t("Im Chat ändern")}</button>
         <button class="btn ghost" @click=${() => navigate(`/credential/${c.id}/connector`)}>${icon("key", 14)} ${t("Zugang")}</button>
         <button class="btn ghost danger" @click=${() => this.disconnect(k, c)}>${t("Trennen")}</button></div></div>`;
   }
 
+  private newForm(k: any, conns: any[]) {
+    const form = html`<lm-connector-form .connector=${k} .suggested=${conns.length ? `${k.name} (${conns.length + 1})` : k.name}
+      @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form>`;
+    return isMatrix(k) ? form : html`<div class="conn">${form}</div>`;  // Matrix: eigener Rahmen mit Schrittliste
+  }
+
   private card(k: any) {
     const conns = (store.data?.credentials || []).filter((c: any) => c.connector_id === k.id);
+    // Mit Verbindungen standardmäßig eingeklappt: nur die Kopfzeile. Ein Klick darauf (oder Enter/Leertaste) klappt auf und zu.
+    const foldable = conns.length > 0;
+    const open = isExpanded(k.id, conns.map((c: any) => c.id), this.open, this.expanded);
+    const flip = () => (this.expanded = toggled(this.expanded, k.id));
+    const problem = !open && conns.some((c: any) => c.setup_pending || (c.check && !c.check.ok));  // eine Warnung soll nicht im zugeklappten Kasten verschwinden
     return html`<div class="card kn">
-      <div class="head"><div class="ic">${icon(connectorIcon(k), 20)}</div>
-        <div class="grow"><b>${k.name}</b><div class="hint">${conns.length ? (conns.length === 1 ? t("1 Verbindung") : t("{n} Verbindungen", { n: conns.length })) : t("nicht verbunden")}</div></div></div>
-      ${k.description ? html`<div class="hint">${k.description}</div>` : nothing}
+      <div class="head ${foldable ? "fold" : ""}" role=${foldable ? "button" : nothing} tabindex=${foldable ? "0" : nothing} aria-expanded=${foldable ? String(open) : nothing}
+        title=${foldable ? (open ? t("Zuklappen") : t("Aufklappen")) : nothing}
+        @click=${foldable ? (e: Event) => { if (!(e.target as HTMLElement).closest(FOLD_IGNORE)) flip(); } : nothing}
+        @keydown=${foldable ? (e: KeyboardEvent) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); flip(); } } : nothing}>
+        <div class="ic">${icon(connectorIcon(k), 20)}</div>
+        <div class="grow"><b>${k.name}</b><div class="hint">${conns.length ? (conns.length === 1 ? t("1 Verbindung") : t("{n} Verbindungen", { n: conns.length })) : t("nicht verbunden")}</div></div>
+        ${problem ? html`<span class="chip warn">${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : nothing}
+        ${foldable ? html`<span class="chev">${icon(open ? "down" : "right", 18)}</span>` : nothing}</div>
+      ${open ? html`${k.description ? html`<div class="hint">${k.description}</div>` : nothing}
       ${k.mcp_tools ? html`<div class="hint">${icon("mdi:connection", 13)} ${t("MCP-Server mit {n} Werkzeugen", { n: k.mcp_tools.length })}${k.mcp_tools.length ? `: ${k.mcp_tools.slice(0, 6).join(", ")}${k.mcp_tools.length > 6 ? " …" : ""}` : ""}</div>` : nothing}
       ${(k.rules || []).length ? html`<div class="hint">${icon("shield", 13)} ${t("Datenregeln:")} ${k.rules.map((r: any) => r.name + (r.scope ? ` (${r.scope})` : "")).join(", ")}</div>` : nothing}
-      ${conns.map((c: any) => this.connection(k, c))}
-      ${this.open === `${k.id}:new` ? html`<div class="conn"><lm-connector-form .connector=${k} .suggested=${conns.length ? `${k.name} (${conns.length + 1})` : k.name}
-          @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form></div>`
+      ${conns.filter((c: any) => !(c.setup_pending && this.open === `${k.id}:new`))  // läuft gerade unten im Formular
+        .map((c: any) => this.connection(k, c))}
+      ${this.open === `${k.id}:new` ? this.newForm(k, conns)
         : html`<div class="row more" style="flex-wrap:wrap">
-          <button class="btn ${conns.length ? "" : "primary"}" @click=${() => openSetupChat(k)}>${icon(conns.length ? "plus" : "chat", 16)} ${conns.length ? t("Weitere Verbindung einrichten") : t("Konnektor einrichten")}</button>
-          <button class="btn ghost" title=${t("Ohne geführten Chat: gleich das Formular ausfüllen")} @click=${() => (this.open = `${k.id}:new`)}>${t("Ohne Chat")}</button></div>`}
+          <!-- Einrichten direkt hier im Formular (Nutzer, 30.11.2026: die Variante mit geführtem Chat entfällt auf dieser Seite) -->
+          <button class="btn ${conns.length ? "" : "primary"}" @click=${() => (this.open = `${k.id}:new`)}>${icon("plus", 16)} ${conns.length ? t("Weitere Verbindung") : t("Verbinden")}</button></div>`}` : nothing}
     </div>`;
   }
 
   render() {
     const ks: any[] = store.data?.connectors || [];
     return html`<div class=${this.embedded ? "" : "page"}>${this.embedded ? nothing : html`<h1>${t("Konnektoren")}</h1>`}
-      <p class="hint">${t("Konnektoren hat der Admin vorbereitet: Adresse und Einstellungen stehen fest, du verbindest nur dein eigenes Konto – auch mehrfach, z. B. mit je einem Token für verschiedene Projekte. „Konnektor einrichten“ führt dich in einem Chat Schritt für Schritt durch die Einrichtung.")}</p>
+      <p class="hint">${t("Konnektoren hat der Admin vorbereitet: Adresse und Einstellungen stehen fest, du verbindest nur dein eigenes Konto – auch mehrfach, z. B. mit je einem Token für verschiedene Projekte.")}</p>
       ${ks.length ? html`<div class="grid">${ks.map(k => this.card(k))}</div>` : html`<div class="hint">${t("Der Admin hat noch keine Konnektoren eingerichtet.")}</div>`}</div>`;
   }
 }

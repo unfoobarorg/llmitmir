@@ -7,7 +7,7 @@ Modelle **Programme ausführen** dürfen – abgeschottet von Home Assistant. LL
 
 | | Ohne Werkbank | Mit Werkbank |
 |---|---|---|
-| Chatten, Coworks, geplante Aufgaben | ✓ | ✓ |
+| Chatten, Code-Sessions, geplante Aufgaben | ✓ | ✓ |
 | Web durchsuchen, Seiten abrufen | ✓ | ✓ |
 | Home Assistant lesen und steuern | ✓ | ✓ |
 | Nextcloud-Dateien, -Kalender, -Kontakte | ✓ | ✓ |
@@ -71,7 +71,7 @@ Token:  3f9c…e21a
 
 ### 4. Ausprobieren
 
-Starte ein **Cowork** und schreibe z. B.: *„Erzeuge mit Python ein Diagramm der Zahlen 3, 7, 4, 9 und speichere es als
+Starte eine **Code-Session** und schreibe z. B.: *„Erzeuge mit Python ein Diagramm der Zahlen 3, 7, 4, 9 und speichere es als
 diagramm.png.“* Das Modell fragt vor dem ersten Befehl nach deiner Freigabe.
 
 ## Sicherheit

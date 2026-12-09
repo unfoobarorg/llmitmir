@@ -5,7 +5,8 @@ import { agentLabel, outcomeText, targetText, toCsv } from "../src/auditview";
 
 test("Agenten heißen nach Art und Aufgabe oder Projekt, sonst nach gekürzter ID", () => {
   assert.equal(agentLabel("agt-t1", { kind: "task", task: "Morgenbericht" }), "Geplante Aufgabe · Morgenbericht");
-  assert.equal(agentLabel("agt-c1234567890", { kind: "cowork", project: "Steuer" }), "Cowork · Steuer");
+  assert.equal(agentLabel("agt-c1234567890", { kind: "cowork", project: "Steuer" }), "Code · Steuer");   // frühere Coworks heißen Code (ADR-0016)
+  assert.equal(agentLabel("agt-c1234567890", { kind: "code", project: "Steuer" }), "Code · Steuer");
   assert.equal(agentLabel("agt-c1234567890", { kind: "sub" }), "Teilaufgabe c1234567");
   assert.equal(agentLabel("agt-x", undefined), "Agent x");
 });

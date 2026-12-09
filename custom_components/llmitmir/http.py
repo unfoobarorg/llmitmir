@@ -17,8 +17,10 @@ from homeassistant.core import HomeAssistant
 from . import credentials as C
 from . import docpreview as DP
 from . import speech as SP
+from . import uploadparts as UP
 from . import skillcheck as SK
 from .const import DOMAIN, KIND_CHAT
+from .provider import QuotaExhausted, TranscribeLimit
 from .storage import new_id, now, safe_name
 
 _LOGGER = logging.getLogger(__name__)
@@ -74,27 +76,18 @@ class UploadView(_Base):
             return self.json_message("Keine Datei", HTTPStatus.BAD_REQUEST)
         scope, owner = fields.get("scope", "chat"), fields.get("owner", "")
         name = safe_name(fields.get("filename") or part_name or "datei")
-        upload_id = re.sub(r"[^A-Za-z0-9_-]", "", fields.get("upload_id", ""))[:40]
+        upload_id = UP.clean_id(fields.get("upload_id", ""))
         if upload_id:
-            path = st.file_path("import", "chunks", f"{upload_id}.part")
-
-            def _append(chunk=data):
-                import os
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                if fields.get("index") == "0" and os.path.exists(path):
-                    os.remove(path)
-                with open(path, "ab") as fh:
-                    fh.write(chunk)
-                return os.path.getsize(path)
-
-            size = await hass.async_add_executor_job(_append)
-            if size > 400 * 1024 * 1024:
-                await st.async_delete_file("import", "chunks", f"{upload_id}.part")
-                return self.json_message("Datei zu groß (max. 400 MB)", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
-            if fields.get("last") != "1":
+            # Stücke kommen teils gleichzeitig an: jedes als eigene Datei, das letzte setzt nach Index zusammen
+            last = fields.get("last") == "1"
+            try:
+                size, whole = await hass.async_add_executor_job(
+                    UP.store_part, st.file_dir("import", "chunks"), upload_id, fields.get("index", "0"), data, last)
+            except UP.PartError as err:
+                return self.json_message(str(err), HTTPStatus(err.status))
+            if whole is None:
                 return self.json({"ok": True, "partial": True, "received": size})
-            data = await hass.async_add_executor_job(lambda: open(path, "rb").read())
-            await st.async_delete_file("import", "chunks", f"{upload_id}.part")
+            data = whole
         if scope == "import":
             res = await import_file(hass, m, user, st, name, data)
             m.emit(user.id, {"type": "meta", "section": "all"})
@@ -239,14 +232,30 @@ class TranscribeView(_Base):
             return self.json_message("Aufnahme zu lang", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         key = m.key_for(user.id, st)
         model = (m.config.data.get("provider") or {}).get("transcription_model") or "whisper-1"
+        # Zwischenabschrift im Sprachgespräch: nur, wenn der Schlüssel gerade Luft hat, und ohne zu warten –
+        # sonst stellt sie sich vor die eigentliche Abschrift und das Kontingent schmilzt.
+        interim = request.query.get("interim") == "1"
+        if interim and m.provider.busy(key):
+            return self._limit("Die Spracherkennung ist gerade ausgelastet.", 2)
         try:
             m.check_quota(user.id)
-            text = await m.provider.transcribe(key, data, "aufnahme.wav", model, m.lang(user.id))  # Sprache der Oberfläche
+            text = await m.provider.transcribe(key, data, "aufnahme.wav", model, m.speech_lang(user.id),  # Sprache beim Sprechen
+                                               max_wait=0 if interim else 15)
+        except TranscribeLimit as e:
+            return self._limit("Die Spracherkennung ist gerade ausgelastet.", e.retry_after)
+        except QuotaExhausted as e:
+            return self._limit("Das Limit der Spracherkennung beim Anbieter ist erreicht.", e.reset_in)
         except Exception as e:  # noqa: BLE001
             return self.json_message(f"Spracherkennung fehlgeschlagen: {e}", HTTPStatus.BAD_GATEWAY)
-        st.add_usage(0, 0)
+        st.add_usage(0, 0, model=model)
         m.emit(user.id, {"type": "usage", "usage": m.usage_snapshot(user.id)})
         return self.json({"text": text})
+
+    def _limit(self, message: str, retry_after: float):
+        """429 mit der Wartezeit, damit die Ansicht weiß, wann es wieder geht (statt „HTTP 429“ im Klartext)."""
+        wait = max(1, round(retry_after))
+        return self.json({"message": message, "retry_after": wait}, HTTPStatus.TOO_MANY_REQUESTS,
+                         headers={"Retry-After": str(wait)})
 
 
 class SpeakView(_Base):

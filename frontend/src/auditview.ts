@@ -2,14 +2,21 @@
 import { t } from "./i18n";
 
 export const AGENT_KINDS: Record<string, { label: string; icon: string }> = {
-  chat: { label: "Chat", icon: "chat" }, cowork: { label: "Cowork", icon: "cowork" }, voice: { label: "Gespräch", icon: "voice" },
+  chat: { label: "Chat", icon: "chat" }, code: { label: "Code", icon: "code" }, cowork: { label: "Code", icon: "code" }, voice: { label: "Gespräch", icon: "voice" },
   sub: { label: "Teilaufgabe", icon: "subtask" }, skill: { label: "Skill-Prüfung", icon: "skill" }, admin: { label: "Admin", icon: "admin" }, task: { label: "Geplante Aufgabe", icon: "task" }, tile: { label: "Kachel", icon: "dashboard" },
 };
 export const MODEL_CLASSES: Record<string, string> = { main: "Hauptanbieter", external: "extern (Hauptanbieter)", billed: "extern, kostenpflichtig" };
 export const OUTCOMES: Record<string, string> = { ok: "ausgeführt", error: "Fehler", denied: "abgelehnt" };
 export const DECISIONS: Record<string, string> = {
-  auto: "ohne Rückfrage", standing: "dauerhaft erlaubt", once: "einmal erlaubt", always: "immer erlaubt",
+  auto: "ohne Rückfrage", standing: "dauerhaft erlaubt", once: "einmal erlaubt", always: "immer erlaubt", category: "für diese Art erlaubt", automode: "vom Auto-Modus erlaubt",
   denied: "von der Person abgelehnt", skipped: "übersprungen", rule: "durch Regel gesperrt",
+};
+
+export const AUTOMODE: Record<string, string> = { allow: "erlaubt", ask: "nachgefragt" };
+/** Rückholbarkeit eines Schreibaufrufs (automode.py) */
+export const RV_LABELS: Record<string, string> = {
+  kein_verlust: "nichts geht verloren", versioniert: "als Version", papierkorb: "im Papierkorb", verloren: "nicht zurückzuholen",
+  unbekannt: "unklar",
 };
 
 /** Kurzer Name eines Agenten: Art plus Aufgabe oder Projekt, sonst die gekürzte ID. */
@@ -47,8 +54,9 @@ export function outcomeText(ev: any): string {
   if (ev?.kind === "skill_check") return ev.outcome === "denied" ? t("Skill gesperrt") : t("Befund");
   const o = OUTCOMES[ev?.outcome] ? t(OUTCOMES[ev.outcome]) : ev?.outcome || "";
   const d = ev?.decision && ev.decision !== "auto" ? (DECISIONS[ev.decision] ? t(DECISIONS[ev.decision]) : ev.decision) : "";
-  if (ev?.outcome === "denied" && d) return d;
-  return d ? `${o} · ${d}` : o;
+  const asked = ev?.auto === "ask" ? t("Auto-Modus fragte nach") : "";
+  if (ev?.outcome === "denied" && d) return [d, asked].filter(Boolean).join(" · ");
+  return [o, d, asked].filter(Boolean).join(" · ");
 }
 
 function csvCell(v: any): string {
@@ -61,11 +69,12 @@ function csvCell(v: any): string {
 /** CSV der angezeigten Ereignisse (Semikolon, wie es deutsche Tabellenprogramme erwarten; Spalten in der Sprache der Oberfläche). */
 export function toCsv(events: any[], names: Record<string, string>, agents: Record<string, any>): string {
   const head = ["Zeit", "Person", "Agent", "Agent-ID", "Eltern-Agent", "Lauf", "Ereignis", "Werkzeug", "Schreibend", "Zugänge",
-    "Ziel", "Modell", "Modellklasse", "Ergebnis", "Entscheidung", "Dauer (ms)"].map(x => t(x));
+    "Ziel", "Modell", "Modellklasse", "Ergebnis", "Entscheidung", "Dauer (ms)", "Auto-Modus", "Rückholbar"].map(x => t(x));
   const rows = events.map(ev => [
     new Date((ev.ts || 0) * 1000).toISOString(), names[ev.user] || ev.user, agentLabel(ev.agent, agents[ev.agent]), ev.agent, ev.parent || "",
     ev.run, ev.kind, ev.tool || "", ev.write ? t("ja") : "", credsText(ev), targetText(ev), ev.model || "", MODEL_CLASSES[ev.model_class] ? t(MODEL_CLASSES[ev.model_class]) : "",
-    OUTCOMES[ev.outcome] ? t(OUTCOMES[ev.outcome]) : ev.outcome || "", DECISIONS[ev.decision] ? t(DECISIONS[ev.decision]) : ev.decision || "", ev.ms ?? ""]);
+    OUTCOMES[ev.outcome] ? t(OUTCOMES[ev.outcome]) : ev.outcome || "", DECISIONS[ev.decision] ? t(DECISIONS[ev.decision]) : ev.decision || "", ev.ms ?? "",
+    AUTOMODE[ev.auto] ? t(AUTOMODE[ev.auto]) : ev.auto || "", RV_LABELS[ev.rv] ? t(RV_LABELS[ev.rv]) : ev.rv || ""]);
   return [head, ...rows].map(r => r.map(csvCell).join(";")).join("\n") + "\n";
 }
 

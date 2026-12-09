@@ -5,6 +5,7 @@ Tests mit ``xfail(strict=True)`` beschreiben bekannte Befunde aus der Prüfung v
 from __future__ import annotations
 
 import json
+import re
 from http import HTTPStatus
 from unittest.mock import patch
 
@@ -58,8 +59,10 @@ async def test_setup_registers_panel_for_everybody_and_unloads(hass, llmitmir):
 
     kw = llmitmir["register_panel"].call_args.kwargs
     assert kw["frontend_url_path"] == DOMAIN and kw["require_admin"] is False
-    # die Version im Skript-Link sorgt dafür, dass Browser nach einem Update das neue Panel laden
-    assert kw["module_url"].endswith(f"llmitmir-panel.js?v={VERSION}")
+    # Version und Inhalts-Hash im Skript-Link sorgen dafür, dass Browser nach einem Update das neue Panel laden
+    url = kw["module_url"]
+    assert f"llmitmir-panel.js?v={VERSION}&h=" in url
+    assert re.search(r"&h=[0-9a-f]+$", url)
 
 
 # ------------------------------------------------------------------ wer darf
@@ -133,7 +136,7 @@ async def test_chats_and_credentials_are_private(hass, llmitmir, hass_ws_client,
 
 async def test_secrets_never_reach_the_panel(hass, llmitmir, hass_ws_client):
     admin = await hass_ws_client(hass)
-    view = await _ok(admin, "admin/save", config={"shared_key": KEY, "werkbank": {"url": "http://wb.example:8787",
+    view = await _ok(admin, "admin/save", confirmed=True, config={"shared_key": KEY, "werkbank": {"url": "http://wb.example:8787",
                                                                                    "token": KEY + "wb"}})
     assert view["shared_key"] == MASK and view["werkbank"]["token"] == MASK
     assert KEY not in json.dumps(view)
@@ -150,7 +153,7 @@ async def test_secrets_never_reach_the_panel(hass, llmitmir, hass_ws_client):
 
 async def test_own_key_is_never_sent_back(hass, llmitmir, hass_ws_client):
     admin = await hass_ws_client(hass)
-    await _ok(admin, "settings/save", settings={"own_key": KEY})
+    await _ok(admin, "settings/save", settings={"own_key": KEY}, confirmed=True)
     boot = await _ok(admin, "bootstrap")
     assert boot["settings"]["has_own_key"] is True and KEY not in json.dumps(boot)
 
@@ -357,6 +360,37 @@ async def test_two_uploads_with_the_same_name_both_arrive(hass, llmitmir, hass_w
     assert await st.async_read_file("chat", chat["id"], "image.png") == b"eins"
 
 
+async def test_upload_in_parts_out_of_order_arrives_whole(hass, llmitmir, hass_ws_client, hass_client, hass_admin_user):
+    """Große Dateien kommen in Teilen, mehrere gleichzeitig: der Server setzt sie nach Index zusammen. Fehlt ein Teil,
+    gibt es einen Fehler statt einer kaputten Datei."""
+    from aiohttp import FormData
+
+    admin = await hass_ws_client(hass)
+    chat = await _ok(admin, "chat/create", kind="chat")
+    client = await hass_client()
+
+    async def part(uid, i, data, last):
+        form = FormData()
+        for k, v in (("scope", "chat"), ("owner", chat["id"]), ("filename", "export.zip"), ("upload_id", uid),
+                     ("index", str(i)), ("last", "1" if last else "0")):
+            form.add_field(k, v)
+        form.add_field("file", data, filename="export.zip", content_type="application/zip")
+        return await client.post("/api/llmitmir/upload", data=form)
+
+    for i in (0, 2, 1):
+        assert (await part("abc", i, bytes([65 + i]) * 3, False)).status == HTTPStatus.OK
+    resp = await part("abc", 3, b"D", True)
+    assert resp.status == HTTPStatus.OK
+    name = (await resp.json())["files"][0]["name"]
+    st = await llmitmir["manager"].user_store(hass_admin_user.id)
+    assert await st.async_read_file("chat", chat["id"], name) == b"AAABBBCCCD"
+
+    assert (await part("luecke", 0, b"a", False)).status == HTTPStatus.OK
+    resp = await part("luecke", 2, b"c", True)
+    assert resp.status == HTTPStatus.BAD_REQUEST
+    assert "unvollständig" in (await resp.json())["message"]
+
+
 async def test_after_unload_the_panel_gets_a_clear_answer(hass, llmitmir, hass_ws_client, hass_client):
     """T7: Ohne geladenen Eintrag antworten Websocket und HTTP verständlich statt mit einem Serverfehler."""
     entry: MockConfigEntry = llmitmir["entry"]
@@ -428,3 +462,157 @@ async def test_allowed_servers_are_managed_from_the_settings(
     gwdg = await _ok(admin, "credential/save", credential={"name": "Uni", "type": "gwdg", "services": ["calendar"],
                                                            "fields": {"username": "erika@gwdg.de", "password": "pw"}})
     assert not (await _ws(admin, "credential/hosts", credential_id=gwdg["id"], hosts=["evil.example"]))["success"]
+
+
+async def test_global_search_finds_content_ranks_titles_and_keeps_people_apart(
+        hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user, hass_read_only_access_token):
+    """Paket S: Die globale Suche findet Inhalte, Titel zählen mehr, fremde Chats bleiben unsichtbar."""
+    admin = await hass_ws_client(hass)
+    await _allow(admin, hass_admin_user.id, hass_read_only_user.id)
+    m = llmitmir["manager"]
+    st = await m.user_store(hass_admin_user.id)
+    inhalt = await _ok(admin, "chat/create", kind="chat")
+    titel = await _ok(admin, "chat/create", kind="chat")
+    for cid, title, text in ((inhalt["id"], "Allerlei", "Die Rechnung über 412,80 € kam von Frau Müller"),
+                             (titel["id"], "Rechnung Strom", "nichts weiter")):
+        chat = await st.async_get_chat(cid)
+        chat["title"] = title
+        chat["messages"] = [{"id": "m1", "role": "user", "content": text, "created": 1}]
+        await st.async_save_chat(chat)
+    await _ok(admin, "chat/update", chat_id=titel["id"], color="blue")
+    res = await _ok(admin, "search", text="rechnung")
+    assert [x["id"] for x in res["items"] if x["type"] == "chat"][:2] == [titel["id"], inhalt["id"]]
+    res = await _ok(admin, "search", text="mueller 412")
+    hit = res["items"][0]
+    assert hit["id"] == inhalt["id"] and "Müller" in hit["hits"][0]["text"] and hit["hits"][0]["marks"]
+    assert res["indexed"] is True and m.chat_index.stats()["chats"] >= 2
+    # nur Filter, kein Suchtext: alles mit dieser Farbe
+    res = await _ok(admin, "search", text="", filters={"color": "blue"})
+    assert [x["id"] for x in res["items"]] == [titel["id"]]
+    # die andere Person sieht nichts davon
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await _ok(other, "search", text="rechnung"))["items"] == []
+    # Admin: Höchstzahl 0 schaltet den Index ab, „Jetzt aufräumen“ leert ihn, gesucht wird trotzdem
+    view = await _ok(admin, "admin/save", config={"search_index": {"limit": 0}})
+    assert view["search_index"]["limit"] == 0
+    assert (await _ok(admin, "admin/search_index_trim"))["chats"] == 0
+    res = await _ok(admin, "search", text="412,80")
+    assert res["indexed"] is False and res["items"][0]["id"] == inhalt["id"]
+    msg = await _ws(other, "admin/search_index_trim")
+    assert not msg["success"] and msg["error"]["code"] == "unauthorized"
+
+
+async def test_sections_group_projects_and_chats_and_belong_to_one_person(
+        hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user, hass_read_only_access_token):
+    """Sektionen: anlegen, einsortieren, Chats in Projekten folgen ihrem Projekt, Löschen lässt alles bestehen."""
+    admin = await hass_ws_client(hass)
+    await _allow(admin, hass_admin_user.id, hass_read_only_user.id)
+    arbeit = await _ok(admin, "section/save", section={"name": "  Arbeit ", "color": "blue"})
+    privat = await _ok(admin, "section/save", section={"name": "Privat"})
+    assert arbeit["name"] == "Arbeit" and arbeit["open"] is True and arbeit["color"] == "blue"
+    assert not (await _ws(admin, "section/save", section={"name": "   "}))["success"]
+    assert not (await _ws(admin, "section/save", section={"id": "gibtsnicht", "name": "X"}))["success"]
+    proj = await _ok(admin, "project/save", project={"name": "Umzug"})
+    loose = await _ok(admin, "chat/create", kind="chat")
+    inproj = await _ok(admin, "chat/create", kind="chat", project_id=proj["id"])
+    # Projekt und freier Chat kommen in die Sektion, ein Chat im Projekt nicht einzeln
+    assert (await _ok(admin, "section/assign", kind="project", item_id=proj["id"], section_id=arbeit["id"]))["section_id"] == arbeit["id"]
+    assert (await _ok(admin, "section/assign", kind="chat", item_id=loose["id"], section_id=arbeit["id"]))["section_id"] == arbeit["id"]
+    assert not (await _ws(admin, "section/assign", kind="chat", item_id=inproj["id"], section_id=arbeit["id"]))["success"]
+    assert not (await _ws(admin, "section/assign", kind="chat", item_id=loose["id"], section_id="gibtsnicht"))["success"]
+    # ein Chat, der in ein Projekt zieht, verlässt seine Sektion (er steht dann in der des Projekts)
+    await _ok(admin, "chat/update", chat_id=loose["id"], project_id=proj["id"])
+    chats = {c["id"]: c for c in (await _ok(admin, "bootstrap"))["chats"]}
+    assert not chats[loose["id"]].get("section_id")
+    # Reihenfolge
+    res = await _ok(admin, "section/move", section_id=privat["id"], step=-1)
+    assert [s["id"] for s in res["sections"]] == [privat["id"], arbeit["id"]]
+    boot = await _ok(admin, "bootstrap")
+    assert [s["id"] for s in boot["sections"]] == [privat["id"], arbeit["id"]]
+    assert next(p for p in boot["projects"] if p["id"] == proj["id"])["section_id"] == arbeit["id"]
+    # auf/zu wird gespeichert
+    await _ok(admin, "section/save", section={"id": arbeit["id"], "open": False})
+    assert next(s for s in (await _ok(admin, "bootstrap"))["sections"] if s["id"] == arbeit["id"])["open"] is False
+    # die andere Person sieht keine Sektionen und kann sie nicht ändern
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await _ok(other, "bootstrap"))["sections"] == []
+    assert not (await _ws(other, "section/delete", section_id=arbeit["id"]))["success"]
+    # Löschen: Projekt und Chats bleiben, nur die Zuordnung fällt weg
+    await _ok(admin, "section/assign", kind="chat", item_id=(await _ok(admin, "chat/create", kind="chat"))["id"], section_id=arbeit["id"])
+    await _ok(admin, "section/delete", section_id=arbeit["id"])
+    boot = await _ok(admin, "bootstrap")
+    assert [s["id"] for s in boot["sections"]] == [privat["id"]]
+    assert next(p for p in boot["projects"] if p["id"] == proj["id"]).get("section_id") in ("", None)
+    assert not any(c.get("section_id") for c in boot["chats"])
+    assert len(boot["chats"]) == 3
+    # Modus Chat | Code: Eintrag und Sektion müssen zusammenpassen; ein Wechsel nimmt das Projekt aus der Sektion
+    codesec = await _ok(admin, "section/save", section={"name": "Code-Kram", "mode": "code"})
+    assert codesec["mode"] == "code" and proj.get("mode", "chat") == "chat"
+    assert not (await _ws(admin, "section/assign", kind="project", item_id=proj["id"], section_id=codesec["id"]))["success"]
+    res = await _ok(admin, "mode/set", kind="project", item_id=proj["id"], mode="code")
+    assert res["mode"] == "code"
+    assert (await _ok(admin, "section/assign", kind="project", item_id=proj["id"], section_id=codesec["id"]))["section_id"] == codesec["id"]
+    res = await _ok(admin, "mode/set", kind="section", item_id=codesec["id"], mode="chat")
+    assert res["mode"] == "chat" and next(p for p in (await _ok(admin, "bootstrap"))["projects"] if p["id"] == proj["id"])["mode"] == "chat"
+
+
+async def test_backgrounds_patterns_emoji_and_own_images_stay_private(
+        hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user, hass_read_only_access_token):
+    """Hintergründe: Muster brauchen eine Farbe, eigene Bilder werden geprüft, sind privat und Löschen räumt auf."""
+    import base64
+    import io
+
+    from PIL import Image
+
+    admin = await hass_ws_client(hass)
+    await _allow(admin, hass_admin_user.id, hass_read_only_user.id)
+    proj = await _ok(admin, "project/save", project={"name": "Haus"})
+    chat = await _ok(admin, "chat/create", kind="chat")
+    sec = await _ok(admin, "section/save", section={"name": "Arbeit"})
+    # Muster ohne eigene Farbe braucht eine Farbmarke am Eintrag; mit eigener Farbe ändert es die Farbmarke nicht
+    pat = {"kind": "pattern", "pattern": "dots"}
+    assert not (await _ws(admin, "background/set", kind="project", item_id=proj["id"], bg=pat))["success"]
+    pat = {"kind": "pattern", "pattern": "dots", "color": "green"}
+    res = await _ok(admin, "background/set", kind="project", item_id=proj["id"], bg=pat)
+    assert res["bg"] == pat and not res.get("color")
+    # Emoji auf Chat und Sektion, Unsinn wird abgelehnt
+    emo = {"kind": "emoji", "emoji": "🌿"}
+    assert (await _ok(admin, "background/set", kind="chat", item_id=chat["id"], bg=emo))["bg"] == emo
+    assert (await _ok(admin, "background/set", kind="section", item_id=sec["id"], bg=emo))["bg"] == emo
+    for bad in ({"kind": "emoji", "emoji": "abc"}, {"kind": "pattern", "pattern": "../x"}, {"kind": "url", "url": "http://x"},
+                {"kind": "image", "image": "0123456789ab"}):
+        assert not (await _ws(admin, "background/set", kind="chat", item_id=chat["id"], bg=bad))["success"]
+    # eigenes Bild: Quatsch und SVG werden abgelehnt, ein echtes Bild wird verkleinert abgelegt
+    for junk in (base64.b64encode(b"<svg><script>alert(1)</script></svg>").decode(), "###", ""):
+        assert not (await _ws(admin, "background/add", name="x", data=junk))["success"]
+    buf = io.BytesIO()
+    Image.new("RGB", (2000, 1000), (20, 120, 220)).save(buf, "PNG")
+    img = await _ok(admin, "background/add", name="  Himmel ", data=base64.b64encode(buf.getvalue()).decode())
+    assert img["name"] == "Himmel" and (img["w"], img["h"]) == (1024, 512)
+    boot = await _ok(admin, "bootstrap")
+    assert [i["id"] for i in boot["backgrounds"]["images"]] == [img["id"]] and boot["backgrounds"]["limit"] == 20
+    ib = {"kind": "image", "image": img["id"]}
+    for kind, iid in (("project", proj["id"]), ("chat", chat["id"]), ("section", sec["id"])):
+        assert (await _ok(admin, "background/set", kind=kind, item_id=iid, bg=ib))["bg"] == ib
+    # die Datei steht in der Ablage der Person (WebP), eine andere Person hat weder Bild noch Zugriff darauf
+    st = await llmitmir["manager"].user_store(hass_admin_user.id)
+    assert Image.open(io.BytesIO(await st.async_read_file("background", "img", f"{img['id']}.webp"))).format == "WEBP"
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+    assert (await _ok(other, "bootstrap"))["backgrounds"]["images"] == []
+    other_chat = await _ok(other, "chat/create", kind="chat")
+    assert not (await _ws(other, "background/set", kind="chat", item_id=other_chat["id"], bg=ib))["success"]
+    assert not (await _ws(other, "background/delete", image_id=img["id"]))["success"]
+    # Löschen: Datei weg, überall kein Hintergrund mehr, andere Hintergründe bleiben
+    await _ok(admin, "background/set", kind="section", item_id=sec["id"], bg=emo)
+    await _ok(admin, "background/delete", image_id=img["id"])
+    boot = await _ok(admin, "bootstrap")
+    assert boot["backgrounds"]["images"] == []
+    assert next(p for p in boot["projects"] if p["id"] == proj["id"])["bg"] is None
+    assert next(c for c in boot["chats"] if c["id"] == chat["id"])["bg"] is None
+    assert next(s for s in boot["sections"] if s["id"] == sec["id"])["bg"] == emo
+    with pytest.raises(FileNotFoundError):
+        await st.async_read_file("background", "img", f"{img['id']}.webp")
+    # Admin: Höchstzahl 0 schaltet eigene Bilder aus
+    view = await _ok(admin, "admin/save", config={"backgrounds": {"limit": 0}})
+    assert view["backgrounds"]["limit"] == 0
+    assert not (await _ws(admin, "background/add", name="x", data=base64.b64encode(buf.getvalue()).decode()))["success"]

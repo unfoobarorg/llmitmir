@@ -4,8 +4,11 @@ from __future__ import annotations
 from . import credentials as C
 from . import sharing as SH
 from . import policy as P
+from . import roletasks as RTK
 from . import skillcheck as SK
+from . import styleprofile as SP
 from . import connectors as CN
+from . import codeenv as CE
 from .const import ORIGIN_DASHBOARD
 from .cron import schedule_to_cron
 from .storage import new_id, now
@@ -13,9 +16,9 @@ from .storage import new_id, now
 MASK = "•••"
 
 
-async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = None) -> dict:
-    """Skill speichern. Mit ``connection`` (Zugang einer Konnektor-Verbindung) gehört der Skill fest zu ihr: Er nutzt
-    genau diesen Zugang und lässt sich nur über die Seite „Plugins → Konnektoren“ ändern."""
+async def save_skill(m, user_id: str, st, s: dict, check_delay: float = 0) -> dict:
+    """Skill speichern. Die Zugangsliste (``credentials``) darf Verbindungen von Konnektoren enthalten: Das ordnet den Skill
+    ihnen zu (n:n, ADR-0021) – der Skill bleibt ein normaler Skill."""
     sid = s.get("id") or new_id("s")
     old = st.meta["skills"].get(sid, {"created": now()})
     name = str(s.get("name") or old.get("name") or "").strip()
@@ -28,19 +31,35 @@ async def save_skill(m, user_id: str, st, s: dict, connection: dict | None = Non
                  enabled=bool(s.get("enabled", True)),
                  # „Nur für interne Modelle“ (datalock.py); fehlt das Feld (Änderung im Chat), bleibt es, wie es war
                  internal_only=bool(s.get("internal_only", old.get("internal_only", False))), updated=now())
-    if connection is not None:
-        skill.update(connection_id=connection["id"], connector_id=connection.get("connector_id"),
-                     credentials=[connection["id"]])
-    elif old.get("connection_id"):
-        skill["credentials"] = [old["connection_id"]]  # bleibt an der Verbindung, egal was das Formular schickt
+    if s.get(SP.MARK):
+        skill[SP.MARK] = True  # das Stilprofil der Person (styleprofile.py); bleibt es, auch wenn sie es umbenennt
     if SK.policies(m.config.data):
         # bis die Prüfung durch ist, sieht kein Modell den Skill (skillcheck.py); alte Befunde bleiben zum Vergleich
         skill["check"] = dict(old.get("check") or {}, pending=True, state="pending", hash="")
     st.meta["skills"][sid] = skill
     await st.async_save_meta()
     m.emit(user_id, {"type": "meta", "section": "skills"})
-    SK.schedule(m, user_id, st, sid)
+    SK.schedule(m, user_id, st, sid, delay=check_delay)
     return skill
+
+
+async def link_skills(m, user_id: str, st, cred_id: str, add: list[str] | None = None, remove: list[str] | None = None) -> list[dict]:
+    """Skills einer Verbindung zuordnen oder von ihr lösen (Seite „Plugins → Konnektoren“). Gibt die Skills der Verbindung
+    danach zurück."""
+    conn = st.meta["credentials"].get(cred_id)
+    if not conn or not conn.get("connector_id"):
+        raise ValueError("Diese Verbindung gibt es nicht (mehr).")
+    unknown = [i for i in [*(add or []), *(remove or [])] if i not in st.meta["skills"]]
+    if unknown:
+        raise ValueError("Skill nicht gefunden.")
+    for sid in CN.set_links(st.meta["skills"], cred_id, add, remove):
+        sk = st.meta["skills"][sid]
+        sk["updated"] = now()
+        sk["rev"] = int(sk.get("rev") or 0) + 1  # offene Skill-Seiten merken die Änderung (Auto-Save-Version)
+        sk["changed_by"] = user_id
+    await st.async_save_meta()
+    m.emit(user_id, {"type": "meta", "section": "skills"})
+    return CN.skills_of(st.meta["skills"], cred_id)
 
 
 async def delete_skill(m, user_id: str, st, sid: str) -> None:
@@ -116,6 +135,9 @@ def build_credential(st, c: dict, allow_central: bool = False, require_scope: bo
                 hosts=C.clean_hosts(c["hosts"]) if "hosts" in c else list(old.get("hosts") or []),
                 # „nur lesen“ für Zugänge ohne Dienste (credentials.read_only): schreibende Aufrufe werden abgelehnt
                 readonly=bool(c["readonly"]) if "readonly" in c else bool(old.get("readonly")),
+                # Bearer-Token einer GitLab-Instanz: Ablauf und Rechte werden bei der Prüfung ausgelesen (credcheck.py);
+                # ohne Haken erkennt LLMitMir sie am Vorsatz „glpat-“
+                gitlab=bool(c["gitlab"]) if "gitlab" in c else bool(old.get("gitlab")),
                 updated=now())
     if scope:
         cred["scope"] = scope  # eigener Zugang, persönliche Zugangsdaten oder zentraler Systemzugang
@@ -127,7 +149,8 @@ def build_credential(st, c: dict, allow_central: bool = False, require_scope: bo
     else:
         cred.pop("services", None)
         cred.pop("access", None)
-    if rotated or (old.get("fields") or {}) != fields or old.get("services") != cred.get("services"):
+    if rotated or (old.get("fields") or {}) != fields or old.get("services") != cred.get("services") \
+            or bool(old.get("gitlab")) != bool(cred.get("gitlab")):
         # andere Adresse, anderer Benutzer oder neues Geheimnis: die alte Pruefung sagt nichts mehr aus
         cred.pop("check", None)
     return cred
@@ -146,6 +169,7 @@ async def save_credential(m, user_id: str, st, c: dict, connector: dict | None =
     old = st.meta["credentials"].get(c.get("id") or "")
     if connector is None:
         check_free(m, old)
+        c = matrix_guard(old, c)
     cred = build_credential(st, c, allow_central=allow_central(m))
     k = connector or CN.by_id(m.config.data, (old or {}).get("connector_id"))
     if connector is not None:
@@ -158,18 +182,61 @@ async def save_credential(m, user_id: str, st, c: dict, connector: dict | None =
     return cred
 
 
+def matrix_guard(old: dict | None, c: dict) -> dict:
+    """Matrix-Zugänge entstehen nur über die Geräte-Anmeldung eines Konnektors (ws.py, matrix/*). Im Formular ändern
+    sich nur Name, Notiz und Einstellungen – Konto, Gerät und Tresor bleiben, der Typ auch."""
+    typ = c.get("type") or (old or {}).get("type")
+    if (old or {}).get("type") == "matrix":
+        if typ != "matrix":
+            raise ValueError("Ein Matrix-Zugang lässt sich nicht in einen anderen Typ umwandeln.")
+        return {k: v for k, v in c.items() if k not in ("fields", "remove_fields", "secret_fields")}
+    if typ == "matrix":
+        raise ValueError("Matrix-Zugänge entstehen über die Anmeldung beim Matrix-Konnektor (Seite „Plugins → "
+                         "Konnektoren“), nicht über dieses Formular.")
+    return c
+
+
+async def rename_credential(m, user_id: str, st, cid: str, name: str) -> dict:
+    """Nur den Namen ändern (Menü der Zugangsliste). Skills und Aufträge, die den Zugang mit seinem alten Namen
+    ansprechen (``{{cred:Name:feld}}``), merken sich den neuen Namen nicht – die Ids der Verknüpfungen bleiben."""
+    cred = st.meta["credentials"].get(cid)
+    if not cred:
+        raise ValueError("Zugang nicht gefunden")
+    cred["name"] = C.clean_name(st.meta["credentials"], cid, name)
+    cred["updated"] = now()
+    await st.async_save_meta()
+    m.emit(user_id, {"type": "meta", "section": "credentials"})
+    return cred
+
+
+async def duplicate_credential(m, user_id: str, st, cid: str) -> dict:
+    """Kopie eines Zugangs ohne Geheimnisse (credentials.duplicate); sie gilt als neuer freier Zugang."""
+    old = st.meta["credentials"].get(cid)
+    if not old:
+        raise ValueError("Zugang nicht gefunden")
+    check_free(m, None)
+    cred = C.duplicate(old, new_id("k"), C.copy_name(st.meta["credentials"], old.get("name") or ""), now())
+    st.meta["credentials"][cred["id"]] = cred
+    await st.async_save_meta()
+    m.emit(user_id, {"type": "meta", "section": "credentials"})
+    return cred
+
+
 async def delete_credential(m, user_id: str, st, cid: str) -> None:
+    old = st.meta["credentials"].get(cid)
+    if old and old.get("type") == "matrix":
+        # Gerät abmelden (wenn entsperrt), Verbindung schließen, Schlüsselspeicher löschen
+        await m.matrix.forget(user_id, old, m.session, st.base)
     st.meta["credentials"].pop(cid, None)
-    # der Skill einer Konnektor-Verbindung gehört fest zu ihr und geht mit
-    for sid in [k for k, s in st.meta["skills"].items() if s.get("connection_id") == cid]:
-        st.meta["skills"].pop(sid, None)
-        await st.async_delete_scope("skill", sid)
+    # Skills der Verbindung bleiben (ADR-0021): nur die Zuordnung fällt weg (unten, aus der Zugangsliste)
     for p in st.meta["projects"].values():
         if cid in (p.get("credentials") or []):
             p["credentials"].remove(cid)
     for s in st.meta["skills"].values():
         if cid in (s.get("credentials") or []):
             s["credentials"].remove(cid)
+    if hasattr(m, "sync_role_tasks"):  # Pflichtaufgaben, die den Zugang nutzten, warten wieder auf Einrichtung
+        m.sync_role_tasks(user_id, st)
     await st.async_save_meta()
     m.emit(user_id, {"type": "meta", "section": "all"})
 
@@ -177,6 +244,9 @@ async def delete_credential(m, user_id: str, st, cid: str) -> None:
 def build_task(st, t: dict, owner_id: str | None = None) -> dict:
     tid = t.get("id") or new_id("t")
     old = st.meta["tasks"].get(tid, {"created": now(), "runs": []})
+    if RTK.is_role_task(old) or str(tid).startswith(RTK.PREFIX):
+        # Pflichtaufgaben entstehen und ändern sich nur über die Definition des Admins (roletasks.sync)
+        raise PermissionError(RTK.locked_error(old) if RTK.is_role_task(old) else "Diese Kennung ist vergeben.")
     sched = t.get("schedule") or old.get("schedule") or {"type": "daily", "time": "08:00"}
     schedule_to_cron(sched)  # validates
     # Sharing: the owner decides who else sees the task, who may change it and who gets a notification of their own
@@ -197,6 +267,12 @@ def build_task(st, t: dict, owner_id: str | None = None) -> dict:
                 cred_allow=(P.clean_cred_allow(t["cred_allow"], st.meta["credentials"]) if t.get("cred_allow") is not None
                             else list(old.get("cred_allow") or [])),
                 share=share, updated=now())
+    # LLMitMir Code: Ordner, in dem die Läufe arbeiten (GitLab/Nextcloud); ohne Angabe der Arbeitsbereich wie bisher
+    env = t["env"] if "env" in t else old.get("env")
+    if env and (env.get("art") if isinstance(env, dict) else None) != CE.ART_WORKSPACE:
+        task["env"] = CE.clean_env(env, st.meta["credentials"])
+    else:
+        task.pop("env", None)
     # Nach einem Vorschlag des Admins eingerichtet (skillcheck.py): Die Verknüpfung mit dem zentralen Skill setzt nur
     # der Einrichtungs-Chat (tools/manage.py prüft sie); das Panel lässt sie, wie sie ist.
     central_id = t["central_skill_id"] if "central_skill_id" in t else old.get("central_skill_id")
@@ -234,6 +310,8 @@ async def save_task(m, user_id: str, st, t: dict) -> dict:
 
 
 async def delete_task(m, user_id: str, st, tid: str) -> None:
+    if RTK.is_role_task(st.meta["tasks"].get(tid)):
+        raise PermissionError(RTK.locked_error(st.meta["tasks"][tid]))
     t = st.meta["tasks"].pop(tid, None)
     if t:
         t["enabled"] = False

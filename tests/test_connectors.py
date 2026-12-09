@@ -88,8 +88,8 @@ def test_several_connections_skill_and_owner_hint():
     creds = {"a": {"id": "a", "name": "Cloud B", "connector_id": k["id"], "created": 2},
              "b": {"id": "b", "name": "Cloud A", "connector_id": k["id"], "created": 1}, "c": {"id": "c", "name": "Frei"}}
     assert [c["id"] for c in CN.connections_of(creds, k["id"])] == ["b", "a"]
-    skills = {"s1": {"id": "s1", "name": "Cloud A nutzen", "connection_id": "b"}, "s2": {"id": "s2", "name": "frei"}}
-    assert CN.skill_of(skills, "b")["id"] == "s1" and CN.skill_of(skills, "a") is None
+    skills = {"s1": {"id": "s1", "name": "Cloud A nutzen", "credentials": ["b"]}, "s2": {"id": "s2", "name": "frei"}}
+    assert [s["id"] for s in CN.skills_of(skills, "b")] == ["s1"] and CN.skills_of(skills, "a") == []
     hint = CN.owner_hint(dict(creds["a"]), {"connectors": [k]}, "Der Zugang")
     assert "„Cloud B“" in hint and "„Nextcloud“" in hint and "Konnektoren" in hint
 
@@ -117,7 +117,7 @@ def test_setup_prompt_uses_the_admin_guide_and_type_labels():
     assert "konnektor_verbinden" in text and "konnektor_skill" in text and "nur eine Frage" in text
     nc = CN.clean([NC])[0]
     cred = {"id": "k1", "name": "Meine Cloud", "type": "webdav", "readonly": True}
-    text = CN.setup_prompt(nc, cred, {"name": "Cloud-Regeln"}, "Niko")
+    text = CN.setup_prompt(nc, cred, [{"name": "Cloud-Regeln"}], "Niko")
     assert "Login Flow" in text and "„Meine Cloud“" in text and "Cloud-Regeln" in text and "Keine eigene Anleitung" in text
 
 
@@ -240,3 +240,83 @@ def test_type_other_has_admin_defined_fields():
     old = CN.clean([{"name": "Alt", "type": "other", "fixed": {"base": "https://x.example"}}])[0]
     assert old["custom_fields"] == [{"name": "base", "label": "", "secret": False}]
     assert CN.fields_of({"type": "other", "fixed": {"base": "x"}}) == ["base"]
+
+
+def test_every_lock_check_knows_the_person():
+    """„Nur diese Personen“ gilt überall, wo Zugänge gefiltert werden – auch für Code und „Nachricht schreiben“."""
+    import re
+    from pathlib import Path
+
+    base = Path(__file__).resolve().parent.parent / "custom_components" / "llmitmir"
+    missing = [f"{p.name}:{n}" for p in base.rglob("*.py") for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+               if re.search(r"\bCN\.locked\(\s*\w+\s*,\s*\w+\s*\)", line)]
+    assert not missing, missing
+    k = CN.clean([dict(NC, id="k1", audience="list", users=["anna"])])[0]
+    cred = {"id": "c1", "connector_id": "k1"}
+    assert not CN.locked(cred, {"connectors": [k]}, "anna")
+    assert CN.locked(cred, {"connectors": [k]}, "bert")
+
+
+# ---------------------------------------------------------------- Skills und Verbindungen n:n (ADR-0021)
+CREDS = {"a": {"id": "a", "name": "Cloud A", "connector_id": "k1"}, "b": {"id": "b", "name": "Cloud B", "connector_id": "k1"},
+         "c": {"id": "c", "name": "Frei"}}
+
+
+def _skills():
+    return {"s1": {"id": "s1", "name": "Kontext", "credentials": ["a", "b"]},   # an zwei Verbindungen
+            "s2": {"id": "s2", "name": "Schreiben", "credentials": ["a", "c"]},  # Verbindung und freier Zugang
+            "s3": {"id": "s3", "name": "Frei", "credentials": ["c"]},            # nur ein freier Zugang
+            "s4": {"id": "s4", "name": "Leer"}}
+
+
+def test_skills_and_connections_are_many_to_many():
+    skills = _skills()
+    assert CN.connection_ids(skills["s1"], CREDS) == ["a", "b"] and CN.connection_ids(skills["s2"], CREDS) == ["a"]
+    assert CN.connection_ids(skills["s3"], CREDS) == [] and CN.connection_ids(skills["s4"], CREDS) == []
+    assert [s["name"] for s in CN.skills_of(skills, "a")] == ["Kontext", "Schreiben"]   # sortiert nach Name
+    assert [s["name"] for s in CN.skills_of(skills, "b")] == ["Kontext"]
+
+
+def test_a_skill_is_hidden_only_if_none_of_its_connections_is_usable():
+    skills = _skills()
+    usable = {"a": CREDS["a"], "c": CREDS["c"]}                       # Verbindung b gesperrt
+    assert CN.hidden_skills(skills, CREDS, usable) == set()          # s1 hat noch a, s2 hat a
+    assert CN.hidden_skills(skills, CREDS, {"c": CREDS["c"]}) == {"s1", "s2"}   # keine Verbindung nutzbar
+    assert CN.hidden_skills(skills, CREDS, {}) == {"s1", "s2"}       # s3/s4 ohne Verbindung sind nie betroffen
+
+
+def test_set_links_adds_and_removes_without_touching_other_credentials():
+    skills = _skills()
+    assert CN.set_links(skills, "b", add=["s2", "s3", "s1"], remove=["s4"]) == ["s2", "s3"]   # s1 ist schon dran, s4 war es nie
+    assert skills["s2"]["credentials"] == ["a", "c", "b"] and skills["s3"]["credentials"] == ["c", "b"]
+    assert CN.set_links(skills, "a", remove=["s1", "s2"]) == ["s1", "s2"]
+    assert skills["s1"]["credentials"] == ["b"] and skills["s2"]["credentials"] == ["c", "b"]   # freier Zugang bleibt
+    assert CN.set_links(skills, "b", add=["gibt-es-nicht"]) == []
+
+
+def test_migration_drops_the_old_single_owner_fields():
+    meta = {"credentials": {"a": {"id": "a", "connector_id": "k1"}},
+            "skills": {"s1": {"id": "s1", "connection_id": "a", "connector_id": "k1", "credentials": ["a"]},
+                       "s2": {"id": "s2", "connection_id": "a", "credentials": []},      # Id fehlte in der Liste: wird ergänzt
+                       "s3": {"id": "s3", "connection_id": "weg"},                       # Verbindung gibt es nicht mehr
+                       "s4": {"id": "s4", "credentials": ["a"]}}}
+    assert CN.migrate_skills(meta) == 3
+    sk = meta["skills"]
+    assert sk["s1"] == {"id": "s1", "credentials": ["a"]} and sk["s2"] == {"id": "s2", "credentials": ["a"]}
+    assert sk["s3"] == {"id": "s3"} and sk["s4"] == {"id": "s4", "credentials": ["a"]}
+    assert CN.migrate_skills(meta) == 0   # zweiter Lauf ändert nichts
+
+
+def test_migrated_skills_are_visible_exactly_as_before():
+    """Alter Stand: connection_id am Skill, versteckt, wenn die Verbindung im Lauf nicht nutzbar war. Nach der Migration muss
+    dieselbe Auswahl herauskommen (ADR-0021)."""
+    meta = {"credentials": {"a": {"id": "a", "connector_id": "k1"}, "b": {"id": "b", "connector_id": "k1"}, "c": {"id": "c"}},
+            "skills": {"s1": {"id": "s1", "name": "Zu a", "connection_id": "a", "connector_id": "k1", "credentials": ["a"]},
+                       "s2": {"id": "s2", "name": "Zu b", "connection_id": "b", "connector_id": "k1", "credentials": ["b"]},
+                       "s3": {"id": "s3", "name": "Frei", "credentials": ["c"]}}}
+    usable = {"a": meta["credentials"]["a"], "c": meta["credentials"]["c"]}   # Verbindung b gesperrt (Konnektor aus, extern …)
+    old_hidden = {sid for sid, s in meta["skills"].items() if s.get("connection_id") and s["connection_id"] not in usable}
+    CN.migrate_skills(meta)
+    assert CN.hidden_skills(meta["skills"], meta["credentials"], usable) == old_hidden == {"s2"}
+    assert all("connection_id" not in s and "connector_id" not in s for s in meta["skills"].values())
+    assert [s["id"] for s in CN.skills_of(meta["skills"], "a")] == ["s1"]       # die Zuordnung bleibt erhalten

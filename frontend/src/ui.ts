@@ -8,6 +8,7 @@ import * as mdi from "./icons";
 import { t, isDe, dateLocale } from "./i18n";
 import { store } from "./api";
 import { blockedImageLabel, linkable, loadsSafely } from "./safeurl";
+import { splitPcm, toPcm16k, wavBlob } from "./sttplan";
 
 // ------------------------------------------------------------------ safe element registration
 /** Like Lit's @customElement, but skips names that are already defined (HA may load a newer panel module
@@ -18,7 +19,8 @@ export const safeElement = (name: string) => (cls: CustomElementConstructor) => 
 
 // ------------------------------------------------------------------ icons
 const MAP: Record<string, string> = {
-  plus: mdi.mdiPlus, chat: mdi.mdiChatOutline, cowork: mdi.mdiHammerWrench, robot: mdi.mdiRobotOutline, project: mdi.mdiFolderOutline,
+  plus: mdi.mdiPlus, chat: mdi.mdiChatOutline, cowork: mdi.mdiCodeBraces, code: mdi.mdiCodeBraces, gitlab: mdi.mdiGitlab,
+  branch: mdi.mdiSourceBranch, commit: mdi.mdiSourceCommit, folder: mdi.mdiFolderOutline, fileAlert: mdi.mdiFileAlertOutline, robot: mdi.mdiRobotOutline, project: mdi.mdiFolderOutline,
   task: mdi.mdiCalendarClockOutline, skill: mdi.mdiSchoolOutline, key: mdi.mdiKeyOutline, settings: mdi.mdiCogOutline,
   admin: mdi.mdiShieldAccountOutline, menu: mdi.mdiMenu, sidebar: mdi.mdiDockLeft, send: mdi.mdiArrowUp, stop: mdi.mdiStop,
   attach: mdi.mdiPaperclip, mic: mdi.mdiMicrophoneOutline, close: mdi.mdiClose, check: mdi.mdiCheck, copy: mdi.mdiContentCopy,
@@ -32,9 +34,11 @@ const MAP: Record<string, string> = {
   import: mdi.mdiDatabaseImportOutline, panel: mdi.mdiDockRight, sparkle: mdi.mdiCreationOutline, hourglass: mdi.mdiTimerSandComplete,
   cloud: mdi.mdiCloudOutline, wait: mdi.mdiProgressClock, external: mdi.mdiOpenInNew,
   subtask: mdi.mdiSubdirectoryArrowRight, back: mdi.mdiArrowLeft,
+  merge: mdi.mdiCallMerge, later: mdi.mdiPlaylistPlus, swap: mdi.mdiSwapHorizontal, stopAll: mdi.mdiStopCircleOutline,
   calendarEdit: mdi.mdiCalendarEdit, calendarPlus: mdi.mdiCalendarPlus, contact: mdi.mdiAccountBoxOutline,
   up: mdi.mdiArrowUp, arrowDown: mdi.mdiArrowDown, euro: mdi.mdiCurrencyEur, shield: mdi.mdiShieldAlertOutline,
   share: mdi.mdiShareVariantOutline, plugins: mdi.mdiPuzzleOutline, dashboard: mdi.mdiViewDashboardOutline, voice: mdi.mdiAccountVoice, micOff: mdi.mdiMicrophoneOff, hangup: mdi.mdiPhoneHangup,
+  compose: mdi.mdiFileDocumentEditOutline,   // „Nachricht schreiben“ (message.ts), überall dasselbe Icon
 };
 
 export function mdiPath(name: string): string {
@@ -252,6 +256,8 @@ export const base = css`
   input, textarea, select { font: inherit; color: var(--lm-text); background: var(--lm-panel); border: 1px solid var(--lm-line);
     border-radius: 10px; padding: 9px 11px; width: 100%; outline: none; transition: border-color .15s, box-shadow .15s; }
   input:focus, textarea:focus, select:focus { border-color: var(--lm-accent); box-shadow: 0 0 0 3px var(--lm-accent-soft); }
+  /* Auto-Save (autosave.ts): Wert ist (noch) nicht gespeichert */
+  input[aria-invalid="true"], textarea[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--lm-err); box-shadow: 0 0 0 3px rgba(192, 67, 58, .15); }
   textarea { resize: vertical; line-height: 1.5; }
   textarea.code { font-family: var(--lm-mono); font-size: 13px; }
   label.f { display: grid; gap: 6px; font-size: 13px; color: var(--lm-muted); }
@@ -413,30 +419,85 @@ export class Menu extends LitElement {
   @property({ type: Boolean, reflect: true }) open = false;
   @property() align: "left" | "right" = "left";
   @property() direction: "up" | "down" = "up";
+  /** Rechtsklick: das Menü steht an dieser Stelle (Fensterkoordinaten) statt unter dem Auslöser. */
+  @property({ attribute: false }) anchor: { x: number; y: number } | null = null;
+  openAt(x: number, y: number) { this.anchor = { x, y }; this.open = true; }
   static styles = [base, css`
     :host { position: relative; display: inline-block; }
-    .pop { position: absolute; z-index: 30; min-width: min(240px, calc(100vw - 16px)); max-width: min(360px, calc(100vw - 16px)); max-height: min(60vh, 520px); overflow-y: auto;
+    .pop { position: fixed; left: 0; top: 0; visibility: hidden; z-index: 30; min-width: min(var(--menu-min-w, 240px), calc(100vw - 16px)); max-width: min(var(--menu-max-w, 360px), calc(100vw - 16px)); max-height: var(--menu-max-h, min(60vh, 520px)); overflow-y: auto;
       background: var(--lm-raise); border: 1px solid var(--lm-line); border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.16);
-      padding: 6px; animation: pop .16s ease both; }
-    .up { bottom: calc(100% + 8px); } .down { top: calc(100% + 6px); }
-    .left { left: 0; } .right { right: 0; }
+      padding: 6px; animation: pop .16s ease backwards; }   /* nicht "both": ein nachwirkendes transform finge position: fixed (Untermenüs) ein */
     @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.98); } }
   `];
   private _doc = (e: Event) => { if (!e.composedPath().includes(this)) this.open = false; };
-  connectedCallback() { super.connectedCallback(); document.addEventListener("pointerdown", this._doc); }
-  disconnectedCallback() { super.disconnectedCallback(); document.removeEventListener("pointerdown", this._doc); }
-  updated() {
-    // keep the popover inside the viewport (phones): shift sideways, shrink height if needed
+  /** Escape schließt das Menü (und gibt den Fokus zurück); Pfeil hoch/runter geht durch die Einträge. */
+  private _esc = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !this.open) return;
+    e.preventDefault();   // in einem Popup (natives <dialog>) schließt Escape sonst gleich das ganze Popup mit
+    this.open = false;
+    (this.querySelector(":scope > [slot=trigger]") as HTMLElement | null)?.focus();
+  };
+  private _key = (e: KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    if (!this.open) {
+      if (e.key === "ArrowDown") { this.open = true; this.updateComplete.then(() => menuItems(this)[0]?.focus()); }
+      return;
+    }
+    stepFocus(menuItems(this), this, e.key === "ArrowDown" ? 1 : -1);
+  };
+  private _away = (e: Event) => { if (this.open && !e.composedPath().includes(this)) this.open = false; };
+  private scrollRoot?: Node;
+  connectedCallback() {
+    super.connectedCallback();
+    document.addEventListener("pointerdown", this._doc);
+    document.addEventListener("keydown", this._esc);
+    this.addEventListener("keydown", this._key);
+    // Das Menü steht fest im Fenster: scrollt die Liste darunter oder ändert sich die Fenstergröße, geht es zu.
+    this.scrollRoot = this.getRootNode();
+    this.scrollRoot.addEventListener("scroll", this._away, true);
+    window.addEventListener("resize", this._away);
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    document.removeEventListener("pointerdown", this._doc);
+    document.removeEventListener("keydown", this._esc);
+    this.removeEventListener("keydown", this._key);
+    this.scrollRoot?.removeEventListener("scroll", this._away, true);
+    window.removeEventListener("resize", this._away);
+  }
+  updated(ch: Map<string, any>) {
+    // ein geschlossenes Menü öffnet beim nächsten Mal ohne offenes Untermenü
+    if (ch.has("open") && !this.open) { this.anchor = null; this.querySelectorAll("lm-submenu").forEach((s: any) => { s.open = false; }); }
+    if (this.open) this.place(0);
+  }
+
+  /** Das Menü steht auf position: fixed (die scrollende Liste beschneidet es nicht): unter oder über dem Auslöser, je
+   *  nachdem wo Platz ist (die gewünschte Richtung gilt, wenn sie reicht), seitlich im Fenster, sonst scrollt es.
+   *  Läuft noch die Einblend-Animation (transform), ist das Menü kurz sein eigener Bezugsrahmen; ein späterer Durchlauf
+   *  prüft deshalb, ob es wirklich dort steht. */
+  private place(tries: number) {
     const pop = this.renderRoot.querySelector(".pop") as HTMLElement | null;
-    if (!pop) return;
-    pop.style.translate = ""; pop.style.maxHeight = "";
-    const r = pop.getBoundingClientRect(), m = 8;
-    let dx = 0;
-    if (r.right > innerWidth - m) dx = innerWidth - m - r.right;
-    if (r.left + dx < m) dx = m - r.left;
-    if (dx) pop.style.translate = `${Math.round(dx)}px 0`;
-    if (r.top < m) pop.style.maxHeight = `${Math.max(160, r.height - (m - r.top))}px`;
-    else if (r.bottom > innerHeight - m) pop.style.maxHeight = `${Math.max(160, r.height - (r.bottom - innerHeight + m))}px`;
+    if (!pop || !this.open) return;
+    pop.style.left = "0px"; pop.style.top = "0px"; pop.style.maxHeight = "";
+    const o = pop.getBoundingClientRect();       // Ursprung des Bezugsrahmens
+    const w = pop.offsetWidth, natural = pop.offsetHeight;
+    const a = this.anchor;
+    const h = a ? { left: a.x, right: a.x, top: a.y, bottom: a.y } : this.getBoundingClientRect(), m = 8, gap = a ? 2 : this.direction === "up" ? 8 : 6;
+    const below = innerHeight - m - h.bottom - gap, above = h.top - m - gap;
+    let up = this.direction === "up";
+    if (up ? above < natural && below > above : below < natural && above > below) up = !up;
+    const room = Math.max(160, up ? above : below);
+    const height = Math.min(natural, room);
+    if (natural > room) pop.style.maxHeight = `${room}px`;
+    const x = Math.max(m, Math.min(this.align === "right" && !a ? h.right - w : h.left, innerWidth - m - w));
+    const y = Math.max(m, Math.min(up ? h.top - gap - height : h.bottom + gap, innerHeight - m - height));
+    pop.style.left = `${Math.round(x - o.left)}px`; pop.style.top = `${Math.round(y - o.top)}px`;
+    pop.style.visibility = "visible";
+    if (tries < 8) setTimeout(() => {
+      const r = pop.getBoundingClientRect();
+      if (this.open && (Math.abs(r.left - x) > 1.5 || Math.abs(r.top - y) > 1.5)) this.place(tries + 1);
+    }, 60);
   }
   render() {
     return html`<span @click=${() => (this.open = !this.open)}><slot name="trigger"></slot></span>
@@ -445,10 +506,132 @@ export class Menu extends LitElement {
   }
 }
 
+/** Die Einträge eines Menüs für die Pfeiltasten: Knöpfe mit Klasse „mi“ und die Auslöser von Untermenüs. */
+export function menuItems(root: Element): HTMLElement[] {
+  const out: HTMLElement[] = [];
+  for (const c of Array.from(root.children) as HTMLElement[]) {
+    if (c.tagName === "LM-SUBMENU") { const tr = c.querySelector(":scope > [slot=trigger]") as HTMLElement | null; if (tr) out.push(tr); }
+    else if (c.matches("button.mi:not([disabled]):not([slot])")) out.push(c);
+  }
+  return out;
+}
+/** Fokus um einen Eintrag weiter (dir 1) oder zurück (dir -1), am Ende von vorn. */
+export function stepFocus(items: HTMLElement[], scope: Element, dir: 1 | -1) {
+  if (!items.length) return;
+  const active = (scope.getRootNode() as Document | ShadowRoot).activeElement;
+  const i = items.findIndex(el => el === active || el.contains(active));
+  items[i < 0 ? (dir > 0 ? 0 : items.length - 1) : (i + dir + items.length) % items.length].focus();
+}
+
+// ------------------------------------------------------------------ Untermenü in einem lm-menu
+/** Ein Eintrag im Menü, der rechts (oder, wenn dort kein Platz ist, links) ein Untermenü aufklappt.
+ *  Auslöser: <button slot="trigger" class="mi">; alles andere sind die Einträge des Untermenüs.
+ *  Maus: Überfahren öffnet, Verlassen schließt kurz danach. Touch und Tastatur: Tippen/Enter öffnet, Pfeil rechts
+ *  öffnet, Pfeil links und Escape schließen. Das Untermenü steht auf `position: fixed` und wird nicht vom
+ *  scrollenden Menü beschnitten. */
+@safeElement("lm-submenu")
+export class Submenu extends LitElement {
+  @property({ type: Boolean, reflect: true }) open = false;
+  static styles = [base, css`
+    :host { display: block; }
+    .fly { position: fixed; left: 0; top: 0; z-index: 40; visibility: hidden; box-sizing: border-box; min-width: min(var(--sub-min-w, 220px), calc(100vw - 16px));
+      max-width: min(var(--sub-max-w, 340px), calc(100vw - 16px)); overflow-y: auto; background: var(--lm-raise); border: 1px solid var(--lm-line);
+      border-radius: 14px; box-shadow: 0 10px 40px rgba(0,0,0,.16); padding: 6px; animation: fly .12s ease both; }
+    @keyframes fly { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .fly { animation: none; } }
+  `];
+  private timer: any = null;
+  private pointer = "mouse";
+  private get trigger(): HTMLElement | null { return this.querySelector(":scope > [slot=trigger]"); }
+
+  /** Nur ein Untermenü ist offen: Öffnet eins, gehen die Geschwister im selben Menü sofort zu (sonst stünden beim Wechsel
+   *  von „In Projekt“ zu „In Sektion verschieben“ kurz beide übereinander). */
+  private openNow() {
+    clearTimeout(this.timer);
+    this.parentElement?.querySelectorAll(":scope > lm-submenu").forEach((s: any) => { if (s !== this) s.shut(); });
+    this.open = true;
+  }
+  /** Sofort zu, ohne Wartezeit. */
+  shut() { clearTimeout(this.timer); this.open = false; }
+  private closeSoon() { clearTimeout(this.timer); this.timer = setTimeout(() => (this.open = false), 180); }
+
+  connectedCallback() {
+    super.connectedCallback();
+    this.addEventListener("pointerenter", this._enter);
+    this.addEventListener("pointerleave", this._leave);
+    this.addEventListener("pointerdown", this._down);
+    this.addEventListener("keydown", this._key);
+  }
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    clearTimeout(this.timer);
+    this.removeEventListener("pointerenter", this._enter);
+    this.removeEventListener("pointerleave", this._leave);
+    this.removeEventListener("pointerdown", this._down);
+    this.removeEventListener("keydown", this._key);
+  }
+  private _enter = (e: PointerEvent) => { if (e.pointerType === "mouse") this.openNow(); };
+  private _leave = (e: PointerEvent) => { if (e.pointerType === "mouse") this.closeSoon(); };
+  private _down = (e: PointerEvent) => { this.pointer = e.pointerType; };
+  private _key = (e: KeyboardEvent) => {
+    const onTrigger = e.composedPath()[0] === this.trigger;
+    if (onTrigger && e.key === "ArrowRight") {
+      e.preventDefault(); e.stopPropagation(); this.pointer = "key"; this.open = true;
+      this.updateComplete.then(() => menuItems(this)[0]?.focus());
+    } else if (!onTrigger && this.open && (e.key === "ArrowLeft" || e.key === "Escape")) {
+      e.preventDefault(); e.stopPropagation(); this.open = false; this.trigger?.focus();
+    } else if (!onTrigger && this.open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault(); e.stopPropagation(); stepFocus(menuItems(this), this, e.key === "ArrowDown" ? 1 : -1);
+    }
+  };
+  private _click = (e: MouseEvent) => {
+    // Maus: das Überfahren hat schon geöffnet, ein Klick lässt es offen. Tippen und Tastatur schalten um.
+    const wasOpen = this.open;
+    if (!wasOpen) this.openNow();
+    else if (this.pointer !== "mouse") this.open = false;
+    if (!wasOpen && e.detail === 0) this.updateComplete.then(() => menuItems(this)[0]?.focus());
+  };
+
+  updated(ch: Map<string, any>) {
+    const tr = this.trigger;
+    if (tr) { tr.setAttribute("aria-haspopup", "menu"); tr.setAttribute("aria-expanded", String(this.open)); }
+    if (this.open) this.place(0);
+  }
+
+  /** Platz suchen und das Untermenü dorthin setzen. Läuft noch die Einblend-Animation des Menüs (transform), ist das Menü
+   *  kurz der Bezugsrahmen; deshalb prüft ein späterer Durchlauf, ob das Untermenü wirklich dort steht. */
+  private place(tries: number) {
+    const fly = this.renderRoot.querySelector(".fly") as HTMLElement | null;
+    if (!fly || !this.open) return;
+    // Platz suchen: rechts neben der Zeile, sonst links, sonst am Rand; zu hoch → scrollen
+    fly.style.left = "0px"; fly.style.top = "0px"; fly.style.maxHeight = "";
+    const o = fly.getBoundingClientRect();         // Ursprung des Bezugsrahmens (Fenster, außer ein Vorfahr verschiebt ihn)
+    const h = this.getBoundingClientRect(), m = 8, vw = innerWidth, vh = innerHeight;
+    const roomRight = vw - m - h.right, roomLeft = h.left - m;
+    let x = o.width <= roomRight + 6 ? h.right - 4 : o.width <= roomLeft + 6 ? h.left - o.width + 4 : roomRight >= roomLeft ? vw - m - o.width : m;
+    x = Math.max(m, Math.min(x, vw - m - o.width));
+    const height = Math.min(o.height, vh - 2 * m);
+    if (o.height > vh - 2 * m) fly.style.maxHeight = `${vh - 2 * m}px`;
+    const y = Math.max(m, Math.min(h.top - 7, vh - m - height));
+    fly.style.left = `${Math.round(x - o.left)}px`; fly.style.top = `${Math.round(y - o.top)}px`;
+    fly.style.visibility = "visible";
+    if (tries < 8) setTimeout(() => {
+      const r = fly.getBoundingClientRect();
+      // auch dann neu, wenn beim Messen ein Vorfahr noch verschoben war (Einblenden): danach stünde es sonst daneben
+      if (Math.abs(r.left - x) > 1.5 || Math.abs(r.top - y) > 1.5 || o.left !== 0 || o.top !== 0) this.place(tries + 1);
+    }, 60);
+  }
+  render() {
+    return html`<div @click=${this._click}><slot name="trigger"></slot></div>
+      ${this.open ? html`<div class="fly" role="menu"><slot></slot></div>` : nothing}`;
+  }
+}
+
 export const menuItemStyles = css`
   .mi { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; background: none; border-radius: 9px;
     cursor: pointer; text-align: left; color: var(--lm-text); font-size: 14px; }
-  .mi:hover { background: var(--lm-hover); }
+  .mi:hover, .mi[aria-expanded=true] { background: var(--lm-hover); }
+  .mi:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: -2px; }
   .mi .sub { font-size: 12px; color: var(--lm-muted); }
   .mi.sel { background: var(--lm-accent-soft); }
   .mh { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--lm-faint); padding: 8px 10px 4px; }
@@ -458,26 +641,13 @@ export const menuItemStyles = css`
 // ------------------------------------------------------------------ voice recorder (16 kHz mono WAV)
 /** Aufnahme (Float-Blöcke in der Abtastrate des Geräts) als WAV mit 16 kHz mono – so erwartet es die Spracherkennung. */
 export function encodeWav(chunks: Float32Array[], rate: number): Blob {
-  const len = chunks.reduce((a, c) => a + c.length, 0);
-  const all = new Float32Array(len); let o = 0;
-  for (const c of chunks) { all.set(c, o); o += c.length; }
-  // downsample to 16 kHz
-  const ratio = rate / 16000, n = Math.floor(all.length / ratio);
-  const pcm = new Int16Array(n);
-  for (let i = 0; i < n; i++) {
-    const a = Math.floor(i * ratio), b = Math.min(all.length, Math.floor((i + 1) * ratio));
-    let s = 0; for (let j = a; j < b; j++) s += all[j];
-    const v = Math.max(-1, Math.min(1, s / Math.max(1, b - a)));
-    pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
-  }
-  const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
-  const w = (p: number, s: string) => { for (let i = 0; i < s.length; i++) dv.setUint8(p + i, s.charCodeAt(i)); };
-  w(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt ");
-  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, 16000, true);
-  dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, "data");
-  dv.setUint32(40, pcm.length * 2, true);
-  new Int16Array(buf, 44).set(pcm);
-  return new Blob([buf], { type: "audio/wav" });
+  return wavBlob(toPcm16k(chunks, rate));
+}
+
+/** Wie `encodeWav`, aber lange Aufnahmen in Stücken von höchstens 4 Minuten (Home Assistant nimmt höchstens 16 MB
+ *  je Anfrage an – vorher endete ein Diktat ab etwa 8,5 Minuten mit „HTTP 413“). */
+export function encodeWavParts(chunks: Float32Array[], rate: number): Blob[] {
+  return splitPcm(toPcm16k(chunks, rate)).map(wavBlob);
 }
 
 export class VoiceRecorder {
@@ -500,43 +670,67 @@ export class VoiceRecorder {
     };
     this.src.connect(this.proc); this.proc.connect(this.ctx.destination);
   }
-  async stop(): Promise<Blob> {
+  /** Aufnahme beenden: WAV-Stücke von höchstens 4 Minuten (meist genau eines). */
+  async stop(): Promise<Blob[]> {
     this.proc?.disconnect(); this.src?.disconnect();
     this.stream?.getTracks().forEach(t => t.stop());
     await this.ctx?.close();
-    const wav = encodeWav(this.chunks, this.rate);
+    const parts = encodeWavParts(this.chunks, this.rate);
     this.chunks = [];
-    return wav;
+    return parts;
   }
   cancel() { this.proc?.disconnect(); this.src?.disconnect(); this.stream?.getTracks().forEach(t => t.stop()); this.ctx?.close(); this.chunks = []; }
 }
 
 // ------------------------------------------------------------------ confirm dialog
-export function confirmDialog(text: string, okLabel = t("Löschen")): Promise<boolean> {
+// Kleine Rückfragen sind native <dialog>-Modals im Top-Layer: Sie liegen damit auch über einem offenen Popup
+// (Einstellungen, Admin, Suche), sind dort klickbar und Escape schließt nur sie.
+
+/** Hülle für kleine Rückfragen: das <dialog> ist so groß wie der Kasten darin, ein Klick daneben trifft den Hintergrund. */
+export const modalBoxCss = css`
+  dialog.mbox { padding: 0; border: 0; background: transparent; color: var(--lm-text); overflow: visible;
+    max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); }
+  dialog.mbox[open] { animation: fadeIn .15s; }
+  dialog.mbox::backdrop { background: rgba(0,0,0,.35); }`;
+
+/** Ein <dialog> als Modal öffnen (Top-Layer); ohne Unterstützung wenigstens sichtbar. */
+export function showModal(d: HTMLDialogElement | null) {
+  if (!d || d.open) return;
+  try { d.showModal(); } catch { d.setAttribute("open", ""); }
+}
+
+export function confirmDialog(text: string, okLabel = t("Löschen"), cancelLabel = t("Abbrechen")): Promise<boolean> {
   return new Promise(resolve => {
-    const host = document.querySelector("home-assistant")?.shadowRoot ? document.body : document.body;
     const el = document.createElement("lm-confirm") as Confirm;
-    el.text = text; el.ok = okLabel; el.dark = !!store.data?.__dark;
+    el.text = text; el.ok = okLabel; el.cancel = cancelLabel; el.dark = !!store.data?.__dark;
     el.addEventListener("done", (e: any) => { resolve(e.detail); el.remove(); });
-    host.appendChild(el);
+    document.body.appendChild(el);
   });
 }
 
 @safeElement("lm-confirm")
 export class Confirm extends LitElement {
-  @property() text = ""; @property() ok = "OK"; @property({ type: Boolean, reflect: true }) dark = false;
-  static styles = [tokens, base, css`
-    .back { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: grid; place-items: center; z-index: 9999; animation: fadeIn .15s; padding: 16px;
-      padding-top: calc(16px + var(--safe-area-inset-top, 0px)); padding-bottom: calc(16px + var(--safe-area-inset-bottom, 0px)); }
-    .box { background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(420px, 100%); box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  @property() text = ""; @property() ok = "OK"; @property() cancel = ""; @property({ type: Boolean, reflect: true }) dark = false;
+  private finished = false;
+  static styles = [tokens, base, modalBoxCss, css`
+    .box { max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(420px, calc(100vw - 32px));
+      box-sizing: border-box; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
     .box p { margin: 0 0 18px; line-height: 1.5; }
   `];
-  private done(v: boolean) { this.dispatchEvent(new CustomEvent("done", { detail: v })); }
+  private done(v: boolean) {
+    if (this.finished) return;
+    this.finished = true;
+    this.renderRoot.querySelector("dialog")?.close();
+    this.dispatchEvent(new CustomEvent("done", { detail: v }));
+  }
+  firstUpdated() { showModal(this.renderRoot.querySelector("dialog")); }
   render() {
-    return html`<div class="back" @click=${(e: Event) => e.target === e.currentTarget && this.done(false)}>
-      <div class="box"><p>${this.text}</p><div class="row" style="justify-content:flex-end">
-        <button class="btn" @click=${() => this.done(false)}>${t("Abbrechen")}</button>
-        <button class="btn primary" @click=${() => this.done(true)}>${t(this.ok)}</button></div></div></div>`;
+    // Escape (cancel) und ein Schließen durch den Browser zählen als „Abbrechen“; der Fokus startet auf „Abbrechen“.
+    return html`<dialog class="mbox" aria-label=${this.text} @cancel=${(e: Event) => { e.preventDefault(); this.done(false); }}
+      @close=${() => this.done(false)} @click=${(e: Event) => e.target === e.currentTarget && this.done(false)}>
+      <div class="box"><p>${this.text}</p><div class="row" style="justify-content:flex-end;flex-wrap:wrap">
+        <button class="btn" @click=${() => this.done(false)}>${this.cancel || t("Abbrechen")}</button>
+        <button class="btn primary" @click=${() => this.done(true)}>${t(this.ok)}</button></div></div></dialog>`;
   }
 }
 

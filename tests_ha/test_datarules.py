@@ -27,8 +27,8 @@ async def _setup(hass, llmitmir, hass_ws_client, hass_admin_user, applies: str):
 
     m = llmitmir["manager"]
     admin = await hass_ws_client(hass)
-    view = await _ok(admin, "admin/save", config={"connectors": [{
-        "name": "Nextcloud", "type": "webdav", "fixed": {"url": "https://cloud.example.org"},
+    view = await _ok(admin, "admin/save", confirmed=True, config={"connectors": [{
+        "name": "Nextcloud", "type": "webdav", "audience": "all", "fixed": {"url": "https://cloud.example.org"},
         "rules": [{"name": "Finanzen", "scope": "/Gruppen/Finanzen/**", "applies": applies,
                    "instruction": "Nur Dateien mit Tag public oder internal; ungelabelte sind gesperrt."}]}]})
     kid = view["connectors"][0]["id"]

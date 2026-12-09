@@ -1,23 +1,47 @@
-// Chat / cowork / task-run view.
+// Chat / code session / task-run view.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
 import { base, icon, md, fmtNum, fmtTime, fmtDuration, copyText, menuItemStyles, confirmDialog, safeElement } from "./ui";
-import { store, navigate, isSimple } from "./api";
+import { chatSkeleton, skeletonStyles } from "./skeleton";
+import { store, navigate, isSimple, permHere, DELTA } from "./api";
+import { stepSummary, stepTitle } from "./websearch";
 import { t, tb, lang, dateLocale } from "./i18n";
 import { modelById, modelName } from "./modelpick";
+import { subPath } from "./subpath";
 import { offerCard, isBilled, isExternal, externalCss, chatLock, ext } from "./external";
 import { openFileViewer } from "./viewer";
+import { IMAGE_NAME, attachmentThumbs, toolThumbs, type Thumb } from "./thumbs";  // Miniaturen verarbeiteter Bilder
 import type { SendDetail } from "./composer";
 import "./composer";
 import "./connectors";
 import { stepAsk, stepReached, stepBannerCss } from "./stepbanner";
+import { reasonLabel } from "./credhintbar";
+import "./splitview";    // Seitenbereich rechts (Split-Screen)
+import "./sessionrail";  // erster Reiter: Session Rail
+import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
+import { openMessage } from "./message";
+import { hasFolder, inModeItems, isCodeKind } from "./codemode";
+import { credCardTexts, quoted, quotedList } from "./credcard";
+import { autoOpen, chatContext, mailContext, permissionContext, vorlageContext } from "./messagelogic";
+import { openSide } from "./splitview";
+
+/** Datei eines Code-Werkzeugs (lesen, schreiben, ändern, verschieben), die sich im Editor öffnen lässt – sonst "". */
+function codeFile(m: any, chat: any): string {
+  if (!chat || !hasFolder(chat.env) || m.status !== "ok" || isSimple()) return "";
+  const a = m.args || {};
+  if (m.name === "code_move") return String(a.nach || "");
+  return ["code_read", "code_write", "code_edit"].includes(m.name) ? String(a.pfad || "") : "";
+}
 
 /** Frage nach mehr Modellaufrufen (Werkzeug „more_steps“). */
 const isStepAsk = (p: any) => p.tool === "more_steps" || !!p.steps;
+/** Karten eines Sendewerkzeugs, deren Popup sich auf diesem Gerät schon einmal von selbst geöffnet hat (ADR 0020). */
+const POPUP_SEEN = new Set<string>();
 
 const STATUS_TEXT: Record<string, string> = {
   queued: "In der Warteschlange …", thinking: "Denkt nach …", streaming: "Schreibt …", tool: "Arbeitet …",
   waiting_permission: "Wartet auf Freigabe", waiting_sub_permission: "Eine Teilaufgabe wartet auf dich", retry: "Modell ausgelastet – neuer Versuch", quota_wait: "Limit erreicht – wartet",
+  waiting_subs: "Wartet auf Teilaufgaben …",
 };
 
 // Proposed / applied changes to skills, scheduled tasks and credentials (change sets from changes.py).
@@ -117,7 +141,6 @@ export class ChatView extends LitElement {
   @property() chatId = "";
   @property({ type: Boolean }) narrow = false;
   @state() private openSteps = new Set<string>();
-  @state() private panel = false;
   @state() private editTitle = false;
   @state() private now = Date.now();
   @state() private hideHint = "";
@@ -142,7 +165,7 @@ export class ChatView extends LitElement {
     }, 16);
   };
 
-  static styles = [base, menuItemStyles, externalCss, stepBannerCss, css`
+  static styles = [base, menuItemStyles, externalCss, stepBannerCss, skeletonStyles, css`
     :host { display: flex; height: 100%; min-height: 0; }
     .offer { display: grid; gap: 8px; font-size: 13.5px; margin-top: 4px; }
     .offer svg { vertical-align: -3px; color: var(--lm-warn); }
@@ -158,7 +181,7 @@ export class ChatView extends LitElement {
     /* Der Chat darf nie breiter als das Fenster werden: Raster mit minmax(0, 1fr) und
        min-width: 0 an den Kindern, damit breite Inhalte (Code, Tabellen) nur in ihrem
        eigenen Kasten scrollen und nicht den ganzen Verlauf auseinanderziehen. */
-    .scroll { flex: 1; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+    .scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
     .thread { max-width: 780px; margin: 0 auto; padding: 10px 22px 30px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
     .thread > * { min-width: 0; }
     .user { justify-self: end; max-width: min(85%, 640px); background: var(--lm-user); border-radius: 18px 18px 6px 18px;
@@ -174,6 +197,15 @@ export class ChatView extends LitElement {
     .att button { border: 1px solid var(--lm-line); background: var(--lm-raise); border-radius: 10px; padding: 4px 9px; font-size: 12.5px;
       cursor: pointer; display: inline-flex; gap: 5px; align-items: center; }
     .asst { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; animation: fadeIn .25s; }
+    /* Miniaturen verarbeiteter Bilder (L1): rechts neben der Antwort bzw. dem Prompt */
+    .asst.img { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+    .asst.img > * { grid-column: 1; }
+    .asst.img > lm-thumbs { grid-column: 2; grid-row: 1 / span 9; align-self: start; }
+    .urow { justify-self: end; display: flex; gap: 8px; align-items: flex-start; max-width: min(92%, 700px); min-width: 0; }
+    .urow > .user, .urow > .bubble { max-width: none; min-width: 0; }
+    .arow { justify-self: start; display: flex; gap: 8px; align-items: flex-start; max-width: min(92%, 700px); min-width: 0; }
+    .arow > .bubble { max-width: none; min-width: 0; }
+    .tailimgs { justify-self: end; }
     .asst > * { min-width: 0; }
     .meta { display: flex; align-items: center; gap: 2px; color: var(--lm-faint); font-size: 12px; opacity: 0; transition: opacity .2s; }
     .asst:hover .meta, .asst.last .meta { opacity: 1; }
@@ -187,9 +219,15 @@ export class ChatView extends LitElement {
     .step + .step, .step + .detail, .detail + .step { border-top: 1px solid var(--lm-line); }
     .step:hover { background: var(--lm-hover); }
     .step .srow { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .step .lbl { font-weight: 520; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .step .arg { color: var(--lm-muted); min-width: 0; }
+    .step .srow .reply { width: 28px; height: 28px; margin: -4px -4px -4px 0; }
+    .step .lbl { font-weight: 520; min-width: 0; flex: 0 0 auto; max-width: 55%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Der Eingabetext gibt zuerst nach: sonst quetscht der Chip „Gründlich · 5 Engines“ (oder der Konnektor) den Namen auf einen Buchstaben. */
+    .step .arg { color: var(--lm-muted); min-width: 0; flex: 1 1 0; }
     .step .via { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 8px; border-radius: 999px;
       background: var(--lm-accent-soft); color: var(--lm-accent); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Grund eines Zugangsproblems (credproblem.py) – sichtbar auch im eingeklappten Schritt */
+    .step .reason { flex: none; font-size: 11.5px; font-weight: 500; padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+      background: color-mix(in srgb, var(--lm-err) 12%, transparent); color: var(--lm-err); }
     .perm.kform { gap: 12px; }
     .step .st { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--lm-faint); font-size: 12px; flex: none; }
     /* Kurze Vorschau auf den Befehl: höchstens zwei Zeilen, jede in einer Zeile gekürzt. */
@@ -209,6 +247,9 @@ export class ChatView extends LitElement {
     @keyframes caret { 50% { opacity: 0; } }
     .error { border: 1px solid color-mix(in srgb, var(--lm-err) 40%, var(--lm-line)); background: color-mix(in srgb, var(--lm-err) 7%, var(--lm-panel));
       border-radius: 12px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+    .commit { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--lm-muted); margin: 6px 0 2px; min-width: 0; }
+    .commit.err { color: var(--lm-err); }
+    .commit a { color: var(--lm-accent); white-space: nowrap; }
     .perm { border: 1px solid color-mix(in srgb, var(--lm-accent) 45%, var(--lm-line)); background: var(--lm-panel); border-radius: 16px;
       padding: 14px 16px; box-shadow: var(--lm-shadow); animation: fadeIn .25s; display: grid; gap: 10px; }
     .perm pre { margin: 0; font-family: var(--lm-mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 180px;
@@ -248,20 +289,9 @@ export class ChatView extends LitElement {
     .jump { position: absolute; top: -46px; left: 50%; transform: translateX(-50%); }
     .jump .btn { border-radius: 999px; background: var(--lm-panel); box-shadow: var(--lm-shadow); font-size: 13px; padding: 6px 14px; min-height: 32px; }
     .note { text-align: center; font-size: 11.5px; color: var(--lm-faint); margin-top: 6px; }
-    aside { width: 320px; border-left: 1px solid var(--lm-line); background: var(--lm-bg); overflow-y: auto; padding: 14px; flex: none;
-      display: grid; align-content: start; gap: 14px; }
-    aside h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; display: flex; gap: 6px; align-items: center; }
-    .prog { display: grid; gap: 6px; }
-    .prog div { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
-    .prog .done { color: var(--lm-muted); text-decoration: line-through; text-decoration-color: var(--lm-faint); }
     .spin { width: 16px; height: 16px; border: 2px solid var(--lm-accent-soft); border-top-color: var(--lm-accent); border-radius: 50%;
       animation: rot .8s linear infinite; flex: none; margin-top: 1px; }
     @keyframes rot { to { transform: rotate(360deg); } }
-    .fl { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 9px; cursor: pointer; font-size: 13px; }
-    .fl:hover { background: var(--lm-hover); }
-    .sheet { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.3); display: flex; justify-content: flex-end; animation: fadeIn .15s;
-      padding-top: var(--safe-area-inset-top, 0px); padding-bottom: var(--safe-area-inset-bottom, 0px); }
-    .sheet aside { width: min(360px, 88vw); height: 100%; border: 0; box-shadow: -10px 0 40px rgba(0,0,0,.2); background: var(--lm-bg); }
     .empty { text-align: center; color: var(--lm-muted); padding: 60px 20px; }
     /* simple view: messenger-style bubbles */
     :host { --lm-me: color-mix(in srgb, var(--lm-accent) 16%, var(--lm-panel)); }
@@ -316,11 +346,24 @@ export class ChatView extends LitElement {
     .subres { border: 1px solid var(--lm-line); border-left: 3px solid var(--lm-ok); border-radius: 12px; background: var(--lm-panel);
       padding: 8px 12px; display: grid; gap: 6px; font-size: 13.5px; }
     .subres.limit { border-left-color: var(--lm-warn); } .subres.bad { border-left-color: var(--lm-err); }
+    /* Zwischenprompt: wie das Modell ihn eingeordnet hat (graue Zeile, Icon in der Farbe der Art) */
+    .zw { display: flex; align-items: center; gap: 6px; justify-self: end; max-width: 85%; font-size: 12.5px; color: var(--lm-muted);
+      margin-top: -16px; }
+    .zw b { font-weight: 600; white-space: nowrap; } .zw span { min-width: 0; }
+    .zw.eingebaut svg { color: var(--lm-accent); } .zw.geaendert svg { color: var(--lm-warn); } .zw.danach svg { color: var(--lm-faint); }
+    .queued .zw { justify-self: end; margin: 0; }
     .subres details summary { cursor: pointer; color: var(--lm-muted); font-size: 13px; }
     .subres .md { margin-top: 6px; max-height: 360px; overflow-y: auto; }
+    .sumrow { border: 1px dashed var(--lm-line); border-radius: 12px; padding: 6px 12px; font-size: 13px; color: var(--lm-muted); }
+    .sumrow summary { cursor: pointer; display: flex; gap: 6px; align-items: center; list-style: none; }
+    .sumrow summary::-webkit-details-marker { display: none; }
+    .sumrow .md { margin-top: 6px; max-height: 360px; overflow-y: auto; color: var(--lm-text); }
+    .sumrow .hint { margin-top: 6px; }
     .att.left { justify-content: flex-start; margin: 0; }
     .subctl { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--lm-muted); padding: 0 4px; }
-    .pfrom { font-size: 12.5px; color: var(--lm-muted); display: flex; align-items: center; gap: 5px; }
+    .pfrom { font-size: 12.5px; color: var(--lm-muted); display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+    .sublink { color: var(--lm-accent); text-decoration: none; font-weight: inherit; }
+    .sublink:hover, .sublink:focus-visible { text-decoration: underline; }
     .subcard { display: grid; gap: 6px; padding: 10px 12px; font-size: 13.5px; border-left: 3px solid var(--lm-accent); }
     .subcard + .step, .step + .subcard, .subcard + .subcard, .detail + .subcard { border-top: 1px solid var(--lm-line); }
     .subcard.fertig { border-left-color: var(--lm-ok); } .subcard.grenze, .subcard.platz, .subcard.dich { border-left-color: var(--lm-warn); }
@@ -332,25 +375,30 @@ export class ChatView extends LitElement {
     .subsum { padding-left: 28px; max-height: 420px; overflow-y: auto; }
     .btn.tiny { padding: 2px 9px; font-size: 12px; border-radius: 8px; min-height: 26px; }
     .taskinfo { font-size: 13px; color: var(--lm-muted); background: var(--lm-side); border-radius: 12px; padding: 10px 12px; display: flex; gap: 8px; }
-    /* Gespräch: der Weg vom getippten Chat zur Sprachansicht – zurückhaltend, aber immer da */
-    .btn.talk { color: var(--lm-accent); }
-    .btn.talk:hover { background: var(--lm-accent-soft); }
     @media (max-width: 640px) { .thread { padding: 8px 14px 24px; gap: 18px; } .foot { padding: 0 10px 10px; } header { padding: 6px 6px; } }
   `];
 
   connectedCallback() {
     super.connectedCallback();
     store.addEventListener("change", this._onChange);
+    store.addEventListener(DELTA, this._onChange);   // laufender Text
     this._tick = setInterval(() => { if (store.runs[this.chatId]) this.now = Date.now(); }, 1000);
   }
-  disconnectedCallback() { super.disconnectedCallback(); store.removeEventListener("change", this._onChange); clearInterval(this._tick); }
+  disconnectedCallback() { super.disconnectedCallback(); store.removeEventListener("change", this._onChange); store.removeEventListener(DELTA, this._onChange); clearInterval(this._tick); }
 
   updated(ch: Map<string, any>) {
+    // Das Modell will senden (ADR 0020): Popup „Nachricht schreiben“ öffnet sich von selbst – nur dort wird gesendet
+    for (const p of this.myPerms()) {
+      if (!autoOpen(p, POPUP_SEEN)) continue;
+      POPUP_SEEN.add(String(p.id));
+      const ctx = permissionContext(p, this.chat?.title || "");
+      if (ctx) openMessage(ctx);
+    }
     if (ch.has("chatId") && this.chatId) {
       this.stick = true;
       store.loadChat(this.chatId, true).then(() => this.updateComplete.then(() => this.autoscroll(true))).catch(e => store.notify(String(e.message || e)));
       // geöffnet heißt gelesen: der Punkt in der Seitenleiste verschwindet
-      store.api.ws("chat/seen", { chat_id: this.chatId }).catch(() => undefined);
+      store.markSeen(this.chatId).catch(() => undefined);
     }
   }
 
@@ -385,14 +433,19 @@ export class ChatView extends LitElement {
   private get chat() { return store.chats.get(this.chatId); }
 
   private async send(e: CustomEvent<SendDetail>) {
-    const d = e.detail; const chat = this.chat; if (!chat) return;
+    const d = e.detail; const chat = this.chat;
+    if (!chat) { d.upload?.finish(new Error(t("Chat nicht gefunden"))); return; }
     try {
       let names: string[] = [];
-      if (d.files.length) names = (await store.api.upload("chat", this.fileOwner, d.files)).files.map((f: any) => f.name);
+      if (d.files.length) names = (await store.api.upload("chat", this.fileOwner, d.files, d.upload)).files.map((f: any) => f.name);
+      d.upload?.finish();
       this.stick = true;
       await store.api.ws("chat/send", { chat_id: chat.id, text: d.text || "(siehe Anhang)", attachments: names, model: d.model,
         ...(chat.kind === "chat" ? { tools: d.tools } : {}) });
-    } catch (err: any) { store.notify(String(err.message || err)); }
+    } catch (err: any) {
+      d.upload?.finish(err);   // Fehler beim Hochladen stehen am Eingabefeld, der Rest als kurzer Hinweis
+      if (!d.upload?.shown) store.notify(String(err.message || err));
+    }
   }
 
   private stop() { store.api.ws("chat/stop", { chat_id: this.chatId }); }
@@ -406,10 +459,18 @@ export class ChatView extends LitElement {
     try { await store.api.ws("chat/update", { chat_id: chat.id, no_thinking: on }); }
     catch (err: any) { store.notify(String(err.message || err)); }
   }
+  /** Effort gilt ab der nächsten Nachricht und bleibt für diesen Chat gespeichert ("" = Standard des Modells). */
+  private async setEffort(e: CustomEvent<string>) {
+    const chat = this.chat; if (!chat) return;
+    chat.effort = e.detail || "";
+    this.requestUpdate();
+    try { await store.api.ws("chat/update", { chat_id: chat.id, effort: chat.effort }); }
+    catch (err: any) { store.notify(String(err.message || err)); }
+  }
   private retry() { store.api.ws("chat/retry", { chat_id: this.chatId }).then(r => { store.chats.set(this.chatId, r.chat); store.changed(); }).catch(e => store.notify(e.message)); }
 
   /** Teilaufgaben teilen Dateien und Sandbox mit ihrem Hauptchat. */
-  private get fileOwner(): string { return this.chat?.parent_id || this.chatId; }
+  private get fileOwner(): string { return this.chat?.root_id || this.chat?.parent_id || this.chatId; }
   private openFile(name: string) { openFileViewer("chat", this.fileOwner, name); }
 
   /** „Als Teilaufgabe weiterarbeiten“: aus dieser Nachricht eine eigene Teilaufgabe machen und sie öffnen. */
@@ -453,25 +514,67 @@ export class ChatView extends LitElement {
 
   /** Kopfzeile des Hauptchats: wie viele Teilaufgaben, und was sie zusammen mit ihm verbraucht haben. */
   private treeChip(chat: any) {
-    const subs = this.subsOf(chat);
-    if (!subs.length || chat.parent_id) return nothing;
+    const direct = this.subsOf(chat);
+    if (!direct.length || chat.parent_id) return nothing;
+    // beide Ebenen: Teilaufgaben und deren Teilaufgaben
+    const subs = [...direct, ...direct.flatMap((c: any) => this.subsOf(c))];
     const tok = (u: any) => (u?.prompt || 0) + (u?.completion || 0);
     const total = tok(chat.usage) + subs.reduce((n: number, c: any) => n + tok(c.usage), 0);
-    const active = subs.filter((c: any) => store.runs[c.id] || c.sub_status === "wartet").length;
+    const active = subs.filter((c: any) => store.runs[c.id] || c.sub_status === "wartet" || c.sub_status === "laeuft").length;
     return html`<span class="chip" title=${t("Verbrauch mit Teilaufgaben: {n} Tokens", { n: fmtNum(total) })}>${icon("subtask", 14)}
-      ${active ? t("{a} von {n} aktiv", { a: active, n: subs.length }) : subs.length}${this.narrow ? "" : ` · ${fmtNum(total)} ${t("Tokens")}`}</span>`;
+      ${active ? t("{a} von {n} aktiv", { a: active, n: subs.length }) : subs.length}${this.narrow ? "" : ` · ${fmtNum(total)} ${t("Tokens")}`}</span>
+      ${active && !isSimple() ? html`<button class="btn ghost tiny" title=${t("Hält diesen Chat und alle seine Teilaufgaben an")}
+        @click=${() => this.stopTree()}>${icon("stopAll", 15)} ${this.narrow ? "" : t("Alle anhalten")}</button>` : nothing}`;
   }
 
-  /** Rückmeldung einer Teilaufgabe im Hauptchat (Nachtrag nach eigener Arbeit darin). */
+  private stopTree() {
+    store.api.ws("chat/stop_tree", { chat_id: this.chatId }).catch(e => store.notify(String(e.message || e)));
+  }
+
+  /** Zwischenprompt (oder Meldung einer Teilaufgabe) mitten im Lauf: wie das Modell ihn eingeordnet hat. */
+  private zwischenLine(m: any) {
+    const z = m.zwischen;
+    if (!z?.art) return nothing;
+    const kind: Record<string, [string, string]> = { eingebaut: ["merge", t("Eingebaut")], danach: ["later", t("Kommt danach dran")],
+      geaendert: ["swap", t("Aufgabe geändert")] };
+    const [ic, label] = kind[z.art] || kind.danach;
+    return html`<div class="zw ${z.art}" title=${z.auto ? t("Nicht eingeordnet – zurückgestellt") : ""}>${icon(ic, 15)}
+      <b>${label}</b>${z.satz ? html`<span>${tb(z.satz)}</span>` : nothing}</div>`;
+  }
+
+  /** Rücklink auf eine Teilaufgabe: ihr Name (aktueller Titel, sonst der gemeldete), ein Klick öffnet sie. */
+  private subLink(id: string | undefined, title: string | undefined) {
+    const name = (id && (store.data?.chats || []).find((c: any) => c.id === id)?.title) || title || t("Teilaufgabe");
+    if (!id) return html`›${name}‹`;
+    return html`<a class="sublink" href="#" title=${t("Teilaufgabe öffnen")}
+      @click=${(e: Event) => { e.preventDefault(); e.stopPropagation(); navigate(`/chat/${id}`); }}>›${name}‹</a>`;
+  }
+
+  /** Rückmeldung einer Teilaufgabe im Hauptchat (Ergebnis, Rückfrage oder Nachtrag nach eigener Arbeit darin). */
   private subResult(m: any) {
     const bad = m.status === "fehler" || m.status === "abgebrochen", limit = m.status === "grenze";
+    const head = m.rueckfrage ? t("Rückfrage aus Teilaufgabe") : m.nachtrag ? t("Nachtrag aus Teilaufgabe") : t("Ergebnis aus Teilaufgabe");
     return html`<div class="subres ${bad ? "bad" : limit ? "limit" : ""}">
-      <div class="row">${icon("subtask", 16)}<b class="grow ellipsis">${m.nachtrag ? t("Nachtrag aus Teilaufgabe") : t("Ergebnis aus Teilaufgabe")} ›${m.title}‹</b>
+      <div class="row">${icon("subtask", 16)}<b class="grow ellipsis">${head} ${this.subLink(m.sub_id, m.title)}</b>
         <button class="btn ghost tiny" @click=${() => navigate(`/chat/${m.sub_id}`)}>${t("Öffnen")}</button></div>
       <details><summary>${t("Zusammenfassung")}</summary><div class="md">${md(m.summary || "")}</div>
         ${m.reason ? html`<div class="hint">${t("Grund")}: ${tb(m.reason)}</div>` : nothing}</details>
       ${m.files?.length ? html`<div class="att left">${m.files.map((f: string) => html`<button @click=${() => this.openFile(f)}>${icon("file", 15)}${f}</button>`)}</div>` : nothing}
     </div>`;
+  }
+
+  /** Modellwechsel (ADR 0010) oder langer Chat (ADR 0017): Der ältere Verlauf wurde zusammengefasst (modelswitch.py).
+   *  Die Originalnachrichten stehen weiter darüber; die Zusammenfassung lässt sich aufklappen. */
+  private summaryRow(m: any) {
+    if (m.why === "auto" || m.why === "manual") return html`<details class="sumrow"><summary>${icon("sparkle", 15)}
+      <span class="grow">${m.why === "manual" ? t("Verlauf auf Wunsch verdichtet") : t("Älterer Verlauf verdichtet")}${m.covered ? ` · ${t("{n} Nachrichten", { n: m.covered })}` : ""} · ${t("von {a}", { a: modelName(m.by) })}</span></summary>
+      <div class="md">${md(m.content || "")}</div>
+      <div class="hint">${m.why === "manual" ? t("Statt der älteren Nachrichten bekommt das Modell diese Zusammenfassung; die Nachrichten oben bleiben sichtbar.")
+        : t("Der Chat wurde zu lang für den Kontext des Modells. Statt der älteren Nachrichten bekommt es diese Zusammenfassung; die Nachrichten oben bleiben sichtbar.")}</div></details>`;
+    return html`<details class="sumrow"><summary>${icon("sparkle", 15)}
+      <span class="grow">${t("Verlauf für {b} zusammengefasst", { b: modelName(m.for) })}${m.covered ? ` · ${t("{n} Nachrichten", { n: m.covered })}` : ""} · ${t("von {a}", { a: modelName(m.by) })}</span></summary>
+      <div class="md">${md(m.content || "")}</div>
+      <div class="hint">${t("Diese Zusammenfassung bekommt {b} statt der älteren Nachrichten, solange der ganze Verlauf nicht passt.", { b: modelName(m.for) })}</div></details>`;
   }
 
   /** Karte für eine Teilaufgabe, die der Hauptchat gestartet hat (statt einer Werkzeugzeile). */
@@ -483,15 +586,24 @@ export class ChatView extends LitElement {
     let res: any = null;
     if (m.status !== "running" && m.content) { try { res = JSON.parse(m.content); } catch { res = null; } }
     const live = sub ? store.runs[sub.id] : null;
-    const asks = sub && store.permissions.some((p: any) => p.chat_id === sub.id);
-    const st = m.status === "running"
-      ? (asks ? "dich" : sub?.sub_wait === "platz" ? "platz" : live ? "laeuft" : sub?.sub_status === "wartet" ? "platz" : "laeuft")
+    const asks = sub && store.permissions.some((p: any) => p.chat_id === sub.id || (p.chain || []).includes(sub.id));
+    // im Hintergrund gestartet (Expertenansicht): das Werkzeug ist sofort fertig, der Stand kommt von der Teilaufgabe
+    const bg = res && (res.stand === "laeuft" || res.stand === "wartet_platz");
+    const subNow = () => asks ? "dich" : sub?.sub_wait === "platz" ? "platz" : sub?.sub_wait === "rueckfrage" ? "rueckfrage"
+      : sub?.sub_wait === "unterchats" && !live ? "unterchats" : live || sub?.sub_status === "laeuft" ? "laeuft"
+      : sub?.sub_status === "wartet" ? "platz" : sub?.sub_status || "laeuft";
+    const st = m.status === "running" ? (asks ? "dich" : sub?.sub_wait === "platz" ? "platz" : live ? "laeuft" : sub?.sub_status === "wartet" ? "platz" : "laeuft")
+      : bg ? subNow()
       : m.status === "error" && !res ? "fehler" : res?.stand || sub?.sub_status || "fertig";
     const label: Record<string, string> = { laeuft: t("Läuft"), platz: t("Wartet auf einen freien Platz"), dich: t("Wartet auf deine Freigabe"),
-      fertig: t("Fertig"), grenze: t("Grenze erreicht"), fehler: t("Fehler"), abgebrochen: t("Abgebrochen") };
+      fertig: t("Fertig"), grenze: t("Grenze erreicht"), fehler: t("Fehler"), abgebrochen: t("Abgebrochen"),
+      rueckfrage: t("Hat eine Rückfrage"), unterchats: t("Wartet auf eigene Teilaufgaben"), neu: t("Neu") };
     const secs = live ? this.now / 1000 - (live.started || this.now / 1000) : (m.ms || 0) / 1000;
-    const u = sub?.usage || {};
-    const tokens = (u.prompt || 0) + (u.completion || 0);
+    // Verbrauch der Teilaufgabe samt ihrer eigenen Teilaufgaben (zweite Ebene)
+    const kids = sub ? chats.filter((c: any) => c.parent_id === sub.id) : [];
+    const tok = (x: any) => (x?.usage?.prompt || 0) + (x?.usage?.completion || 0);
+    const tokens = tok(sub) + kids.reduce((n: number, c: any) => n + tok(c), 0);
+    const calls = (sub?.usage?.requests || 0) + kids.reduce((n: number, c: any) => n + (c.usage?.requests || 0), 0);
     const open = this.openSteps.has(m.id);
     const toggle = () => { const s = new Set(this.openSteps); open ? s.delete(m.id) : s.add(m.id); this.openSteps = s; };
     return html`<div class="subcard ${st}">
@@ -502,8 +614,10 @@ export class ChatView extends LitElement {
           ${label[st] || st}</span></div>
       <div class="subinfo">
         ${sub ? html`<span>${modelName(sub.model)}</span>` : nothing}
-        ${secs >= 1 ? html`<span>${fmtDuration(secs)}</span>` : nothing}
+        ${secs >= 1 && !bg ? html`<span>${fmtDuration(secs)}</span>` : nothing}
+        ${calls && bg ? html`<span>${t("{n} Modellaufrufe", { n: calls })}</span>` : nothing}
         ${tokens ? html`<span>${fmtNum(tokens)} ${t("Tokens")}</span>` : nothing}
+        ${kids.length ? html`<span>${kids.length === 1 ? t("hat 1 Teilaufgabe") : t("hat {n} Teilaufgaben", { n: kids.length })}</span>` : nothing}
         <span class="grow"></span>
         ${res?.zusammenfassung || (m.content && !res && m.status !== "running") ? html`<button class="btn ghost tiny" @click=${toggle}>${open ? t("Zusammenfassung ausblenden") : t("Zusammenfassung")}</button>` : nothing}
         ${sub ? html`<button class="btn tiny" @click=${() => navigate(`/chat/${sub.id}`)}>${t("Öffnen")}</button>` : nothing}
@@ -522,17 +636,44 @@ export class ChatView extends LitElement {
     // „Befehl ausführen“ allein sagt nichts: darunter die ersten Zeilen des Befehls (wie Claude Code es zeigt).
     const prev = !open && m.name === "shell" ? cmdPreview(a) : [];
     const st = m.status;
-    return html`<div class="step" @click=${() => { const s = new Set(this.openSteps); open ? s.delete(m.id) : s.add(m.id); this.openSteps = s; }}>
+    const reply = store.data?.messages?.enabled === false ? null : mailContext(m, this.chatId);   // gelesene Mail: direkt antworten (Popup „Nachricht schreiben“)
+    return html`<div class="step" data-step=${m.id} @click=${() => { const s = new Set(this.openSteps); open ? s.delete(m.id) : s.add(m.id); this.openSteps = s; }}>
         <div class="srow">${icon(m.icon || "tools", 18)}<span class="lbl">${tb(m.label) || m.name}</span>
+        ${!isSimple() && m.name === "web_search" && stepSummary(m.name, m.content) ? html`<span class="via" title=${stepTitle(m.content)}>${icon("search", 12)} ${stepSummary(m.name, m.content)}</span>` : nothing}
         ${m.connector ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: m.connector })}>${icon("share", 12)} ${m.connector}</span>` : nothing}
+        ${m.automode ? html`<span class="via" title=${t("Automatisch erlaubt")}${m.automode.grund ? `: ${m.automode.grund}` : ""}>${icon("mdi:lightning-bolt-outline", 12)} ${t("Auto")}</span>` : nothing}
+        ${st === "running" && m.note ? html`<span class="via">${icon("clock", 12)} ${tb(m.note)}</span>` : nothing}
+        ${!isSimple() && m.ews ? html`<span class="via" title=${t("Exchange: {n} Anfragen, {s} s gewartet", { n: m.ews.aufrufe, s: m.ews.wartezeit || 0 })}>${icon("mdi:email-outline", 12)} ${m.ews.aufrufe}${m.ews.wartezeit ? html` · ${icon("clock", 12)} ${m.ews.wartezeit} s` : nothing}</span>` : nothing}
         <span class="arg ellipsis">${argText ? `· ${String(argText).slice(0, 80)}` : ""}</span>
+        ${st === "error" && m.problem && reasonLabel(m.problem.kind) ? html`<span class="reason" title=${m.problem.cred || ""}>${reasonLabel(m.problem.kind)}</span>` : nothing}
         <span class="st">${st === "running" ? html`<span class="spin"></span>` : st === "ok" ? html`<span class="ok">${icon("check", 16)}</span>`
           : st === "denied" ? html`<span class="den">${icon("lock", 16)}</span>` : html`<span class="err">${icon("alert", 16)}</span>`}
-          ${m.ms ? (m.ms > 1000 ? fmtSec(m.ms / 1000) : m.ms + " ms") : ""}${icon(open ? "down" : "right", 16)}</span></div>
+          ${m.ms ? (m.ms > 1000 ? fmtSec(m.ms / 1000) : m.ms + " ms") : ""}${icon(open ? "down" : "right", 16)}</span>
+        ${codeFile(m, this.chat) ? html`<button class="iconbtn reply" title=${t("Im Editor öffnen")} aria-label=${t("Im Editor öffnen")}
+          @click=${(e: Event) => { e.stopPropagation(); openSide("editor", { pfad: codeFile(m, this.chat) }, this); }}>${icon("edit", 16)}</button>` : nothing}
+        ${reply ? html`<button class="iconbtn reply" title=${t("Antworten")} aria-label=${t("Antworten")}
+          @click=${(e: Event) => { e.stopPropagation(); openMessage(reply); }}>${icon("compose", 16)}</button>` : nothing}</div>
         ${prev.length ? html`<div class="prev">${prev.map(l => html`<div>${l}</div>`)}</div>` : nothing}</div>
       ${m.change ? html`<div class="chgd">${changeView(m.change, st)}</div>` : nothing}
-      ${open ? html`<div class="detail">${m.change ? nothing : html`<b>${t("Eingabe")}</b><pre>${JSON.stringify(m.args || {}, null, 2)}</pre>`}
+      ${vorlageContext(m, this.chat) ? html`<div class="chgd"><button class="btn" @click=${() => openMessage(vorlageContext(m, this.chat))}>
+        ${icon("compose", 16)} ${t("Entwurf öffnen und selbst senden")}</button></div>` : nothing}
+      ${open ? html`<div class="detail">${m.automode ? html`<div class="hint">${icon("mdi:lightning-bolt-outline", 14)} ${t("Automatisch erlaubt")}${m.automode.grund ? html`: ${m.automode.grund}` : nothing}</div>` : nothing}${m.change ? nothing : html`<b>${t("Eingabe")}</b><pre>${JSON.stringify(m.args || {}, null, 2)}</pre>`}
         ${m.content ? html`<b>${t("Ergebnis")}</b><pre>${m.content.slice(0, 6000)}${m.content.length > 6000 ? "\n…" : ""}</pre>` : nothing}</div>` : nothing}`;
+  }
+
+  /** Angehängte Bilder einer Nachricht der Person als Miniaturen (Arbeitsbereich des Chats). */
+  private promptThumbs(m: any): Thumb[] {
+    return attachmentThumbs(m, this.fileOwner, t("Mit deiner Nachricht geschickt · {z}", { z: hm(m.created) }));
+  }
+
+  /** Bilder, die Werkzeugschritte gelesen haben, mit Schritt und Uhrzeit. */
+  private stepThumbs(steps: any[]): Thumb[] {
+    return toolThumbs(steps, (st: any) => t("Gelesen bei „{s}“ · {z}", { s: tb(st.label) || st.name || "", z: hm(st.created) }));
+  }
+
+  /** Nicht-Bilder bleiben als Knöpfe; Bilder stehen als Miniatur neben dem Text. */
+  private otherAttachments(m: any): string[] {
+    return (m.attachments || []).filter((a: string) => !IMAGE_NAME.test(a));
   }
 
   private renderMessages(chat: any, run: any) {
@@ -540,39 +681,54 @@ export class ChatView extends LitElement {
     const msgs = chat.messages || [];
     const showThink = store.data?.settings?.show_reasoning !== false;
     let i = 0;
+    let imgs: Thumb[] = [];  // Bilder der Werkzeugschritte seit der letzten Antwort
     const lastAsst = [...msgs].reverse().find((m: any) => m.role === "assistant" && (m.content || m.error));
     while (i < msgs.length) {
       const m = msgs[i];
       if (m.role === "user") {
-        out.push(html`${m.attachments?.length ? html`<div class="att">${m.attachments.map((a: string) => html`<button @click=${() => this.openFile(a)}>${icon("file", 15)}${a}</button>`)}</div>` : nothing}
-          <div class="user">${m.content}</div>`);
+        imgs = [];
+        const other = this.otherAttachments(m), pics = this.promptThumbs(m);
+        out.push(html`${other.length ? html`<div class="att">${other.map((a: string) => html`<button @click=${() => this.openFile(a)}>${icon("file", 15)}${a}</button>`)}</div>` : nothing}
+          ${pics.length ? html`<div class="urow"><div class="user">${m.content}</div><lm-thumbs .items=${pics}></lm-thumbs></div>`
+            : html`<div class="user">${m.content}</div>`}${this.zwischenLine(m)}`);
         i++; continue;
       }
-      if (m.role === "sub_result") { out.push(this.subResult(m)); i++; continue; }
+      if (m.role === "sub_result") { out.push(html`${this.subResult(m)}${this.zwischenLine(m)}`); i++; continue; }
+      if (m.role === "summary") { out.push(this.summaryRow(m)); i++; continue; }
       if (m.role === "tool") {
         const group: any[] = [];
-        while (i < msgs.length && msgs[i].role === "tool") { group.push(msgs[i]); i++; }
-        out.push(html`<div class="steps">${group.map(g => this.stepRow(g))}</div>`);
+        // Einordnen eines Zwischenprompts zeigt schon die graue Zeile darunter – kein eigener Schritt
+        while (i < msgs.length && msgs[i].role === "tool") { if (msgs[i].name !== "zwischenprompt_einordnen") group.push(msgs[i]); i++; }
+        if (group.length) out.push(html`<div class="steps">${group.map(g => this.stepRow(g))}</div>`);
+        imgs = [...imgs, ...this.stepThumbs(group)];
         continue;
       }
       // assistant
       const streaming = m.streaming && run;
       const last = m === lastAsst;
-      out.push(html`<div class="asst ${last ? "last" : ""}">
+      // die Antwort des Schritts (kein weiterer Werkzeugaufruf) zeigt die Bilder, die bis hierher gelesen wurden
+      const pics = !streaming && (m.content || m.error) && !m.tool_calls?.length ? imgs : [];
+      if (pics.length) imgs = [];
+      out.push(html`<div class="asst ${last ? "last" : ""} ${pics.length ? "img" : ""}">
+        ${pics.length ? html`<lm-thumbs .items=${pics}></lm-thumbs>` : nothing}
         ${m.reasoning && showThink ? html`<details class="think" ?open=${streaming && !m.content}><summary>${icon("brain", 16)} ${streaming && !m.content ? html`<span class="shimmer">${t("Denkt nach …")}</span>` : t("Gedanken")}</summary>
           <div class="txt">${m.reasoning}</div></details>` : nothing}
         ${m.content ? html`<div class="md">${md(m.content)}${streaming ? html`<span class="caret"></span>` : nothing}</div>` : nothing}
         ${m.error ? html`<div class="error">${icon("alert")}<div class="grow"><b>${t("Das hat nicht geklappt.")}</b><div>${tb(m.error)}</div>
             ${offerCard(chat.id, m.offer, false, last && !run)}</div>
           <button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Erneut versuchen")}</button></div>` : nothing}
+        ${m.code_commit && !streaming ? this.commitLine(m.code_commit) : nothing}
         ${(m.content || m.error) && !streaming ? html`<div class="meta">
           ${m.content ? html`<button class="iconbtn" title=${t("Kopieren")} @click=${() => copyText(m.content)}>${icon("copy", 16)}</button>` : nothing}
+          ${m.content && chat.kind !== "task_run" && store.data?.messages?.enabled !== false ? html`<button class="iconbtn" title=${t("Nachricht schreiben")} @click=${() => openMessage(chatContext(chat, m.content))}>${icon("compose", 16)}</button>` : nothing}
           ${last && !run ? html`<button class="iconbtn" title=${t("Erneut versuchen")} @click=${() => this.retry()}>${icon("retry", 16)}</button>` : nothing}
           ${m.content && chat.kind !== "task_run" ? html`<button class="iconbtn" title=${t("Als Teilaufgabe weiterarbeiten")} @click=${() => this.branch(m)}>${icon("subtask", 16)}</button>` : nothing}
           <span>${(store.data?.models || []).find((x: any) => x.id === m.model)?.name || m.model || ""}${isExternal(m.model) ? ` · ${t("extern")}` : ""}${m.usage?.completion ? ` · ${fmtNum(m.usage.completion)} ${t("Tokens")}` : ""} · ${fmtTime(m.created)}</span></div>` : nothing}
       </div>`);
       i++;
     }
+    // Bilder aus Schritten ohne Antwort danach (Lauf noch nicht fertig): unter den Schritten
+    if (imgs.length) out.push(html`<lm-thumbs class="tailimgs" .items=${imgs}></lm-thumbs>`);
     return out;
   }
 
@@ -582,11 +738,12 @@ export class ChatView extends LitElement {
     if (!items.length) return nothing;
     const simple = isSimple();
     return html`<div class="queued">${items.map((q: any, i: number) => html`<div class="qrow">
-      ${simple ? html`<div class="bubble me">${q.content && q.content !== "(siehe Anhang)" ? html`<div class="btxt">${q.content}</div>` : nothing}</div>`
+      ${q.role === "sub_result" ? html`<div class="zw danach">${icon("subtask", 15)}<b>${q.rueckfrage ? t("Rückfrage aus Teilaufgabe") : t("Meldung aus Teilaufgabe")}</b><span>${this.subLink(q.sub_id, q.title)}</span></div>`
+        : simple ? html`<div class="bubble me">${q.content && q.content !== "(siehe Anhang)" ? html`<div class="btxt">${q.content}</div>` : nothing}</div>`
         : html`<div class="user">${q.content}</div>`}
       <div class="qmeta">${icon("clock", 14)}<span>${i === 0 ? t("Kommt als Nächstes dran") : t("Wartet · {n}.", { n: i + 1 })}</span>
         ${i === 0 && !store.runs[chat.id] ? html`<button class="btn tiny" @click=${() => this.resume()}><span>${t("Jetzt senden")}</span></button>` : nothing}
-        <button class="iconbtn" title=${t("Zurücknehmen")} @click=${() => this.unqueue(q.id)}>${icon("close", 15)}</button></div>
+        ${q.role === "sub_result" ? nothing : html`<button class="iconbtn" title=${t("Zurücknehmen")} @click=${() => this.unqueue(q.id)}>${icon("close", 15)}</button>`}</div>
     </div>`)}</div>`;
   }
 
@@ -604,13 +761,15 @@ export class ChatView extends LitElement {
     if (run.status === "streaming" && lastMsg?.streaming && lastMsg?.content) return nothing;
     if (run.status === "waiting_permission") return nothing;
     if (run.status === "waiting_sub_permission") return html`<div class="running"><span class="den">${icon("clock", 18)}</span>
-      <span>${t("Teilaufgabe ›{t}‹ wartet auf dich", { t: run.detail?.sub_title || "" })}</span></div>`;
+      <span>${t("Teilaufgabe")} ${this.subLink(run.detail?.sub_id, run.detail?.sub_title)} ${t("wartet auf dich")}</span></div>`;
     const d = run.detail || {};
     let text = t(STATUS_TEXT[run.status] || "Arbeitet …");
     if (run.status === "tool") text = (tb(d.label) || t("Werkzeug")) + " …";
     if (run.status === "tool" && String(d.tool || "").startsWith("unterchat_")) text = t("Wartet auf Teilaufgaben …");
     if (run.status === "retry") text = t("Modell ausgelastet – neuer Versuch in {s} s (Versuch {n})", { s: d.seconds, n: d.attempt });
-    if (run.status === "quota_wait") text = t("Limit des Schlüssels erreicht – geht in {d} weiter", { d: fmtDuration(d.seconds) });
+    if (run.status === "summarizing") text = d.why === "auto" || d.why === "manual" ? t("Verdichtet den älteren Verlauf …")
+      : t("Fasst den bisherigen Verlauf für {b} zusammen …", { b: modelName(d.target) });
+    if (run.status === "quota_wait") text =t("Limit des Schlüssels erreicht – geht in {d} weiter", { d: fmtDuration(d.seconds) });
     if (run.status === "thinking" && d.switched_from) text = isBilled(chat.model) && d.auto
       ? t("Hauptanbieter nicht nutzbar – weiter mit {m} (kostenpflichtig) – denkt nach …", { m: modelName(chat.model) })
       : t(d.auto ? "Automatisch gewechselt von {a} zu {b} – denkt nach …" : "Gewechselt von {a} zu {b} – denkt nach …",
@@ -651,14 +810,21 @@ export class ChatView extends LitElement {
 
   /** Freigaben dieses Chats – im Hauptchat auch die seiner Teilaufgaben (zentral beantworten). */
   private myPerms(): any[] {
-    return store.permissions.filter(p => (p.chat_id === this.chatId || p.root_chat_id === this.chatId) && !isStepAsk(p));
+    return store.permissions.filter(p => permHere(p, this.chatId) && !isStepAsk(p));
   }
   /** Die Frage nach mehr Modellaufrufen (auch aus Teilaufgaben) – sie steht über dem Eingabefeld, nicht im Verlauf. */
   private stepPerm(): any {
-    return store.permissions.find(p => (p.chat_id === this.chatId || p.root_chat_id === this.chatId) && isStepAsk(p));
+    return store.permissions.find(p => permHere(p, this.chatId) && isStepAsk(p));
   }
 
   /** Über dem Eingabefeld: Limit der Modellaufrufe fast erreicht (Frage) oder erreicht (Weitermachen anbieten). */
+  /** „Details“ aus der Hinweisleiste: den Schritt aufklappen und hinscrollen. */
+  private showStep(id: string) {
+    if (!id) return;
+    this.openSteps = new Set([...this.openSteps, id]);
+    this.updateComplete.then(() => this.renderRoot.querySelector(`[data-step="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+  }
+
   private stepBanner(chat: any, run: any) {
     const p = this.stepPerm();
     if (p) return stepAsk({ from: this.permFrom(p), busy: this.stepAnswer?.id === p.id ? this.stepAnswer?.d : "",
@@ -675,7 +841,10 @@ export class ChatView extends LitElement {
   /** Oben auf einer Karte aus einer Teilaufgabe: woher sie kommt, mit Link. */
   private permFrom(p: any) {
     if (!p.root_chat_id || p.chat_id === this.chatId) return nothing;
-    return html`<div class="pfrom">${icon("subtask", 15)} ${t("aus Teilaufgabe")} <a href="#" @click=${(e: Event) => { e.preventDefault(); navigate(`/chat/${p.chat_id}`); }}>›${p.sub_title || t("Teilaufgabe")}‹</a></div>`;
+    // zweite Ebene: „aus ›B‹ › ›C‹“ (im Chat B nur noch ›C‹)
+    // jeder Name führt zu seiner eigenen Teilaufgabe: B zu B, C zu C (subpath.ts)
+    return html`<div class="pfrom">${icon("subtask", 15)} ${t("aus Teilaufgabe")} ${subPath(p, this.chatId, t("Teilaufgabe")).map(([name, id], i) =>
+      html`${i ? " › " : ""}${this.subLink(id, name)}`)}</div>`;
   }
 
   /** Formular des Einrichtungs-Chats (Werkzeug konnektor_verbinden): Anmeldedaten gehen direkt an LLMitMir, nie ans Modell. */
@@ -686,14 +855,73 @@ export class ChatView extends LitElement {
     if (!k) return html`<div class="perm">${icon("alert")} ${t("Diesen Konnektor gibt es nicht mehr.")}
       <button class="btn ghost" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "deny" })}>${t("Schließen")}</button></div>`;
     return html`<div class="perm kform">
-      <div class="row">${icon("mdi:connection")}<b class="grow">${c ? t("Verbindung {name} ändern", { name: `„${c.name}“` }) : t("{name} verbinden", { name: k.name })}</b></div>
+      <div class="row">${icon("mdi:connection")}<b class="grow">${c ? t("Verbindung {name} ändern", { name: quoted(c.name) }) : t("{name} verbinden", { name: k.name })}</b></div>
       <div class="hint">${icon("lock", 13)} ${t("Was du hier einträgst, geht direkt an LLMitMir – die KI sieht dein Passwort oder deinen Token nie.")}</div>
       <lm-connector-form .connector=${k} .credential=${c || null} .permissionId=${p.id} .suggested=${f.name || ""} .hint=${f.hint || ""}></lm-connector-form></div>`;
+  }
+
+  /** Ergebnis des Commits am Ende einer Antwort (Code mit GitLab-Ordner). */
+  private commitLine(c: any) {
+    if (c.weitere?.length) return html`${this.commitLine({ ...c, weitere: undefined })}${c.weitere.map((w: any) => this.commitLine(w))}`;
+    if (c.fehler) return html`<div class="commit err">${icon("alert", 15)}<span>${tb(c.fehler)}</span></div>`;
+    return html`<div class="commit">${icon("commit", 15)}<span class="ellipsis">${t("Commit {id} auf {branch}: {text}", { id: c.id || "", branch: c.branch || "", text: c.text || "" })}</span>
+      ${c.url ? html`<a href=${c.url} target="_blank" rel="noopener noreferrer">${t("Ansehen")}</a>` : nothing}
+      ${(c.kopien || []).length ? html`<span class="chip warn">${t("{n} Konfliktkopie(n)", { n: c.kopien.length })}</span>` : nothing}</div>`;
+  }
+
+  /** Das Modell bittet um einen Ordner außerhalb der Session (ADR 0018): lesen, lesen und schreiben oder ablehnen. */
+  private folderCard(p: any, answer: (p: any, d: string) => any) {
+    const a = p.args || {};
+    return html`<div class="perm">${this.permFrom(p)}
+      <div class="row">${icon("mdi:folder-key-outline")}<b class="grow">${t("Zugriff auf einen weiteren Ordner?")}</b></div>
+      <div class="hint">${t("LLMitMir möchte außerhalb der Ordner dieser Session arbeiten:")} <b>${tb(a.ordner || "")}</b></div>
+      ${a.grund ? html`<div class="hint">${t("Grund: {why}", { why: a.grund })}</div>` : nothing}
+      <div class="row">
+        <button class="btn ${a.recht === "schreiben" ? "" : "primary"}" @click=${() => answer(p, "once")}>${t("Lesen erlauben")}</button>
+        <button class="btn ${a.recht === "schreiben" ? "primary" : ""}" @click=${() => answer(p, "always")}>${t("Lesen und schreiben")}</button>
+        <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Ablehnen")}</button>
+      </div><div class="hint">${t("Gilt für diese Session. Der Ordner steht dann unten neben dem Hauptordner und lässt sich dort wieder entfernen. Schreiben fragt weiter wie eingestellt.")}</div></div>`;
+  }
+
+  /** Eine Datei im Ordner hat sich seit dem Lesen geändert (tools/code.py): die Person entscheidet. */
+  private conflictCard(p: any, answer: (p: any, d: string) => any) {
+    return html`<div class="perm">${this.permFrom(p)}
+      <div class="row">${icon("fileAlert")}<b class="grow">${t("„{path}“ wurde zwischendurch geändert", { path: `/${p.args?.pfad || ""}` })}</b></div>
+      <div class="hint">${t("Jemand hat die Datei geändert, seit LLMitMir sie gelesen hat (z. B. du selbst an einem anderen Gerät). Wie soll es weitergehen?")}</div>
+      <div class="row">
+        <button class="btn primary" @click=${() => answer(p, "reapply")}>${t("Neu lesen und Änderung neu anwenden")}</button>
+        <button class="btn" @click=${() => answer(p, "copy")}>${t("Als Kopie speichern")}</button>
+        <button class="btn ghost danger" @click=${() => answer(p, "overwrite")}>${t("Überschreiben")}</button>
+      </div><div class="hint">${t("Überschreiben ersetzt die fremde Änderung – sie bleibt in der Git-Historie bzw. den Versionen der Nextcloud.")}</div></div>`;
+  }
+
+  /** Wohin die Nachricht einer Sendekarte geht – kurz, für Karte und einfache Ansicht. */
+  private sendTarget(p: any): string {
+    const f = p.editable || {};
+    return f.channel === "matrix" ? t("Matrix-Raum {r}", { r: String(p.args?.raum || f.raum || "") })
+      : String(f.an || "") || t("noch ohne Empfänger");
+  }
+
+  /** Das Modell will eine Nachricht senden (mail_send, matrix_send – ADR 0020): kein „Erlauben“. Die Nachricht öffnet sich
+   *  im Popup „Nachricht schreiben“, nur dort wird gesendet. Auch für Karten aus Teilaufgaben im Hauptchat. */
+  private sendCard(p: any, answer: (p: any, d: string) => any) {
+    const f = p.editable || {};
+    const ctx = permissionContext(p, this.chat?.title || "");
+    return html`<div class="perm">${this.permFrom(p)}
+      <div class="row">${icon(p.icon || "mdi:send-outline")}<b class="grow">${t("LLMitMir hat eine Nachricht vorbereitet")}</b></div>
+      <div class="hint">${f.channel === "matrix" ? "Matrix" : t("E-Mail")} · ${f.zugang || ""} · ${this.sendTarget(p)}${f.betreff ? ` · ${f.betreff}` : ""}</div>
+      <div class="row">
+        <button class="btn primary" ?disabled=${!ctx} @click=${() => ctx && openMessage(ctx)}>${icon("compose", 16)} ${t("Nachricht öffnen")}</button>
+        <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Verwerfen")}</button>
+      </div><div class="hint">${t("Gesendet wird nur im Popup, wenn du dort „Annehmen + Versenden“ drückst.")}</div></div>`;
   }
 
   private permCards() {
     const answer = (p: any, decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision });
     return this.myPerms().map(p => p.connector_form ? this.connectorFormCard(p)
+    : p.popup ? this.sendCard(p, answer)
+    : p.tool === "code_conflict" ? this.conflictCard(p, answer)
+    : p.tool === "code_ordner" ? this.folderCard(p, answer)
     : p.change ? html`<div class="perm">${this.permFrom(p)}
       <div class="row">${icon("edit")}<b class="grow">${t("LLMitMir schlägt diese Änderung vor")}</b></div>
       ${changeView(p.change)}
@@ -702,19 +930,29 @@ export class ChatView extends LitElement {
         <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Ablehnen")}</button>
         <button class="btn ghost" title=${t("Ohne diese Änderung weiterarbeiten")} @click=${() => answer(p, "skip")}>${t("Ohne sie weitermachen")}</button>
       </div><div class="hint">${t("Jede Änderung an Skills, Aufgaben und Zugängen fragt einzeln nach. Danach lässt sie sich jederzeit auf der Seite „{page}“ anpassen.", { page: t((CHANGE_ART[p.change.art] || [])[2] || "") })}</div></div>`
-    : p.cred ? html`<div class="perm">${this.permFrom(p)}
-      <div class="row">${icon("key")}<b class="grow">${t("Zugang {name} verwenden?", { name: `„${p.cred}“` })}</b>
+    : p.cred && p.cred_cat ? ((ct) => html`<div class="perm">${this.permFrom(p)}
+      <div class="row">${icon("key")}<b class="grow">${ct.title}</b>
         ${p.connector ? html`<span class="chip accent">${icon("share", 12)} ${p.connector}</span>` : nothing}</div>
-      <div class="hint">${t("LLMitMir möchte für „{label}“ deinen Zugang nutzen. Ein Zugang braucht in jedem Chat und Cowork deine Freigabe.", { label: tb(p.label) })}</div>
+      <div class="hint">${ct.hint}</div>
+      <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
+      <div class="row">
+        <button class="btn primary" @click=${() => answer(p, "category")}>${ct.onlyThis}</button>
+        <button class="btn" @click=${() => answer(p, "always")}>${ct.all}</button>
+        <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Nicht erlauben")}</button>
+      </div></div>`)(credCardTexts({ cred: p.cred, what: tb(p.cred_cat_label), code: isCodeKind(this.chat?.kind) }))
+    : p.cred ? html`<div class="perm">${this.permFrom(p)}
+      <div class="row">${icon("key")}<b class="grow">${t("Zugang {name} verwenden?", { name: quoted(p.cred) })}</b>
+        ${p.connector ? html`<span class="chip accent">${icon("share", 12)} ${p.connector}</span>` : nothing}</div>
+      <div class="hint">${t("LLMitMir möchte für „{label}“ deinen Zugang nutzen. Ein Zugang braucht in jedem Chat und jeder Code-Session deine Freigabe.", { label: tb(p.label) })}</div>
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
       <div class="row">
         <button class="btn primary" @click=${() => answer(p, "once")}>${t("Einmal erlauben")}</button>
-        <button class="btn" @click=${() => answer(p, "always")}>${this.chat?.kind === "cowork" ? t("Für dieses Cowork erlauben") : t("Für diesen Chat erlauben")}</button>
+        <button class="btn" @click=${() => answer(p, "always")}>${isCodeKind(this.chat?.kind) ? t("Für diese Code-Session erlauben") : t("Für diesen Chat erlauben")}</button>
         <button class="btn ghost danger" @click=${() => answer(p, "deny")}>${t("Nicht erlauben")}</button>
       </div><div class="hint">${p.root_chat_id ? t("„Für diesen Chat erlauben“ gilt für den Hauptchat und alle seine Teilaufgaben.")
         : t("„Nicht erlauben“: LLMitMir macht ohne diesen Zugang weiter. Für alle Chats eines Projekts erlaubst du Zugänge vorab auf der Projektseite.")}</div></div>`
     : p.host ? html`<div class="perm">${this.permFrom(p)}
-      <div class="row">${icon("shield")}<b class="grow">${t("Zugang {name} an {host} senden?", { name: (p.creds || []).map((n: string) => `„${n}“`).join(", "), host: p.host })}</b></div>
+      <div class="row">${icon("shield")}<b class="grow">${t("Zugang {name} an {host} senden?", { name: quotedList(p.creds || []), host: p.host })}</b></div>
       <div class="hint">${t("Dieser Server gehört bisher nicht zu den erlaubten Servern des Zugangs. Erlaube das nur, wenn du ihm die Zugangsdaten anvertraust.")}</div>
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
       <div class="row">
@@ -736,6 +974,8 @@ export class ChatView extends LitElement {
         : t("„Für diesen Chat einschalten“ gilt nur hier; schreibende Aktionen fragen weiterhin nach.")}</div></div>`
     : html`<div class="perm">${this.permFrom(p)}
       <div class="row">${icon(p.icon || "lock")}<b class="grow">${t("LLMitMir möchte: {label}", { label: tb(p.label) })}</b></div>
+      ${p.automode ? html`<div class="hint">${icon("mdi:lightning-bolt-outline", 14)} ${t("Auto fragt, weil: {why}", { why: t(p.automode) })}</div>` : nothing}
+      ${p.automode_paused ? html`<div class="hint">${t("Der Auto-Modus pausiert in diesem Chat, weil er mehrmals nachfragen musste. Unten bei „Auto“ lässt er sich wieder einschalten.")}</div>` : nothing}
       <pre>${JSON.stringify(p.args || {}, null, 2)}</pre>
       <div class="row">
         <button class="btn primary" @click=${() => store.api.ws("permission/answer", { permission_id: p.id, decision: "once" })}>${t("Einmal erlauben")}</button>
@@ -745,6 +985,26 @@ export class ChatView extends LitElement {
       </div><div class="hint">${p.root_chat_id ? t("„Immer erlauben“ gilt nur für diese Teilaufgabe – auch wenn du hier im Hauptchat antwortest.")
         : this.chat?.project_id ? t("„Immer erlauben“ gilt für dieses Projekt und lässt sich in den Einstellungen zurücknehmen.")
         : t("„Immer erlauben“ gilt für alle Chats ohne Projekt und lässt sich in den Einstellungen zurücknehmen.")}</div></div>`);
+  }
+
+  // ---------------------------------------------------------------- Auto-Modus (ADR 0012)
+  /** Gilt für diesen Chat der Auto-Modus? Teilaufgaben folgen ihrem Hauptchat. */
+  private autoOn(chat: any): boolean {
+    const rid = chat.parent_id ? chat.root_id || chat.parent_id : "";  // zwei Ebenen: C folgt A, nicht B
+    const root = rid ? store.chats.get(rid) || (store.data?.chats || []).find((c: any) => c.id === rid) : chat;
+    const a = root?.automode;
+    return !!(a && (a.on || a.mode === "auto"));
+  }
+
+  /** Moduswahl in der Eingabeleiste: nur Expertenansicht, nur wenn der Admin es erlaubt, nicht in Teilaufgaben. */
+  private autoChoice(chat: any, simple: boolean): "" | "ask" | "auto" {
+    if (simple || !store.data?.automode_allowed || chat.parent_id || !["chat", "code", "cowork"].includes(chat.kind)) return "";
+    return chat.automode?.on ? "auto" : "ask";
+  }
+
+  private async setAutomode(chat: any, on: boolean) {
+    try { await store.api.ws("chat/automode", { chat_id: chat.id, on, confirmed: true }); }
+    catch (err: any) { store.notify(err.message); }
   }
 
   // ---------------------------------------------------------------- simple view (Laien-Ansicht)
@@ -771,16 +1031,24 @@ export class ChatView extends LitElement {
       const asst = [...tn.rest].reverse().filter((m: any) => m.role === "assistant");
       const isAnswer = (m: any) => m && (m.content || m.error) && !m.tool_calls?.length;
       const ans = live ? (isAnswer(asst[0]) && !heldBack(asst[0]) ? asst[0] : null) : asst.find(isAnswer) || asst.find((m: any) => m.content);
-      if (ans) out.push(this.aiBubble(ans, live, isLast && !run));
+      // Modellwechsel (Q9): nur eine kurze Zeile, die Zusammenfassung selbst bleibt in der Expertenansicht
+      if (tn.rest.some((m: any) => m.role === "summary")) out.push(html`<div class="sys">${icon("sparkle", 15)} ${t("Bisheriger Verlauf zusammengefasst")}</div>`);
+      if (ans) {
+        const pics = live ? [] : this.stepThumbs(tn.rest);
+        out.push(pics.length ? html`<div class="arow">${this.aiBubble(ans, live, isLast && !run)}<lm-thumbs .items=${pics}></lm-thumbs></div>`
+          : this.aiBubble(ans, live, isLast && !run));
+      }
     });
     return out;
   }
 
   private meBubble(m: any) {
     const text = m.content && m.content !== "(siehe Anhang)" ? m.content : "";
-    return html`<div class="bubble me">
-      ${m.attachments?.length ? html`<div class="batt">${m.attachments.map((a: string) => html`<button @click=${() => this.openFile(a)}>${icon("file", 15)}<span class="ellipsis">${a}</span></button>`)}</div>` : nothing}
+    const other = this.otherAttachments(m), pics = this.promptThumbs(m);
+    const bubble = html`<div class="bubble me">
+      ${other.length ? html`<div class="batt">${other.map((a: string) => html`<button @click=${() => this.openFile(a)}>${icon("file", 15)}<span class="ellipsis">${a}</span></button>`)}</div>` : nothing}
       ${text ? html`<div class="btxt">${text}</div>` : nothing}<span class="bt">${hm(m.created)}</span></div>`;
+    return pics.length ? html`<div class="urow">${bubble}<lm-thumbs .items=${pics}></lm-thumbs></div>` : bubble;
   }
 
   private aiBubble(m: any, streaming: boolean, last: boolean) {
@@ -829,36 +1097,44 @@ export class ChatView extends LitElement {
   private simplePerms() {
     const answer = (p: any, decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision });
     return this.myPerms().map(p => {
-      if (p.connector_form) return html`<div class="bubble ai ask">${this.connectorFormCard(p)}</div>`;
+      const from = this.permFrom(p);   // aus welcher Teilaufgabe (Name mit Rücklink)
+      if (p.connector_form) return html`<div class="bubble ai ask">${from}${this.connectorFormCard(p)}</div>`;
+      if (p.popup) {
+        const ctx = permissionContext(p, this.chat?.title || "");
+        return html`<div class="bubble ai ask">${from}
+          <div>${t("Ich habe eine Nachricht an {to} vorbereitet. Schau sie dir an und sende sie selbst.", { to: this.sendTarget(p) })}</div>
+          <div class="brow"><button class="btn primary" ?disabled=${!ctx} @click=${() => ctx && openMessage(ctx)}>${icon("compose", 16)} ${t("Ansehen und senden")}</button>
+            <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Nicht senden")}</button></div></div>`;
+      }
       if (p.change) {
         const del = p.change.aktion === "loeschen";
         const ask = CHANGE_ASK[p.change.aktion] || "Soll ich {what} {name} ändern?";
-        return html`<div class="bubble ai ask">
-          <div>${t(ask, { what: t(CHANGE_WHAT[p.change.art] || p.change.art), name: `„${p.change.name}“` })}</div>
+        return html`<div class="bubble ai ask">${from}
+          <div>${t(ask, { what: t(CHANGE_WHAT[p.change.art] || p.change.art), name: quoted(p.change.name) })}</div>
           ${p.change.hinweis ? html`<div class="hint">${icon("alert", 15)} ${tb(p.change.hinweis)}</div>` : nothing}
           <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary>${changeView(p.change)}</details>
           <div class="brow"><button class="btn primary ${del ? "danger" : ""}" @click=${() => answer(p, "once")}>${icon("check", 16)} ${del ? t("Ja, löschen") : t("Ja, übernehmen")}</button>
             <button class="btn" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
       }
-      if (p.cred) return html`<div class="bubble ai ask">
-        <div>${t("Darf ich dafür deinen Zugang {name} verwenden?", { name: `„${p.cred}“` })}</div>
+      if (p.cred) return html`<div class="bubble ai ask">${from}
+        <div>${t("Darf ich dafür deinen Zugang {name} verwenden?", { name: quoted(p.cred) })}</div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary><div class="hint" style="margin-bottom:6px">${tb(p.label)}</div><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja, diesmal")}</button>
           <button class="btn" @click=${() => answer(p, "always")}>${t("Ja, in diesem Chat immer")}</button>
           <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
-      if (p.host) return html`<div class="bubble ai ask">
-        <div>${t("Darf ich deine Zugangsdaten {name} an {host} schicken?", { name: (p.creds || []).map((n: string) => `„${n}“`).join(", "), host: p.host })}</div>
+      if (p.host) return html`<div class="bubble ai ask">${from}
+        <div>${t("Darf ich deine Zugangsdaten {name} an {host} schicken?", { name: quotedList(p.creds || []), host: p.host })}</div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja, diesmal")}</button>
           <button class="btn" @click=${() => answer(p, "always")}>${t("Diesem Server immer")}</button>
           <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
-      if (p.group) return html`<div class="bubble ai ask">
+      if (p.group) return html`<div class="bubble ai ask">${from}
         <div>${t("Darf ich dafür {g} benutzen?", { g: GROUP_PLAIN[p.group] ? t(GROUP_PLAIN[p.group]) : tb(p.group_label) })}</div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Was genau?")}</summary><div class="hint" style="margin-bottom:6px">${tb(p.label)}</div><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja")}</button>
           <button class="btn" @click=${() => answer(p, "always")}>${t("Ja, in diesem Chat immer")}</button>
           <button class="btn ghost" @click=${() => answer(p, "deny")}>${t("Nein")}</button></div></div>`;
-      return html`<div class="bubble ai ask">
+      return html`<div class="bubble ai ask">${from}
         <div>${t("Darf ich das tun?")} <b>${tb(p.label)}</b></div>
         <details class="why"><summary>${icon("eye", 15)} ${t("Genau ansehen")}</summary><pre>${JSON.stringify(p.args || {}, null, 2)}</pre></details>
         <div class="brow"><button class="btn primary" @click=${() => answer(p, "once")}>${icon("check", 16)} ${t("Ja, diesmal")}</button>
@@ -868,34 +1144,6 @@ export class ChatView extends LitElement {
     });
   }
 
-  private side(chat: any) {
-    const files = store.chatFiles.get(chat.parent_id || chat.id) || [];
-    const prog = chat.progress || [];
-    // a finished run must not keep spinning: without a live run, a step marked "laeuft" is shown as done
-    const live = !!store.runs[chat.id] || chat.status === "running";
-    const status = (p: any) => (p.status === "laeuft" && !live ? "erledigt" : p.status);
-    const proj = (store.data?.projects || []).find((p: any) => p.id === chat.project_id);
-    const u = chat.usage || {};
-    return html`<aside>
-      ${this.narrow ? html`<div class="row"><b class="grow">${t("Details")}</b><button class="iconbtn" @click=${() => (this.panel = false)}>${icon("close")}</button></div>` : nothing}
-      <div><h3>${icon("list", 18)} ${t("Fortschritt")}</h3>
-        ${prog.length ? html`<div class="prog">${prog.map((p: any) => { const st = status(p); return html`<div>
-          ${st === "erledigt" ? html`<span class="ok">${icon("check", 18)}</span>` : st === "laeuft" ? html`<span class="spin"></span>`
-            : st === "fehler" ? html`<span class="err">${icon("alert", 18)}</span>` : html`<span class="muted">${icon("mdi:circle-outline", 18)}</span>`}
-          <span class=${st === "erledigt" ? "done" : ""}>${p.text}</span></div>`; })}</div>`
-          : html`<div class="hint">${t("Der Plan erscheint hier, sobald das Modell ihn anlegt.")}</div>`}</div>
-      <div><h3>${icon("file", 18)} ${t("Dateien")}</h3>
-        ${files.length ? files.map((f: any) => html`<div class="fl" @click=${() => this.openFile(f.name)}>${icon("file", 18)}<span class="grow ellipsis">${f.name}</span>
-          <span class="muted" style="font-size:11.5px">${fmtNum(f.size)} B</span>${icon("download", 16)}</div>`) : html`<div class="hint">${t("Noch keine Dateien.")}</div>`}</div>
-      <div><h3>${icon("info", 18)} ${t("Info")}</h3><div class="hint" style="display:grid;gap:4px">
-        ${proj ? html`<span>${t("Projekte")}: <a href="#" @click=${(e: Event) => { e.preventDefault(); navigate(`/project/${proj.id}`); }}>${proj.name}</a></span>` : nothing}
-        <span>${t("Modell")}: ${modelName(chat.model)}${chat.model_auto ? ` (${t("automatisch gewählt")})` : ""}</span>
-        <span>${t("Anfragen: {r} · Tokens: {n}", { r: u.requests || 0, n: fmtNum((u.prompt || 0) + (u.completion || 0)) })}</span>
-        ${this.subsOf(chat).length ? html`<span>${t("Mit Teilaufgaben")}: ${fmtNum(this.subsOf(chat).reduce((n: number, c: any) => n + (c.usage?.prompt || 0) + (c.usage?.completion || 0), (u.prompt || 0) + (u.completion || 0)))} ${t("Tokens")}</span>` : nothing}
-        <span>${t("Erstellt: {x}", { x: fmtTime(chat.created) })}</span></div></div>
-    </aside>`;
-  }
-
   private async rename(v: string) {
     this.editTitle = false;
     if (v.trim() && v !== this.chat.title) await store.api.ws("chat/update", { chat_id: this.chatId, title: v.trim() });
@@ -903,13 +1151,13 @@ export class ChatView extends LitElement {
 
   render() {
     const chat = this.chat;
-    if (!chat) return html`<div class="main"><div class="empty"><lm-spark></lm-spark><p>${t("Laden …")}</p></div></div>`;
+    if (!chat) return html`<div class="main">${chatSkeleton()}</div>`;   // Verlauf lädt: Platzhalter (skeleton.ts)
     const run = store.runs[chat.id];
     const isWork = chat.kind !== "chat";
     const task = chat.task_id ? (store.data?.tasks || []).find((x: any) => x.id === chat.task_id) : null;
     const proj = (store.data?.projects || []).find((p: any) => p.id === chat.project_id);
     const simple = isSimple();
-    const files = simple ? store.chatFiles.get(chat.parent_id || chat.id) || [] : [];
+    const files = simple ? store.chatFiles.get(chat.root_id || chat.parent_id || chat.id) || [] : [];
     return html`<div class="main">
       <header>
         <slot name="menu"></slot>
@@ -917,24 +1165,23 @@ export class ChatView extends LitElement {
             @blur=${(e: any) => this.rename(e.target.value)} autofocus>`
           : html`<span class="title ellipsis" @click=${() => (this.editTitle = true)}>${chat.title || t("Neuer Chat")}</span>`}
         ${chat.parent_id ? html`<span class="chip accent">${icon("subtask", 14)} ${t("Teilaufgabe")}</span>` : nothing}
-        ${isWork && !chat.parent_id && !(simple && chat.kind === "cowork") ? html`<span class="chip accent">${icon(chat.kind === "task_run" ? "task" : "cowork", 14)} ${chat.kind === "task_run" ? t("Aufgabe") : t("Cowork")}</span>` : nothing}
+        ${!simple && this.autoOn(chat) ? html`<span class="chip accent" title=${chat.automode?.paused ? t("Auto-Modus pausiert – LLMitMir fragt wieder") : t("Auto-Modus: handelt ohne zu fragen")}>${icon(chat.automode?.paused ? "mdi:pause-circle-outline" : "mdi:lightning-bolt-outline", 14)} ${t("Auto")}</span>` : nothing}
+        ${isWork && !chat.parent_id && !(simple && isCodeKind(chat.kind)) ? html`<span class="chip accent">${icon(chat.kind === "task_run" ? "task" : "code", 14)} ${chat.kind === "task_run" ? t("Aufgabe") : t("Code")}</span>` : nothing}
         ${simple ? nothing : this.treeChip(chat)}
         ${proj && !this.narrow ? html`<span class="chip" style="cursor:pointer" @click=${() => navigate(`/project/${proj.id}`)}>${icon("project", 14)} ${proj.name}</span>` : nothing}
         ${isExternal(chat.model) ? html`<span class="chip ext" title=${runsAt(chat.model)}>${icon(isBilled(chat.model) ? "euro" : "external", 14)} ${simple && isBilled(chat.model) ? t("Ersatz-KI") : t("extern")}</span>` : nothing}
         <span class="grow"></span>
-        ${chat.kind !== "task_run" ? html`<button class="btn ghost talk" title=${t("Im Gespräch sprechen")}
-          @click=${() => navigate(`/voice/${chat.id}`)}>${icon("voice", 18)}${this.narrow ? "" : ` ${t("Gespräch")}`}</button>` : nothing}
         ${files.length ? html`<lm-menu direction="down" align="right"><button slot="trigger" class="btn ghost" title=${t("Dateien")}>${icon("file", 18)}${this.narrow ? "" : ` ${t("Dateien")}`} <span class="chip">${files.length}</span></button>
           <div class="mh">${t("Dateien in diesem Chat")}</div>
           ${files.map((f: any) => html`<button class="mi" data-close @click=${() => this.openFile(f.name)}>${icon("file", 18)}<span class="grow ellipsis">${f.name}</span>${icon("download", 16)}</button>`)}</lm-menu>` : nothing}
-        ${isWork && this.narrow && !simple ? html`<button class="iconbtn" @click=${() => (this.panel = true)} title=${t("Details")}>${icon("panel")}</button>` : nothing}
+        ${simple ? nothing : html`<lm-side-buttons .chat=${chat}></lm-side-buttons>`}
         <lm-menu direction="down" align="right"><button slot="trigger" class="iconbtn">${icon("dots")}</button>
-          ${chat.kind !== "task_run" ? html`<button class="mi" data-close @click=${() => navigate(`/voice/${chat.id}`)}>${icon("voice", 18)} ${t("Im Gespräch sprechen")}</button>` : nothing}
+          ${chat.kind !== "task_run" ? html`<button class="mi" data-close @click=${() => navigate(`/voice/${chat.id}`)}>${icon("voice", 18)} ${t("Gespräch")}</button>` : nothing}
           <button class="mi" data-close @click=${() => (this.editTitle = true)}>${icon("edit", 18)} ${t("Umbenennen")}</button>
           ${chat.parent_id ? nothing : html`<button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, pinned: !chat.pinned })}>${icon(chat.pinned ? "pinOff" : "pin", 18)} ${chat.pinned ? t("Lösen") : t("Anheften")}</button>
           <div class="mh">${t("In Projekt verschieben")}</div>
           <button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, project_id: null })}>${icon("chat", 18)} ${t("Ohne Projekt")}</button>
-          ${(store.data?.projects || []).map((p: any) => html`<button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, project_id: p.id })}>${icon("project", 18)} ${p.name}</button>`)}`}
+          ${inModeItems(store.data?.projects, isCodeKind(chat.kind) ? "code" : "chat").map((p: any) => html`<button class="mi" data-close @click=${() => store.api.ws("chat/update", { chat_id: chat.id, project_id: p.id })}>${icon("project", 18)} ${p.name}</button>`)}`}
           <div class="msep"></div>
           <button class="mi" style="color:var(--lm-err)" data-close @click=${async () => { if (await confirmDialog(t("Diesen Chat endgültig löschen?"))) { await store.api.ws("chat/delete", { chat_id: chat.id }); navigate(chat.parent_id ? `/chat/${chat.parent_id}` : "/"); } }}>${icon("trash", 18)} ${t("Löschen")}</button>
         </lm-menu>
@@ -952,17 +1199,19 @@ export class ChatView extends LitElement {
       <div class="foot">
         ${this.stick ? nothing : html`<div class="jump"><button class="btn" @click=${() => this.jumpDown()}>${icon("arrowDown", 16)} ${t("Nach unten")}</button></div>`}
         ${this.stepBanner(chat, run)}
-        <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "cowork"} .model=${chat.model} .busy=${!!run} .chatUsage=${chat.usage}
+        <lm-cred-hint .messages=${chat.messages} ?simple=${simple} @details=${(e: CustomEvent) => this.showStep(e.detail)}></lm-cred-hint>
+        <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .chatId=${chat.id} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "code"} .model=${chat.model}
+          .env=${chat.env || null} .envExtra=${chat.env_extra || []} @envextra=${(e: CustomEvent) => { chat.env_extra = e.detail; }} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
           .draftKey=${chat.id}
-          .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .lockText=${chatLock(chat)}
+          .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .effort=${chat.effort || ""} .lockText=${chatLock(chat)}
+          .automode=${this.autoChoice(chat, simple)} .autoPaused=${!!chat.automode?.paused} @automode=${(e: CustomEvent) => this.setAutomode(chat, e.detail)}
           placeholder=${run ? t("Antwort läuft – du kannst schon weiterschreiben …") : t("Antworten …")}
-          @send=${this.send} @stop=${this.stop} @nothinking=${this.setNoThinking}></lm-composer>
+          @send=${this.send} @stop=${this.stop} @nothinking=${this.setNoThinking} @effort=${this.setEffort}></lm-composer>
         <div class="note">${isExternal(chat.model) ? `${runsAt(chat.model)} – ${t("bitte keine sensiblen Daten eingeben.")}`
-          : chat.kind === "task_run" ? t("Antworten in diesem Lauf laufen als normaler Cowork weiter.")
+          : chat.kind === "task_run" ? t("Antworten in diesem Lauf laufen als normale Code-Session weiter.")
           : ext().any_access && chatLock(chat) ? t("Interne Daten im Chat – externe Modelle sind hier gesperrt.") : t("KI kann Fehler machen. Wichtiges bitte prüfen.")}</div>
       </div>
     </div>
-    ${isWork && !simple && !this.narrow ? this.side(chat) : nothing}
-    ${isWork && !simple && this.narrow && this.panel ? html`<div class="sheet" @click=${(e: Event) => e.target === e.currentTarget && (this.panel = false)}>${this.side(chat)}</div>` : nothing}`;
+    ${simple ? nothing : html`<lm-split-side .chat=${chat} .narrow=${this.narrow}></lm-split-side>`}`;
   }
 }

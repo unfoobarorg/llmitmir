@@ -102,3 +102,26 @@ def test_without_unique_a_file_is_replaced_as_before(tmp_path):
         return info["name"], await st.async_read_file("project", "p1", "plan.md")
 
     assert asyncio.run(run()) == ("plan.md", b"neu")
+
+
+def test_chat_rev_changes_with_every_save(tmp_path):
+    """chat/get schickt einen Chat nur, wenn sich sein gespeicherter Stand geändert hat (chat_rev)."""
+    async def run():
+        st = storage.UserStore(_Hass(tmp_path), "u1")
+        await st.async_load()
+        chat = {"id": "c1", "kind": "chat", "messages": []}
+        before = st.chat_rev("c1")
+        returned = await st.async_save_chat(chat)
+        a = st.chat_rev("c1")
+        assert a == st.chat_rev("c1") and a != before
+        assert returned == a   # chat/seen meldet damit den Stand nach dem Speichern
+        await st.async_save_chat(chat, keep_updated=True)   # auch ohne neues „updated“ ein neuer Stand
+        b = st.chat_rev("c1")
+        assert b != a
+        other = storage.UserStore(_Hass(tmp_path), "u1")    # nach einem Neustart nie derselbe Stand
+        await other.async_load()
+        assert other.chat_rev("c1") not in (a, b)
+        with open(os.path.join(st.base, "chats", "c1.json"), encoding="utf-8") as fh:
+            assert json.load(fh)["id"] == "c1"
+
+    asyncio.run(run())

@@ -21,9 +21,10 @@ GERMAN = re.compile(r"[äöüÄÖÜß„“]|\b(und|oder|nicht|der|die|das|ist|m
                     r"dein|deine|sich|zu|im|am|bei|nach|gibt|braucht|fehlt|lesen|schreiben|speichern|ansehen|Zugang|Kachel|keinen|"
                     r"unbekannt|gefunden|ohne|Nachricht|Projekt)\b")
 # Meldungen dieser Module sieht die Person (Websocket-Fehler, Fehler im Chat, Hinweise auf den Seiten)
-RAISE_MODULES = ["ws.py", "boards.py", "access.py", "connectors.py", "credentials.py", "cron.py", "policy.py", "manage.py",
+RAISE_MODULES = ["ws.py", "sections.py", "backgrounds.py", "boards.py", "access.py", "connectors.py", "credentials.py", "cron.py", "policy.py", "manage.py",
                  "skillcheck.py", "idm.py", "retention.py", "inbox.py", "views.py", "auditexport.py", "datarules.py", "agent.py",
-                 "dashboards.py", "audit.py", "i18n.py", "mcp.py", "http.py", "speech.py", "claude_client.py", "provider.py"]
+                 "dashboards.py", "audit.py", "i18n.py", "mcp.py", "http.py", "speech.py", "claude_client.py", "provider.py",
+                 "org.py", "roletasks.py", "messages.py", "ws_messages.py"]
 RAISE_NAMES = {"ValueError", "PermissionError", "KeyError", "QuotaError", "QuotaExhausted", "ProviderError"}
 
 
@@ -132,3 +133,53 @@ def test_push_message_for_an_approval_in_english():
     assert text == "I need your permission: Read file. It's about: a.txt"
     title, text = pn.message({"label": "Datei lesen", "args": {"pfad": "a.txt"}}, "", simple=True)
     assert title == "LLMitMir: Freigabe nötig" and text.startswith("Ich brauche deine Erlaubnis: Datei lesen.")
+
+
+def test_credential_hints_shown_in_the_panel_have_an_english_version():
+    """Die Texte der Zugangsart (policy.py) schickt der Server als Konstanten an die Oberfläche (cred_policy); das Panel übersetzt
+    sie mit tb(). Sie stehen nicht in raise-Anweisungen, der Test oben findet sie also nicht."""
+    from _lm import load
+
+    P = load("policy")
+    texts = {"GENERAL_HINT": P.GENERAL_HINT, **{f"TYPE_TIPS[{k}]": v for k, v in P.TYPE_TIPS.items()},
+             **{f"SCOPE_LABELS[{k}]": v for k, v in P.SCOPE_LABELS.items()}}
+    missing = [name for name, text in texts.items() if text not in EN]
+    assert not missing, f"Ohne Übersetzung in locales/en.json: {missing}"
+
+
+def test_matrix_setup_messages_shown_in_the_panel_have_an_english_version():
+    """Fehlen die Pakete für verschlüsselte Räume, zeigt das Panel E2E_MISSING beim Einrichten, Entsperren und auf der Seite
+    „Zugänge“ (ws.py, Prüfung des Zugangs). Die Konstante steht nicht in einer raise-Anweisung von ws.py."""
+    from _lm import load
+
+    MX = load("matrix_client")
+    assert MX.E2E_MISSING in EN
+
+
+# ---------------------------------------------------------------- Sprache der Antwort (Rückmeldung 30.11.2026)
+def test_answers_follow_the_last_message_not_the_interface():
+    """Mit englischer Oberfläche antwortete ein kleines Modell auf deutsche Fragen englisch: Die Regel „Sprache der
+    letzten Nachricht“ steht vorn und eindeutig, die Oberflächensprache gilt nur ohne Nachricht der Person."""
+    en = I18N.answer_language_prompt("en")
+    assert en.startswith("## Sprache der Antwort\nAntworte immer in der Sprache der letzten Nachricht der Person")
+    assert "Fragt sie auf Deutsch, antwortest du auf Deutsch, auch wenn die Oberfläche auf Englisch steht" in en
+    # keine Anweisung mehr, grundsätzlich in der Oberflächensprache zu schreiben
+    assert "Schreib deshalb auf" not in en and "Standard: Englisch" not in en
+    assert "Die Oberfläche ist auf Englisch eingestellt" in en and "Berichte geplanter Aufgaben" in en
+    assert "Teilaufgaben" in en and "Modellwechsel" in en and "Code-Sessions" in en
+    assert "nur deshalb deutsch" in en and "nur deshalb deutsch" not in I18N.answer_language_prompt("de")
+    # geplante Aufgabe: keine Nachricht der Person, auf die geantwortet wird – Bericht in der Oberflächensprache
+    assert "Schreib den Bericht auf Englisch" in I18N.answer_language_prompt("en", task=True)
+    assert "Schreib den Bericht auf Deutsch" in I18N.answer_language_prompt("de", task=True)
+    assert "Schreib den Bericht" not in en
+
+
+def test_agent_puts_the_language_rule_right_after_the_introduction():
+    src = (BASE / "agent.py").read_text(encoding="utf-8")
+    intro = src.index("Du bist LLMitMir, ein hilfreicher")
+    rule = src.index("I18N.answer_language_prompt(self.lang", intro)
+    assert rule < src.index("SD.ABOUT,", intro)  # vor allem anderen Wissen
+    assert "Antworte in der Sprache der Person (Standard:" not in src
+    # Teilaufgaben und ihre Zusammenfassung bleiben in der Sprache des Auftrags
+    assert "Schreib in der Sprache des Auftrags" in src
+    assert "in der Sprache des Auftrags" in (BASE / "subchats.py").read_text(encoding="utf-8")

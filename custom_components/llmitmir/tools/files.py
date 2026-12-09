@@ -5,6 +5,7 @@ import base64
 import io
 import logging
 
+from .. import imagethumbs as IT
 from . import Tool, obj, register
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,6 +60,19 @@ def _image_to_jpeg(data: bytes) -> bytes:
     return b.getvalue()
 
 
+async def _note_image(ctx, name: str, jpg: bytes, source: dict | None = None) -> None:
+    """Miniatur fürs Panel merken (imagethumbs.py): Der Werkzeugschritt zeigt, welches Bild hier gelesen wurde.
+    Geht nie an ein Modell; ein Fehler dabei hält das Lesen nicht auf."""
+    found = getattr(ctx, "images_seen", None)
+    if not isinstance(found, list):
+        return
+    try:
+        prev = await ctx.hass.async_add_executor_job(IT.preview_jpeg, jpg)
+        IT.add(found, IT.entry(name, prev, source))
+    except Exception:  # noqa: BLE001 - nur Anzeige
+        _LOGGER.debug("Miniatur für %s nicht erzeugt", name, exc_info=True)
+
+
 async def vision_read(ctx, images: list[bytes], hint: str = "") -> str:
     model = ctx.manager.default_model(ctx.user_id, "vision")
     if not model:
@@ -87,10 +101,10 @@ async def transcribe_audio(ctx, name: str, data: bytes) -> str:
     if not key:
         return "Fehler: Kein Schlüssel für die Spracherkennung vorhanden."
     try:
-        text = await ctx.manager.provider.transcribe(key, data, name, model, ctx.hass.config.language)
+        text = await ctx.manager.provider.transcribe(key, data, name, model, ctx.manager.speech_lang(ctx.user_id))
     except Exception as e:  # noqa: BLE001
         return f"Fehler: Spracherkennung fehlgeschlagen ({e})"
-    ctx.store.add_usage(0, 0)
+    ctx.store.add_usage(0, 0, model=model)
     ctx.manager.emit(ctx.user_id, {"type": "usage", "usage": ctx.manager.usage_snapshot(ctx.user_id)})
     if not text:
         return "[Abschrift der Tonaufnahme: keine Sprache erkannt]"
@@ -99,7 +113,8 @@ async def transcribe_audio(ctx, name: str, data: bytes) -> str:
 
 
 async def extract_document(ctx, name: str, data: bytes, ctype: str = "", frage: str | None = None,
-                           bild: bool | None = None) -> str:
+                           bild: bool | None = None, source: dict | None = None) -> str:
+    """Text aus einer Datei. ``source``: wo die Datei liegt (Arbeitsbereich oder Projekt) – für die Miniatur."""
     ext = name.lower().rsplit(".", 1)[-1] if "." in name else ""
     if ext in TEXT_EXT or ctype.startswith("text/") or "json" in ctype:
         return data.decode("utf-8", "ignore")[:200_000]
@@ -120,6 +135,7 @@ async def extract_document(ctx, name: str, data: bytes, ctype: str = "", frage: 
             jpg = await ctx.hass.async_add_executor_job(_image_to_jpeg, data)
         except Exception as e:  # noqa: BLE001
             return f"Fehler: Bild nicht lesbar ({e})"
+        await _note_image(ctx, name, jpg, source)
         return await vision_read(ctx, [jpg], frage or "")
     if ext in AUDIO_EXT or ctype.startswith("audio/"):
         return await transcribe_audio(ctx, name, data)
@@ -164,7 +180,8 @@ async def file_read(ctx, a: dict):
         data = await ctx.store.async_read_file(scope, owner, name)
     except FileNotFoundError:
         return f"Fehler: Datei „{name}“ nicht gefunden. Vorhanden: {await file_list(ctx, {})}"
-    return await extract_document(ctx, name, data, frage=a.get("frage"), bild=a.get("bild"))
+    return await extract_document(ctx, name, data, frage=a.get("frage"), bild=a.get("bild"),
+                                  source={"scope": scope, "owner": owner, "name": name})
 
 
 async def file_write(ctx, a: dict):

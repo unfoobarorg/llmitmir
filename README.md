@@ -14,8 +14,8 @@ OpenAI-compatible provider (preset: GWDG / KISSKI SAIA).*
 ### Was LLMitMir kann
 
 - **Chats** mit Streaming, Anhängen (Bilder, PDF, Word, Excel, Tonaufnahmen) und Spracheingabe
-- **Coworks**: Das Modell erledigt Aufgaben selbstständig mit Werkzeugen – Web, Home Assistant, Nextcloud/CalDAV,
-  Exchange, E-Mail, HTTP-APIs, Dateien. Was etwas verändert, braucht eine Freigabe.
+- **Code** (früher Coworks): Das Modell erledigt Aufgaben selbstständig mit Werkzeugen, auf Wunsch in einem GitLab- oder
+  Nextcloud-Ordner mit CLAUDE.md und einem Commit je Antwort. Was etwas verändert, braucht eine Freigabe.
 - **Sprachgespräch** mit einem 3D-Roboter, freihändig – etwa im Auto oder am Tablet
 - **Geplante Aufgaben**, gebaut für langsame, ausgelastete Modelle; teilbar mit anderen Personen
 - **Dashboards** aus Kacheln – Daten live aus Home Assistant oder aus geplanten Läufen
@@ -41,7 +41,8 @@ Alles im Detail: [docs/FUNKTIONEN.md](docs/FUNKTIONEN.md) · Werkzeuge: [docs/WE
 3. In der Seitenleiste *LLMitMir → Admin*: Personen freigeben, Schlüssel, Modelle und Kontingente einstellen.
 
 Voraussetzung: Home Assistant **2025.1** oder neuer. Python-Pakete (werden automatisch installiert): `pypdfium2`,
-`anthropic`, `edge-tts`, `pillow`, `ldap3`.
+`anthropic`, `edge-tts`, `pillow`, `ldap3`, `matrix-nio` (mit Verschlüsselung über `vodozemac`, `peewee`,
+`cachetools`, `atomicwrites`).
 
 ### Datenschutz und Sicherheit
 
@@ -87,8 +88,8 @@ GitHub ist ein Spiegel. Bauen, Tests, CI und Aufbau: [docs/ENTWICKLUNG.md](docs/
 ### What LLMitMir does
 
 - **Chats** with streaming, attachments (images, PDF, Word, Excel, audio recordings) and voice input
-- **Coworks**: the model works through tasks on its own with tools – web, Home Assistant, Nextcloud/CalDAV, Exchange,
-  e-mail, HTTP APIs, files. Anything that changes something needs approval.
+- **Code** (formerly coworks): the model works through tasks on its own with tools, optionally in a GitLab or Nextcloud
+  folder with CLAUDE.md and one commit per answer. Anything that changes something needs approval.
 - **Talk mode** with a 3D robot, hands-free – in the car or on a tablet
 - **Scheduled tasks**, built for slow, busy models; shareable with other people
 - **Dashboards** made of tiles – data live from Home Assistant or from scheduled runs
@@ -114,7 +115,8 @@ All details (German): [docs/FUNKTIONEN.md](docs/FUNKTIONEN.md) · Tools: [docs/W
 3. In the sidebar, *LLMitMir → Admin*: allow people, set keys, models and quotas.
 
 Requires Home Assistant **2025.1** or newer. Python packages (installed automatically): `pypdfium2`, `anthropic`,
-`edge-tts`, `pillow`, `ldap3`.
+`edge-tts`, `pillow`, `ldap3`, `matrix-nio` (with encryption via `vodozemac`, `peewee`, `cachetools`,
+`atomicwrites`).
 
 ### Privacy and security
 

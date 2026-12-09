@@ -2,6 +2,928 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## 2.4.0 – LLMitMir Code, Matrix, Nachricht schreiben, lange Chats verdichtet
+
+Aus Cowork wird **LLMitMir Code**: Code-Sessions arbeiten direkt in GitLab- oder Nextcloud-Ordnern, auch in mehreren
+zugleich, und laufen auf Wunsch im **Auto-Modus**, in dem ein Wächter Heikles weiter nachfragen lässt. **Matrix** kommt
+als Konnektor dazu (lesen, suchen, nach Freigabe senden, auch in verschlüsselten Räumen). **Nachricht schreiben** lernt
+den eigenen Schreibstil und sendet nur noch über das Popup. Lange Chats werden **verdichtet** statt still gekürzt, und
+die Session Rail im Split-Screen zeigt, was im Kontext steckt. Neu sind außerdem Rollen & Teams mit rollenbasierten
+Skills und Pflichtaufgaben, Standard-Skills und Slash-Befehle, Modellgruppen, Sektionen und Hintergründe in der
+Seitenleiste, die globale Suche, Auto-Save mit „Rückgängig“ und Einstellungen und Admin als Popup. Uploads zeigen ihren
+Fortschritt und sind bei großen Dateien schneller. Exchange kommt mit weniger Anfragen aus und gibt dem Modell kurze
+Kennungen statt langer IDs („Id is malformed“ ist behoben). Die Werkbank kopiert nur noch neue oder geänderte Dateien;
+der Werkbank-Dienst selbst ist unverändert.
+
+### Werkbank: Chatdateien werden nicht mehr bei jeder Antwort neu kopiert
+- Bisher ging bei jeder Antwort, die die Werkbank nutzt, jede Datei des Chats (und der Skills und des Projekts) erneut
+  nach `/workspace/` – eine 187-MB-Datei also jedes Mal, und dabei komplett in den Arbeitsspeicher gelesen.
+- Jetzt merkt sich LLMitMir je Chat, was schon in der Sandbox liegt (Größe und Änderungszeit der Quelle), und kopiert
+  nur Neues oder Geändertes (`wbsync.py`). Löscht ein Befehl eine Datei oder startet der Container neu, wird sie
+  wieder kopiert; ist die Auflistung der Sandbox nicht lesbar, wird im Zweifel alles kopiert.
+- Dateien gehen in Stücken von 1 MB an die Werkbank statt ganz im Arbeitsspeicher (`werkbank_push` ebenso). Der
+  Werkbank-Dienst selbst ist unverändert.
+
+### Abhängigkeit: DOMPurify 3.5.1
+- Das Frontend nutzt jetzt DOMPurify 3.5.1 statt 3.4.17. Die Sicherheitshinweise GHSA-qm7q-q8h9-jg8q und
+  GHSA-hrxw-jjj6-2g2j betreffen Versionen bis 3.4.18 mit der Option `SAFE_FOR_TEMPLATES`. LLMitMir nutzt diese Option
+  nicht, die Aktualisierung schließt die Lücke trotzdem vorsorglich.
+
+### Exchange: kurze Kennungen statt langer IDs – kein „Id is malformed“ mehr
+- Kleinere Modelle schrieben die rund 150 Zeichen langen EWS-ItemIds aus `mail_list` ab und ließen dabei den sich
+  wiederholenden Mittelteil weg. Exchange antwortete auf `mail_read` dann oft mit „Nachricht lesen fehlgeschlagen:
+  Id is malformed“.
+- Das Modell sieht jetzt kurze Kennungen (`uid`, `ordner_id`, `item_id`, z. B. `m4k2q7xa`) bei `mail_list`,
+  `mail_read`, `mail_folders`, `ews_events` und `ews_contacts` (`ewsids.py`). LLMitMir bildet sie je Konto auf die
+  echte ID ab, nur im Arbeitsspeicher; sie sind stabil und entstehen nach einem Neustart beim nächsten Auflisten neu.
+- Eingaben dürfen kurze Kennung oder volle ID sein. Unbekannte Kennungen und verstümmelte IDs (Längenangabe passt
+  nicht zum Inhalt) gehen nicht mehr an Exchange; stattdessen kommt „Kennung … unbekannt – mail_list erneut aufrufen“.
+  `ews_save` holt den ChangeKey immer selbst. IMAP bleibt unverändert.
+
+### Hochladen: Fortschritt, Abbrechen, schneller bei großen Dateien
+- **Fortschritt sichtbar**: Am Eingabefeld (auch in der einfachen Ansicht) und bei Projekt- und Skill-Dateien steht
+  während des Uploads Dateiname, Balken und „Lädt hoch … 42 % (78 von 187 MB)“ mit *Abbrechen*. Senden ist so lange
+  gesperrt. Bisher lief ein Upload von 187 MB minutenlang ohne jede Anzeige.
+- **Fehler bleiben stehen**: Zu groß, Netz weg oder ein Serverfehler erscheinen am Eingabefeld, bis man sie schließt;
+  Text und Anhänge stehen danach wieder im Eingabefeld. Scheitert der Upload für einen neuen Chat, wird der leere Chat
+  wieder entfernt. Dateien über 400 MB meldet die Oberfläche sofort beim Anhängen, nicht erst nach dem Hochladen.
+- **Schneller**: Große Dateien gehen weiter in Teilen von 768 KB (Proxys mit 1-MB-Grenze), aber bis zu vier Teile
+  gleichzeitig. Der Server legt jedes Teil einzeln ab und setzt die Datei beim letzten Teil nach Index zusammen
+  (`uploadparts.py`). Fehlt ein Teil, gibt es einen Fehler statt einer kaputten Datei; ein wiederholtes Teil wird nicht
+  mehr doppelt angehängt. Liegengebliebene Teile abgebrochener Uploads räumt der Server nach einem Tag weg. Ältere
+  Oberflächen (alles nacheinander) funktionieren weiter.
+- **Zu groß für einen Ordner**: Überschreitet eine Datei die Grenze je Datei in einem GitLab- oder Nextcloud-Ordner
+  (Admin → Code, Standard 50 MB), nennt die Meldung die Grenze und sagt, dass die Datei im Chat zum Herunterladen
+  bleibt – ohne Verweis auf die Nextcloud (dort gilt dieselbe Grenze) und ohne Vorschlag, lokal zu klonen. Mit
+  Werkbank erfährt das Modell zusätzlich, dass die Datei unter `/workspace/` liegt: dort entpacken oder umwandeln und
+  nur Ergebnisse unter der Grenze in den Ordner schreiben.
+
+### Seitenleiste und Layout: Rückmeldungen aus Safari
+- **Eingabefeld** (Chat, Projekte): lässt sich leer nicht mehr seitlich oder senkrecht schieben; es scrollt nur, wenn
+  der Text höher als 40 % des Fensters ist, und passt seine Höhe schon beim ersten Zeichnen an.
+- **Eingeklappte Seitenleiste**: Der Einklapp-Knopf in der Leiste ist weg (aufgeklappt wird über den Menü-Knopf im
+  Hauptbereich). Profilbild, Admin und Einstellungen bleiben unten. Ein Sammelpunkt zeigt, ob ein Chat läuft, wartet
+  oder Neues hat.
+- **Menüs aus der Seitenleiste** (Farbe, Hintergrund einer Sektion) liegen über dem Chatbereich statt darunter.
+- **Status-Punkte** etwas kleiner (7 px) und mit fest reservierter Spalte, auch in einer schmalen Leiste.
+- **Schmale Leiste**: Der Schalter Chat | Code rutscht in eine zweite Zeile, statt über dem Schriftzug zu liegen.
+- **Farbmarke eines Chats**: dünner senkrechter Balken am linken Rand der Zeile statt Punkt vor dem Titel.
+- **„Nachricht schreiben“** steht nicht mehr in der Seitenleiste; das Popup gibt es weiter an Chat-Antworten und Mails.
+- **Schalter Chat | Code** schaltet beim ersten Klick um, auch aus einer offenen Code-Session heraus (vorher stellte
+  er sich zurück, und man landete erst auf der Startseite).
+- **Code-Session**: Bei geschlossenem Seitenbereich zeigt die Kopfzeile nur das Symbol der Session Rail; Umgebung,
+  Dateien und Editor erst bei offenem Bereich.
+- **Englisch**: amerikanische Schreibweise (*Color*, *Gray*, *center*, *organization*, *analyze*, *canceled* …).
+
+### Kontext-Popup schlanker, Nutzung ausführlicher, Dateiansicht mit Escape und endlosen PDFs
+- Das Popup am Eingabefeld ist schmaler und ohne die beschreibenden Sätze unter „Kontext“ und „Modellaufrufe“. Oben rechts
+  führt „Nutzung ›“ in jedem Chat zu Einstellungen → Nutzung.
+- Neuer Schalter „Mehr Zahlen“ / „Weniger Zahlen“ im Popup (dieselbe Einstellung wie „Genaue Zahlen anzeigen“). Mit mehr
+  Zahlen steht auch der Verbrauch des ganzen Chats (Anfragen, Tokens) darin.
+- Einstellungen → Nutzung zeigt Limits, Anfragen und Tokens immer genau. Neu: „Limit deines Anbieters“ – LLMitMir zeigt
+  das Limit des Schlüssels (z. B. bei SAIA), wenn der Anbieter es in den Antwort-Kopfzeilen `x-ratelimit-*` mitschickt,
+  und sagt sonst klar, woher es käme (nichts wird geraten).
+- Dateiansicht: Escape schließt sie. PDFs zeigen alle Seiten untereinander (endloses Scrollen); eine Seite lädt erst, wenn
+  sie fast sichtbar ist.
+
+### Popup „Nachricht schreiben“: größer, nebeneinander, Stände, Signaturen
+- **Größer:** Das Textfeld ist höher; zieht man es größer, wächst das Popup mit, bis es an den Fensterrand stößt – das
+  Textfeld ragt nie mehr über das Popup hinaus.
+- **Nebeneinander** (ab 1000 px Breite, Knopf oben): links Felder, Prompt und Stände, rechts der Text, der gesendet wird.
+  Der Browser merkt sich die Wahl; auf dem Handy bleibt es untereinander.
+- **Überarbeiten:** Steht schon ein Text da, verbessert das Modell ihn mit dem Prompt (auch im freien Popup; der Knopf
+  heißt dann „Überarbeiten“). Es bekommt dafür den Verlauf des Ursprungschats (nur Text, höchstens 6000 Zeichen). Das
+  bleibt ein einzelner Modellaufruf im Hintergrund – kein Chat wird angelegt oder gespeichert.
+- **Stände:** *Vorheriger/Nächster Stand* gehen mehrstufig durch die Entwürfe; eigene Änderungen dazwischen werden selbst
+  zu einem Stand und gehen nicht verloren.
+- **Signaturen (nur E-Mail):** wählen, anlegen, bearbeiten, löschen; je Person gespeichert, auf Wunsch Standard je
+  Mail-Zugang (`message/signatures`). Die Signatur steht sichtbar unter dem Text und wird beim Senden angehängt; das
+  Modell sieht sie nicht und schreibt dann keinen eigenen Gruß; Platzhalter wie „[Vorname]“ vermeidet es.
+  Outlook-Signaturen liefert EWS nicht verlässlich, daher keine Übernahme.
+- **Rückgängig nach dem Senden:** 5 statt 10 Sekunden.
+
+### Standard-Skills und Slash-Befehle (ADR-0022)
+- **Befund:** Die Skill-Auswahl am Projekt wirkte nur zusammen mit „Nur diese Skills anbieten“ und filterte dann nur das
+  Skill-Verzeichnis; geladen wurde nie etwas von selbst.
+- **Standard-Skills:** *Einstellungen → Plugins → Skills* hat je Skill den Schalter *Bei jedem Chat laden*. Die Projektkarte
+  „Skills“ hat zwei Abschnitte: *Verfügbar* (oben im Verzeichnis, „für dieses Projekt“) und *Bei jedem neuen Chat geladen*.
+- Geladene Skills merkt sich der Chat; ihr Text steht bei jeder Anfrage im Systemprompt (höchstens 5 Skills und
+  30 000 Zeichen), übersteht das Zusammenfassen und erscheint in der Session Rail unter *Fest geladen* (mit Entfernen) und
+  im Kontext-Popup unter „Skills“. Rechte wie bisher (Projekt, intern/extern, Prüfung, Verbindungen).
+- **Slash-Befehle im Eingabefeld** mit Vorschlagsliste beim Tippen von „/“: `/skill`, `/compact`, `/ordner` (Code),
+  `/modell`, `/neu`, `/usage`, `/hilfe` (auch englisch). Sie laufen nur in der Oberfläche; anderer Text mit „/“ geht normal.
+  Angezeigt wird der Name in der Sprache der Oberfläche (englisch `/model`, `/new`, `/help` …).
+- Im neuen Chat stehen die Standard-Skills als Chips am Eingabefeld und lassen sich für diesen Chat abwählen.
+
+### Chat-Logik: Verdichten wirkt sichtbar, Grenzen der Teilaufgaben, Titel, Ordner während eines Laufs
+- **Session verdichten** (vorher „Session zusammenfassen“, englisch *Compact session*): Kontext-Ring und Session Rail
+  zeigen die neue Füllung sofort – vorher stand bis zur nächsten Antwort die alte Messung da, als hätte es nichts
+  gespart. Eine von Hand verdichtete Fassung gilt jetzt immer, auch wenn das Modell später einen größeren Kontext meldet
+  oder auf ein größeres gewechselt wird. Einstellung und Popups sprechen einheitlich vom Verdichten.
+- **Gleichzeitige Teilaufgaben**: Eine höhere Grenze (z. B. 3 → 10) gilt sofort – vorher liefen weiter nur so viele wie
+  zuvor, weil ein frei werdender Platz nur an die nächste Wartende weiterging.
+- **Teilaufgaben je Lauf**: Die Grenze (Standard 8) zählt je Nachricht der Person, auch bei Zwischenprompts. Das Modell
+  kennt sie vorab, und die Meldung an der Grenze sagt, was zählt und wie es weitergeht.
+- **Chat-Titel**: Auch Chats mit externen Modellen (z. B. nur DeepSeek oder Gemini) bekommen einen Titel vom Modell
+  statt des abgeschnittenen Textanfangs. Interne Titelmodelle orientieren sich an den Titeln ähnlicher Chats;
+  zusammengehörige Teilaufgaben bekommen einen gemeinsamen Anfang („Welle 1 – …“).
+- **Code**: Ordner wählen, hinzufügen und entfernen geht auch, während eine Antwort oder Teilaufgaben laufen.
+
+### Matrix: Verschlüsselungspakete einzeln, klare Meldung, wenn sie fehlen
+- Im offiziellen Home-Assistant-Docker-Image ist `matrix-nio` schon ohne Extras installiert. Home Assistant prüft dann
+  nur den Paketnamen und installiert die Pakete aus `matrix-nio[e2e]` nie – die Einrichtung brach mit „Unknown error“ ab.
+  Das Manifest nennt sie jetzt einzeln: `vodozemac`, `peewee`, `cachetools`, `atomicwrites`.
+- Fehlen sie trotzdem, sagt LLMitMir das klar („… fehlen die Pakete für verschlüsselte Matrix-Räume …“), und zwar schon
+  beim Start der Anmeldung, bevor man sich im Browser anmeldet und Kennwort und Sicherheitsschlüssel eingibt. Ebenso
+  beim Einrichten (eine bestehende Verbindung bleibt dann erhalten), Entsperren, in den Werkzeugen und bei der Prüfung
+  auf der Seite „Zugänge“ (`matrix_client.require_encryption`).
+- Die Meldung hat eine englische Fassung (`locales/en.json`); ein Test hält sie aktuell (nächtliche Prüfung 04.12.2026).
+
+### Code statt Cowork: letzte alte Texte (ADR-0016)
+- Sichtbare Texte sagen jetzt überall *Code* bzw. *Code-Session*: Hinweis vor einem Neustart, Nachtzugriffe im
+  Protokoll-Bericht, Denkaufwand „Wie bisher“, ältere Einträge im Zugriffsprotokoll, Werkzeugbeschreibungen für die
+  Modelle, Werkbank-Anleitung und Doku. Veraltete englische Übersetzungen mit „Cowork“ sind entfernt.
+- Interne Schlüssel bleiben (`cowork` als frühere Art, `KIND_COWORK`, `COWORK_GROUPS`), damit alte Chats und
+  Protokolleinträge weiter gelten. „Claude Cowork“ (Produkt von Anthropic) in der Anleitung für den Claude-Prompt bleibt.
+- Neuer Test `tests/test_cowork_texte.py` meldet neue sichtbare „Cowork“-Texte.
+
+### Exchange: Takt schon vor der ersten Bremse, 0 Treffer sind eine Antwort
+- **Startbudget je Konto**: Bis Exchange zum ersten Mal bremst, gelten 105 s Serverzeit je 5 Minuten (aus den Werten
+  eines gemessenen Servers: Vorrat 300 s, Aufladung 0,5 s je Sekunde, 30 % Puffer). Normale Aufgaben brauchen 5–10 s
+  und merken nichts; eine Schleife wird gebremst, bevor der Vorrat leer ist und Exchange das Konto sperrt. Gelerntes
+  Budget bleibt darunter und tastet sich höchstens bis zum Startbudget wieder hoch.
+- **0 Treffer in der Volltextsuche**: Das Ergebnis sagt dem Modell, dass das belastbar ist und es nicht mit anderen
+  Schreibweisen weitersuchen soll (auch im Systemprompt). ADR 0019 ist um die Werte und die Rechnung ergänzt.
+- **Zusammenfassungen vieler Mails** haben eine feste Form: oben zwei, drei Sätze zum Stand, dann eine Zeile je
+  Ereignis (Datum – wer – was), am Ende Offenes und nächste Schritte.
+
+### Matrix: Einrichtung schneller, mit Fortschritt
+- **Schlüssel aus der Sicherung in einem Rutsch**: LLMitMir speichert die Raumschlüssel jetzt in einer Transaktion statt
+  jeden einzeln. Ohne Netz gemessen: 3000 Schlüssel brauchen 1 s statt 35 s. Das läuft in einem eigenen Thread,
+  Home Assistant bleibt währenddessen bedienbar. Schlägt das Speichern fehl, bleibt nichts halb übernommen.
+- **Fortschritt statt nur „Richte ein …“**: Die Einrichtung zeigt ihre Schritte (Tresor anlegen, Gerät bestätigen,
+  Schlüsselsicherung laden, Schlüssel übernehmen mit „n von N“).
+
+### Nachrichten nur über das Popup senden (ADR 0020)
+- **„Sende … an …“ öffnet das Popup**: Ruft das Modell `mail_send` oder `matrix_send` auf, öffnet sich „Nachricht
+  schreiben“ von selbst mit seinem Entwurf (auf dem Gerät, das den Chat zeigt). Gesendet wird nur, wenn die Person dort
+  *Annehmen + Versenden* drückt (10 s *Rückgängig*); das Modell erfährt, ob gesendet, bearbeitet gesendet oder verworfen.
+- Die Karte im Chat hat nur *Nachricht öffnen* und *Verwerfen*; mit ✕ geschlossen, wartet die Nachricht dort. Anhänge des
+  Modells stehen fest im Popup und gehen mit.
+- **Keine Dauerfreigabe mehr für Nachrichten**: kein „Immer erlauben“, keine Freigabe in Einstellungen, Projekt oder
+  Teilaufgabe, keine Übernahme im Sprachgespräch („Ja“ zeigt die Nachricht im Chat). Vorhandene Dauerfreigaben für
+  `mail_send`/`matrix_send` gelten nicht mehr.
+- **Geplante Aufgaben senden nie**: Sie legen einen Entwurf in ihren Verlauf; *Entwurf öffnen und selbst senden* öffnet
+  ihn im Popup.
+- Das Modell ruft bei „schreib/sende eine Nachricht an …“ gleich das Werkzeug auf, statt den Entwurf in den Chat zu
+  schreiben. Gilt in beiden Ansichten und für Teilaufgaben.
+
+### Freigabe „Bearbeiten“ nachgebessert, Hinweis nach einem Neustart
+- **Popup im Freigabe-Modus**: Kanal und Zugang (bei Matrix das Konto) stehen als feste Werte mit Schloss und „fest“
+  da statt als graue Auswahl, darunter der Grund („gehören zu dieser Freigabe“).
+- Englisch: Der Hinweis im Popup nennt den Knopf jetzt wie Karte und Popup „Deny“ statt „Reject“.
+- **Neustart mitten im Auftrag**: Bricht ein Neustart von Home Assistant (oder das Neuladen von LLMitMir) einen
+  laufenden Auftrag ab – auch einen, der auf eine Freigabe wartet –, steht im Chat „Durch einen Neustart von Home
+  Assistant abgebrochen. Bitte die Nachricht noch einmal senden.“ Kam der Lauf nicht mehr zum Aufräumen (Absturz), trägt
+  LLMitMir den Hinweis beim nächsten Laden nach, genau einmal (`interrupted.py`).
+
+### Auto-Modus: normales `git push` ohne Rückfrage, Nachrichten immer abnehmen
+- **`git push` in der Werkbank** fällt im Auto-Modus aus der Sperrliste und geht über den Wächter (Nutzer, 01.12.2026).
+  Force-Push und Historie umschreiben fragen weiter.
+- **Nachrichten an Menschen fragen immer:** neben Mail, Matrix und Einladungen jetzt auch Benachrichtigungs- und
+  Messenger-Dienste über Home Assistant (`notify`, `telegram_bot` …); der Wächter fragt bei Nachrichten an andere
+  Menschen grundsätzlich nach. Die Push-Nachricht an die Person selbst (`notify`) bleibt erlaubt.
+
+### Zugangsprobleme im Chat sichtbar
+- **Hinweisleiste über dem Eingabefeld**: Scheitert ein Werkzeug an einem Zugang, sagt eine Leiste, welcher Zugang
+  betroffen ist und was los ist, mit einem Knopf zur Lösung. Das gilt für vier Fälle:
+  - Matrix gesperrt: „Entsperren“ direkt in der Leiste
+  - Anmeldung abgelaufen oder abgelehnt: „Anmeldung prüfen“ führt zu Konnektoren bzw. Zugängen
+  - Server drosselt: „wieder ab etwa …“
+  - Zugang oder Konnektor vom Admin gesperrt
+
+  Die Leiste lässt sich schließen und verschwindet von selbst, wenn das Problem gelöst ist (entsperrt, Prüfung
+  erfolgreich, Wartezeit vorbei). Das gilt in beiden Ansichten.
+- **Eingeklappte Schritte zeigen den Grund** („gesperrt“, „gedrosselt“ …) statt nur des roten Ausrufezeichens.
+- Technik: Fehlgeschlagene Schritte tragen das Feld `problem` mit Art und Zugang (neues Modul `credproblem.py`).
+  Tresor, Token-Erneuerung und Exchange-Drosselung melden die Ursache direkt. Die Fehlertexte für das Modell bleiben
+  unverändert.
+
+### Matrix: Wer ist im Raum?
+- Neues Lesewerkzeug **`matrix_members`**: Mitglieder eines freigegebenen Raums mit Anzeigename, Matrix-ID und Rolle
+  (Admin, Moderator, Mitglied – aus den Power-Levels des Raums; eigene Stufen stehen als Zahl dabei, das eigene Konto
+  ist markiert). Vollständig auch in großen Räumen, die der Abgleich nur teilweise kennt (bis 1000, Admins zuerst).
+  Nur lesen, es gelten dieselben Regeln wie für `matrix_read`.
+
+### Lange Chats: Zusammenfassen ab 80 % statt 70 %, Platz für die Antwort in Tokens
+- **Standard 80 %** (vorher 70 %), im Admin 60–85 % oder *Standard*. Wer bisher nichts gewählt hatte (gespeichert war
+  dann 70 %), bekommt den neuen Standard; andere gewählte Werte bleiben. *Standard* folgt künftigen Änderungen.
+- **Kürzungsgrenze je Modell**: Frei bleiben 15 % des Kontexts für Antwort und Werkzeugergebnis, mindestens 2.048 und
+  höchstens 16.384 Tokens. Ein 8k-Modell kürzt wie bisher ab 75 %, 32k ab 85 %, 128k ab 88 %, ganz große ab 90 %.
+- Zusammengefasst wird mindestens 5 Prozentpunkte vor der Kürzungsgrenze. Kleine Modelle fassen deshalb früher
+  zusammen (8k ab 70 %), statt erst zu kürzen.
+- Session Rail und Modellmenü (*zu klein für diesen Chat*) rechnen mit denselben Grenzen.
+
+### Skills und Konnektor-Verbindungen frei zuordnen (n:n, ADR-0021)
+- **Ein Skill an mehreren Konnektoren, ein Konnektor mit mehreren Skills:** z. B. ein Kontext-Skill, ein Schreib-Skill und ein Skill je Aufgabe
+  an derselben Verbindung. Bisher gab es höchstens einen Skill je Verbindung, fest verbunden und gesperrt.
+- **Plugins → Konnektoren:** Jede Verbindung zeigt ihre Skills mit *Bearbeiten* und *Lösen* (der Skill bleibt unter *Skills*). *Skill hinzufügen* ordnet
+  vorhandene Skills zu (Mehrfachauswahl) oder legt einen neuen an, der gleich zugeordnet ist. Bei Matrix steht dafür *Verwalten* in der Karte.
+- **Plugins → Skills:** Zugeordnete Skills sind normale Skills (änderbar, löschbar) mit einem Chip für den Konnektor; „gesperrt“, wenn keine ihrer
+  Verbindungen nutzbar ist. Die Verbindungen stehen bei „Zugänge, die dieser Skill nutzt“ und lassen sich dort anhaken.
+- **Trennen löscht keine Skills mehr:** Der Zugang geht, die Skills bleiben, nur die Zuordnung fällt weg. Die Rückfrage nennt sie.
+- **Im Chat:** `skill_save` mit `zugaenge` (auch Namen von Verbindungen) ordnet zu oder löst, mit Änderungskarte; `konnektor_skill` kennt `name` für
+  mehrere Skills je Verbindung.
+- **Sichtbarkeit:** Das Modell sieht einen Skill mit Verbindungen, solange mindestens eine davon nutzbar ist. Bestehende Skills werden beim Laden
+  umgestellt (`connection_id` entfällt), nichts geht verloren.
+
+### Plugins → Konnektoren: eingerichtete Konnektoren eingeklappt
+- **Standardmäßig zu:** Konnektoren mit Verbindungen (z. B. „Matrix GWDG“, „Exchange GWDG“) zeigen nur die Kopfzeile mit Name und „1 Verbindung“.
+  Ein Klick darauf (oder Enter/Leertaste) klappt die Karte auf, ein zweiter zu; ein Pfeil zeigt den Zustand (für Bildschirmleser `aria-expanded`).
+  Aufgeklappt sieht alles aus wie bisher. Der Zustand wird nicht gespeichert: Beim nächsten Öffnen der Seite sind die Karten wieder zu.
+- **Bleibt offen, wo es nötig ist:** Ein Konnektor ohne Verbindung ist immer aufgeklappt (dort steht „Verbinden“). Wer ein Formular öffnet
+  (verbinden, Anmeldedaten, Rechte), hat die Karte offen, und sie bleibt es danach. Gibt es bei einer zugeklappten Karte ein Problem
+  („Anmeldung prüfen“, Einrichtung nicht abgeschlossen), steht der Hinweis in der Kopfzeile.
+
+### Exchange: Kontext in wenigen Schritten – Volltextsuche, ganze Verläufe, mehrere Mails auf einmal, Takt je Konto
+- **Volltextsuche**: `mail_list` mit `suche` oder `absender` sucht über den Suchindex des Servers in Betreff, Text,
+  Anhängen und Absender – über alle Mailordner (ohne Papierkorb, Junk, Entwürfe). Kann der Server das nur je Ordner
+  (GWDG-Exchange), sucht LLMitMir Posteingang, Gesendete und die größten Ordner einzeln im Volltext und den Rest in einem
+  Aufruf über den Betreff; kann er es gar nicht, gilt der alte Weg (Betreff).
+- **`mail_read` liest bis zu 20 Mails auf einmal** (`uids`), standardmäßig nur den neuen Teil jeder Mail ohne zitierte
+  Vorgeschichte (höchstens 8.000 Zeichen); `vollstaendig: true` liefert alles. **`verlauf: true`** holt den ganzen
+  Mailverlauf über alle Ordner, auch Gesendetes, in einem Aufruf.
+- **Takt je Konto**: eine Exchange-Anfrage nach der anderen; LLMitMir lernt aus jeder Bremse, wie viel der Server
+  verträgt, bleibt 30 % darunter und tastet sich langsam wieder hoch. Gelerntes und „gesperrt bis“ überdauern einen
+  Neustart (nur Zahlen und Zeiten). Eigene Verbindung je Konto, damit nicht jede Anfrage neu angemeldet werden muss.
+- **Zwischenspeicher nur im Arbeitsspeicher**, je Person und Konto: Ordnerliste und gelesene Mails 15 Minuten,
+  Suchen 2 Minuten. Senden, Verschieben oder Markieren leert ihn.
+- **Expertenansicht**: Jeder Werkzeugschritt zeigt, wie viele Exchange-Anfragen er gebraucht und wie lange er gewartet
+  hat; während des Wartens steht „Exchange bremst – warte 12 s“ in der Karte.
+- Anleitung für das Modell: erst den Verlauf lesen, mehrere Mails auf einmal, wenige gezielte Suchen. Das Stilprofil
+  liest gesendete Mails ebenfalls zu zehnt und nur den selbst geschriebenen Teil. ADR 0019.
+
+### Schnellere Oberfläche
+- **Panel-Skript wird zwischengespeichert und komprimiert**: Die Adresse trägt einen Hash des Inhalts, der Browser behält
+  das Skript deshalb, bis es sich ändert. Beim Start legt LLMitMir eine gzip- (und, wenn vorhanden, Brotli-)Fassung
+  daneben: rund 0,45 MB bzw. 0,32 MB statt 1,4 MB über die Leitung.
+- **Keine doppelten Abrufe**: Mehrere Änderungen kurz hintereinander laden die Oberfläche nicht mehr mehrfach
+  gleichzeitig neu, sondern höchstens einmal danach; derselbe Chat wird nicht zweimal gleichzeitig geholt.
+- **Seitenleiste ruhiger beim Schreiben**: Neue Textstücke einer Antwort zeichnen nur noch den Chat (und das Gespräch)
+  neu, nicht mehr die ganze Seitenleiste rund zwölfmal je Sekunde. „Zuletzt“ zeigt erst die 50 neuesten Einträge
+  (der offene Chat immer), „Alle anzeigen“ klappt den Rest auf.
+- **Platzhalter beim Laden**: Beim Start zeigt LLMitMir schon Seitenleiste und Chat als graue Platzhalter statt nur des
+  Roboters; ein Chat, der noch lädt, zeigt angedeutete Nachrichten statt „Laden …“.
+- **Chat öffnen ohne erneuten Download**: Hat das Fenster einen Chat schon im aktuellen Stand, schickt der Server den
+  Verlauf nicht noch einmal (Kennung je gespeichertem Stand, nie während eines Laufs).
+- **Schnellerer Start**: Abo und Startdaten werden gleichzeitig angefragt; Ereignisse dazwischen gehen nicht verloren.
+- **Speichern hält Home Assistant kürzer an**: Chats und Einstellungen werden einmal statt zweimal in JSON umgewandelt.
+- **Langsame Befehle im Log**: Braucht ein Befehl der Oberfläche länger als 0,5 s, steht er mit Dauer im Debug-Log
+  (`custom_components.llmitmir.ws`).
+
+### Exchange: weniger Anfragen, Drosselung wird abgewartet
+- **Mailsuche ohne Probe-Anfragen**: Die Feld-Schreibweise des Servers wurde vor jeder Suche neu geprüft (11 zusätzliche
+  Anfragen je `mail_list`, 3 je `ews_contacts`). Jetzt nur noch, wenn nichts gemerkt ist oder der Server die gemerkte
+  Belegung ablehnt – dann einmal neu aushandeln und wiederholen.
+- **NTLM direkt**: Lehnt der Server Basic ab und bietet NTLM an (GWDG), geht es danach gleich mit NTLM los – 2 statt
+  3 HTTP-Anfragen je Exchange-Aufruf.
+- **Drosselung** (`ErrorServerBusy`, HTTP 503): Kurze Wartezeiten (bis 30 s) wartet LLMitMir selbst ab und versucht es
+  einmal neu. Längere sperren das Konto bis zum Ende der Wartezeit; Anfragen in dieser Zeit gehen nicht mehr an den
+  Server, das Modell bekommt eine klare Meldung („nicht erneut versuchen“). Die Aushandlung merkt sich unter
+  Drosselung keine falsche Schreibweise mehr, die Suche über alle Ordner bricht ab statt weiterzufragen.
+- `mail_change`: der ChangeKey wird nur noch neu geholt, wenn die Aushandlung die Nachricht tatsächlich angefasst hat.
+- **Suche mit `suche`, `von`, `bis` oder `ungelesen`**: Filter und Sortierung standen in der falschen Reihenfolge –
+  Exchange verlangt laut Schema erst die Bedingung, dann die Sortierung.
+
+### Antworten in der Sprache der Frage
+- Mit englischer Oberfläche antworteten kleine Modelle (z. B. DeepSeek V4.1 Flash) auf deutsche Fragen oft auf
+  Englisch. Jetzt steht gleich nach der Einleitung des Systemprompts: Antworte immer in der Sprache der letzten
+  Nachricht der Person, mit Beispiel. Das gilt auch für Code-Sessions, Teilaufgaben (Sprache des Auftrags, auch im
+  Ergebnis) und nach einem Modellwechsel.
+- Die Sprache der Oberfläche gilt nur, wo es keine Nachricht gibt, auf die geantwortet wird: Chat-Titel, Berichte
+  geplanter Aufgaben und Benachrichtigungen.
+
+### Schleifenschutz: kein endloses Wiederholen desselben Werkzeugaufrufs
+- Ein kleines Modell rief in einer Messung über 100-mal hintereinander dasselbe Werkzeug mit denselben Argumenten auf.
+  Jetzt führt LLMitMir den Aufruf ab dem dritten gleichen Schritt nicht mehr aus und sagt dem Modell „Du wiederholst
+  dich …“. Beim fünften endet die Antwort mit einer Meldung, die erklärt, was passiert ist.
+- Schickt ein Modell denselben Aufruf mehrfach in einem Schritt, läuft nur der erste.
+- Abwechselnde Wiederholungen zählen über den ganzen Lauf. Abfragen, bei denen Warten normal ist (Zustände, Befehle,
+  Teilaufgaben), haben doppelt so viel Spielraum. Gilt auch für Teilaufgaben, geplante Aufgaben und den Auto-Modus.
+
+### Skills, Aufgaben und Zugänge: erst prüfen, dann vorschlagen
+- Bat die Person, vor einem neuen Skill erst etwas auszulesen und gegenzuprüfen, schlug das Modell den Skill trotzdem
+  sofort vor. Jetzt steht im Grundprompt und in den Beschreibungen von `skill_save`, `task_save` und `credential_save`:
+  Was die Person prüfen, recherchieren, auslesen oder gegenchecken lassen will, zuerst tun, Ergebnis und Offenes zeigen,
+  Fragen stellen und die Antwort abwarten – erst dann die fertige Änderung vorschlagen. Um Erlaubnis bitten muss das
+  Modell weiterhin nicht.
+- Schreibt die Person weiter, statt eine Änderungskarte zu bestätigen, hört das Modell nicht mehr „Die Person möchte
+  diese Aktion nicht“, sondern: Nachricht aufgreifen, Offenes klären und die Änderung danach angepasst neu vorschlagen.
+  Der Knopf „Ohne sie weitermachen“ bleibt, wie er ist.
+- Scheitert eine Quelle, die dafür gebraucht wird (Zugang gesperrt, Anmeldung abgelaufen, gedrosselt, keine Rechte),
+  hält das Modell an: Es sagt, was fehlt und was die Person tun kann, und schlägt nichts vor, was auf dem fehlenden
+  Inhalt aufbaut. Anlass: Matrix war nach einem Neustart gesperrt, und das Modell legte den Skill trotzdem an. Die
+  Matrix-Meldung sagte bisher „Ohne Entsperren weiterarbeiten“; jetzt hängen die Matrix-Werkzeuge bei Sperre und
+  abgelaufener Anmeldung „Halt hier an …“ an.
+
+### Seitenleiste: breiter ziehen, Chat | Code als Symbole
+- **Breite per Ziehen**: Am rechten Rand der Seitenleiste lässt sich die Breite ziehen (220 bis 480 Pixel, Pfeiltasten
+  gehen auch, Doppelklick setzt zurück). Sie wird je Gerät im Browser gespeichert. Auf dem Handy und eingeklappt gibt es den Griff nicht.
+- **Chat | Code als Symbole**, mit farbigem Punkt oben rechts, wenn im jeweiligen Modus eine Freigabe auf dich wartet.
+- **Behoben:** Die Untermenüs „In Projekt verschieben“ und „In Sektion verschieben“ stehen nicht mehr kurz beide
+  übereinander (ein Untermenü schließt das andere sofort, das Schließen dauert kürzer).
+- **Der Knopf „Gespräch“ oben rechts im Chat entfällt**: Er doppelte den Eintrag im ⋯-Menü, der jetzt einfach „Gespräch“ heißt (vorher „Im Gespräch sprechen“).
+- **Hintergrund-Wähler**: Wechselt man oben die Farbe, bleibt die gewählte Art (z. B. Verlauf); eine andere Art gilt erst nach Klick darauf.
+- **Ein Muster hat seine eigene Farbe** (`bg.color`) und setzt die Farbmarke des Eintrags nicht mehr mit. Ältere Muster ohne eigene Farbe nutzen weiter die Farbmarke.
+- **Farbe im Menü** auch für Projekte (setzen und entfernen); Chats, Projekte und Sektionen haben dieselbe Reihenfolge der Einträge
+  (Anheften · Umbenennen · Farbe · Hintergrund · Verschieben · Löschen). „Hintergrund“ ohne Punkte, „In Projekt“ und „In Sektion verschieben“ haben verschiedene Symbole.
+- **„Gespräch“ steht nicht mehr im ⋯-Menü der Seitenleiste**, nur noch im ⋯-Menü oben rechts im Chat.
+- **Projekte und Sektionen per Ziehen ordnen** (nicht mehr nach zuletzt benutzt): Sektion auf eine andere Sektion ziehen, Projekt auf ein anderes Projekt oder in eine Sektion.
+  „Sektion nach oben/unten“ im Menü gibt es nur noch auf Geräten ohne Maus (dort mit „Projekt nach oben/unten“).
+- **Projekte und Sektionen gehören genau einem Modus (Chat oder Code).** Die Seitenleiste, die Projektseite und die Auswahl im
+  Eingabefeld zeigen nur die des aktiven Modus; neue Einträge bekommen den Modus des Schalters. Im ⋯-Menü steht
+  „In Code verschieben“ bzw. „In Chat verschieben“ (der Inhalt zieht mit). Beim ersten Laden werden bestehende Einträge einmal
+  zugeordnet: Projekte mit nur Code-Sessions nach Code, alles andere nach Chat; Sektionen folgen ihrem Inhalt. Nichts wird
+  gelöscht oder umgehängt. Ein Chat, dessen Projekt in einem anderen Modus liegt, steht lose in der Liste „Zuletzt“.
+- **Status-Punkte** in einer senkrechten Linie ganz rechts jeder Zeile (Chat, Projekt, Sektion; Projekt und Sektion fassen
+  zusammen): grau blinkend = arbeitet, blau = Antwort ungelesen, gelb = wartet auf deine Eingabe, rot = Fehler. Beim Überfahren wird der Punkt zum ⋯.
+- **Gestaltung**: Sektionen sind leicht hinterlegte Gruppen mit 16 px Abstand; die Zeilenhöhen fallen von groß nach klein
+  (Sektion 40, Projekt 36, Chat 32, Teilaufgabe 28 px).
+- **Rechtsklick** auf Chats, Projekte und Sektionen öffnet das ⋯-Menü an der Mauszeigerstelle (Umschalt+Rechtsklick: Menü des Browsers).
+- Technik: `frontend/src/sidebarwidth.ts` (Breite), `status.ts` (Punkte), `modeWaiting()` und `itemMode()` in `codemode.ts`,
+  WebSocket `project/order` und `mode/set`, Felder `order` und `mode` am Projekt, `mode` an der Sektion, `bg.color` am Muster.
+
+### Freigabe-Karte für Nachrichten: „Bearbeiten“
+- Will das Modell im Chat selbst eine Mail oder Matrix-Nachricht senden, hat die Freigabe-Karte (Expertenansicht) den Knopf
+  **Bearbeiten**. Er öffnet das Popup *Nachricht schreiben* mit dem Entwurf des Modells – Kanal und Zugang fest,
+  Empfänger bzw. Raum, Betreff und Text änderbar, *Neu generieren* mit Prompt.
+- **Annehmen + Versenden** (10 s *Rückgängig*) beantwortet die Karte: Das Werkzeug sendet genau einmal mit den geänderten
+  Feldern, das Modell bekommt zurück, was wirklich gesendet wurde. **Ablehnen** lehnt ab. Starke Änderungen fließen ins
+  Lernen aus Korrekturen.
+- Gilt auch im Auto-Modus und für Karten aus Teilaufgaben; mit Anhängen bleibt es bei Erlauben/Ablehnen.
+- Technik: Entscheidung `edit` in `permission/answer` (mit `edit`, `draft`), `messages.edit_form` / `apply_edit` /
+  `edit_note`, `Run.last_edit`.
+
+### „Erstelle einen Unterchat“ wird verstanden
+- Teilaufgabe, Unterchat und Subagent (englisch subtask, subchat, sub-agent) gelten als dasselbe. Bittet die Person
+  darum, startet das Modell eine Teilaufgabe, statt nachzufragen, was gemeint ist. Ebenso versteht es „Routine“ oder
+  „scheduled task“ für eine geplante Aufgabe und „Zugangsdaten“, „Konto“ oder „credential“ für einen Zugang.
+
+### Session Rail: Kontext neu gegliedert, Einzelheiten, „Session zusammenfassen“
+- **Neue Gliederung des Kontexts:** *Nachrichten* (statt „Verlauf“), *Werkzeugergebnisse*, *Zusammenfassung*, *Anhänge
+  und Bilder*, *System-Werkzeuge*, *MCP-Werkzeuge*, *Systemprompt*, *Anweisungen* (Vorgaben des Admins, persönliche
+  Hinweise, Projekt), *Skills* (Verzeichnis und geladene), *Zugänge und Konnektoren*. Unten *Freier Platz* (bis zur
+  Schwelle fürs Zusammenfassen) und *Puffer bis zum Zusammenfassen* (bzw. bis zum Kürzen, wenn es aus ist).
+- **Aufklappbar:** welche Werkzeuggruppen (erst nach Rückfrage eingeschaltete sind markiert), welche MCP-Werkzeuge welches
+  Konnektors, welche Vorgaben des Admins, Hinweise und Projektanweisungen und welche Skills genau im Kontext stehen.
+- **Knopf „Session zusammenfassen“:** fasst den älteren Verlauf sofort zusammen (gleicher Weg wie bei langen Chats,
+  ADR 0017), die letzte Runde bleibt wörtlich; die Zeile im Chat heißt „Verlauf auf Wunsch zusammengefasst“.
+- Behoben: Die Zeile „Frei“ hieß in der englischen Oberfläche „On“ (jetzt *Freier Platz* / *Free space*).
+- Technik: WS `chat/compact` (`Manager.compact_now`, nicht während einer laufenden Antwort), Zusammenfassung mit
+  `why: "manual"` (gilt wie „auto“), `ctxparts.snapshot` liefert Gruppen mit `items`, `overhead` und `compact_at`;
+  ältere Messungen werden weiter angezeigt.
+
+### Nutzung je Modell, „Alle anzeigen ›“ und genaue Zahlen per Hover
+- **Einstellungen → Nutzung** (vorher „Verbrauch“): neuer Abschnitt *Nach Modell*. Er zeigt Anteil, Anfragen, Tokens und
+  Kosten je Modell, gegliedert nach den Modellgruppen des Admins oder für jedes Modell einzeln. Zeitraum: heute, 7, 30 oder
+  90 Tage. Dazu je Modell die Kontextgröße, bei *Heute* der Anteil am Tageskontingent, Anfragen aus Aufgaben und ob es
+  extern bzw. kostenpflichtig ist. Ohne *Genaue Zahlen anzeigen* stehen dort Anteile, die Zahlen kommen per Hover.
+- Ab dieser Version zählt LLMitMir je Person, Tag und Modell, nur Zahlen. Die Zähler bleiben 120 Tage wie die übrigen
+  Tageszähler. Ältere Anfragen erscheinen als „keinem Modell zugeordnet“. Die Kosten kommen aus der bestehenden
+  Abrechnung externer Modelle.
+- **Kontext-Popup am Eingabefeld**: Oben rechts öffnet *Alle anzeigen ›* die Seite *Einstellungen → Nutzung* (wie in der
+  Claude-App). Der Verweis unten entfällt.
+- **Expertenansicht**: Bei *Diese Stunde* und *Heute* zeigt ein Hover, wie viele Anfragen von wie vielen verbraucht sind
+  (Schlüssel und Tageskontingent). Das gilt im Popup, auf der Seite *Nutzung* und am Ring neben dem Eingabefeld.
+
+### Miniaturen verarbeiteter Bilder im Chat
+- **Neben dem Prompt:** Angehängte Fotos und Screenshots stehen als kleine Miniatur rechts neben der Nachricht.
+- **Neben der Antwort:** Bilder, die ein Werkzeug in diesem Schritt gelesen hat (Datei lesen, Nextcloud, Code-Ordner,
+  Webseite …), stehen als Miniaturen rechts neben der Antwort – auch in der einfachen Ansicht.
+- **Klick:** Großansicht mit „Mit deiner Nachricht geschickt“ bzw. „Gelesen bei „Schritt“ · Uhrzeit“; liegt das Bild im
+  Arbeitsbereich oder Projekt, das Original, sonst eine kleine Vorschau.
+- Datenschutz: Die Vorschau (höchstens 480 px, JPEG) entsteht aus dem Bild, das das Werkzeug ohnehin gelesen hat, liegt
+  nur im Chat der Person und geht nie an ein Modell; fremde Adressen lädt das Panel nicht (nur `data:`-Bilder).
+- Technik: neues HA-freies Modul `imagethumbs.py`, Feld `images` am Werkzeugschritt; `thumbs.ts`, `thumblogic.ts`.
+
+### Zugänge einmal je Art, Auto-Modus ohne Gruppenkarte, harmlose Werkbank-Befehle ohne Rückfrage
+- **Zugänge, Konnektoren, Plugins (mit und ohne Auto-Modus):** Die Zugangskarte fragt einmal je Art der Nutzung („Darf
+  ich mit „Exchange“: Kontakte suchen?“). *Nur „Kontakte suchen“ erlauben* gilt für diese Art im ganzen Chat samt
+  Unterchats, nicht dauerhaft; Mails lesen, Kalender lesen, Kontakte suchen, Dateien schreiben usw. sind getrennt,
+  Konnektor- und MCP-Werkzeuge je Werkzeug. *Alles mit „Exchange“ erlauben* gilt für jede Art, ebenfalls für Chat und
+  Unterchats. Die Knöpfe nennen seit Fix-Runde 5 (01.12.2026) das *Was* statt des *Wo*. Schreibende Aktionen fragen außerhalb des
+  Auto-Modus weiter einzeln. Neue Antwort `category` an `permission/answer`, Protokoll „für diese Art erlaubt“;
+  *Freigaben entziehen* im Admin nimmt auch diese zurück.
+- **Anführungszeichen je Sprache:** Namen von Zugängen, Konnektoren und Änderungen auf den Freigabe-Karten stehen im
+  Englischen in “…”, im Deutschen in „…“ (vorher immer „…“).
+- **Keine Gruppenkarte mehr im Auto-Modus:** Werkzeuge, die im Chat nicht eingeschaltet sind, laufen ohne „Werkzeuge
+  nutzen?“; Schreibendes prüft weiter der Auto-Modus.
+- **Harmlose Werkbank-Befehle** (`cd`, `ls`, Schleifen, `grep`, `pdftotext`, `tesseract` …) laufen ohne Wächter. Löschen,
+  Überschreiben, Git-Push, Skripte und Netz bleiben wie bisher.
+
+### Karten aus Teilaufgaben zeigen, woher sie kommen
+- Ergebnisse, Rückfragen, Meldungen in der Warteschlange und Freigaben aus einer Teilaufgabe nennen im Hauptchat
+  den Namen der Teilaufgabe. Ein Klick auf den Namen öffnet sie. Bei zwei Ebenen führt jeder Name zu seiner eigenen
+  Teilaufgabe (›Reise‹ › ›Preise‹).
+- Neu auch in der einfachen Ansicht bei Freigaben und in der Zeile „Teilaufgabe … wartet auf dich“.
+
+### Modellmenü im Chat: meistgenutzte Modelle oben, Gruppen als Untermenü
+- **Oben die vier meistgenutzten Modelle** der Person (Chats und Code-Sessions, jüngere Nutzung zählt mehr), nur solche, die sie
+  gerade wählen kann. Neue Personen sehen aktives Modell, Standard und Empfehlung.
+- **Gruppen als Zeilen mit ›:** Überfahren, Tippen oder Pfeil rechts öffnet rechts daneben (ohne Platz links) ein Untermenü
+  mit den Modellen der Gruppe. Abschnitte trennen eingerückte Linien.
+- **Schlanker:** schmaler, kompaktere Zeilen, kein Scrollen, solange Platz ist. Monatsbudget und lange Erklärungen sind
+  raus (Budget steht im Verbrauchsmenü), Erklärungen zu Auslastung, „Nur im Notfall“ und „Schnell antworten“ als Tooltip.
+- Admin: Der Schalter „eingeklappt“ an einer Gruppe entfällt, im Chat hat jede Gruppe ihr Untermenü.
+- **Effort je Chat:** Unter den meistgenutzten Modellen steht „Effort“ mit Untermenü (Standard des Modells, niedrig,
+  mittel, hoch) – nur bei Modellen, die ihn kennen: Claude ab 4.6 sowie GPT-OSS, GPT-5 und o3 beim Hauptanbieter (`reasoning_effort`).
+  Lehnt der Server den Parameter ab, lernt LLMitMir das je Modell und bietet ihn dort nicht mehr an. Den Standard je Modell
+  setzt der Admin im Modell-Popup; bei Claude bleiben ohne Wahl Chat mittel, Code und Aufgaben hoch.
+
+### Admin → Modelle und Auto-Save: Rückmeldungen vom 30.11.2026
+- **Modelle in der Gruppe sortieren:** Ein Modell auf ein anderes gezogen landet davor, auf den freien Platz der Gruppe am
+  Ende. Die Reihenfolge gilt auch im Modellmenü des Chats; noch nie gezogene Modelle stehen dahinter nach Preis und Eignung.
+- **Modell-Popup mit „Speichern“:** Freigabe, Gruppe, Kontextgröße, Preise und „Wer darf es nutzen?“ speichern erst mit dem
+  Knopf, nicht mehr automatisch. Schließen mit ungespeicherten Änderungen fragt nach. Der Rest des Admins bleibt bei Auto-Save.
+- **Regler „Wie gern aufteilen?“:** „kaum“ und „sehr oft“ stehen links und rechts neben dem Regler, statt verrutscht
+  daneben zu stehen.
+- **„Gespeichert · …“ blieb stehen:** Wurde ein Popup geschlossen, während gerade gespeichert wurde (z. B. nach „Übernehmen“
+  eines neuen Passworts), verschwand die Leiste nicht mehr. Außerdem blendet das Ende eines Speichervorgangs nicht mehr die
+  Leiste eines anderen Bereichs aus.
+- **Getipptes Passwort ging still verloren:** Ein auf der Seite eines Zugangs getipptes, nicht übernommenes Passwort oder Token
+  löst beim Schließen der Einstellungen jetzt die Rückfrage „Ungespeicherte Änderungen verwerfen?“ aus.
+
+### Nachricht schreiben: Matrix als Kanal, Matrix-Nachrichten für den Schreibstil
+- **Kanal Matrix (Element)** im Popup *Nachricht schreiben* (Expertenansicht): Konto und Raum statt Empfänger und Betreff,
+  nur freigegebene Räume (auch bestehende Direktnachrichten, keine neuen), der zuletzt genutzte Raum ist vorgewählt.
+  Gesendet wird nach 10 Sekunden mit *Rückgängig* über das persönliche Konto – im Zugriffsprotokoll mit Zugang und Raum,
+  nie mit Text.
+- **Gesperrt nach einem Neustart:** Das Popup zeigt „Matrix ist gesperrt“ mit Feld für das Entsperr-Kennwort; der Entwurf
+  bleibt. Wird der Zugang erst beim Senden gesperrt gemeldet, geht nichts raus und das Entsperren erscheint.
+- **Schreibstil aus Matrix:** `style_collect` mit `quelle=matrix` sammelt eigene Nachrichten aus freigegebenen Räumen (bis
+  500, Zeitraum in Monaten, nur entsperrt); kurze Chatnachrichten zählen mit.
+- Technik: `messages.matrix_accounts`, `check_room`, `remember_room`; `message/options` liefert `matrix`, `message/send`
+  mit `channel=matrix` und `raum`; `styleprofile.own_matrix_texts`. ADR 0015 ergänzt.
+
+### Mehrere Ordner je Code-Session, weitere Ordner nur nach Freigabe (ADR 0018)
+- **Weitere Ordner:** „+“ → *Weiteren Ordner hinzufügen* gibt einer Code-Session bis zu fünf weitere GitLab- oder
+  Nextcloud-Ordner, auch schon vor dem Start. Sie sind gleichwertig mit dem Hauptordner und stehen als Chips neben dem
+  Ordner-Chip (dort entfernen). Die Code-Werkzeuge wählen sie mit `ordner`; bei GitLab gibt es einen Commit je Projekt
+  und Antwort.
+- **Rückfrage für andere Ordner:** Neues Werkzeug `code_ordner_anfragen`. Die Person entscheidet per Karte: *Lesen
+  erlauben*, *Lesen und schreiben* oder *Ablehnen* – immer, auch im Auto-Modus. Geplante Aufgaben fragen nie.
+- **Ordnergrenze auch für Nextcloud und HTTP:** In einer Code-Session mit Ordner bleiben `dav_*` und `http_request` mit
+  dem Zugang eines Ordners in den Ordnern der Session (GitLab: in deren Projekten). Bisher reichte die Freigabe des
+  Zugangs für alles, was der Token darf.
+
+### Eingabefeld: „+“-Menü und Mikrofon während einer Antwort
+- **„+“ statt Büroklammer** links unten: *Dateien oder Fotos hinzufügen*. In Code steht dort zusätzlich *Ordner wählen
+  oder anlegen* (dieselbe Ordnerwahl wie der Chip), im Chat das Untermenü *Werkzeuge im Chat* (die Werkzeuggruppen
+  dieses Chats ein- und ausschalten, wie bisher über das eigene Werkzeug-Symbol). Dazu der Weg zu *Konnektoren und
+  Zugänge*. Die einfache Ansicht hat kein Menü: Das „+“ öffnet gleich die Dateiauswahl.
+- **Mikrofon bleibt sichtbar**, während eine Antwort läuft – rechts neben dem Stopp- bzw. Senden-Knopf. So lässt sich
+  die nächste Nachricht schon diktieren.
+
+### Matrix (Element) als Konnektor – lesen, suchen und nach Freigabe senden, auch verschlüsselt
+- **Neuer Zugangstyp Matrix**, nur über einen Konnektor des Admins (optional nur für bestimmte Personen). Anmeldung im
+  Browser als eigenes Gerät „LLMitMir“ (OAuth-Geräte-Code über den Anmeldedienst des Servers), kein Passwort.
+- **Verschlüsselte Räume**: Sicherheitsschlüssel (oder -phrase) einmal eingeben – LLMitMir kreuzsigniert sein Gerät
+  und holt die alten Raumschlüssel aus der Sicherung. Der Schlüssel wird nicht gespeichert.
+- **Gesperrt nach jedem Neustart**: Tokens und Schlüssel liegen nur verschlüsselt auf der Platte, entsperrt wird mit
+  einem eigenen Kennwort. Räume sind opt-in.
+- Werkzeuge `matrix_rooms`, `matrix_read`, `matrix_search`, `matrix_send` (Freigabe). Lesen setzt keine Lesebestätigung.
+  Zeitraum (`seit`/`bis`/`tage`, z. B. „Juli bis August“): LLMitMir blättert selbst, ein Aufruf statt vieler. Texte werden
+  nie gekürzt. `matrix_send` schickt auch Bilder und Dateien aus dem Arbeitsbereich (in verschlüsselten Räumen verschlüsselt).
+- **Oberfläche** (Plugins → Konnektoren, in beiden Ansichten; Gestaltung „Variante B“, entstanden mit dem Skill unslop):
+  Die Verbindung ist ein Schlüsselanhänger mit Schloss (offen/zu), Konto und Gerät; Räume als Chips, Rechte und Skill
+  darunter; eine Hauptaktion je Zustand, der Rest im Menü ⋯. Räume wählen im Popup: Gewählte als Chips (× wählt ab,
+  verlassene gelb), darunter nur die übrigen. Einrichtung mit Schrittliste, Anmeldecode als Tasten, Entsperren als
+  echtes Formular (Passwortmanager). „Mit <Konnektor> anmelden“ zeigt Code und Link, danach
+  Sicherheitsschlüssel und Entsperr-Kennwort, dann die Räume (jeder Haken speichert sofort, mit „Rückgängig“). An der
+  Verbindung: gesperrt/entsperrt, Entsperren, Sperren, Räume, „Jetzt prüfen“ mit dem Prüf-Popup. Im Admin: Anmeldeart
+  fest. Im Formular für freie Zugänge gibt es den Typ Matrix nicht.
+- **Wer darf einen Konnektor nutzen?** Schalter je Konnektor (alle Typen): *Nur diese Personen* (Liste, leer = niemand;
+  Voreinstellung für neue Konnektoren) oder *Alle Personen* (keine Liste; Umstellen fragt nach). Der Server prüft das beim
+  Verbinden und bei jeder Nutzung – wer nicht (mehr) auf der Liste steht, dessen Verbindung ist gesperrt. Bestehende
+  Konnektoren ohne Liste stehen auf *Alle Personen*, es ändert sich für sie nichts.
+- **Menü ⋯ an der Matrix-Verbindung**: Umbenennen, „Weiteres Gerät verbinden“ (statt Duplizieren – eine Kopie wäre
+  dasselbe Gerät ohne Schlüssel, das Backend lehnt sie ab) und Trennen (meldet das Gerät ab).
+- Neue Abhängigkeit `matrix-nio[e2e]` 0.26 (mit `vodozemac`).
+
+### Lange Chats werden zusammengefasst statt still gekürzt (ADR 0017)
+- Wird ein Chat zu lang für den Kontext seines Modells (Standard ab 70 %, im Admin 50–75 % einstellbar), fasst das
+  Modell des Chats den älteren Verlauf zusammen, bevor es antwortet. Danach bekommt es die Zusammenfassung und die
+  neueren Runden wörtlich; die Originalnachrichten bleiben im Chat (aufklappbare Zeile *Älterer Verlauf
+  zusammengefasst*). Wird es wieder zu lang, arbeitet die neue Zusammenfassung die alte ein.
+- Vorher ließ LLMitMir ab 75 % still die ältesten Nachrichten weg. Das passiert jetzt nur noch, wenn das Zusammenfassen
+  scheitert oder der Admin es ausschaltet (*Admin → Kontextauslastung → Lange Chats*).
+- Der Aufruf zählt zum Kontingent der Person; mit einem kostenpflichtigen Modell kostet er Geld. Gilt auch in der
+  einfachen Ansicht und für Teilaufgaben (ihr Auftrag bleibt wörtlich).
+- Technik: Nachricht `summary` mit `why` (`switch`/`auto`) und `ctx`, `modelswitch.use_summary`/`should_compact`,
+  Einstellung `ctx_monitor.compact`/`compact_at`.
+
+### Kontextauslastung im Admin
+- **Admin → Kontextauslastung** zeigt, wie voll der Kontext der Modelle im Alltag ist: je Modell die Verteilung in
+  10-%-Stufen, der Anteil der Aufrufe ab der Schwelle „wird dümmer“ (Standard 60 %, einstellbar 50/60/70 %) und ab
+  80 %, wie oft gekürzt wurde, wie viele Läufe ab 80 % kamen und wie oft zusammengefasst wurde. Lokale Modelle des
+  Hauptanbieters oben, externe getrennt darunter. Zeitraum 24 Stunden bis 1 Jahr; ein Modell antippen öffnet die
+  Einzelheiten (Stufen, Arten – Chats, Code, geplante Aufgaben, Teilaufgaben – und Verlauf je Tag).
+- Gezählt werden **nur Zahlen** je Tag, Modell und Art des Laufs – keine Personen, keine Chats, keine Inhalte. Schalter
+  zum Abschalten, Zähler löschen, Aufbewahrung 400 Tage.
+- Technik: neues Modul `ctxstats.py`, Speicher `llmitmir.ctxstats`, WebSocket-Befehle `admin/ctx_stats` und
+  `admin/ctx_stats_reset`, Einstellung `ctx_monitor`.
+
+### Modell mitten im Chat wechseln: Hinweis, Vorschläge, Zusammenfassung
+- **Hinweis vor dem Wechsel** (Expertenansicht): Wählt man im Chat ein anderes Modell, prüft LLMitMir den Verlauf. Bei
+  viel Verlauf (ab 20.000 Tokens) oder einem kostenpflichtigen Modell erscheint ein Popup mit der Token-Zahl und den
+  Kosten je Modellaufruf. Bei kostenlosen Modellen lässt es sich mit *Nicht mehr nachfragen* abschalten (je Person;
+  wieder einschalten unter *Einstellungen → Allgemein → Bedienung*). Das Popup sagt auch, wenn das neue Modell keine
+  Bilder sieht oder keine Werkzeuge kann. Bei externen Modellen ist der bisherige Hinweis darin enthalten, es kommt nur
+  ein Popup.
+- **Zu klein für den Chat:** Passt der Verlauf nicht in den Kontext des neuen Modells, schlägt das Popup bis zu drei
+  Modelle vor, die ihn fassen. Oder *Trotzdem – Verlauf zusammenfassen*: Das bisherige Modell fasst die älteren
+  Nachrichten zusammen, die letzte Runde bleibt wörtlich, im Chat bleibt alles sichtbar (aufklappbare Zeile). Wechselt
+  man zurück auf ein großes Modell, bekommt es wieder den ganzen Verlauf. Ist das neue oder das alte Modell extern,
+  fehlt in der Zusammenfassung, was externe Modelle nicht sehen dürfen (ADR 0010). Schon im Modellmenü steht bei
+  solchen Modellen *zu klein für diesen Chat*.
+- **Automatische Wechsel** (Überlast, einfache Ansicht) nehmen lieber ein Modell, das den Verlauf fasst; sonst fasst
+  LLMitMir ebenso zusammen. Die einfache Ansicht zeigt nur die Zeile *Bisheriger Verlauf zusammengefasst*.
+- **Teilaufgaben** fassen nur ihren eigenen Verlauf zusammen; ihr Auftrag bleibt wörtlich. Meldungen von Teilaufgaben
+  direkt vor der letzten Nachricht der Person (etwa eine Rückfrage) bleiben ebenfalls wörtlich.
+- Eine Nachricht, die man während einer laufenden Antwort mit einem anderen Modell schickt, behält dieses Modell, wenn
+  sie drankommt (vorher ging die Wahl verloren).
+- Technik: neues Modul `modelswitch.py`, WebSocket-Befehl `chat/switch_check`, Nachrichtenart `summary`, Laufstatus
+  `summarizing`, Einstellung `switch_quiet`, `ctxlimit.source` (woher die Kontextgröße stammt). In der Session Rail
+  steht eine genutzte Zusammenfassung als eigene Art *Zusammenfassung* (`modelswitch.measure_parts`).
+
+### Hintergründe für Chats, Projekte und Sektionen (nur Expertenansicht)
+- **Hintergründe** machen die Seitenleiste persönlicher: Das Menü eines Chats, Projekts oder einer Sektion hat jetzt
+  *Hintergrund …*. Im Dialog wählst du ein **Muster** (Einfarbig, Punkte, Streifen, Karo, Raster, Wellen, Zickzack,
+  Farbverlauf) in einer der **zwölf Farben**, ein **Emoji** (24 Vorschläge oder ein eigenes) oder ein **eigenes Bild**.
+  Er erscheint hinter der Zeile in der Seitenleiste (mit runden Ecken) und auf der Projektkarte, nicht im Chatfenster.
+- **Farbe:** Ein Muster nutzt die Farbmarke des Eintrags; wer es wählt, setzt damit auch die Farbmarke (Punkt, Filter
+  `/farbe` und Sortierung der Suche bleiben stimmig).
+- **Lesbar in Hell und Dunkel:** Der Text behält seine Farbe, die Muster liegen schwach darunter, Emoji und Bilder unter
+  einer Deckschicht. Ein Test prüft für alle zwölf Farben in Hell und Dunkel, dass der Text mindestens 4,5 : 1 Kontrast
+  behält, auch bei vollem Muster. Bei „mehr Kontrast“ im System entfallen die Hintergründe.
+- **Eigene Bilder** (ADR 0011): JPEG, PNG oder WebP bis 2 MB, der Server prüft sie, verkleinert auf 1024 Pixel und
+  kodiert neu – **Ortsangaben und andere Metadaten fallen weg**. Sie sind privat (nur du siehst sie), höchstens 20 je Person;
+  der Admin stellt die Höchstzahl ein (*Admin → Weitere Dienste → Hintergrundbilder*, 0 = aus). Hochladen und Löschen im Hintergrund-Dialog und unter *Einstellungen → Allgemein → Hintergrundbilder*.
+- Technik: neues HA-freies Modul `backgrounds.py`; WebSocket `background/set`, `background/add`, `background/delete`;
+  Feld `bg` an Chat, Projekt und Sektion; Bilder unter `files/background/img/`; `frontend/src/backgrounds.ts` (Logik,
+  Kontrast), `bgstyle.ts`, `bgimages.ts`, `bgimageslist.ts`, `bgpicker.ts`. Die einfache Ansicht zeigt noch keine Hintergründe.
+- **Behoben (Test im lokalen HA):** Der Hintergrund-Wähler ist im Dunkelmodus lesbar, Nebentext auf Zeilen mit
+  Muster hat genug Kontrast, und ein offenes Menü liegt nicht mehr unter der nächsten Zeile mit Hintergrund.
+
+### LLMitMir Code im Split-Screen (Paket 15d)
+- **Drei Reiter für Code-Sessions** im Seitenbereich: *Umgebung* (wo gearbeitet wird, Link nach GitLab, letzter Commit,
+  Ordner wechseln), *Dateien* (Dateibrowser des Ordners) und *Editor* (Textdateien ändern und speichern – bei GitLab ein
+  eigener Commit, bei Nextcloud mit ETag-Prüfung; hat sich die Datei geändert, *Neu laden* oder *Überschreiben*).
+- **Aus dem Chat in den Editor:** Am Schritt von `code_read`, `code_write`, `code_edit` und `code_move` öffnet ein Stift
+  die Datei.
+- **Auto-Modus für Code:** Im GitLab-Ordner gelten Code-Werkzeuge als versioniert, im Nextcloud-Ordner je nach Versionen
+  und Papierkorb; vorher fragten sie im Auto-Modus immer.
+- **Behoben – Nextcloud überschrieb fremde Änderungen:** Das ETag kam als „Etag“ an und wurde nicht gelesen; ohne
+  Kennung galt eine zwischendurch geänderte Datei als unverändert. Header werden jetzt ohne Rücksicht auf Groß- und
+  Kleinschreibung gelesen, und ohne Versionskennung erscheint die Konfliktkarte statt stillem Überschreiben.
+- **Behoben – Englisch:** Der Schalter heißt *Code* statt *code*; die Hinweise der Ordnerwahl sind übersetzt.
+- **Behoben – GitLab-Zugänge vom Typ „GitLab“ fehlten in der Ordnerwahl:** Code kannte nur Bearer-Tokens. Jetzt stehen
+  alle GitLab-Zugänge da, gruppiert und sortiert nach Server (z. B. Projekt-GitLab und GitLab der Arbeit).
+- **Fehlendes Recht „api“ wird gleich gemeldet:** Code liest und schreibt über die GitLab-API; read_repository und
+  write_repository gelten nur für git selbst. Kennt die Prüfung des Zugangs die Rechte und fehlt „api“, steht der Zugang
+  in der Ordnerwahl als *nur lesen*, und Schreiben wird sofort mit Erklärung abgelehnt – nicht erst beim Commit am Ende
+  der Antwort. Ein abgelehnter Commit (HTTP 403) nennt den Grund im Klartext; der Hinweis beim Anlegen eines
+  GitLab-Zugangs erwähnt „api“.
+- **Neuer Ordner und neues Projekt direkt aus der Ordnerwahl:** *Neues Projekt* legt ein privates GitLab-Projekt mit
+  README im eigenen Namensraum an, *Neuer Ordner* einen Unterordner (Nextcloud sofort, GitLab beim ersten Schreiben);
+  beides ist gleich der Ordner der Session.
+
+### Zugänge: Menü ⋯ in jeder Kachel
+- **Drei Punkte ganz rechts in jeder Kachel** der Zugangsliste (beide Ansichten) öffnen ein kleines Menü: *Umbenennen*
+  (direkt in der Kachel), *Duplizieren* und *Löschen*. Ein Klick auf die Kachel öffnet wie bisher den ganzen Zugang.
+- **Duplizieren** übernimmt alle Einstellungen samt Freigabe für externe Modelle, aber keine Passwörter und Tokens und keine
+  Verknüpfungen; die Kopie heißt „… (Kopie)“ und öffnet sich zum Eintragen der neuen Geheimnisse.
+- **Löschen mit Rückfrage:** Wird der Zugang noch benutzt, nennt sie die Skills, Projekte und Aufgaben, die den Verweis verlieren.
+- Zugänge von Konnektoren haben kein Menü (sie ändert man über den Konnektor).
+- Das ⋯ bleibt in jeder Kachel oben rechts, auch wenn Fehlerzeile und Chips umbrechen.
+- **Passt zu GitLab-Prüfung und Popups:** Die Kopie eines GitLab-Zugangs bleibt ein GitLab-Zugang, ihr „Gültig bis“ (aus dem alten Token gelesen) bleibt weg;
+  trägst du den neuen Token mit „Übernehmen“ ein, erscheint das Prüf-Popup wie gewohnt. In den Einstellungen als Popup schließt Escape bei offenem ⋯-Menü
+  oder beim Umbenennen nur das Menü bzw. das Feld, nicht das ganze Popup.
+- **Behoben – Dialoge im Dunkelmodus:** Rückfragen (z. B. „Zugang löschen?“), die Zustimmung zu externen Modellen, die Rückgängig-Leiste und
+  der Dateibetrachter erschienen nach dem ersten Neuladen der Daten hell, auch wenn Home Assistant dunkel war. Der Zustand geht beim Neuladen nicht mehr verloren.
+- **Behoben – Plugins-Seite:** Rechts neben den Reitern *Konnektoren / Skills / Zugänge* erschien ein überflüssiger senkrechter Scrollbalken
+  mit Pfeilen (der Reiter ragte 1 px aus dem Kasten). Die Reiterleiste scrollt nur noch waagerecht, wenn der Platz fehlt. Zwischen den Knöpfen
+  *Alle prüfen / Neuer Zugang* und dem Hinweis darunter ist wieder Abstand.
+
+### Einstellungen und Admin als Popup
+- **Fenster statt eigener Seite:** *Einstellungen* und *Admin* öffnen sich wie in der Claude-Desktop-App als Popup über dem
+  Chat, in beiden Ansichten. Schließen mit dem X oben rechts, mit Escape, mit einem Klick daneben oder mit der Zurück-Taste;
+  der Chat dahinter bleibt stehen. Am Desktop mittig mit fester Höhe und den Bereichen links, auf dem Handy bildschirmfüllend.
+- **Auto-Save im Popup:** Was noch aussteht, speichert das Schließen mit; „Gespeichert · Rückgängig“ erscheint im Popup. Nur
+  wenn in einem Schlüssel- oder Passwortfeld etwas getippt, aber nicht übernommen ist, fragt LLMitMir „Ungespeicherte
+  Änderungen verwerfen?“. Escape im Feld verwirft erst die Eingabe.
+- **Adressen bleiben:** `/llmitmir/settings/…` und `/llmitmir/admin/…` öffnen das Popup; ein Wechsel der Bereiche legt
+  keinen neuen Eintrag im Verlauf an, Zurück schließt das Popup.
+- **Rückfragen und Meldungen über dem Popup:** Bestätigungen und die Zustimmung zu externen Modellen sind jetzt native
+  Dialoge im Top-Layer (Escape bricht ab und schließt nur sie); Meldungen erscheinen im obersten offenen Popup.
+- Technik: `lm-popup` kann ein X, mittige Lage und eine eigene Höhe; neues Modul `popuproute.ts` mit Test.
+- Ein Popup im Popup (z. B. später das Modell-Popup im Admin) schließt mit X oder Klick daneben nur sich selbst.
+
+### GitLab-Zugänge werden geprüft
+- **Ablaufdatum und Rechte aus GitLab:** Die Prüfung eines Bearer-Tokens, der mit `glpat-` beginnt, dessen Servername „gitlab“ enthält (oder der in der
+  Expertenansicht als *GitLab-Token* markiert ist), fragt bei der GitLab-Instanz nach Gültigkeit, Ablaufdatum und Rechten
+  (`/api/v4/personal_access_tokens/self`; ältere Instanzen: `/api/v4/user`). Das Ablaufdatum wird als *Gültig bis*
+  übernommen, sodass die Liste zwei Wochen vorher warnt. Fehlt dem Token *read_api* (oder *api*), ist er abgelaufen oder
+  zurückgezogen, steht das verständlich in der Meldung.
+- **Eigener Typ „GitLab“** in der Typ-Auswahl der Zugänge (einfache und Expertenansicht): nur Adresse des GitLab-Servers und Token,
+  dazu der Hinweis, wo man den Token erzeugt. Er wird immer als GitLab geprüft – ohne Haken, Vorsatz oder Servernamen. Bearer-Tokens
+  mit Haken bleiben unverändert; neue Bearer-Zugänge zeigen den Haken nicht mehr (dafür gibt es den Typ GitLab).
+- **Neuer Zugang ohne Adresse oder Token** wird nicht angelegt (Hinweis „Bitte … ausfüllen“); Ablaufdaten stehen als TT.MM.JJJJ.
+- Die Prüfung läuft wie bei den anderen Zugängen nach dem Speichern, auf Knopfdruck und wenn ein Werkzeug abgelehnt wird.
+  Die GitLab-Adresse ist frei einstellbar (auch mit Unterpfad); Weiterleitungen folgt die Prüfung nicht, jede Anfrage hat
+  eine Zeitgrenze.
+- **Ergebnis als Popup:** Nach dem Anlegen eines Zugangs, nach „Übernehmen“ eines neuen Passworts oder Tokens (nach der Rückfrage)
+  und bei „Jetzt prüfen“ öffnet sich ein Fenster mit dem Ergebnis (nicht bei Name oder Notiz, nicht beim Tippen der Adresse – dann zeigt
+  die Liste den neuen Stand): grün und kurz, wenn alles stimmt; gelb, wenn der Zugang bald abläuft; rot mit Grund und nächstem Schritt, wenn er
+  nicht funktioniert (z. B. fehlendes Recht, abgelehnter Token, Adresse falsch). Es liegt über allen Popups, schließt mit „Schließen“,
+  Escape oder Klick daneben. „Alle prüfen“ bleibt bei der Liste, damit nicht mehrere Fenster aufgehen.
+  Solange die Prüfung läuft, steht dort „Bitte kurz warten“; das Fenster geht nie von selbst zu, auch nicht durch einen Rest-Klick oder eine Taste von vorher.
+
+### Websuche mit Recherchestufen
+- **Drei Stufen:** `web_search` kennt jetzt die Tiefe *schnell* (1–2 Suchmaschinen), *normal* (2–3, Standard) und *gründlich*
+  (4 und mehr). Das Modell wählt je Suche, bei dünnen Treffern oder auf Wunsch der Person höher. Bisher fragte SearXNG
+  immer alle eingeschalteten Suchmaschinen, auch gesperrte. Die Engine-Listen sind Startwerte, bis ein Lauf auf dem
+  Zielserver vorliegt (ADR-0009).
+- **Grenzen vom Admin:** *Admin → Weitere Dienste → Websuche*: Standard- und Höchststufe, Engine-Listen je Stufe (mit
+  „Zurücksetzen“) und der Rückfall auf DuckDuckGo. Höchstens drei gründliche Suchen je Antwort, danach „normal“.
+- **Weniger Sperren:** Meldet SearXNG eine Engine als gesperrt (CAPTCHA, „too many requests“, „access denied“), lässt
+  LLMitMir sie eine Weile aus und nimmt eine Ersatz-Engine aus der nächsthöheren Stufe (nur aus den Listen des Admins).
+  Gleiche Suchen kommen zehn Minuten aus dem Speicher, höchstens drei Suchen laufen gleichzeitig.
+- **Mehr für das Modell:** Treffer nennen, von wie vielen Engines sie kamen; dazu Antworten und Infoboxen (z. B. Wikipedia),
+  bis zu 20 Treffer in der gründlichen Stufe und der Parameter `zeitraum` (nicht jede Engine kann ihn). Das Ergebnis nennt
+  ausgefallene Engines.
+- **Ehrliche Fehler:** Antwortet SearXNG nicht oder mit HTTP-Fehler (z. B. 403 ohne JSON-Format), gibt es eine verständliche
+  Meldung statt eines Absturzes; Zeitlimit 10 statt 30 Sekunden.
+- **Rückfall auf DuckDuckGo** bei Ausfall von SearXNG, standardmäßig an, mit Schalter im Admin-Bereich. Dann geht der
+  Suchtext von der Server-IP an DuckDuckGo.
+- **Test-Knopf** im Admin-Bereich (*Websuche testen*): eine Suche über alle Engines, Antwort je Engine.
+- **Auto-Save mit Rückfrage:** Die Websuche speichert wie die anderen Admin-Bereiche sofort, mit „Rückgängig“. Fragt LLMitMir
+  danach mehr Suchmaschinen (höhere Höchststufe, längere Listen) oder schaltet den DuckDuckGo-Rückfall ein, fragt der
+  Admin-Bereich vorher nach, denn dann sehen mehr Anbieter den Suchtext. Engine-Listen speichern beim Verlassen des Feldes.
+- **Anzeige im Chat (Expertenansicht):** Der Schritt „Websuche“ nennt Stufe und Engines („Gründlich · 4 Engines, 1 ausgefallen“,
+  Tooltip mit Namen und Gründen). Die einfache Ansicht zeigt nichts davon.
+  Der Name des Schritts bleibt dabei lesbar: Bei schmaler Spalte kürzt sich der Eingabetext zuerst (bisher schrumpfte der
+  Name auf einen Buchstaben, sobald ein Chip daneben stand – auch beim Konnektor-Hinweis).
+
+### Auto-Modus: handeln ohne zu fragen, Heikles fragt weiter
+- **Moduswahl „Fragen / Auto“** unten neben dem Modell, je Chat oder Cowork (auch beim Start auf der Startseite), nur in der
+  Expertenansicht und nur, wenn der Admin es der Person erlaubt. Einschalten braucht eine Bestätigung; im Kopf des Chats
+  steht dann *Auto*.
+- **Admin → Personen → Auto-Modus:** Hauptschalter, „Für alle erlauben“ und Ausnahme je Person; in der MCP-Tabelle eines
+  Konnektors die neue Spalte *Auto* je schreibendem Werkzeug. Wer den Schutz lockert (jemand bekommt Auto, ein
+  MCP-Werkzeug wird für Auto freigegeben), bestätigt das beim Auto-Save.
+- **Einstellungen → Funktionen → Auto-Modus:** „Neue Code-Sessions im Auto-Modus starten“ (mit Rückfrage beim Einschalten;
+  Platzhalter für den späteren Standard neuer Code-Sessions).
+- **Wächter:** Statt der Karte „LLMitMir möchte …“ prüft ein Modell des Hauptanbieters, ob die Aktion zum Auftrag passt.
+  Er sieht nur die Nachrichten der Person und den geplanten Aufruf – keine Werkzeug-Ergebnisse. Keine Antwort heißt fragen.
+- **Immer gefragt:** Mails, Termine mit Einladungen/Absagen, Änderungen an LLMitMir selbst, Force-Push und Historie
+  umschreiben, MCP-Werkzeuge ohne Freigabe für Auto (neues Feld `auto` am Werkzeug des Konnektors), neue Zugänge,
+  fremde Server, Regeln (nur lesen, Datenregeln) – und alles, was nicht Zurückholbares löscht oder überschreibt.
+  Nextcloud: Papierkorb und Versionen werden beim Server abgefragt; selbst Angelegtes darf Auto wieder löschen.
+- **Notbremse:** nach 3 Rückfragen in Folge oder 20 je Chat pausiert Auto.
+- **Teilaufgaben** (auch im Hintergrund, beide Ebenen) folgen dem Hauptchat: Ausschalten wirkt sofort, die Notbremse zählt
+  den ganzen Baum, der Wächter sieht die Nachrichten der Person aus A, B und C.
+- **Protokoll:** Entscheidung `automode`, dazu `auto` (erlaubt/nachgefragt) und `rv` (Rückholbarkeit), auch im CSV.
+- Technik: neues HA-freies Modul `automode.py`, WebSocket-Befehl `chat/automode`, Ereignis `automode`.
+
+### Rollen & Teams, rollenbasierte Skills und Pflichtaufgaben (Grundlage, ADR-0013)
+- **Organisation:** Teams unter Gruppen (Ebene *Geschäftsführung* vorbereitet), je Einheit Mitglieder und eine oder
+  mehrere Leitungen als *Leitung* oder *Stellvertretung* – auch Doppelspitzen und fusionierte Gruppen. Feste Rollen
+  (Teammitglied, Teamleitung, Gruppenleitung) ergeben sich aus dem Baum, freie Rollen füllt der Admin von Hand. Berichtet
+  wird an die Einheit, alle ihre Leitungen lesen mit; ohne Leitung eine Ebene höher. Standardmäßig aus.
+- **Keine Rechte durch Leitung:** Eine Leitungsrolle gibt keinen Zugriff auf Chats, Projekte, Dateien, Aufgaben oder Kosten
+  anderer. Jede Person sieht ihre Einheit, ihre Leitungen, ihre Rollen und alle Vorgaben für sie (`org/mine`, `bootstrap`).
+- **Rollenbasierte Skills:** Zentrale Skills gelten für alle oder für bestimmte Rollen; die Person sieht sie nur lesend.
+- **Pflichtaufgaben:** geplante Aufgaben je Rolle, zentral definiert, bei der Person nicht änderbar; sie laufen als die Person,
+  nur mit Modellen des Hauptanbieters, und warten auf Einrichtung, bis die Person ihren eigenen Zugang zuordnet
+  (`task/role_credentials`). Eigenes Tagesbudget über ein aufgebrauchtes Kontingent hinaus.
+- **Admin → Rollen & Teams** (Expertenansicht): Teams und Gruppen mit Leitungen und Mitgliedern, Rollen umbenennen und
+  beschreiben, freie Rollen, Pflichtaufgaben; an zentralen Skills „Gilt für“. Speichert automatisch mit „Rückgängig“;
+  Einschalten, Einheit löschen, Leitung ändern und Schreibrechte einer Pflichtaufgabe fragen nach.
+- **Für die Person** (beide Ansichten): *Einstellungen → Allgemein → Meine Organisation*, Pflichtaufgaben mit Schloss unter
+  *Geplant* (nur lesen, eigenen Zugang zuordnen), rollenbasierte Skills unter *Skills*.
+- Technik: `org.py`, `roletasks.py` (HA-frei, getestet), Bereiche `org` und `role_tasks` von `admin/save` (Version,
+  Rückfrage), `orgadmin.ts`, `roletask.ts`, Datenblatt `docs/ROLLEN.md`.
+
+### Nachricht schreiben und Schreibstil lernen (Expertenansicht)
+- **Nachricht schreiben:** Ein Popup entwirft aus einem Prompt eine Mail oder lässt sie selbst schreiben. Das Promptfeld
+  bleibt offen, der Entwurf ist bearbeitbar; Knöpfe *Ablehnen*, *Neu generieren*, *Kopieren* und *Annehmen + Versenden*.
+  Gesendet wird erst nach 10 Sekunden mit *Rückgängig*; der Entwurf übersteht ein Neuladen. Zu öffnen an jeder Antwort im
+  Chat, an gelesenen Mails (*Antworten* mit Absender und „Re:“) und in der Seitenleiste.
+- **Sicher senden:** Das Modell schreibt nur den Entwurf (ohne Werkzeuge, internes Modell) und sendet nie. Beim Senden
+  gelten dieselben Regeln wie beim Werkzeug `mail_send` (Zugang mit Schreibrecht, „nur lesen“ sperrt), dazu ein Eintrag
+  im Zugriffsprotokoll ohne Inhalt.
+- **Schreibstil lernen:** Im Chat „Lerne meinen Schreibstil“ – LLMitMir sammelt eigene Texte (gesendete Mails mehrerer
+  Zugänge, Dateien, Nextcloud-Ordner, eingefügte Texte), entfernt Zitate, Signaturen und Kontaktdaten, nennt Menge und
+  Aufwand, wertet in Stufen je Textart aus und zeigt drei Probetexte. Gespeichert wird nach Bestätigung ein persönlicher
+  Skill „Mein Schreibstil“, nur für interne Modelle. Rohtexte werden nie gespeichert.
+- **Lernen aus Korrekturen** (an, abschaltbar): Ändert man einen Entwurf stark, merkt sich LLMitMir die Beobachtung (nicht
+  den Text) am Stilprofil; die nächsten Entwürfe berücksichtigen sie.
+- Technik: `styleprofile.py`, `messages.py`, Werkzeuge `style_collect`, `style_analyze`, `style_profile_save`,
+  WebSocket `message/options`, `message/generate`, `message/send`, `style/get`, `style/observation_delete`,
+  `style/learn`; Bauteil `lm-message`; ADR 0015.
+- **Einstellungen → Funktionen → Schreibstil** (Expertenansicht): Stilprofil ansehen oder lernen lassen, „Aus meinen
+  Korrekturen lernen“ an/aus (Auto-Save mit Rückgängig), Beobachtungen einzeln löschen; ab zehn Beobachtungen *Nachschärfen*
+  (Chat mit Änderungskarte, ohne neue Texte).
+- **Admin → Weitere Dienste → Nachrichten:** Schalter „Nachrichten generieren“ (blendet Popup und Einstiege aus) und
+  „Schreibstil lernen“ (sperrt Analyse und Beobachtungen; vorhandene Profile bleiben nutzbar), beide standardmäßig an.
+
+### LLMitMir Code statt Cowork (ADR-0016)
+- **Code ersetzt Cowork:** Oben in der Seitenleiste schaltet **Chat | Code** um. Unter *Code* stehen die Code-Sessions,
+  neu unter *Neue Code-Session* (`/code`; der alte Weg `/cowork` führt dorthin). Vorhandene Coworks werden beim Laden zu
+  Code-Sessions mit Umgebung *Arbeitsbereich* – Verlauf, Dateien, Freigaben und Projekt bleiben. Nur Expertenansicht.
+- **In einem Ordner arbeiten:** Ein Chip im Eingabefeld wählt die Umgebung – *Arbeitsbereich*, ein **GitLab-Ordner**
+  (über die GitLab-API, ohne Klon und Werkbank; alle Änderungen einer Antwort werden **ein Commit**, unter der Antwort mit
+  Link) oder ein **Nextcloud-Ordner** (WebDAV mit ETag-Prüfung). Neue Werkzeuge `code_list`, `code_read`, `code_write`,
+  `code_edit`, `code_move`, `code_delete`, `code_status`.
+- **Wie Claude Code:** Die `CLAUDE.md` des Ordners und der Ordner darüber gelten von selbst, die eines Unterordners bei
+  Bedarf. Geschrieben wird nur im gewählten Ordner, höchstens 50 MB je Datei.
+- **Konflikte:** Hat sich eine Datei seit dem Lesen geändert, fragt eine Karte (neu anwenden, Kopie, überschreiben);
+  geplante Aufgaben legen immer eine Kopie an.
+- **Aufgaben und Projekte:** Eine geplante Aufgabe kann in einem Ordner arbeiten (`task_save` mit `ordner`, Freigabe
+  `code_write`, ein Commit je Lauf), ein Projekt einen Standard-Ordner haben – Felder *Ordner (Code)* und
+  *Standard-Ordner für Code* auf den Seiten, mit Auto-Save.
+- **Admin → Code:** Grenze je Datei (0–300 MB) und je Person Code, GitLab und Nextcloud ein oder aus, mit Auto-Save.
+  Texte in Einstellungen und Admin sagen jetzt „Code“ bzw. „Code-Session“ statt „Cowork“.
+
+### Auto-Save mit „Rückgängig“ im Admin-Portal und auf allen Seiten
+- **Kein Speichern-Knopf mehr:** Schalter und Auswahl speichern sofort, Text- und Zahlenfelder nach einer Sekunde Pause oder beim
+  Verlassen des Feldes. Unten steht acht Sekunden lang „Gespeichert · … [Rückgängig]“, mit Zähler bei mehreren Änderungen.
+- **Schlüssel, Passwörter und Tokens** speichert erst „Übernehmen“ am Feld.
+- **Heikle Änderungen fragen nach** (Schlüssel, Basis-URL, Konnektor oder Werkbank entfernen, Schutz lockern, sich selbst aussperren).
+  Der Server nimmt sie nur mit Bestätigung an.
+- **Zwei Admins überschreiben sich nicht mehr:** Jeder Bereich hat eine Versionsnummer; bei einem Konflikt lädt die Seite neu.
+- **Zugriffsprotokoll:** Auto-Saves innerhalb einer Minute ergeben einen Eintrag mit Zähler, „Rückgängig“ einen eigenen.
+  Skills werden nach Änderungen an Richtlinien erst nach 30 Sekunden Ruhe neu geprüft.
+- **Auch für alle Personen:** persönliche Einstellungen, Projekte, Aufgaben, Skills, Zugänge, Dashboards und Kacheln speichern
+  automatisch, auch in der einfachen Ansicht. Neu angelegt wird weiter mit „Anlegen“. Rückfrage bei Löschen (neu auch für
+  einzelne Dateien), neuen Passwörtern und Schlüsseln, kürzerer Aufbewahrung und gelockertem Schutz (Schreibrechte,
+  externe Modelle). Zwei Geräte oder zwei Personen überschreiben sich nicht mehr (Versionsnummer je Objekt).
+
+### Modellgruppen
+- **Admin → Modelle** ordnet alle Modelle aller Anbieter in Gruppen. Beim Update entstehen „{Hauptanbieter} lokal“ (bei SAIA
+  „GWDG lokal“) und „Extern“; neue Modelle stehen unter „Nicht zugeordnet“ (mit „!“ am Menüpunkt). Gruppen anlegen, umbenennen,
+  umsortieren, mit Hinweistext versehen, eingeklappt starten lassen, löschen (mit Rückfrage); Modelle per Ziehen verschieben.
+- **Modell-Popup** statt der Tabelle „Verfügbare Modelle“: freigegeben, Gruppe, Kontext bzw. Preise, wer es nutzen darf, Eignung
+  und Auslastung an einer Stelle. „Wer darf?“ schaltet eine ganze Gruppe für eine Person.
+- **Modellmenü im Chat:** oben das aktive Modell, darunter die Gruppen in der Reihenfolge des Admins, Modelle ohne Gruppe unter
+  „Weitere“. Sicherheitshinweise bleiben automatisch. Freigaben, Automatik, Notfall und Limits ändern sich nicht.
+
+### Kontextanzeige nach einem Modellwechsel
+- **Richtige Größe sofort:** Wechselt man im Chat das Modell, rechnet die Kontextanzeige im Eingabefeld gleich mit der
+  Größe des neuen Modells. Vorher stand bis zur nächsten Antwort noch die Größe des alten Modells da. Der Server merkt
+  sich dazu, für welches Modell er die Größe zuletzt gemeldet hat (`usage.context_model`).
+
+### Sektionen in der Seitenleiste (nur Expertenansicht)
+- **Sektionen** ordnen die Seitenleiste: Eine Sektion fasst **Projekte** und **Chats ohne Projekt** zusammen, sonst nichts
+  (keine Anweisungen, Rechte oder Kosten). Sie sind nur für dich sichtbar, nicht verschachtelt, und ob sie **auf- oder
+  zugeklappt** sind, wird gespeichert und gilt auf allen deinen Geräten.
+- **Aufbau:** Angeheftet → Sektionen → Projekte (ohne Sektion) → Zuletzt. Das „+“ neben *Sektionen* legt eine an und öffnet
+  gleich den Namen. Das Menü einer Sektion (drei Punkte) bietet *Umbenennen*, *Farbe*, *Sektion nach oben/unten* und *Löschen*
+  (Projekte und Chats darin bleiben erhalten).
+- **Einsortieren:** Projekte und Chats lassen sich mit der Maus auf eine Sektion ziehen oder über ihr Menü (*In Sektion
+  verschieben*) einsortieren; Projektzeilen haben dafür jetzt ein Menü. Auf dem Handy öffnet langes Halten die Auswahl.
+  Chats **in** einem Projekt stehen in der Sektion ihres Projekts und lassen sich nicht einzeln in eine Sektion ziehen
+  (sonst würden sie das Projekt mit seinen Zugängen und Rechten verlassen).
+- In der einfachen Ansicht erscheinen Sektionen noch nicht; alles steht dort wie bisher lose in der Liste.
+- Technik: neues HA-freies Modul `sections.py`; WebSocket-Befehle `section/save`, `section/move`, `section/delete`,
+  `section/assign`; neues Feld `section_id` an Projekten und Hauptchats; `frontend/src/sections.ts` (Einteilung, getestet).
+
+### Split-Screen mit Session Rail
+- **Seitenbereich am Chat** (Expertenansicht): Icon oben rechts oder **Strg+.** (⌘.) öffnet rechts einen Bereich, in der
+  Breite verschiebbar (Maus, Pfeiltasten am Griff, Doppelklick = Startbreite). Breite und offen/zu merkt sich jedes Gerät;
+  Coworks starten offen, Chats geschlossen. Auf dem Handy und in schmalen Fenstern liegt er als Vollbild über dem Chat.
+  Die feste rechte Spalte der Coworks geht darin auf.
+- **Session Rail:** Abschnitte *Kontext*, *Geladene Skills*, bei Coworks *Fortschritt* und *Dateien*, dann *Info*.
+  Der Kontext erscheint nach Art aufgeschlüsselt und absteigend (Werkzeuge auch je Gruppe), mit freiem Platz, der
+  Kürzungsgrenze von 75 % und dem, was bei der letzten Anfrage gekürzt wurde. Skills getrennt nach *immer aktiv (vom
+  Admin)* und *in diesem Chat geladen*, mit Größe und Hinweis, wenn sie gekürzt wurden oder herausgefallen sind.
+- **Menü am Kontext-Ring:** neuer Eintrag *Kontext im Detail* öffnet die Rail.
+- Technik: neues HA-freies Modul `ctxparts.py` (Messung je Anfrage, gespeichert als `chat.ctx`, mitgeschickt im Ereignis
+  `usage`); `_fit_context` zählt Kürzungen mit; Erweiterungspunkt `registerSideTab`/`openSide` für weitere Reiter.
+
+### Globale Suche statt Seite „Chats“, Farbmarken
+- **Suchen per Popup:** Der Eintrag *Chats* in der Seitenleiste wird zu *Suchen* (dazu **Strg+K**, am Mac ⌘K). Das Popup
+  sucht in allem – Chats mit ihrem **Inhalt**, Projekte, geplante Aufgaben – und zeigt die **relevantesten** Treffer zuerst,
+  mit markierten Ausschnitten. Reiter *Alles*, *Chats*, *Code* (Coworks, Expertenansicht), *Geplant*, *Projekte*;
+  Pfeil links/rechts wechselt den Reiter, Escape schließt, unten steht eine Legende der Tasten. Die Seite *Chats* entfällt,
+  die alte Adresse öffnet das Popup. Gilt in beiden Ansichten (einfach: ohne *Code*, kürzere Legende und Hilfe).
+- **Filter mit „/“:** `/projekt`, `/zeit`, `/modell`, `/farbe` mit Vorschlägen beim Tippen; ein Filter steht als Chip im
+  Suchfeld. Sortierung nach Relevanz, Neueste oder Farbe.
+- **Bessere Treffer:** alle Wörter statt eines zusammenhängenden Textes, ü = ue, Titel und Wortanfang zählen mehr, neue Chats
+  bekommen einen kleinen Bonus. Für Erfahrene: `"Wortfolge"`, `rech*`, `me?er`, `-wort`, `a OR b`, `titel:wort` (Hilfe
+  hinter „?“). Ausschnitte aus Werkzeugergebnissen zeigen lesbaren Text statt JSON.
+- **Suchindex im Arbeitsspeicher:** Die Grenze von 400 Chats fällt weg; geänderte Chats werden beim nächsten Suchen neu
+  gelesen, und die Suche leert den Zwischenspeicher offener Chats nicht mehr. Der Admin stellt unter *Weitere Dienste →
+  Chatsuche* die Höchstzahl ein (Standard 5000, 0 = aus) und kann *Jetzt aufräumen*.
+- **Farbmarken:** zwölf Grundfarben für Chats (Menü → *Farbe*) und Projekte (Projektseite), als Punkt in Seitenleiste und
+  Suche. Grundlage für spätere Hintergründe.
+- Technik: neuer WebSocket-Befehl `search` (ersetzt `chat/search`), `admin/search_index_trim`; neues Bauteil `lm-popup`
+  (natives `<dialog>`, Escape, Fokus) für weitere Popups.
+
+### Seitenleiste: Chat-Menü mit Untermenü, Umbenennen, Ziehen
+- **„In Projekt verschieben“ ist ein Untermenü:** Im Menü eines Chats (die drei Punkte) steht der Eintrag in einer Zeile. Fährt man
+  mit der Maus darüber, klappt rechts die Liste der Projekte auf (bei Platzmangel links); liegt der Chat schon in einem
+  Projekt, steht dort zusätzlich *Aus Projekt entfernen*. Auf dem Handy öffnet ein Tippen das Untermenü, ein zweites schließt es.
+  Mit der Tastatur: Pfeil hoch/runter geht durch die Einträge, Pfeil rechts öffnet das Untermenü, Pfeil links und
+  Escape schließen es, Escape schließt auch das ganze Menü. Das Untermenü ist ein neues, wiederverwendbares Bauteil (`lm-submenu`).
+- **Umbenennen im Menü:** Der Eintrag *Umbenennen* schreibt den Titel direkt in der Seitenleiste um (Enter speichert, Escape verwirft).
+- **Menüs werden nicht mehr abgeschnitten:** Menüs (Chat-Menü in der Seitenleiste, Menüs am Eingabefeld) klappen nach oben
+  auf, wenn unten kein Platz ist, und umgekehrt; scrollt man die Liste, geht das Menü zu.
+- **Ziehen auf ein Projekt funktioniert wieder:** Das Ziehen eines Chats auf ein Projekt in der Seitenleiste fand wegen der
+  Shadow-DOM-Kapselung des Panels nie ein Ziel. Jetzt leuchten Projekte beim Ziehen als mögliche Ziele auf, auch der
+  aufgeklappte Bereich eines Projekts gilt als Ziel, und die Liste scrollt am Rand mit. Auf dem Handy bleibt es beim langen Halten mit
+  Projektauswahl, damit Scrollen und Tippen nichts verschieben.
+
+### Schalter, Herkunft der Modelle, Versionsanzeige
+- **Schalter statt Häkchen:** Alle Ein/Aus-Einstellungen im Admin-Portal (Freigaben je Person und Modell, Dienste eines Konnektors,
+  Werkzeug-Freigaben) und in den Einstellungen der Personen (Projekte, Aufgaben, Skills, Sprache, Protokoll) sind jetzt Schalter. Eine
+  gemeinsame Komponente (`frontend/src/switch.ts`) sorgt für gleiches Aussehen in Hell und Dunkel und für Bedienung per Tastatur und
+  Bildschirmleser. Häkchen bleiben bei Mehrfachauswahlen und Bestätigungen.
+- **Herkunft der Modelle:** *Admin → Modelle* zeigt bei jedem Modell, von welchem Anbieter es kommt.
+- **Version immer sichtbar:** Die Versionsnummer steht in jeder Ansicht unten links im Hauptfenster, dezent grau.
+
+### Chat hängt nicht mehr nach einem Fehler des Anbieters
+- **Fehlermeldung kommt an:** Lehnte der Anbieter eine Anfrage ab, stand die Meldung nur im gespeicherten Verlauf. Die
+  offene Ansicht zeigte kurz „Denkt nach …“ und dann nichts, als nähme der Chat keine Nachricht mehr an. Jetzt erscheint
+  die Meldung sofort, und der Lauf wird auch dann freigegeben, wenn beim Abschluss etwas schiefgeht.
+- **Abgelehnte Parameter:** GPT-Modelle mit Denkphase lehnen `temperature` ab (HTTP 400). LLMitMir erkennt solche
+  Parameter in der Fehlermeldung, fragt ohne sie neu und merkt sich das je Modell 30 Tage (`params.py`).
+- **Ablehnung im Stream:** Meldet der Server einen Fehler wie 400 oder 422 mitten im Stream, wiederholt LLMitMir die
+  Anfrage nicht mehr bis zum Ende der Wartezeit (bisher bis zu 4 Minuten im Chat, 6 Stunden in Aufgaben).
+- **Nur Gedanken, keine Antwort:** Lieferte ein Modell nur seine Denkphase (oder war sein Token-Limit dabei schon
+  voll), endete der Lauf still, und im Chat stand nur „Gedanken“. Jetzt steht eine Meldung mit „Erneut versuchen“ da.
+- **Stillstand mitten in der Antwort:** Sendet ein Modell nach den ersten Tokens 5 Minuten lang nichts mehr, endet der
+  Lauf mit einer Meldung (bisher erst nach 15 Minuten oder gar nicht). Reißt die Verbindung mitten in der Antwort ab,
+  fragt LLMitMir nicht mehr still von vorn – vorher standen Text und Gedanken dann doppelt da.
+
+### Zwischenprompts und Teilaufgaben auf zwei Ebenen (Expertenansicht)
+- **Zwischenprompts:** Eine Nachricht, die während einer Antwort kommt, sieht das Modell schon an der nächsten
+  Schrittgrenze und ordnet sie ein: eingebaut, Aufgabe geändert oder kommt danach dran. Eine graue Zeile mit Icon zeigt
+  die Entscheidung. Ohne Einordnung gilt „danach“, am Ende der Aufgabe kommt sie dran.
+- **Hauptchat sofort frei:** Teilaufgaben laufen im Hintergrund, ihr Ergebnis kommt als Meldung in dieselbe
+  Warteschlange und startet den Chat von selbst. `unterchat_warten`, wenn das Modell die Ergebnisse gleich braucht.
+- **Zweite Ebene:** Eine Teilaufgabe darf selbst noch einmal aufteilen (höchstens 3 je Antwort). Meldungen und
+  Rückfragen (`rueckfrage_stellen`) gehen nur an den direkten Elternchat; Freigaben erscheinen in allen Chats darüber.
+- **Stopp und Alle anhalten:** Stopp hält nur den eigenen Lauf an, *Alle anhalten* im Hauptchat den ganzen Baum.
+- **Admin → Modelle → Teilaufgaben:** Grenzen als Standard und je Person, Regler *Wie gern aufteilen?* und eine Stufe
+  mehr bei kleinem Kontextfenster (abschaltbar).
+- **Weiterschreiben und Freigaben:** Eine neue Nachricht beantwortet nur die offenen Karten des eigenen Chats, nicht
+  die von laufenden Teilaufgaben.
+- Die einfache Ansicht bleibt vorerst, wie sie war.
+
+### Freigaben
+- **Weiterschreiben beantwortet offene Karten:** Schreibt die Person eine neue Nachricht, während Freigaben oder
+  Rückfragen offen sind, gelten sie als „Ohne sie weitermachen“. Danach kommt die neue Nachricht wie gewohnt dran.
+
+### Sprache beim Sprechen
+- **Eigene Einstellung, unabhängig von der Oberfläche:** *Einstellungen → Allgemein → Sprache → Sprache beim
+  Sprechen*, Standard „Automatisch erkennen“, oder eine feste Sprache. Bisher bekam die Spracherkennung die Sprache der
+  Oberfläche vorgegeben; bei englischer Oberfläche übersetzte Whisper deutsch Gesprochenes ins Englische (im Test:
+  3:47 Minuten deutsch gesprochen, fast alles kam englisch zurück; mit automatischer Erkennung vollständig deutsch).
+  Gilt für Spracheingabe, Sprachgespräch und Tonaufnahmen als Anhang.
+
+### Behoben
+- **Code: Ordnergrenze vollständiger geprüft.** Mit dem Zugang eines Ordners erreichen Nextcloud- und HTTP-Werkzeuge auch über den alten
+  WebDAV-Endpunkt, als Ziel von Verschieben/Kopieren sowie über Papierkorb und Versionen nur noch die Ordner der Code-Session.
+- **Auto-Modus: Force-Push fragt auch mit globalen Git-Optionen.** `git -C <ordner> push --force` und ähnliche Aufrufe
+  gelten wie `git push --force` und fragen immer.
+- **Auto-Modus: harmlose Werkbank-Befehle strenger erkannt.** Befehle, die über eine Umleitung oder eine Option in eine
+  Datei schreiben, gelten nicht mehr als harmlos und gehen wieder über den Wächter.
+- **„Nur diese Personen“ gilt auch für LLMitMir Code und „Nachricht schreiben“.** Wer aus der Liste eines Konnektors
+  genommen wird, kann seinen Zugang dort nicht mehr nutzen.
+- **Entladen wartet nicht mehr auf offene Fragen.** Eine unbeantwortete Freigabe hielt das Neuladen oder Entfernen der
+  Integration bis zu einer Stunde auf. Jetzt werden offene Fragen dabei abgelehnt. Im Einrichtungs-Chat öffnet sich das
+  Formular nur noch für Konnektoren, die die Person nutzen darf.
+- **Popups: Die linke Leiste scrollt nicht mehr mit.** In *Einstellungen* und *Admin* scrollte die ganze Seite und die
+  Leiste klebte nur – sie wanderte mit dem Titel nach oben und scrollte mit, sobald sie höher als das Fenster war. Jetzt
+  stehen Titel und Leiste, Leiste und Inhalt scrollen getrennt (auch auf dem Handy: Titel und Reiterleiste bleiben oben),
+  und ein neuer Bereich beginnt oben. Im Modell-Popup des Admins bleibt der Kopf stehen. Rückfragen und das Prüf-Popup
+  scrollen bei sehr langem Text in sich. Auf der Seite „Kein Zugriff“ ist der eingebettete Admin wieder bis unten erreichbar.
+- **Spracherkennung brach bei Last mit „HTTP 429“ ab.** SAIA begrenzt die Abschriften auf 10 je 10 Sekunden *pro
+  Konto* (nicht pro Schlüssel); laufen mehrere Instanzen oder Personen auf demselben Konto, half die eigene Drosselung
+  nicht. Die Spracherkennung wartet ein kurzes Limit jetzt ab (bis 15 Sekunden) und versucht es neu, Serverfehler
+  (5xx) zweimal. Am Limit sagt die Ansicht, wann es wieder geht, statt den Fehlertext des Anbieters zu zeigen.
+- **Ein als 403 gemeldetes Limit sperrt den Schlüssel nicht mehr.** Bisher galt jede 403 im Chat als „Schlüssel
+  abgelehnt“ und legte ihn 15 Minuten still; steht im Text ein Limit, wird jetzt gewartet und neu versucht.
+- **Lange Diktate:** Ab etwa 8,5 Minuten lehnte Home Assistant die Aufnahme ab (mehr als 16 MB, „HTTP 413“). Lange
+  Aufnahmen gehen jetzt in Stücken von höchstens 4 Minuten an die Spracherkennung, geteilt an einer leisen Stelle.
+- **Sprachgespräch spart Abschriften:** Höchstens eine Zwischenabschrift ist unterwegs, bei langen Äußerungen kommen
+  sie seltener (jede schickt die ganze bisherige Aufnahme), und ist der Schlüssel ausgelastet, wird sie ausgelassen
+  statt angestellt – vorher konnte die eigentliche Abschrift dahinter 20 Sekunden warten. Eine Äußerung von 60
+  Sekunden braucht jetzt etwa 8 statt bis zu 50 Anfragen. In Bereitschaft prüft der Roboter seltener (bis alle 8
+  Sekunden), solange niemand seinen Namen sagt, damit ein laufender Fernseher nicht das Tageslimit verbraucht.
+
 ## 2.3.0 – Chat-Titel aus dem Inhalt, Aufgaben nach Vorschlag des Admins, freiere Konnektoren
 
 Chats bekommen einen kurzen Titel, der ihr Thema benennt. Der Admin kann geplante Aufgaben vorschlagen, die jede Person

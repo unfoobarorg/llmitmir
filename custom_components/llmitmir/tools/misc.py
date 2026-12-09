@@ -57,8 +57,9 @@ def _skill(ctx, name: str) -> dict | None:
 
 
 async def skill_load(ctx, a: dict):
-    z = SK.find_central(ctx.manager.config.data, a.get("name"), SK.MODE_ON_DEMAND)
-    if z:  # zentraler Skill „bei Bedarf“ (Admin): gilt für alle, ohne Dateien
+    z = SK.find_central(ctx.manager.config.data, a.get("name"), SK.MODE_ON_DEMAND, getattr(ctx, "roles", None),
+                        getattr(ctx, "role_skill_id", None))
+    if z:  # zentraler Skill „bei Bedarf“ (Admin): für alle oder die Rolle der Person, ohne Dateien
         body = str(z.get("body", ""))
         teil = ST.section(body, a.get("bereich")) if a.get("bereich") else body
         return f"# Skill: {z['name']} (zentrale Vorgabe dieser Installation)\n{z.get('description', '')}\n\n{teil}"
@@ -73,7 +74,7 @@ async def skill_load(ctx, a: dict):
                        "er wird noch geprüft." if st_ == "pending" else "er ist ausgeschaltet.")
                     + " Ohne ihn weiterarbeiten und das der Person sagen.")
         return "Fehler: Skill nicht gefunden. Verfügbar: " + ", ".join(
-            [z["name"] for z in SK.on_demand(ctx.manager.config.data)]
+            [z["name"] for z in SK.on_demand(ctx.manager.config.data, getattr(ctx, "roles", None))]
             + [x["name"] for x in ctx.store.meta["skills"].values()
                if (ctx.allowed_skills is None or x["id"] in ctx.allowed_skills) and SK.usable(x)])
     files = await ctx.store.async_list_files("skill", s["id"])
@@ -155,7 +156,7 @@ async def llmitmir_info(ctx, a: dict):
 
 
 register(Tool("llmitmir_info", "llmitmir",
-              "Wie LLMitMir funktioniert (Chats, Coworks, Projekte, geplante Aufgaben, Skills, Zugänge, Werkbank) und was die "
+              "Wie LLMitMir funktioniert (Chats, Code-Sessions, Projekte, geplante Aufgaben, Skills, Zugänge, Werkbank) und was die "
               "Person davon angelegt hat. Ohne Argumente: Handbuch und Bestand. Mit teil (skill/aufgabe/projekt) und name: "
               "alle Felder dieses Eintrags, z. B. den vollständigen Auftrag einer Aufgabe. Statt Websuche für alle Fragen zu LLMitMir.",
               obj({"teil": {"type": "string", "enum": ["skill", "aufgabe", "projekt"]}, "name": {"type": "string"}}),
@@ -172,7 +173,7 @@ register(Tool("skill_file", "skills", "Liest eine Datei, die zu einem Skill geh�
               obj({"name": {"type": "string"}, "datei": {"type": "string"}}, ["name", "datei"]), skill_file,
               label="Skill-Datei lesen", icon="mdi:file-document-outline"))
 register(Tool("progress_update", "progress",
-              "Sichtbare Schrittliste des Coworks. Zu Beginn mit „schritte“ planen (ganze Liste). Beim Übergang zum nächsten "
+              "Sichtbare Schrittliste der Code-Session bzw. des Aufgabenlaufs. Zu Beginn mit „schritte“ planen (ganze Liste). Beim Übergang zum nächsten "
               "Schritt reicht „aktuell“ = Nummer des Schritts, an dem du jetzt arbeitest (die davor gelten als erledigt; "
               "Anzahl+1 = alle erledigt) – am besten im selben Zug wie das nächste Werkzeug. „schritte“ erneut schicken, "
               "um umzuplanen oder einen Schritt als fehler zu markieren.",

@@ -22,7 +22,9 @@
 import { css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
 import { StoreElement, base, icon, menuItemStyles, safeElement } from "./ui";
-import { store, navigate, isSimple } from "./api";
+import { switchCss, switchEl } from "./switch";
+import { store, navigate, isSimple, permHere, SttLimit, DELTA } from "./api";
+import { STT_RATE, peekGap, speechLocale, standbyGap } from "./sttplan";
 import { t, tb, dateLocale } from "./i18n";
 import { defaultLabel, modelName } from "./modelpick";
 import { confirmExternal, isExternal } from "./external";
@@ -100,6 +102,8 @@ export class Voice extends StoreElement {
   private lastWord = 0;                        // wann zuletzt jemand etwas gesagt hat (Person oder LLMitMir)
   private greetAt = 0;                         // dann begrüßen, falls bis dahin niemand etwas sagt
   private checkAt = 0;                         // letzte Abschrift beim Lauschen (Stopp, Rufname)
+  private standbyMisses = 0;                   // Prüfungen in Bereitschaft hintereinander ohne Rufnamen (Fernseher …)
+  private sttWait = 0;                         // die Spracherkennung ist am Limit: bis dahin keine Zwischen- und Prüfabschriften
   private permSeen = new Map<string, number>(); private permAsked = ""; private permText = ""; private permTries = 0; private permCount = 0;
   private toolIds = new Set<string>();         // Werkzeugschritte dieser Runde (für die Ansage „jetzt …“)
   private askName = false;                     // nach dieser Runde (noch einmal) nach dem Namen fragen
@@ -108,8 +112,10 @@ export class Voice extends StoreElement {
   private mine = "";                           // Chat, den diese Ansicht selbst angelegt hat
   private resume = "";                         // letzte Antwort eines übernommenen Chats, einmal vorlesen
   private _sync = () => this.sync();
+  /** Textstücke (store DELTA): wie eine Änderung behandeln – Untertitel und Vorlesen folgen dem laufenden Text. */
+  private _delta = () => { this.sync(); this.requestUpdate(); };
 
-  static styles = [base, menuItemStyles, css`
+  static styles = [base, menuItemStyles, switchCss, css`
     :host { display: block; height: 100%; }
     .stage { height: 100%; display: flex; flex-direction: column; position: relative; overflow: hidden; color: #fff;
       background: radial-gradient(120% 90% at 50% 38%, #3f8a69 0%, #2d6a4f 55%, #245842 100%); }
@@ -155,15 +161,15 @@ export class Voice extends StoreElement {
     .sheetcard .iconbtn { color: var(--lm-muted); }
     .sheetcard .iconbtn:hover { background: var(--lm-hover); color: var(--lm-text); }
     .chk { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; cursor: pointer; }
-    .chk input { width: auto; margin-top: 3px; }
     @media (min-width: 871px) { .sheet { align-items: center; } .sheetcard { border-radius: 18px; } }
     @media (max-height: 520px) { .say { min-height: 64px; } .ctl { padding: 8px 16px 12px; } .rb.main { width: 60px; height: 60px; } }
   `];
 
-  connectedCallback() { super.connectedCallback(); store.addEventListener("change", this._sync); }
+  connectedCallback() { super.connectedCallback(); store.addEventListener("change", this._sync); store.addEventListener(DELTA, this._delta); }
   disconnectedCallback() {
     super.disconnectedCallback();
     store.removeEventListener("change", this._sync);
+    store.removeEventListener(DELTA, this._delta);
     this.endSession();
     this.robot?.dispose(); this.robot = undefined;
   }
@@ -218,6 +224,8 @@ export class Voice extends StoreElement {
   private errAt = 0;
   private errShown() { return performance.now() - this.errAt < 3500; }
   private fail(msg: string) { this.err = msg; this.errAt = performance.now(); setTimeout(() => this.requestUpdate(), 3600); }
+  /** Meldet der Anbieter ein Limit, setzen Zwischen- und Prüfabschriften so lange aus. */
+  private sttLimited(e: any) { if (e instanceof SttLimit) this.sttWait = performance.now() + e.retryAfter * 1000; }
 
   private async openChat(id: string) {
     this.mine = id;
@@ -277,7 +285,7 @@ export class Voice extends StoreElement {
         // Auch ohne Spracherkennung beim Anbieter gilt dieselbe Weiche: Rufname, Stopp und Freigaben werden
         // verstanden – sonst landet die Antwort auf „Wie möchtest du mich nennen?“ als Chatnachricht.
         l.onText = txt => { void this.route(txt, { phase: this.phase, standby: this.standby }); };
-        l.start(this.locale);
+        l.start(speechLocale(store.data?.settings?.speech_lang, this.locale));
       } else throw new Error(t("Für die Spracherkennung ist beim Anbieter kein Modell eingetragen, und dieser Browser hat keine eigene."));
       this.active = true; this.muted = false; this.silenced = true; this.quietSince = performance.now();
       this.timer = setInterval(() => this.tick(), 250);
@@ -403,12 +411,15 @@ export class Voice extends StoreElement {
   /** Kurze Pause mitten im Sprechen: schon abschreiben. Klingt der Satz fertig, endet die Äußerung früher. */
   private onSpeechPause(wav: Blob, id: number) {
     const now = performance.now();
-    if (!this.active || now - this.peekAt < PEEK_EVERY) return;
+    // Höchstens eine Zwischenabschrift unterwegs, bei langen Äußerungen seltener (jede schickt alles noch einmal),
+    // und keine, solange der Anbieter ein Limit gemeldet hat.
+    const spokenMs = Math.max(0, wav.size - 44) / (STT_RATE * 2) * 1000;
+    if (!this.active || this.peeking > 0 || now < this.sttWait || now - this.peekAt < peekGap(spokenMs, PEEK_EVERY)) return;
     // mitschreiben lohnt nur im Gespräch selbst – nicht beim Lauschen auf Stopp, Rufname oder Ja/Nein
     const h = this.heardIn;
     if (this.naming || h.standby || !(h.phase === "listening" || h.phase === "waiting")) return;
     this.peekAt = now; this.peeking++;
-    const p = store.api.transcribe(wav).then(x => x.trim()).catch(() => "");
+    const p = store.api.transcribe(wav, true).then(x => x.trim()).catch(e => { this.sttLimited(e); return ""; });
     this.interim.set(id, p);
     p.then(txt => {
       this.peeking = Math.max(0, this.peeking - 1);
@@ -430,16 +441,24 @@ export class Voice extends StoreElement {
     // Lauschen (Bereitschaft, während LLMitMir spricht): nicht jedes Geräusch abschreiben lassen
     const checking = h.standby || h.phase === "speaking";
     if (checking) {
-      if (now - this.checkAt < CHECK_EVERY) return;
+      // In Bereitschaft immer seltener prüfen, solange niemand den Rufnamen sagt (sonst frisst ein laufender
+      // Fernseher das Stunden- und Tageslimit der Spracherkennung). Am Limit ganz aussetzen.
+      const gap = h.standby ? standbyGap(this.standbyMisses, CHECK_EVERY) : CHECK_EVERY;
+      if (now < this.sttWait || now - this.checkAt < gap) return;
       this.checkAt = now;
     } else { this.busy = true; this.sync(); }
     let txt = "";
     try {
       txt = pre ? await pre : "";                                   // die Abschrift aus der Pause gilt noch
-      if (!txt) txt = (await store.api.transcribe(wav)).trim();
-    } catch (e: any) { if (!checking) this.fail(String(e?.message || e)); }
+      if (!txt) txt = (await store.api.transcribe(wav, checking)).trim();
+    } catch (e: any) {
+      this.sttLimited(e);
+      if (!checking) this.fail(e instanceof SttLimit ? t("Die Spracherkennung ist gerade ausgelastet – bitte in {s} s noch einmal sagen.", { s: Math.ceil(e.retryAfter) }) : String(e?.message || e));
+    }
     this.busy = false;
     if (!this.active) return;
+    if (h.standby) this.standbyMisses = txt && addressed(txt, this.name).hit ? 0 : this.standbyMisses + 1;
+    else this.standbyMisses = 0;
     if (!txt || isNoise(txt)) { this.notAdding(); return; }
     await this.route(txt, h);
   }
@@ -473,6 +492,15 @@ export class Voice extends StoreElement {
       this.notAdding();
       if (!ans) {
         if (this.permTries++ < 1) this.ack(t("Sag bitte Ja oder Nein."));
+        return;
+      }
+      if (perm.popup) {
+        // Nachrichten (ADR 0020): nie per Sprache freigeben – „Ja“ öffnet sie im Chat, dort sendet die Person selbst
+        this.permText = "";
+        if (ans === "no") {
+          store.api.ws("permission/answer", { permission_id: perm.id, decision: "deny" }).catch((e: any) => this.fail(String(e?.message || e)));
+          this.ack(t("Gut, dann nicht."));
+        } else this.showSend();
         return;
       }
       const always = ans === "always" && !perm.change && !isStepAsk(perm);
@@ -575,7 +603,7 @@ export class Voice extends StoreElement {
   }
 
   // auch Freigaben aus Teilaufgaben: im Gespräch mit dem Hauptchat beantworten
-  private perm() { return this.chatId ? store.permissions.find(p => p.chat_id === this.chatId || p.root_chat_id === this.chatId) : undefined; }
+  private perm() { return this.chatId ? store.permissions.find(p => permHere(p, this.chatId!)) : undefined; }
 
   /** Was die Gestenregie wissen muss. */
   private scene() {
@@ -681,6 +709,7 @@ export class Voice extends StoreElement {
 
   /** Die Freigabe-Frage in Worten – was genau erlaubt werden soll und wie man antwortet. */
   private permQuestion(p: any): string {
+    if (p.popup) return t("Ich habe eine Nachricht vorbereitet. Senden kannst du sie nur selbst. Soll ich sie dir im Chat zeigen? Sag Ja oder Nein.");
     const verb = ({ anlegen: t("anlegen"), aendern: t("ändern"), loeschen: t("löschen") } as any)[p.change?.aktion] || t("ändern");
     const what = p.change ? t("Soll ich {w} „{n}“ {v}?", { w: t(CHANGE_WHAT[p.change.art] || p.change.art), n: p.change.name, v: verb })
       : isStepAsk(p) ? t("Ich habe schon viele Modellaufrufe gebraucht. Soll ich weitermachen? Sonst komme ich zum Ende.")
@@ -711,9 +740,16 @@ export class Voice extends StoreElement {
     return nothing;
   }
 
+  /** Nachricht zum Senden (ADR 0020): Gespräch beenden und in den Chat – dort öffnet sich das Popup. */
+  private showSend() { const id = this.chatId; this.endSession(); navigate(`/chat/${id}`); }
+
   private permCard() {
     const p = this.perm(); if (!p) return nothing;
     const answer = (decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision }).catch((e: any) => store.notify(String(e?.message || e)));
+    if (p.popup) return html`<div class="perm">
+      <div>${t("Ich habe eine Nachricht vorbereitet. Senden kannst du sie nur selbst – im Chat.")}</div>
+      <div class="brow"><button class="btn primary" @click=${() => this.showSend()}>${icon("compose", 16)} ${t("Ansehen und senden")}</button>
+        <button class="btn" @click=${() => answer("deny")}>${t("Nicht senden")}</button></div></div>`;
     const del = p.change?.aktion === "loeschen";
     const ask: Record<string, string> = { anlegen: "Soll ich {what} {name} anlegen?", aendern: "Soll ich {what} {name} ändern?", loeschen: "Soll ich {what} {name} löschen?" };
     return html`<div class="perm">
@@ -799,11 +835,11 @@ export class Voice extends StoreElement {
         <label class="f"><span>${t("Rufname")}</span>
           <input .value=${this.name} maxlength="24" placeholder=${DEFAULT_NAME} @change=${(e: any) => { const n = extractName(e.target.value) || DEFAULT_NAME; e.target.value = n; this.setName(n, false); }}>
           <span class="hint" style="font-weight:400">${t("Auf diesen Namen hört der Roboter. Nach einer Gesprächspause reagiert er nur noch, wenn du ihn so ansprichst – so kann das Gespräch lange nebenher laufen, etwa im Auto. „Stopp“ unterbricht ihn jederzeit.")}</span></label>
-        <label class="chk"><input type="checkbox" .checked=${this.cfg.bargeIn} @change=${(e: any) => this.save({ bargeIn: e.target.checked })}>
+        <label class="chk">${switchEl(!!this.cfg.bargeIn, (on) => this.save({ bargeIn: on }))}
           <span>${t("Jedes Dazwischenreden unterbricht die Antwort")}<div class="hint">${t("Sonst unterbrechen nur „Stopp“ und der Rufname. Am besten mit Kopfhörern – sonst hört LLMitMir sich womöglich selbst.")}</div></span></label>
-        <label class="chk"><input type="checkbox" .checked=${this.cfg.bridge} @change=${(e: any) => this.save({ bridge: e.target.checked })}>
+        <label class="chk">${switchEl(!!this.cfg.bridge, (on) => this.save({ bridge: on }))}
           <span>${t("Wartezeiten mit einem kurzen Satz überbrücken")}<div class="hint">${t("Zum Beispiel „Ich schaue kurz nach.“ – statt still zu warten.")}</div></span></label>
-        <label class="chk"><input type="checkbox" .checked=${this.cfg.captions} @change=${(e: any) => this.save({ captions: e.target.checked })}>
+        <label class="chk">${switchEl(!!this.cfg.captions, (on) => this.save({ captions: on }))}
           <span>${t("Gesprochenes als Text mitlesen")}</span></label>
         ${isSimple() ? nothing : html`<label class="f"><span>${t("Modell")}</span>
           <select @change=${(e: any) => this.pickModel(e.target.value)}>

@@ -102,7 +102,8 @@ _CONNECT: dict = {}  # Tests setzen hier Ersatz-Verbindungen ein
 
 
 def _uids(a: dict, ews: bool = False) -> list[str]:
-    """uids aus mail_list. Über IMAP sind das Zahlen, über EWS die ItemIds (lange Zeichenketten)."""
+    """uids aus mail_list. Über IMAP sind das Zahlen, über EWS kurze Kennungen (``ewsids.py``) oder volle ItemIds –
+    aufgelöst und geprüft wird in ``mail_ews``."""
     raw = a.get("uids") if a.get("uids") is not None else [a.get("uid")]
     out = [str(x).strip() for x in (raw if isinstance(raw, list) else [raw]) if str(x or "").strip()]
     if not out or (not ews and not all(x.isdigit() for x in out)):
@@ -178,9 +179,10 @@ async def mail_list(ctx, a: dict):
 async def mail_read(ctx, a: dict):
     acc = _account(ctx, a.get("zugang", ""))
     ordner = str(a.get("ordner") or "INBOX")
-    uid = _uids(a, acc["ews"])[0]
-    if acc["ews"]:
-        return await _ews(lambda: EW.read_message(ctx, acc["cred"], a))
+    uids = _uids(a, acc["ews"])
+    uid = uids[0]
+    if acc["ews"]:  # Exchange: mehrere Mails in einem Aufruf, kurz oder vollständig, auf Wunsch mit Verlauf
+        return await _ews(lambda: EW.read_messages(ctx, acc["cred"], a, uids))
 
     def work():
         with _box(acc) as box:
@@ -218,7 +220,14 @@ async def mail_send(ctx, a: dict):
     files = []
     for name in a.get("anhaenge") or []:
         files.append((str(name).rsplit("/", 1)[-1], await ctx.store.async_read_file("chat", ctx.files_id, str(name))))
+    return await deliver(ctx, acc, a, files)
+
+
+async def deliver(ctx, acc: dict, a: dict, files: list[tuple[str, bytes]]):
+    """Senden über EWS oder SMTP – gemeinsam für das Werkzeug ``mail_send`` und das Popup „Nachricht schreiben“
+    (ws.py, ``message/send``). Das Schreibrecht hat ``_account(…, write=True)`` vorher geprüft."""
     reply = a.get("antwort_auf") if isinstance(a.get("antwort_auf"), dict) else None
+    an = str(a.get("an") or "").strip()
     if acc["ews"]:  # Exchange: senden über EWS, die Kopie legt der Server in „Gesendete Elemente“ ab
         return await _ews(lambda: EW.send_message(ctx, acc["cred"], a, files, reply))
 
@@ -290,31 +299,52 @@ async def mail_change(ctx, a: dict):
 Z = {"type": "string", "description": "Name des Zugangs (E-Mail- oder Exchange-Zugang mit Postfach)"}
 O = {"type": "string", "description": "Ordner: voller Pfad aus mail_folders (z. B. „Microsoft 365/MPG“), "
                                       "ein eindeutiger Ordnername oder eine Ordner-ID; Standard INBOX"}
-OID = {"type": "string", "description": "Ordner-ID aus mail_folders – stabile Adresse, unabhängig vom Namen"}
+OID = {"type": "string", "description": "Ordner-ID aus mail_folders (unverändert übernehmen) – stabile Adresse, "
+                                        "unabhängig vom Namen"}
+# Für mail_list: Kleine Modelle setzen sonst immer einen Ordner und suchen damit nur dort (Messung 30.11.2026)
+OL = {"type": "string", "description": "nur angeben, wenn die Mail sicher in diesem Ordner liegt. Bei einer Suche "
+                                       "(suche/absender) weglassen – dann werden alle Mailordner durchsucht"}
 register(Tool("mail_folders", "mail",
-              "Listet die Ordner eines E-Mail-Postfachs mit vollem Pfad, Trennzeichen, ID und Zählern – auch verschachtelte.",
+              "Listet die Ordner eines E-Mail-Postfachs mit vollem Pfad, Trennzeichen, ID und Zählern – auch verschachtelte. Vor einer Suche nicht nötig – mail_list sucht ohne Ordnerangabe überall.",
               obj({"zugang": Z, "baum": {"type": "boolean", "description": "zusätzlich eingerückte Baumansicht"},
                    "tiefe": {"type": "integer", "description": "nur Ordner bis zu dieser Tiefe (0 = oberste Ebene)"}},
                   ["zugang"]),
               _safe(mail_folders), label="Mail-Ordner", icon="mdi:folder-outline"))
 register(Tool("mail_list", "mail",
-              "Sucht Nachrichten in einem Ordner (neueste zuerst; ändert nichts, markiert nichts als gelesen). "
-              "Mit alle_ordner über den ganzen Ordnerbaum.",
-              obj({"zugang": Z, "ordner": O, "ordner_id": OID,
-                   "alle_ordner": {"type": "boolean", "description": "alle Ordner durchsuchen, Treffer mit Ordnerpfad"},
-                   "suche": {"type": "string", "description": "Text in Betreff/Inhalt"},
-                   "absender": {"type": "string"}, "von": {"type": "string", "description": "ab JJJJ-MM-TT"},
+              "Sucht Nachrichten (neueste zuerst; ändert nichts, markiert nichts als gelesen). Ohne suche/absender: "
+              "ein Ordner (Standard Posteingang). Exchange mit suche oder absender und ohne ordner: Volltextsuche über "
+              "alle Mailordner in einem Aufruf. Wenige gezielte Suchen statt vieler; meldet Exchange „bremst“, nicht "
+              "erneut versuchen.",
+              obj({"zugang": Z, "ordner": OL, "ordner_id": OID,
+                   "alle_ordner": {"type": "boolean", "description": "alle Ordner durchsuchen, Treffer mit Ordnerpfad "
+                                   "(Exchange: mit suche/absender ohnehin der Standard)"},
+                   "suche": {"type": "string", "description": "Wörter in Betreff, Text oder Anhängen (alle müssen "
+                                                              "vorkommen); Exchange: Volltextsuche des Servers"},
+                   "absender": {"type": "string", "description": "Name oder Adresse des Absenders (Exchange: vom "
+                                "Server gesucht, auch in älteren Mails)"},
+                   "von": {"type": "string", "description": "ab JJJJ-MM-TT"},
                    "bis": {"type": "string", "description": "vor JJJJ-MM-TT"}, "ungelesen": {"type": "boolean"},
                    "anzahl": {"type": "integer", "description": "1–100, Standard 20"}}, ["zugang"]),
               _safe(mail_list), label="Mails suchen", icon="mdi:email-search-outline"))
 register(Tool("mail_read", "mail",
-              "Liest eine Nachricht (Kopf, Text, Anhänge) – ohne sie als gelesen zu markieren. Anhänge auf Wunsch in den Arbeitsbereich.",
+              "Liest Nachrichten (Kopf, Text, Anhangsnamen) – ohne sie als gelesen zu markieren. Exchange: bis zu 20 "
+              "auf einmal (uids), standardmäßig nur der neue Teil jeder Mail; verlauf: true holt den ganzen "
+              "Mailverlauf (alle Ordner) in einem Aufruf – der schnellste Weg zu Kontext, statt viele Suchen. "
+              "Anhänge auf Wunsch in den Arbeitsbereich.",
               obj({"zugang": Z, "ordner": O, "ordner_id": OID,
-                   "uid": {"type": "string", "description": "UID bzw. Kennung aus mail_list"},
-                   "anhaenge_speichern": {"type": "boolean"}}, ["zugang", "uid"]),
+                   "uid": {"type": "string", "description": "uid aus mail_list, unverändert übernehmen"},
+                   "uids": {"type": "array", "items": {"type": "string"},
+                            "description": "mehrere uids aus mail_list (Exchange), unverändert übernehmen"},
+                   "verlauf": {"type": "boolean", "description": "Exchange: den ganzen Verlauf dazu (Antworten, "
+                               "Weiterleitungen, auch Gesendetes)"},
+                   "vollstaendig": {"type": "boolean", "description": "Exchange: ganzer Text samt Zitaten statt nur "
+                                    "des neuen Teils – selten nötig, die älteren Mails liefert verlauf"},
+                   "anhaenge_speichern": {"type": "boolean"}}, ["zugang"]),
               _safe(mail_read), label="Mail lesen", icon="mdi:email-open-outline"))
 register(Tool("mail_send", "mail",
-              "Sendet eine E-Mail (nur wenn das Postfach des Zugangs „lesen und schreiben“ hat). Kopie landet in Gesendet.",
+              "Bereitet eine E-Mail vor und öffnet sie bei der Person im Popup „Nachricht schreiben“; gesendet wird erst, wenn sie "
+              "dort sendet (nur wenn das Postfach des Zugangs „lesen und schreiben“ hat). Kopie landet in Gesendet. Bei „schreib/"
+              "sende eine Mail an …“ sofort aufrufen, statt den Entwurf in den Chat zu schreiben.",
               obj({"zugang": Z, "an": {"type": "string", "description": "Empfänger, mehrere mit Komma"},
                    "betreff": {"type": "string"}, "text": {"type": "string"}, "cc": {"type": "string"},
                    "bcc": {"type": "string"},
@@ -325,7 +355,9 @@ register(Tool("mail_send", "mail",
 register(Tool("mail_change", "mail",
               "Ändert Nachrichten (nur bei „lesen und schreiben“): gelesen/ungelesen, markieren/entmarkieren, verschieben, "
               "loeschen (= in den Papierkorb).",
-              obj({"zugang": Z, "ordner": O, "ordner_id": OID, "uids": {"type": "array", "items": {"type": "string"}},
+              obj({"zugang": Z, "ordner": O, "ordner_id": OID,
+                   "uids": {"type": "array", "items": {"type": "string"},
+                            "description": "uids aus mail_list, unverändert übernehmen"},
                    "aktion": {"type": "string", "enum": [*ACTIONS, "verschieben", "loeschen"]},
                    "ziel": {"type": "string", "description": "Zielordner bei verschieben (Pfad oder Name)"},
                    "ziel_id": {"type": "string", "description": "Ordner-ID des Ziels bei verschieben"}},

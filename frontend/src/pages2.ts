@@ -1,15 +1,25 @@
 // Scheduled tasks, skills and credentials.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { StoreElement, base, icon, md, fmtTime, fmtDuration, confirmDialog, copyText, safeElement } from "./ui";
-import { store, navigate, isSimple } from "./api";
+import { StoreElement, base, icon, md, fmtTime, fmtDuration, confirmDialog, copyText, safeElement, menuItemStyles } from "./ui";
+import { store, navigate, isSimple, codeVisible } from "./api";
+import "./envpick";
 import { t, tb, dateLocale } from "./i18n";
+import { UploadTask } from "./uploadtask";
+import "./uploadui";
 import { defaultLabel } from "./modelpick";
 import { taskUsageCard, taskUsageCss } from "./taskusage";
 import { explainer, explainerCss, more } from "./simple";
 import { ensureConsent, ext, fmtEur, isBilled, isExternal, priceText } from "./external";
 import { openFileViewer } from "./viewer";
+import { showCheckResult } from "./checkdialog";
+import { fmtDay } from "./credresult";
 import { schedulePresets, runsPerDay } from "./pages3";
+import { switchCss, switchEl } from "./switch";
+import { ObjectSaver } from "./objsave";
+import { roleChip, roleTaskPage } from "./roletask";
+import { credUsers, nextName, userCount, userLine } from "./credmenu";
+import { blockedSkill, connectionsOf } from "./skillconn";
 
 const LS_TILES = "llmitmir.tasks.tiles";
 const showTileTasks = () => { try { return localStorage.getItem(LS_TILES) === "1"; } catch { return false; } };
@@ -27,11 +37,7 @@ const pageCss = css`:host { display: block; height: 100%; overflow-y: auto; }
   .banner { display: flex; gap: 10px; align-items: flex-start; background: var(--lm-accent-soft); color: var(--lm-text); border-radius: 12px;
     padding: 12px 14px; font-size: 13.5px; line-height: 1.5; margin-bottom: 16px; }
   .banner .i { color: var(--lm-accent); margin-top: 1px; }
-  .switch { position: relative; width: 40px; height: 24px; flex: none; }
-  .switch input { opacity: 0; width: 0; height: 0; }
-  .switch span { position: absolute; inset: 0; background: var(--lm-line); border-radius: 999px; transition: .2s; cursor: pointer; }
-  .switch span::after { content: ""; position: absolute; width: 18px; height: 18px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
-  .switch input:checked + span { background: var(--lm-accent); } .switch input:checked + span::after { transform: translateX(16px); }
+  ${switchCss}
   .days { display: flex; gap: 4px; flex-wrap: wrap; } .days button { width: 40px; height: 36px; border-radius: 9px; border: 1px solid var(--lm-line); background: var(--lm-panel); cursor: pointer; }
   .days button.on { background: var(--lm-accent); color: var(--lm-on-accent); border-color: var(--lm-accent); }
   .checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px; }
@@ -62,9 +68,6 @@ const pageCss = css`:host { display: block; height: 100%; overflow-y: auto; }
   .checkbox .i { flex: none; margin-top: 1px; }
   .checkbox.ok .i { color: var(--lm-ok); } .checkbox.err .i { color: var(--lm-err); }
   @media (max-width: 640px) { .two { grid-template-columns: 1fr; } }`;
-
-const switchEl = (checked: boolean, onChange: (v: boolean) => void) =>
-  html`<label class="switch" @click=${(e: Event) => e.stopPropagation()}><input type="checkbox" .checked=${checked} @change=${(e: any) => onChange(e.target.checked)}><span></span></label>`;
 
 // ---------------------------------------------------------------- tasks
 /** Aufgaben, deren Lauf an der Hoechstzahl an Schritten gescheitert ist und die noch nicht freigegeben sind. */
@@ -108,7 +111,7 @@ export class Tasks extends StoreElement {
     const tiles = tileTasks();
     return html`<div class="page"><div class="row"><h1 class="grow">${isSimple() ? t("Geplante Aufgaben") : t("Geplant")}</h1>
       ${tiles.length ? html`<label class="row" style="gap:8px;font-size:13.5px;color:var(--lm-muted)" title=${t("Aufgaben, die Dashboard-Kacheln mit Daten füllen")}>
-        ${switchEl(showTileTasks(), v => { try { localStorage.setItem(LS_TILES, v ? "1" : "0"); } catch { /* ignore */ } this.requestUpdate(); })} ${t("Kachel-Aufgaben")} (${tiles.length})</label>` : nothing}
+        ${switchEl(showTileTasks(), v => { try { localStorage.setItem(LS_TILES, v ? "1" : "0"); } catch { /* ignore */ } this.requestUpdate(); }, { stop: true })} ${t("Kachel-Aufgaben")} (${tiles.length})</label>` : nothing}
       <button class="btn primary" @click=${() => navigate("/task/new")}>${icon("plus", 18)} ${t("Neue Aufgabe")}</button></div>
       ${isSimple() ? explainer("tasks", !tasks.length) : html`
       <div class="banner">${icon("hourglass")}<div><b>${t("Geplante Aufgaben laufen mit Open-Weight-Modellen.")}</b> ${t("Sie starten in einer gemeinsamen Warteschlange und können sich verzögern, wenn die Modelle ausgelastet sind oder ein Limit erreicht ist – dann wartet LLMitMir und versucht es weiter (bis zu 6 Stunden). Einzelne Läufe können auch selbst lange dauern. Plane deshalb nichts, das auf die Minute genau fertig sein muss.")}</div></div>`}
@@ -120,7 +123,7 @@ export class Tasks extends StoreElement {
         ${limitHit(tasks).map((x: any) => x.name).join(", ")}. ${t("Öffne die Aufgabe und gib sie für mehr Modellaufrufe frei – dann hat ein Lauf bis zu 150 statt 60.")}</div></div>` : nothing}
       ${this.suggestions()}
       <div class="list">${tasks.length ? tasks.map((x: any) => html`<div class="item task ${x.limit_hit && !x.heavy ? "bad" : ""}" @click=${() => navigate(`/task/${x.id}`)}>
-        ${icon("task")}<div class="grow"><div class="row" style="flex-wrap:wrap"><span class="clamp2">${x.name}</span>${x.imported && !x.enabled ? html`<span class="chip warn">${t("importiert – prüfen")}</span>` : nothing}
+        ${icon("task")}<div class="grow"><div class="row" style="flex-wrap:wrap"><span class="clamp2">${x.name}</span>${roleChip(x)}${x.imported && !x.enabled ? html`<span class="chip warn">${t("importiert – prüfen")}</span>` : nothing}
           ${x.central_skill_id ? html`<span class="chip" title=${t("Nach einem Vorschlag des Admins eingerichtet – beruht auf einem zentralen Skill")}>${icon("skill", 13)} ${x.central_skill_name || t("zentraler Skill fehlt")}</span>` : nothing}
           ${x.heavy ? html`<span class="chip" title=${t("Besonders aufwändig: bis zu 150 Modellaufrufe je Lauf")}>${icon("list", 13)} ${t("150 Modellaufrufe")}</span>` : nothing}
           ${x.limit_hit && !x.heavy ? html`<span class="chip err" title=${t("Ein Lauf hat das Limit von 60 Modellaufrufen erreicht – die Aufgabe lässt sich für 150 freigeben")}>${icon("alert", 13)} ${t("Limit erreicht")}</span>` : nothing}
@@ -133,7 +136,7 @@ export class Tasks extends StoreElement {
         <span class="st-wide">${this.status(x)}</span>
         <button class="iconbtn" title=${t("Jetzt ausführen")} @click=${async (e: Event) => { e.stopPropagation(); const r = await store.api.ws("task/run_now", { task_id: x.id });
           store.notify(r.position > 0 ? t("In der Warteschlange (Platz {n})", { n: r.position }) : t("Läuft bereits oder wartet schon")); }}>${icon("play")}</button>
-        ${switchEl(!!x.enabled, async (v) => { await store.api.ws("task/save", { task: { ...x, enabled: v } }); })}
+        ${x.locked ? nothing : switchEl(!!x.enabled, async (v) => { await store.api.ws("task/save", { task: { ...x, enabled: v } }); }, { stop: true, label: `${x.name || ""} ${t("Aktiv")}`.trim() })}
       </div>`) : html`<div class="hint">${isSimple() ? t("Noch keine geplanten Aufgaben.") : t("Noch keine geplanten Aufgaben. Lege eine an oder importiere sie aus Claude (Einstellungen → Import aus Claude).")}</div>`}</div>
       ${tiles.length && showTileTasks() ? this.tileRows(tiles) : nothing}</div>`;
   }
@@ -183,7 +186,7 @@ export class Tasks extends StoreElement {
         <button class="iconbtn" title=${t("Jetzt ausführen")} @click=${async (e: Event) => { e.stopPropagation();
           try { const r = await store.api.ws("tile/run", { key: x.tile_key }); store.notify(r.position > 0 ? t("In der Warteschlange (Platz {n})", { n: r.position }) : t("Läuft bereits oder wartet schon")); }
           catch (er: any) { store.notify(er.message); } }}>${icon("play")}</button>
-        ${switchEl(!!x.enabled, async (v) => { try { await store.api.ws("task/save", { task: { ...x, enabled: v } }); await store.loadBoards(); } catch (er: any) { store.notify(er.message); } })}
+        ${switchEl(!!x.enabled, async (v) => { try { await store.api.ws("task/save", { task: { ...x, enabled: v } }); await store.loadBoards(); } catch (er: any) { store.notify(er.message); } }, { stop: true, label: `${x.name || ""} ${t("Aktiv")}`.trim() })}
       </div>`)}</div>`;
   }
 }
@@ -200,8 +203,18 @@ export class TaskPage extends StoreElement {
     .share .who .nm { overflow-wrap: anywhere; }
     .share .who label { display: flex; gap: 5px; align-items: center; font-size: 12.5px; color: var(--lm-muted); white-space: nowrap; }
     .share .who input[type=checkbox] { width: auto; }`];
-  updated(ch: Map<string, any>) { if (ch.has("taskId")) this.reload(); }
+  /** Auto-Save einer vorhandenen Aufgabe (objsave.ts); eine neue legt erst „Speichern“ an. */
+  private os = new ObjectSaver(this, {
+    get: () => this.d, put: (d) => { this.d = d; },
+    save: async (d, o) => { const r = await store.api.ws("task/save", { task: d, ...o }); if (d.tile) void store.loadBoards(); return r; },
+    reload: () => { void store.load().then(() => { void store.loadBoards(); this.reload(); }); },
+    label: () => this.d?.tile_name || this.d?.name || t("Aufgabe"),
+  });
+  updated(ch: Map<string, any>) { if (ch.has("taskId")) void this.os.switching().then(() => this.reload()); }
   connectedCallback() { super.connectedCallback(); this.loadPeople(); }
+  disconnectedCallback() { super.disconnectedCallback(); this.os.dispose(); }
+  /** Neuer Stand: vorhandene Aufgabe speichert automatisch, eine neue erst mit „Speichern“. */
+  private edit(next: any) { if (this.d?.id) this.os.change(next); else { this.d = next; this.dirty = true; } }
   private async loadPeople() {
     try { this.people = (await store.api.ws("task/people")).people || []; } catch { this.people = []; }
   }
@@ -222,7 +235,7 @@ export class TaskPage extends StoreElement {
   }
   /** Sharing is the owner's business: who else sees the task, who may change it, who gets a notification. */
   private shareUsers(): any[] { return this.d?.share?.users || []; }
-  private setShare(users: any[]) { this.d = { ...this.d, share: { users } }; this.dirty = true; }
+  private setShare(users: any[]) { this.edit({ ...this.d, share: { users } }); }
   private toggleShare(uid: string, on: boolean) {
     const users = this.shareUsers().filter((u: any) => u.user_id !== uid);
     if (on) users.push({ user_id: uid, edit: false, notify: false });
@@ -231,7 +244,14 @@ export class TaskPage extends StoreElement {
   private setShareFlag(uid: string, key: "edit" | "notify", on: boolean) {
     this.setShare(this.shareUsers().map((u: any) => (u.user_id === uid ? { ...u, [key]: on } : u)));
   }
-  private set(k: string, v: any) { this.d = { ...this.d, [k]: v }; this.dirty = true; }
+  private set(k: string, v: any) { this.edit({ ...this.d, [k]: v }); }
+  /** LLMitMir Code: Ordner, in dem die Läufe arbeiten (GitLab/Nextcloud). Ändert nur die Eigentümerin bzw. der Eigentümer. */
+  private envCard(x: any) {
+    return html`<div class="card"><b>${icon("code", 16)} ${t("Ordner (Code)")}</b>
+      <div class="hint" style="margin:4px 0 10px">${t("Die Läufe arbeiten in diesem GitLab- oder Nextcloud-Ordner, mit dessen CLAUDE.md. Bei GitLab wird jeder Lauf ein Commit. Zum Schreiben „Datei schreiben“ (code_write) unter den Freigaben anhaken; bei Konflikten legt der Lauf eine Kopie an.")}</div>
+      <lm-env-pick .env=${x.env || null} @env=${(e: CustomEvent) => this.set("env", e.detail?.art && e.detail.art !== "arbeitsbereich" ? e.detail : null)}></lm-env-pick></div>`;
+  }
+
   /** Einen von jemand anderem geänderten Auftrag bestätigen oder verwerfen (nur, wem die Aufgabe gehört). */
   private async approve(ok: boolean) {
     try { await store.api.ws("task/approve", { task_id: this.d.id, approve: ok }); await store.load(); this.dirty = false; this.reload();
@@ -249,7 +269,7 @@ export class TaskPage extends StoreElement {
       <div class="row" style="margin-top:8px"><button class="btn primary" @click=${() => this.approve(true)}>${icon("check", 16)} ${t("Bestätigen")}</button>
         <button class="btn" @click=${() => this.approve(false)}>${t("Verwerfen")}</button></div></div></div>`;
   }
-  private sched(k: string, v: any) { this.d = { ...this.d, schedule: { ...this.d.schedule, [k]: v } }; this.dirty = true; this.loadPreview(); }
+  private sched(k: string, v: any) { this.edit({ ...this.d, schedule: { ...this.d.schedule, [k]: v } }); this.loadPreview(); }
   private async loadPreview() {
     try { this.preview = await store.api.ws("task/preview", { schedule: this.d.schedule }); } catch (e: any) { this.preview = { error: e.message }; }
   }
@@ -291,9 +311,6 @@ export class TaskPage extends StoreElement {
           ${icon(c.status === "error" ? "alert" : "check", 18)}<span class="grow ellipsis">${c.title}</span><span class="hint">${fmtTime(c.updated)}</span></div>`)
         : html`<div class="hint">${t("Noch keine Läufe.")}</div>`}</div>
       ${x.last_summary ? html`<h2>${t("Letztes Ergebnis")}</h2><div class="card md">${md(x.last_summary)}</div>` : nothing}
-      ${this.dirty ? html`<div class="savebar"><button class="btn" @click=${() => this.reload()}>${t("Abbrechen")}</button>
-        <button class="btn primary" @click=${async () => { try { await store.api.ws("task/save", { task: this.d }); this.dirty = false; store.notify(t("Gespeichert")); await store.loadBoards(); this.reload(); }
-          catch (e: any) { store.notify(e.message); } }}>${t("Speichern")}</button></div>` : nothing}
     </div>`;
   }
 
@@ -308,10 +325,9 @@ export class TaskPage extends StoreElement {
     const e = ext();
     if (!e.has_access && !x.external_fallback) return nothing;
     const simple = isSimple();
-    return html`<div class="card"><label class="row" style="gap:10px"><input type="checkbox" style="width:auto" .checked=${!!x.external_fallback}
-        @change=${async (ev: any) => { const on = ev.target.checked;
-          if (on && !(await ensureConsent())) { ev.target.checked = false; return; }
-          this.set("external_fallback", on); }}>
+    return html`<div class="card"><label class="row" style="gap:10px">${switchEl(!!x.external_fallback, async (on) => {
+          if (on && !(await ensureConsent())) return false;
+          this.set("external_fallback", on); })}
         <b>${simple ? t("Im Notfall mit einer kostenpflichtigen Ersatz-KI ausführen") : t("Im Notfall auf kostenpflichtige externe Modelle ausweichen")}</b></label>
       <div class="hint" style="margin:4px 0 0">${t("Ist der Hauptanbieter gerade nicht nutzbar (z. B. Limit erreicht), läuft diese Aufgabe dann über ein externes Modell ({ops}), statt auszufallen. Dabei gehen der Auftrag und die Ergebnisse der Werkzeuge dorthin – nie Passwörter, und nur Zugänge, die für externe Modelle freigegeben sind. Kosten zählen zu deinem Monatslimit ({used} von {limit} verbraucht). Bitte nur ankreuzen, wenn der Auftrag keine sensiblen Informationen enthält.",
         { ops: (e.providers || []).filter((p: any) => p.id !== "main").map((p: any) => p.operator).join(t(" oder ")) || "Claude", used: fmtEur(e.month_eur || 0), limit: fmtEur(e.limit_eur || 0) })}</div></div>`;
@@ -337,12 +353,11 @@ export class TaskPage extends StoreElement {
     return html`<div class="card" style=${hit ? "border-color:var(--lm-err);background:color-mix(in srgb, var(--lm-err) 7%, var(--lm-panel))" : ""}>
       ${hit ? html`<div class="checkbox err" style="margin:0 0 14px">${icon("alert", 18)}
         <div><b>${t("Diese Aufgabe hat das Limit von 60 Modellaufrufen erreicht.")}</b> ${t("Ein Lauf wurde deshalb abgebrochen, bevor er fertig war. Gib die Aufgabe hier für mehr Modellaufrufe frei – dann hat jeder Lauf bis zu 150.")}</div></div>` : nothing}
-      <label class="row" style="gap:10px"><input type="checkbox" style="width:auto" .checked=${!!x.heavy}
-        @change=${(e: any) => this.set("heavy", e.target.checked)}>
+      <label class="row" style="gap:10px">${switchEl(!!x.heavy, (on) => this.set("heavy", on))}
         <b>${simple ? t("Besonders aufwändige Aufgabe (mehr Modellaufrufe)") : t("Besonders aufwändig – bis zu 150 Modellaufrufe je Lauf")}</b></label>
       <div class="hint" style="margin:4px 0 0">${t("Normal sind es 60 Modellaufrufe je Lauf. Reicht das für eine Aufgabe nicht (viele Dateien, viele Abfragen, lange Prüfungen), bekommt sie mit dieser Markierung bis zu 150. Ein Lauf dauert dann entsprechend länger und verbraucht mehr Kontingent.")}</div>
       ${hit ? html`<div class="row" style="margin-top:12px"><button class="btn primary" @click=${async () => {
-          this.set("heavy", true); await this.save(); }}>${icon("check", 16)} ${t("Für 150 Modellaufrufe freigeben")}</button></div>` : nothing}
+          this.set("heavy", true); if (this.d?.id) await this.os.flush(); else await this.save(); }}>${icon("check", 16)} ${t("Für 150 Modellaufrufe freigeben")}</button></div>` : nothing}
       ${x.limit_hit && x.heavy ? html`<div class="hint" style="margin-top:10px">${t("Auch 150 Modellaufrufe haben für einen Lauf nicht gereicht. Teile die Aufgabe auf oder formuliere den Auftrag enger – mehr gibt es nicht.")}</div>` : nothing}</div>`;
   }
 
@@ -392,6 +407,7 @@ export class TaskPage extends StoreElement {
   render() {
     const x = this.d; if (!x) return nothing;
     if (x.tile) return this.tileTask(x);
+    if (x.locked) return roleTaskPage(x);   // Pflichtaufgabe (roletask.ts): nur lesen, eigene Zugänge zuordnen
     if (x.shared && !x.can_edit) return this.readOnly(x);
     const d = store.data; const s = x.schedule || {};
     // confirm: always asks; dashboard_update belongs to the tasks of dashboard tiles only
@@ -482,8 +498,8 @@ export class TaskPage extends StoreElement {
             return html`<label title=${viaWb ? t("Freigegeben durch „Braucht die Werkbank“") : ""}><input type="checkbox" ?disabled=${viaWb} .checked=${viaWb || (x.allow_write || []).includes(n)}
             @change=${(e: any) => { const set = new Set(x.allow_write || []); e.target.checked ? set.add(n) : set.delete(n); this.set("allow_write", [...set]); }}>${icon(v.icon, 16)} ${tb(v.label)}</label>`; })}</div></div>
         ${!x.shared ? this.credCard(x) : nothing}
-        <div class="card"><label class="row" style="gap:10px"><input type="checkbox" style="width:auto" .checked=${(x.requires || []).includes("werkbank")}
-            @change=${(e: any) => this.set("requires", e.target.checked ? ["werkbank"] : [])}><b>${t("Braucht die Werkbank")}</b></label>
+        ${!x.shared && !x.tile && !simple && codeVisible() ? this.envCard(x) : nothing}
+        <div class="card"><label class="row" style="gap:10px">${switchEl((x.requires || []).includes("werkbank"), (on) => this.set("requires", on ? ["werkbank"] : []))}<b>${t("Braucht die Werkbank")}</b></label>
           <div class="hint" style="margin:4px 0 8px">${t("Für Schritte mit Befehlen, Python-Skripten, Office-Dateien oder Whisper. Gibt „Befehl ausführen“ frei. Ohne Werkbank läuft die Aufgabe nur teilweise.")}</div>
           ${(x.requires || []).includes("werkbank") ? html`<textarea rows="2" placeholder=${t("Was geht ohne Werkbank nicht? (z. B. Sprachnachrichten abschreiben)")} .value=${x.requires_note || ""}
             @input=${(e: any) => this.set("requires_note", e.target.value)}></textarea>` : nothing}</div>`)}
@@ -496,8 +512,8 @@ export class TaskPage extends StoreElement {
         ${live.last_run?.summary ? html`<h2>${t("Letztes Ergebnis")}</h2><div class="card md">${md(live.last_run.summary)}</div>` : nothing}
         ${!x.shared ? html`<div style="margin-top:24px"><button class="btn danger" @click=${async () => { if (await confirmDialog(t("Aufgabe „{name}“ löschen? Die bisherigen Läufe bleiben als Chats erhalten.", { name: x.name }))) {
           await store.api.ws("task/delete", { task_id: x.id }); navigate("/tasks"); } }}>${icon("trash", 16)} ${t("Aufgabe löschen")}</button></div>` : nothing}` : nothing}
-      ${this.dirty ? html`<div class="savebar fade-in">${x.id ? html`<button class="btn" @click=${() => this.reload()}>${t("Abbrechen")}</button>` : nothing}
-        <button class="btn primary" @click=${this.save}>${icon("check", 16)} ${t("Speichern")}</button></div>` : nothing}
+      ${this.dirty && !x.id ? html`<div class="savebar fade-in">
+        <button class="btn primary" @click=${this.save}>${icon("check", 16)} ${t("Aufgabe anlegen")}</button></div>` : nothing}
     </div>`;
   }
 }
@@ -510,29 +526,48 @@ export class Skills extends StoreElement {
   static styles = [base, pageCss];
   render() {
     const all = store.data?.skills || [];
-    // Skills von Konnektor-Verbindungen gehören zum Konnektor: ausgegraut, nur über die Seite „Konnektoren“ zu öffnen
-    const sk = all.filter((s: any) => !s.connection_id);
-    const kn = all.filter((s: any) => s.connection_id);
+    // Skills und Verbindungen sind frei zugeordnet (n:n, ADR-0021): alle Skills in einer Liste, Verbindungen als Chip
+    const sk = all;
+    const creds: any[] = store.data?.credentials || [];
+    const konn: any[] = store.data?.connectors || [];
+    const connChip = (s: any) => {
+      const cs = connectionsOf(s, creds);
+      if (!cs.length) return nothing;
+      const names = [...new Set(cs.map((c: any) => konn.find((k: any) => k.id === c.connector_id)?.name || c.name))];
+      const label = names.length === 1 ? names[0] : t("{n} Konnektoren", { n: names.length });
+      return blockedSkill(s, creds, konn.map((k: any) => k.id))
+        ? html`<span class="chip err" title=${t("Keine ihrer Verbindungen ist nutzbar – das Modell sieht diesen Skill nicht.")}>${icon("lock", 13)} ${t("gesperrt")}</span>`
+        : html`<span class="chip" title=${cs.map((c: any) => c.name).join(", ")}>${icon("share", 13)} ${label}</span>`;
+    };
     // zentrale Skills, die die Person über eine eingerichtete Aufgabe nutzt (nur lesen)
     const zs: any[] = store.data?.used_central_skills || [];
+    // „Bei jedem Chat laden“ (ADR-0022): Standard-Skills, die in jedem neuen Chat schon geladen sind
+    const auto: string[] = store.data?.settings?.skills_auto || [];
+    const setAuto = async (id: string, on: boolean) => {
+      const next = on ? [...auto.filter(x => x !== id), id] : auto.filter(x => x !== id);
+      try { await store.api.ws("settings/save", { settings: { skills_auto: next } }); await store.load(); }
+      catch (e: any) { store.notify(tb(String(e?.message || e))); return false; }
+    };
     const item = (s: any) => html`<div class="item" @click=${() => navigate(`/skill/${s.id}`)}>
         ${icon("skill")}<div class="grow"><div class="ellipsis">${s.name}</div><div class="hint clamp2">${s.description}</div></div>
+        ${connChip(s)}
         ${(s.credentials || []).length ? html`<span class="chip">${icon("key", 13)} ${s.credentials.length}</span>` : nothing}
         ${s.internal_only ? html`<span class="chip" title=${t("Nur für interne Modelle")}>${icon("lock", 13)} ${t("intern")}</span>` : nothing}
         ${s.enabled === false ? html`<span class="chip">${t("aus")}</span>` : nothing}
-        ${checkStateChip(s)}</div>`;
+        ${checkStateChip(s)}
+        <span class="autoload" title=${t("Bei jedem neuen Chat laden: Die ganze Anleitung steht dann von Anfang an im Kontext (kostet bei jeder Anfrage Tokens).")}>
+          ${switchEl(auto.includes(s.id), (on) => setAuto(s.id, on), { stop: true, label: t("Bei jedem Chat laden") })}</span></div>`;
     return html`<div class=${this.embedded ? "" : "page"}><div class="row">${this.embedded ? html`<span class="grow"></span>` : html`<h1 class="grow">${t("Skills")}</h1>`}
       <button class="btn primary" @click=${() => navigate("/skill/new")}>${icon("plus", 18)} ${t("Neuer Skill")}</button></div>
       ${isSimple() ? explainer("skills", !sk.length) : html`
-      <p class="hint">${t("Skills sind Anleitungen für wiederkehrende Themen. Das Modell sieht Name und Beschreibung und lädt die ganze Anleitung, wenn sie passt. Zugangsdaten gehören nicht in den Skill-Text, sondern unter „Zugänge“ – im Skill verweist du nur darauf.")}</p>`}
+      <p class="hint">${t("Skills sind Anleitungen für wiederkehrende Themen. Das Modell sieht Name und Beschreibung und lädt die ganze Anleitung, wenn sie passt. Zugangsdaten gehören nicht in den Skill-Text, sondern unter „Zugänge“ – im Skill verweist du nur darauf.")}</p>
+      <p class="hint">${t("Mit dem Schalter rechts ist ein Skill in jedem neuen Chat schon geladen. Im Chat lädst du einen Skill mit „/skill“.")}</p>`}
       <div class="list">${sk.length ? sk.map(item) : html`<div class="hint">${t("Noch keine eigenen Skills.")}</div>`}</div>
-      ${kn.length ? html`<h3 class="sub">${icon("share", 16)} ${t("Skills von Konnektoren")}</h3>
-        <p class="hint">${t("Diese Skills gehören zu einer Verbindung eines Konnektors. Du öffnest und änderst sie über den Konnektor – so bleiben Verbindung und Skill zusammen.")}</p>
-        <div class="list">${kn.map((s: any) => ownedItem("skill", s.name, s.description, s.connection_id))}</div>` : nothing}
       ${zs.length ? html`<h3 class="sub">${icon("shield", 16)} ${t("Zentrale Skills")}</h3>
-        <p class="hint">${t("Diese Skills stellt der Admin bereit. Du siehst sie, weil eine deiner geplanten Aufgaben auf ihnen beruht – ändern kann sie nur der Admin.")}</p>
+        <p class="hint">${t("Diese Skills stellt der Admin bereit. Du siehst sie, weil eine deiner geplanten Aufgaben auf ihnen beruht oder weil sie für deine Rolle gelten – ändern kann sie nur der Admin.")}</p>
         <div class="list">${zs.map((s: any) => html`<div class="item" @click=${() => navigate(`/skill/${s.id}/central`)}>
-          ${icon("skill")}<div class="grow"><div class="ellipsis">${s.name}</div><div class="hint clamp2">${s.description || t("Für: {x}", { x: s.tasks.join(", ") })}</div></div>
+          ${icon("skill")}<div class="grow"><div class="ellipsis">${s.name}</div><div class="hint clamp2">${s.description || (s.tasks.length ? t("Für: {x}", { x: s.tasks.join(", ") }) : "")}</div></div>
+          ${(s.roles || []).map((r: string) => html`<span class="chip" title=${t("Gilt für deine Rolle")}>${tb(r)}</span>`)}
           <span class="chip">${icon("lock", 13)} ${t("zentral")}</span></div>`)}</div>` : nothing}</div>`;
   }
 }
@@ -568,11 +603,12 @@ export class CentralSkillPage extends StoreElement {
       <div class="hint">${t("Diesen Skill siehst du nicht (mehr) – er gehört zu keiner deiner geplanten Aufgaben, oder der Admin hat ihn ausgeschaltet.")}</div></div>`;
     const tasks = (store.data?.tasks || []).filter((x: any) => x.central_skill_id === s.id && !x.shared);
     return html`<div class="page"><div class="row">${back}<h1 class="grow">${s.name}</h1><span class="chip">${icon("lock", 13)} ${t("zentral")}</span></div>
-      <div class="banner">${icon("shield")}<div>${t("Diesen Skill stellt der Admin für alle bereit. Du kannst ihn ansehen, aber nicht ändern. Was deine Aufgabe genau tun soll, legst du in ihrem Auftrag fest.")}</div></div>
+      <div class="banner">${icon("shield")}<div>${s.roles?.length ? t("Diesen Skill gibt der Admin für deine Rolle vor ({roles}). Du kannst ihn ansehen, aber nicht ändern oder ausschalten.", { roles: s.roles.map((r: string) => tb(r)).join(", ") })
+        : t("Diesen Skill stellt der Admin für alle bereit. Du kannst ihn ansehen, aber nicht ändern. Was deine Aufgabe genau tun soll, legst du in ihrem Auftrag fest.")}</div></div>
       <div class="form">
         ${s.description ? html`<div class="card"><b>${t("Beschreibung")}</b><div class="hint" style="margin-top:6px;color:var(--lm-text)">${s.description}</div></div>` : nothing}
-        <div class="card"><b>${t("Deine Aufgaben mit diesem Skill")}</b><div class="list" style="margin-top:8px">${tasks.map((x: any) => html`<div class="item task" @click=${() => navigate(`/task/${x.id}`)}>
-          ${icon("task")}<div class="grow"><div class="ellipsis">${x.name}</div><div class="hint">${tb(x.schedule_text)}</div></div>${icon("right", 18)}</div>`)}</div></div>
+        ${tasks.length ? html`<div class="card"><b>${t("Deine Aufgaben mit diesem Skill")}</b><div class="list" style="margin-top:8px">${tasks.map((x: any) => html`<div class="item task" @click=${() => navigate(`/task/${x.id}`)}>
+          ${icon("task")}<div class="grow"><div class="ellipsis">${x.name}</div><div class="hint">${tb(x.schedule_text)}</div></div>${icon("right", 18)}</div>`)}</div></div>` : nothing}
         <div><b>${t("Anleitung")}</b><div class="preview md" style="margin-top:8px">${md(s.body || "")}</div></div></div></div>`;
   }
 }
@@ -580,57 +616,81 @@ export class CentralSkillPage extends StoreElement {
 @safeElement("lm-skill")
 export class SkillPage extends StoreElement {
   @property() skillId = "";
-  /** Über die Seite „Konnektoren“ geöffnet: nur dann lässt sich der Skill einer Verbindung bearbeiten. */
-  @property({ type: Boolean }) viaConnector = false;
-  /** Neuer Skill für diese Verbindung (Zugang eines Konnektors). */
+  /** Neuer Skill für diese Verbindung (Zugang eines Konnektors): sie ist gleich zugeordnet. */
   @property() connectionId = "";
   @state() private d: any = null;
   @state() private files: any[] = [];
+  /** Upload von Skill-Dateien: Fortschritt, Abbrechen und Fehler stehen in der Karte „Dateien“. */
+  @state() private upTask: UploadTask | null = null;
   @state() private tab = "edit";
+  private async uploadFiles(id: string, e: any) {
+    const files: File[] = Array.from(e.target.files || []); e.target.value = "";
+    if (!files.length) return;
+    const task = new UploadTask(files); this.upTask = task;
+    task.listen(() => this.requestUpdate());
+    try {
+      await store.api.upload("skill", id, files, task); task.finish();
+      this.files = await store.api.ws("files", { scope: "skill", owner: id });
+    } catch (err: any) { task.finish(err); if (!task.shown) store.notify(err.message); }
+  }
   @state() private dirty = false;
   static styles = [base, pageCss, css`.chips { display: flex; flex-wrap: wrap; gap: 6px; }
     .chips button { border: 1px solid var(--lm-line); background: var(--lm-panel); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
     .chips button.on { background: var(--lm-accent-soft); border-color: transparent; color: var(--lm-accent); }`];
-  updated(ch: Map<string, any>) { if (ch.has("skillId")) this.reload(); }
+  /** Auto-Save eines vorhandenen Skills (objsave.ts). Geprüft wird er erst 30 s nach der letzten Änderung (Server). */
+  private os = new ObjectSaver(this, {
+    get: () => this.d, put: (d) => { this.d = d; },
+    save: (d, o) => store.api.ws("skill/save", { skill: d, ...o }),
+    reload: () => { void store.load().then(() => this.reload()); },
+    label: () => this.d?.name || "Skill",
+    validate: (d) => (String(d.name || "").trim() ? null : t("Name fehlt")),
+  });
+  disconnectedCallback() { super.disconnectedCallback(); this.os.dispose(); }
+  updated(ch: Map<string, any>) { if (ch.has("skillId")) void this.os.switching().then(() => this.reload()); }
   private async reload() {
     const s = (store.data?.skills || []).find((x: any) => x.id === this.skillId);
     this.d = s ? JSON.parse(JSON.stringify(s)) : { name: "", description: "", body: t("# Anleitung\n\n"), credentials: this.connectionId ? [this.connectionId] : [], enabled: true };
     this.dirty = !s; this.files = s ? await store.api.ws("files", { scope: "skill", owner: s.id }) : [];
   }
-  private set(k: string, v: any) { this.d = { ...this.d, [k]: v }; this.dirty = true; }
+  private set(k: string, v: any) {
+    if (this.d?.id) { this.os.set(k, v); return; }
+    this.d = { ...this.d, [k]: v }; this.dirty = true;
+  }
   private async save() {
-    const conn = this.d.connection_id || this.connectionId;
-    try { const r = await store.api.ws("skill/save", { skill: this.d, ...(conn ? { via_connector: true, connection_id: conn } : {}) });
+    try { const r = await store.api.ws("skill/save", { skill: this.d });
       this.dirty = false; store.notify(t("Gespeichert")); await store.load();
-      if (this.skillId === "new") navigate(conn ? `/skill/${r.id}/connector` : `/skill/${r.id}`, true); } catch (e: any) { store.notify(e.message); }
+      if (this.skillId === "new") navigate(this.connectionId ? "/plugins/connectors" : `/skill/${r.id}`, true); } catch (e: any) { store.notify(e.message); }
   }
   render() {
     const s = this.d; if (!s) return nothing;
-    const conn = s.connection_id || this.connectionId;
-    if (conn && !this.viaConnector) return ownedPage(t("Skill"), s.name, conn, "/plugins/skills");
-    const back = conn ? "/plugins/connectors" : "/plugins/skills";
+    const back = this.connectionId ? "/plugins/connectors" : "/plugins/skills";
+    const allCreds: any[] = store.data?.credentials || [];
+    const konn: any[] = store.data?.connectors || [];
+    const blocked = !!s.id && blockedSkill(s, allCreds, konn.map((k: any) => k.id));
     const simple = isSimple();
     const intern = ext().configured || ext().any_access || s.internal_only ? html`<div class="card">
-          <label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" style="width:auto;margin-top:3px" .checked=${!!s.internal_only}
-            @change=${(e: any) => this.set("internal_only", e.target.checked)}><span><b>${icon("lock", 15)} ${t("Nur für interne Modelle")}</b><br><span class="hint">${t("Externe Modelle sehen diesen Skill nicht und können ihn nicht laden. Wird er in einem Chat geladen, nimmt dieser Chat danach kein externes Modell mehr an. Für Anleitungen mit internen Inhalten (Namen, Abläufe, Zahlen).")}</span></span></label></div>` : nothing;
-    const connCred = conn ? (store.data?.credentials || []).find((c: any) => c.id === conn) : null;
-    const extra = html`${intern}${conn ? html`<div class="card"><b>${t("Zugang")}</b><div class="hint" style="margin-top:6px">${icon("share", 13)}
-          ${t("Dieser Skill gehört fest zur Verbindung {name} und nutzt genau diesen Zugang.", { name: `„${connCred?.name || "?"}“` })}</div></div>` : html`<div class="card"><b>${t("Zugänge, die dieser Skill nutzt")}</b><div class="chips" style="margin-top:8px">
-          ${(store.data?.credentials || []).filter((c: any) => !c.connector_id || (s.credentials || []).includes(c.id)).map((c: any) => html`<button class=${(s.credentials || []).includes(c.id) ? "on" : ""}
-            @click=${() => { const set = new Set(s.credentials || []); set.has(c.id) ? set.delete(c.id) : set.add(c.id); this.set("credentials", [...set]); }}>${c.name}</button>`)}
-          ${!(store.data?.credentials || []).length ? html`<span class="hint">${t("Noch keine Zugänge.")}</span>` : nothing}</div></div>`}
+          <label class="row" style="gap:10px;align-items:flex-start">${switchEl(!!s.internal_only, (on) => this.set("internal_only", on))}<span><b>${icon("lock", 15)} ${t("Nur für interne Modelle")}</b><br><span class="hint">${t("Externe Modelle sehen diesen Skill nicht und können ihn nicht laden. Wird er in einem Chat geladen, nimmt dieser Chat danach kein externes Modell mehr an. Für Anleitungen mit internen Inhalten (Namen, Abläufe, Zahlen).")}</span></span></label></div>` : nothing;
+    // Zugänge und Verbindungen von Konnektoren: Wer eine Verbindung anhakt, ordnet den Skill dem Konnektor zu (n:n, ADR-0021)
+    const chip = (c: any) => html`<button class=${(s.credentials || []).includes(c.id) ? "on" : ""} title=${c.connector_id ? t("Verbindung eines Konnektors") : ""}
+            @click=${() => { const set = new Set(s.credentials || []); set.has(c.id) ? set.delete(c.id) : set.add(c.id); this.set("credentials", [...set]); }}>${c.connector_id ? html`${icon("share", 12)} ` : nothing}${c.name}</button>`;
+    const extra = html`${intern}<div class="card"><b>${t("Zugänge, die dieser Skill nutzt")}</b><div class="chips" style="margin-top:8px">
+          ${allCreds.map(chip)}
+          ${!allCreds.length ? html`<span class="hint">${t("Noch keine Zugänge.")}</span>` : nothing}</div>
+          ${allCreds.some((c: any) => c.connector_id) ? html`<div class="hint" style="margin-top:8px">${t("Mit dem Symbol sind Verbindungen von Konnektoren markiert: Wer eine anhakt, ordnet den Skill diesem Konnektor zu. Hat ein Skill Verbindungen, sieht ihn das Modell nur, solange mindestens eine davon nutzbar ist.")}</div>` : nothing}</div>
         ${s.id ? html`<div class="card"><b>${t("Dateien (Skripte, Vorlagen, Referenzen)")}</b>
           ${this.files.map(f => html`<div class="row" style="padding:4px 0"><span class="grow ellipsis" style="font-size:13px">${f.name}</span>
             <button class="iconbtn" title=${t("Ansehen")} @click=${() => openFileViewer("skill", s.id, f.name)}>${icon("eye", 16)}</button>
             <button class="iconbtn" title=${t("Herunterladen")} @click=${async () => { const a = document.createElement("a"); a.href = await store.api.fileUrl("skill", s.id, f.name); a.download = f.name.split("/").pop() || "file"; document.body.appendChild(a); a.click(); a.remove(); }}>${icon("download", 16)}</button>
-            <button class="iconbtn" @click=${async () => { this.files = await store.api.ws("file/delete", { scope: "skill", owner: s.id, name: f.name }); }}>${icon("trash", 16)}</button></div>`)}
-          <label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${async (e: any) => {
-            await store.api.upload("skill", s.id, e.target.files); this.files = await store.api.ws("files", { scope: "skill", owner: s.id }); e.target.value = ""; }}></label>
+            <button class="iconbtn" title=${t("Entfernen")} @click=${async () => { if (!(await confirmDialog(t("Datei „{name}“ löschen?", { name: f.name })))) return;
+              this.files = await store.api.ws("file/delete", { scope: "skill", owner: s.id, name: f.name }); }}>${icon("trash", 16)}</button></div>`)}
+          <lm-upload-status style="margin-top:6px" .task=${this.upTask} @close=${() => (this.upTask = null)}></lm-upload-status>
+          ${this.upTask?.running ? nothing : html`<label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${(e: any) => this.uploadFiles(s.id, e)}></label>`}
           <div class="hint" style="margin-top:6px">${t("Skripte werden erst mit der Werkbank ausführbar; bis dahin kann das Modell sie lesen.")}</div></div>` : nothing}`;
     return html`<div class="page">
       <div class="row"><button class="iconbtn" @click=${() => navigate(back)}>${icon("left")}</button><h1 class="grow">${s.id ? s.name : t("Neuer Skill")}</h1>
-        ${switchEl(s.enabled !== false, v => this.set("enabled", v))}</div>
+        ${switchEl(s.enabled !== false, v => this.set("enabled", v), { label: t("Aktiv") })}</div>
       ${checkBanner(s)}
+      ${blocked ? html`<div class="checkbox warn" style="margin-bottom:12px">${icon("lock", 18)}<div><b>${t("Keine Verbindung dieses Skills ist nutzbar")}</b> – ${t("der Konnektor ist aus oder gelöscht. Das Modell sieht den Skill, bis eine Verbindung wieder nutzbar ist, nicht.")}</div></div>` : nothing}
       <div class="form">
         <label class="f"><span>${t("Name")}</span><input .value=${s.name} @input=${(e: any) => this.set("name", e.target.value)}></label>
         <label class="f"><span>${simple ? t("Wann soll LLMitMir diese Anleitung benutzen?") : t("Beschreibung – wann soll der Skill benutzt werden?")}</span><textarea rows="3" .value=${s.description}
@@ -647,10 +707,10 @@ export class SkillPage extends StoreElement {
           <div class="hint" style="margin-top:6px">${t("Geheimnisse nie hineinschreiben. Verweise mit {a} auf einen Zugang, z. B. {b}.", { a: "{{cred:Name:feld}}", b: "{{cred:Hof Nextcloud:password}}" })}</div></div>
         ${extra}`}
         ${s.id ? html`<div><button class="btn danger" @click=${async () => { if (await confirmDialog(t("Skill „{name}“ löschen?", { name: s.name }))) {
-          try { await store.api.ws("skill/delete", { skill_id: s.id, ...(conn ? { via_connector: true } : {}) }); navigate(back); } catch (e: any) { store.notify(e.message); } } }}>${icon("trash", 16)} ${t("Skill löschen")}</button></div>` : nothing}
+          try { await store.api.ws("skill/delete", { skill_id: s.id }); navigate(back); } catch (e: any) { store.notify(e.message); } } }}>${icon("trash", 16)} ${t("Skill löschen")}</button></div>` : nothing}
       </div>
-      ${this.dirty ? html`<div class="savebar fade-in">${s.id ? html`<button class="btn" @click=${() => this.reload()}>${t("Abbrechen")}</button>` : nothing}
-        <button class="btn primary" @click=${this.save}>${icon("check", 16)} ${t("Speichern")}</button></div>` : nothing}
+      ${this.dirty && !s.id ? html`<div class="savebar fade-in">
+        <button class="btn primary" @click=${this.save}>${icon("check", 16)} ${t("Skill anlegen")}</button></div>` : nothing}
     </div>`;
   }
 }
@@ -677,7 +737,7 @@ function extUseChip(c: any) {
 function expiryChip(c: any) {
   const e = c.expiry;
   if (!e?.date) return nothing;
-  const day = new Date(e.date + "T12:00:00").toLocaleDateString(dateLocale());
+  const day = fmtDay(e.date);
   if (e.expired) return html`<span class="chip err" title=${t("Abgelaufen am {d} – bitte erneuern", { d: day })}>${icon("alert", 13)} ${t("abgelaufen")}</span>`;
   if (e.soon) return html`<span class="chip warn" title=${t("Läuft am {d} ab", { d: day })}>${icon("clock", 13)} ${t("läuft am {d} ab", { d: day })}</span>`;
   return html`<span class="chip" title=${t("Gültig bis {d}", { d: day })}>${icon("clock", 13)} ${t("bis {d}", { d: day })}</span>`;
@@ -750,8 +810,45 @@ function extUseText(c: any) {
 export class Credentials extends StoreElement {
   /** In der Plugins-Seite eingebettet: ohne eigene Überschrift. */
   @property({ type: Boolean }) embedded = false;
-  static styles = [base, pageCss];
+  static styles = [base, pageCss, menuItemStyles, css`
+    /* Menü ⋯ immer oben rechts in der Kachel, egal wie Name und Chips umbrechen (die Kachel lässt rechts Platz dafür) */
+    .item.cred { position: relative; padding-right: 54px; }
+    .item.cred > .credmenu { position: absolute; top: 10px; right: 8px; }
+    .rn { width: 100%; font: inherit; color: var(--lm-text); background: var(--lm-bg); border: 1.5px solid var(--lm-accent);
+      border-radius: 7px; padding: 3px 7px; margin: -4px 0; outline: none; box-sizing: border-box; }`];
   @state() private checking = false;
+  /** Id des Zugangs, dessen Name gerade in der Kachel geändert wird. */
+  @state() private renaming: string | null = null;
+  private startRename(c: any) {
+    this.renaming = c.id;
+    this.updateComplete.then(() => { const i = this.shadowRoot?.querySelector("input.rn") as HTMLInputElement | null; i?.focus(); i?.select(); });
+  }
+  private async finishRename(c: any, value: string, save: boolean) {
+    if (this.renaming !== c.id) return;   // Enter und der folgende Fokusverlust speichern nur einmal
+    this.renaming = null;
+    const name = nextName(c.name || "", value);
+    if (!save || name === null) return;
+    try { await store.api.ws("credential/rename", { credential_id: c.id, name }); await store.load(); store.notify(t("Umbenannt")); }
+    catch (e: any) { store.notify(String(e?.message || e)); }
+  }
+  /** Kopie ohne Passwort und Token; sie öffnet sich gleich, damit die Person die neuen Geheimnisse einträgt. */
+  private async duplicate(c: any) {
+    try {
+      const r = await store.api.ws("credential/duplicate", { credential_id: c.id }); await store.load();
+      store.notify(t("Kopie angelegt – Passwort bzw. Token trägst du neu ein."));
+      navigate(`/credential/${r.id}`);
+    } catch (e: any) { store.notify(String(e?.message || e)); }
+  }
+  /** Löschen mit Rückfrage; wird der Zugang noch benutzt, nennt sie die Nutzer. */
+  private async deleteCred(c: any) {
+    const u = credUsers(c.id, store.data?.skills, store.data?.projects, store.data?.tasks);
+    const used = userCount(u) ? userLine(u, { skills: t("Skills"), projects: t("Projekte"), tasks: t("Aufgaben") }) : "";
+    const q = used ? t("Zugang „{name}“ löschen? Er wird noch verwendet von: {used}. Diese Verweise gehen verloren.", { name: c.name, used })
+      : t("Zugang „{name}“ löschen? Das gespeicherte Passwort bzw. der Token geht verloren.", { name: c.name });
+    if (!(await confirmDialog(q))) return;
+    try { await store.api.ws("credential/delete", { credential_id: c.id }); await store.load(); }
+    catch (e: any) { store.notify(String(e?.message || e)); }
+  }
   private async checkAll() {
     this.checking = true;
     try { await store.api.ws("credential/check_all"); await store.load(); }
@@ -769,7 +866,7 @@ export class Credentials extends StoreElement {
     const refs = (id: string) => [...(store.data?.skills || []).filter((s: any) => (s.credentials || []).includes(id)).map((s: any) => s.name),
       ...(store.data?.projects || []).filter((p: any) => (p.credentials || []).includes(id)).map((p: any) => p.name)];
     const broken = allc.filter((c: any) => c.check && !c.check.ok);
-    return html`<div class=${this.embedded ? "" : "page"}><div class="row">${this.embedded ? html`<span class="grow"></span>` : html`<h1 class="grow">${t("Zugänge")}</h1>`}
+    return html`<div class=${this.embedded ? "" : "page"}><div class="row" style="margin-bottom:14px">${this.embedded ? html`<span class="grow"></span>` : html`<h1 class="grow">${t("Zugänge")}</h1>`}
       ${allc.length ? html`<button class="btn" ?disabled=${this.checking} @click=${this.checkAll}>
         ${icon("shield", 18)} ${this.checking ? t("Prüfe …") : t("Alle prüfen")}</button>` : nothing}
       ${store.data?.cred_policy?.free_credentials !== false ? html`<button class="btn primary" @click=${() => navigate("/credential/new")}>${icon("plus", 18)} ${t("Neuer Zugang")}</button>` : nothing}</div>
@@ -780,7 +877,12 @@ export class Credentials extends StoreElement {
       ${isSimple() ? explainer("credentials", !cs.length) : html`
       <div class="banner">${icon("lock")}<div>${t("Zugangsdaten liegen getrennt von Skills und Projekten.")} <b>${t("Das Modell sieht nie ein Passwort oder Token")}</b> – ${t("es nennt nur den Namen des Zugangs, und die Werkzeuge setzen die Geheimnisse auf dem Server ein. Ergebnisse werden zusätzlich nach Geheimnissen durchsucht und geschwärzt.")}</div></div>`}
       <div class="list">${cs.length ? cs.map((c: any) => html`<div class="item cred ${c.check && !c.check.ok ? "bad" : ""}" @click=${() => navigate(`/credential/${c.id}`)}>
-        ${icon(c.check && !c.check.ok ? "alert" : "key")}<div class="grow"><div class="ellipsis">${c.name}</div><div class="hint ellipsis">${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}${c.fields?.username ? ` · ${c.fields.username}` : ""}</div>
+        ${icon(c.check && !c.check.ok ? "alert" : "key")}<div class="grow">${this.renaming === c.id ? html`<input class="rn" .value=${c.name || ""} maxlength="80" aria-label=${t("Umbenennen")}
+            @click=${(e: Event) => e.stopPropagation()}
+            @keydown=${(e: KeyboardEvent) => { e.stopPropagation();
+              if (e.key === "Enter") this.finishRename(c, (e.target as HTMLInputElement).value, true);
+              else if (e.key === "Escape") { e.preventDefault(); this.finishRename(c, "", false); } }}
+            @blur=${(e: Event) => this.finishRename(c, (e.target as HTMLInputElement).value, true)}>` : html`<div class="ellipsis">${c.name}</div>`}<div class="hint ellipsis">${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}${c.fields?.username ? ` · ${c.fields.username}` : ""}</div>
         ${c.check && !c.check.ok ? html`<div class="cred-err">${tb(c.check.message)}</div>` : nothing}</div>
         <div class="tags">
         ${checkChip(c)}
@@ -790,7 +892,13 @@ export class Credentials extends StoreElement {
         ${useChip(c)}
         ${extUseChip(c)}
         ${expiryChip(c)}
-        ${refs(c.id).length ? html`<span class="chip" title=${t("Wird verwendet von: {x}", { x: refs(c.id).join(", ") })}>${t("{n}× verknüpft", { n: refs(c.id).length })}</span>` : nothing}</div></div>`) : html`<div class="hint">${t("Noch keine eigenen Zugänge.")}</div>`}</div>
+        ${refs(c.id).length ? html`<span class="chip" title=${t("Wird verwendet von: {x}", { x: refs(c.id).join(", ") })}>${t("{n}× verknüpft", { n: refs(c.id).length })}</span>` : nothing}</div>
+        <lm-menu class="credmenu" direction="down" align="right" @click=${(e: Event) => e.stopPropagation()}><button slot="trigger" class="iconbtn" title=${t("Mehr")} aria-label=${t("Mehr")}>${icon("dots", 18)}</button>
+          <button class="mi" data-close @click=${() => this.startRename(c)}>${icon("edit", 18)} ${t("Umbenennen")}</button>
+          ${store.data?.cred_policy?.free_credentials !== false ? html`<button class="mi" data-close @click=${() => this.duplicate(c)}>${icon("copy", 18)} ${t("Duplizieren")}</button>` : nothing}
+          <div class="msep"></div>
+          <button class="mi" style="color:var(--lm-err)" data-close @click=${() => this.deleteCred(c)}>${icon("trash", 18)} ${t("Löschen")}</button>
+        </lm-menu></div>`) : html`<div class="hint">${t("Noch keine eigenen Zugänge.")}</div>`}</div>
       ${kn.length ? html`<h3 class="sub">${icon("share", 16)} ${t("Zugänge von Konnektoren")}</h3>
         <p class="hint">${t("Diese Zugänge sind beim Verbinden eines Konnektors entstanden. Du änderst oder trennst sie über den Konnektor – sonst funktioniert er nicht mehr.")}</p>
         <div class="list">${kn.map((c: any) => ownedItem(c.check && !c.check.ok ? "alert" : "key", c.name, `${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}`, c.id))}</div>` : nothing}</div>`;
@@ -809,14 +917,45 @@ export class CredentialPage extends StoreElement {
   @state() private checking = false;
   @state() private newField = "";
   static styles = [base, pageCss, css`.fieldrow { display: flex; gap: 6px; align-items: center; } .fieldrow input { flex: 1; font-family: var(--lm-mono); font-size: 13.5px; } .svcgrid { display: grid; grid-template-columns: max-content minmax(0, 220px); gap: 8px 16px; align-items: center; }`];
-  updated(ch: Map<string, any>) { if (ch.has("credId")) this.reload(); }
+  /** Auto-Save eines vorhandenen Zugangs (objsave.ts). Passwörter und Tokens erst mit „Übernehmen“ (secretDraft). */
+  private os = new ObjectSaver(this, {
+    get: () => this.d, put: (d) => { this.d = d; },
+    save: async (d, o) => {
+      const prevAt = (store.data?.credentials || []).find((x: any) => x.id === d.id)?.check?.at;
+      const r = await store.api.ws("credential/save", { credential: d, ...o, ...(d.connector_id ? { via_connector: true } : {}) });
+      // Nach „Übernehmen“ (und der Rückfrage) eines Passworts oder Tokens: Ergebnis der neuen Prüfung als Popup – nur wenn der
+      // Server wirklich neu prüft (Antwort ohne „check“), nicht bei jedem Auto-Save von Name oder Notiz
+      if (this.checkAfterSave) { this.checkAfterSave = false; if (r?.type !== "other" && !r?.check) void showCheckResult(r.id, r.name, prevAt); }
+      return r;
+    },
+    reload: () => { void store.load().then(() => this.reload()); },
+    label: () => this.d?.name || t("Zugang"),
+    validate: (d) => (!d.scope && !d.connector_id ? t("Bitte die Art des Zugangs wählen.") : null),
+  });
+  /** Getippte, noch nicht übernommene Geheimnisse eines vorhandenen Zugangs. */
+  @state() private secretDraft: Record<string, string> = {};
+  /** Das nächste erfolgreiche Speichern kam von „Übernehmen“: danach das Prüf-Popup zeigen. */
+  private checkAfterSave = false;
+  /** Getipptes Passwort oder Token ohne „Übernehmen“: das Popup fragt vor dem Schließen nach (secretfield.ts). */
+  get unsavedChanges() { return Object.values(this.secretDraft).some(v => !!v); }
+  disconnectedCallback() { super.disconnectedCallback(); this.os.dispose(); }
+  updated(ch: Map<string, any>) { if (ch.has("credId")) void this.os.switching().then(() => this.reload()); }
   private reload() {
     const c = (store.data?.credentials || []).find((x: any) => x.id === this.credId);
     this.d = c ? JSON.parse(JSON.stringify(c)) : { name: "", type: "webdav", fields: {}, notes: "" };
-    this.revealed = null; this.shown = new Set(); this.dirty = !c;
+    this.revealed = null; this.shown = new Set(); this.dirty = !c; this.secretDraft = {}; this.checkAfterSave = false;
   }
-  private set(k: string, v: any) { this.d = { ...this.d, [k]: v }; this.dirty = true; }
-  private setField(k: string, v: string) { this.d = { ...this.d, fields: { ...this.d.fields, [k]: v } }; this.dirty = true; }
+  /** Neuer Stand: ein vorhandener Zugang speichert automatisch, ein neuer erst mit „Zugang anlegen“. */
+  private edit(next: any, now = false) { if (this.d?.id) this.os.change(next, now); else { this.d = next; this.dirty = true; } }
+  private set(k: string, v: any) { this.edit({ ...this.d, [k]: v }); }
+  private setField(k: string, v: string) { this.edit({ ...this.d, fields: { ...this.d.fields, [k]: v } }); }
+  /** Geheimnis übernehmen: jetzt speichern (der Server fragt nach). */
+  private applySecret(k: string) {
+    const v = this.secretDraft[k]; if (!v) return;
+    const { [k]: _done, ...rest } = this.secretDraft; this.secretDraft = rest;
+    this.checkAfterSave = true;
+    this.edit({ ...this.d, fields: { ...this.d.fields, [k]: v } }, true);
+  }
   private async reveal(k: string) {
     if (!this.revealed && this.d.id) this.revealed = await store.api.ws("credential/reveal", { credential_id: this.d.id });
     const s = new Set(this.shown); s.has(k) ? s.delete(k) : s.add(k); this.shown = s;
@@ -824,15 +963,31 @@ export class CredentialPage extends StoreElement {
   }
   private async save() {
     if (!this.d.scope && !this.d.connector_id) { store.notify(t("Bitte die Art des Zugangs wählen.")); return; }
+    // Ein neuer Zugang ohne Adresse oder Token lässt sich nicht prüfen: gar nicht erst anlegen
+    const miss = this.d.id || this.d.connector_id ? "" : ((store.data?.credential_types || {})[this.d.type]?.required || []).find((k: string) => !String(this.d.fields?.[k] ?? "").trim());
+    if (miss) { store.notify(t("Bitte „{f}“ ausfüllen.", { f: this.fieldLabel(miss) })); return; }
+    const prevAt = (store.data?.credentials || []).find((x: any) => x.id === this.d.id)?.check?.at;
     try { const r = await store.api.ws("credential/save", { credential: this.d, ...(this.d.connector_id ? { via_connector: true } : {}) }); this.dirty = false; store.notify(t("Gespeichert")); await store.load();
-      if (this.credId === "new") navigate(`/credential/${r.id}`, true); else this.reload(); } catch (e: any) { store.notify(e.message); }
+      const isNew = this.credId === "new";
+      if (isNew) navigate(`/credential/${r.id}`, true); else this.reload();
+      // Das Fenster nur, wenn der Server den Zugang neu prüft (neu oder Adresse/Anmeldung geändert, dann fehlt das alte Ergebnis) – nicht bei Notiz oder Name
+      if (r.type !== "other" && (isNew || !r.check)) {
+        const level = await showCheckResult(r.id, r.name, prevAt);  // Ergebnis der Prüfung als Popup, sobald es da ist
+        // Neuer Zugang, der funktioniert: nach „Schließen“ zurück in die Übersicht. Bei einem Fehler bleibt die Seite offen.
+        if (isNew && (level === "ok" || level === "warn") && this.credId === r.id) navigate("/plugins/credentials");
+      } else if (isNew) navigate("/plugins/credentials"); } catch (e: any) { store.notify(e.message); }
+  }
+  /** Beschriftung eines Felds wie im Formular (Typ-Beschriftung, sonst Standard). */
+  private fieldLabel(k: string): string {
+    const own = (store.data?.credential_types || {})[this.d?.type]?.labels?.[k];
+    return own ? tb(String(own)) : ({ url: "URL", username: t("Benutzername"), password: t("Passwort"), token: "Token", key: t("Schlüssel"), imap_host: t("IMAP-Server") } as Record<string, string>)[k] || k;
   }
   private async check() {
     if (!this.d?.id) return;
     this.checking = true;
     try { const r = await store.api.ws("credential/check", { credential_id: this.d.id });
       this.d = { ...this.d, check: r }; await store.load();
-      store.notify(r.ok ? t("Zugang funktioniert") : tb(r.message)); }
+      showCheckResult(this.d.id, this.d.name, null, r); }  // statt einer Meldung, die man leicht übersieht
     catch (e: any) { store.notify(e.message); }
     finally { this.checking = false; }
   }
@@ -885,9 +1040,10 @@ export class CredentialPage extends StoreElement {
         <div class="two"><label class="f"><span>${t("Name")}</span><input .value=${c.name} placeholder=${t("z. B. Hof Nextcloud")} @input=${(e: any) => this.set("name", e.target.value)}></label>
           <label class="f"><span>${t("Typ")}</span><select ?disabled=${!!c.connector_id} @change=${(e: any) => {
             const nt = types[e.target.value] || {};
-            this.d = { ...this.d, type: e.target.value, services: nt.services ? (this.d.services ?? nt.default_services ?? []) : undefined,
-              name: this.d.name || (e.target.value === "gwdg" ? "GWDG-Exchange" : e.target.value === "ews" ? "Exchange" : "") }; this.dirty = true; }}>
-            ${Object.entries(types).map(([k, v]: any) => html`<option value=${k} ?selected=${c.type === k}>${tb(v.label)}</option>`)}</select></label></div>
+            this.edit({ ...this.d, type: e.target.value, services: nt.services ? (this.d.services ?? nt.default_services ?? []) : undefined,
+              name: this.d.name || (e.target.value === "gwdg" ? "GWDG-Exchange" : e.target.value === "ews" ? "Exchange" : "") }); }}>
+            ${Object.entries(types).filter(([k]) => k !== "matrix" || c.type === "matrix")  // Matrix nur über den Konnektor (matrix.ts)
+              .map(([k, v]: any) => html`<option value=${k} ?selected=${c.type === k}>${tb(v.label)}</option>`)}</select></label></div>
         ${c.connector_id ? html`<div class="checkbox">${icon("share", 18)}<div>${t("Verbunden über den Konnektor „{name}“. Adresse und Einstellungen legt der Admin fest; Anmeldedaten und Rechte änderst du auf der Seite des Konnektors.", { name: (store.data?.connectors || []).find((k: any) => k.id === c.connector_id)?.name || "?" })}</div></div>`
           : html`${ty.hint ? html`<div class="hint">${tb(ty.hint)}</div>` : nothing}${this.scopeSection(c)}`}
         ${Object.keys(svcDefs).length ? html`<div class="f"><span>${t("Verwenden für")}</span>
@@ -906,14 +1062,18 @@ export class CredentialPage extends StoreElement {
               <option value="read" ?selected=${!!c.readonly}>${t("nur lesen")}</option></select>
             <span class="hint">${t("„Nur lesen“: schreibende Aufrufe mit diesem Zugang (Anlegen, Ändern, Löschen, Senden) und Werkbank-Befehle damit lehnt LLMitMir ab.")}</span></label>` : nothing}
         ${keys.map(k => html`<label class="f"><span>${labels[k] || k}${secret.has(k) ? html` <span class="chip">${icon("lock", 12)} ${t("geheim")}</span>` : nothing}</span>
-          <div class="fieldrow"><input type=${secret.has(k) && !this.shown.has(k) ? "password" : "text"} autocomplete="off" .value=${c.fields?.[k] ?? ""}
+          <div class="fieldrow"><input type=${secret.has(k) && !this.shown.has(k) ? "password" : "text"} autocomplete="off"
+            .value=${c.id && secret.has(k) && k in this.secretDraft ? this.secretDraft[k] : c.fields?.[k] ?? ""}
             placeholder=${placeholders[k] || (readonly.has(k) ? t("Wird beim Speichern automatisch ergänzt") : "")} ?readonly=${readonly.has(k)}
-            @focus=${(e: any) => { if (e.target.value === "•••") { e.target.value = ""; } }} @input=${(e: any) => this.setField(k, e.target.value)}>
+            @focus=${(e: any) => { if (e.target.value === "•••") { e.target.value = ""; } }}
+            @input=${(e: any) => { if (c.id && secret.has(k)) this.secretDraft = { ...this.secretDraft, [k]: e.target.value }; else this.setField(k, e.target.value); }}
+            @keydown=${(e: KeyboardEvent) => { if (e.key === "Enter" && c.id && secret.has(k)) { e.preventDefault(); this.applySecret(k); } }}>
+            ${c.id && secret.has(k) && this.secretDraft[k] ? html`<button class="btn primary" @mousedown=${(e: Event) => e.preventDefault()} @click=${() => this.applySecret(k)}>${t("Übernehmen")}</button>` : nothing}
             ${secret.has(k) ? html`<button class="iconbtn" title=${this.shown.has(k) ? t("Verbergen") : t("Anzeigen")} @click=${() => this.reveal(k)}>${icon(this.shown.has(k) ? "eyeOff" : "eye", 18)}</button>` : nothing}
             ${c.id && c.fields?.[k] ? html`<button class="iconbtn" title=${t("Kopieren")} @click=${async () => {
               const v = secret.has(k) ? (this.revealed || await store.api.ws("credential/reveal", { credential_id: c.id })).fields[k] : c.fields[k]; copyText(v); }}>${icon("copy", 18)}</button>` : nothing}
             ${!own.includes(k) ? html`<button class="iconbtn" title=${t("Feld entfernen")} @click=${() => { const f = { ...c.fields }; delete f[k];
-              this.d = { ...c, fields: f, remove_fields: [...(c.remove_fields || []), k] }; this.dirty = true; }}>${icon("trash", 18)}</button>` : nothing}</div></label>`)}
+              this.edit({ ...c, fields: f, remove_fields: [...(c.remove_fields || []), k] }); }}>${icon("trash", 18)}</button>` : nothing}</div></label>`)}
         ${(isSimple() ? (x: unknown) => more(x, t("Weiteres Feld hinzufügen")) : (x: unknown) => x)(html`<div class="row"><input placeholder=${t("Weiteres Feld (Name)")} .value=${this.newField} @input=${(e: any) => (this.newField = e.target.value)}>
           <button class="btn" @click=${() => { if (this.newField.trim()) { this.setField(this.newField.trim().replace(/\W+/g, "_"), ""); this.newField = ""; } }}>${icon("plus", 16)} ${t("Feld")}</button>
           <label class="row hint" style="white-space:nowrap"><input type="checkbox" style="width:auto" @change=${(e: any) => {
@@ -922,9 +1082,14 @@ export class CredentialPage extends StoreElement {
           <input placeholder="api.example.org, *.example.org" .value=${(c.hosts || []).join(", ")}
             @change=${(e: any) => this.set("hosts", e.target.value.split(/[\s,;]+/).map((x: string) => x.trim()).filter(Boolean))}>
           <span class="hint">${(c.auto_hosts || []).length ? t("Automatisch aus den Adressen des Zugangs: {hosts}.", { hosts: c.auto_hosts.join(", ") }) + " " : ""}${t("Weitere Server, an die dieser Zugang ohne Rückfrage gehen darf – getrennt durch Komma, auch *.example.org. Für jeden anderen Server fragt LLMitMir vorher nach, geplante Aufgaben lehnen ab.")}</span></label>`}
-        <label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
+        ${c.id && c.type === "bearer" && !c.connector_id && !isSimple() ?  /* nur bei vorhandenen Zugängen; neue wählen den Typ „GitLab“ */ html`<label class="row" style="gap:10px;align-items:flex-start"><input type="checkbox" style="width:auto;margin-top:3px" .checked=${!!c.gitlab}
+            @change=${(e: any) => this.set("gitlab", e.target.checked)}><span><b>${t("GitLab-Token")}</b><br><span class="hint">${t("Die Prüfung liest bei GitLab Gültigkeit, Ablaufdatum und Rechte des Tokens aus und übernimmt das Ablaufdatum als „Gültig bis“. Tokens mit dem Vorsatz glpat- oder einem Servernamen mit „gitlab“ erkennt LLMitMir auch ohne Haken; die Adresse deiner GitLab-Instanz steht im Feld URL.")}</span></span></label>` : nothing}
+        ${c.type === "gitlab" && !c.connector_id ? (() => { const iso = (store.data?.credentials || []).find((x: any) => x.id === c.id)?.valid_until;
+          return html`<label class="f"><span>${t("Gültig bis")}</span><span class="hint">${iso ? t("{d} – aus GitLab gelesen.", { d: fmtDay(iso) })
+            : t("Wird nach dem Speichern aus GitLab gelesen.")}</span></label>`; })()
+        : html`<label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
           <input type="date" .value=${c.valid_until || ""} @input=${(e: any) => this.set("valid_until", e.target.value)}>
-          <span class="hint">${t("Viele Tokens laufen ab. LLMitMir warnt zwei Wochen vorher in der Liste und nennt den Grund, wenn ein Werkzeug deshalb scheitert.")}</span></label>
+          <span class="hint">${t("Viele Tokens laufen ab. LLMitMir warnt zwei Wochen vorher in der Liste und nennt den Grund, wenn ein Werkzeug deshalb scheitert.")}</span></label>`}
         <label class="f"><span>${t("Notiz")}</span><textarea rows="3" placeholder=${t("Wofür, wo erneuern …")} .value=${c.notes || ""} @input=${(e: any) => this.set("notes", e.target.value)}></textarea></label>
         ${c.id ? html`<div class="card"><b>${icon("shield", 16)} ${t("Funktionieren die Zugangsdaten?")}</b>
           <div class="checkbox ${c.check ? (c.check.ok ? "ok" : "err") : ""}" style="margin-top:8px">
@@ -947,8 +1112,8 @@ export class CredentialPage extends StoreElement {
         ${c.id && !c.connector_id ? html`<div><button class="btn danger" @click=${async () => { if (await confirmDialog(t("Zugang „{name}“ löschen? Skills und Projekte verlieren den Verweis.", { name: c.name }))) {
           await store.api.ws("credential/delete", { credential_id: c.id }); navigate(back); } }}>${icon("trash", 16)} ${t("Zugang löschen")}</button></div>` : nothing}
       </div>
-      ${this.dirty ? html`<div class="savebar fade-in">${c.id ? html`<button class="btn" @click=${() => this.reload()}>${t("Abbrechen")}</button>` : nothing}
-        <button class="btn primary" @click=${this.save}>${icon("check", 16)} ${t("Speichern")}</button></div>` : nothing}
+      ${this.dirty && !c.id ? html`<div class="savebar fade-in">
+        <button class="btn primary" @click=${this.save}>${icon("check", 16)} ${t("Zugang anlegen")}</button></div>` : nothing}
     </div>`;
   }
 }

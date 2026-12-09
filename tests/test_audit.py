@@ -37,7 +37,8 @@ def test_agent_ids_are_stable_per_chat_and_per_task():
 
 @pytest.mark.parametrize("chat,task,kind", [
     ({"id": "c", "kind": "chat"}, None, "chat"),
-    ({"id": "c", "kind": "cowork"}, None, "cowork"),
+    ({"id": "c", "kind": "cowork"}, None, "code"),   # frühere Coworks zählen als Code (ADR-0016)
+    ({"id": "c", "kind": "code"}, None, "code"),
     ({"id": "c", "kind": "chat", "voice": True}, None, "voice"),
     ({"id": "c", "kind": "cowork", "parent_id": "p"}, None, "sub"),
     ({"id": "c", "kind": "task_run"}, {"id": "t"}, "task"),

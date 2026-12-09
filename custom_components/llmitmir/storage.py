@@ -23,10 +23,15 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.util.file import write_utf8_file_atomic
 
+from . import automode as AM
 from . import datalock as DL
+from . import usagemodels as UM
 from . import subchats as SC
 from . import policy as P
-from .const import (BILLING_STORE_KEY, CONFIG_STORE_KEY, EWS_STORE_KEY, KEY_SHARED, STORAGE_VERSION,
+from . import codeenv as CE
+from . import connectors as CN
+from . import sections as SEC
+from .const import (BILLING_STORE_KEY, CONFIG_STORE_KEY, CTXSTATS_STORE_KEY, EWS_STORE_KEY, KEY_SHARED, STORAGE_VERSION,
                     TASK_KEY_SAME, TILE_PARALLEL, TILE_RUN_BUDGET)
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -85,7 +90,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "quota_default": {"requests_day": 0, "tokens_day": 0},   # 0 = unlimited
     "quota_users": {},        # user_id -> {"requests_day", "tokens_day"}
     "models": {"enabled": [], "defaults": {}, "context": {}, "known": [], "auto_enable_new": True},
-    "search": {"provider": "duckduckgo", "searxng_url": ""},
+    # Websuche (websearch.py): Dienst, Recherchestufen (Standard und Höchststufe), Rückfall auf DuckDuckGo, Engine-Listen
+    # je Stufe (leer = Vorgabe im Code)
+    "search": {"provider": "duckduckgo", "searxng_url": "", "depth_default": "normal", "depth_max": "gruendlich",
+               "ddg_fallback": True, "engines": {}},
+    # Suchindex der globalen Suche im Arbeitsspeicher (search.py): höchstens so viele Chats, alle Personen zusammen
+    "search_index": {"limit": 5000},
+    # Eigene Hintergrundbilder (backgrounds.py): höchstens so viele je Person, 0 = ausgeschaltet
+    "backgrounds": {"limit": 20},
     # Eigene Stimme des Roboters (speech.py, Microsoft-Edge-Vorlesedienst): ausgeschaltet nimmt das Panel die
     # Sprachausgabe von Home Assistant oder des Browsers – dann geht kein Antworttext an Microsoft
     "speech": {"enabled": True},
@@ -107,6 +119,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "skill_policies": [],
     # Nutzerverwaltung mit AD/LDAP (idm.py) – Vorgabe aus
     "idm": {"enabled": False, "managed": {}},
+    # Rollen & Teams (org.py) und Pflichtaufgaben je Rolle (roletasks.py) – Vorgabe aus (ADR-0013)
+    "org": {},
+    "role_tasks": [],
 }
 
 
@@ -148,11 +163,24 @@ class EwsStore:
         self.data: dict[str, Any] = {"fields": {}}
 
     async def async_load(self) -> None:
+        from . import ewstakt
+
         data = await self._store.async_load() or {}
         self.data = {"fields": dict(data.get("fields") or {})}
+        # Takt je Konto (ADR-0019): gelerntes Budget und „gesperrt bis“, nur Zahlen und Zeiten
+        ewstakt.load_all(data.get("takt"))
+        ewstakt.set_on_change(self.schedule_save)
+
+    def _snapshot(self) -> dict[str, Any]:
+        from . import ewstakt
+
+        return {**self.data, "takt": ewstakt.dump_all()}
 
     async def async_save(self) -> None:
-        await self._store.async_save(self.data)
+        await self._store.async_save(self._snapshot())
+
+    def schedule_save(self, delay: float = 10.0) -> None:
+        self._store.async_delay_save(self._snapshot, delay)
 
     def fields(self, key: str) -> dict[str, str]:
         """Die gemerkte Feldbelegung eines Servers (leer, wenn noch nichts ausgehandelt wurde)."""
@@ -185,6 +213,25 @@ class BillingStore:
         return self.data["ledger"]
 
 
+class CtxStatsStore:
+    """Monitoring der Kontextauslastung (ctxstats.py): Tageszähler je Modell und Art des Laufs, keine Personen."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._store = Store(hass, STORAGE_VERSION, CTXSTATS_STORE_KEY, private=True)
+        self.data: dict[str, Any] = {"days": {}}
+
+    async def async_load(self) -> None:
+        data = await self._store.async_load() or {}
+        data.setdefault("days", {})
+        self.data = data
+
+    async def async_save(self) -> None:
+        await self._store.async_save(self.data)
+
+    def schedule_save(self, delay: float = 30.0) -> None:
+        self._store.async_delay_save(lambda: self.data, delay)
+
+
 class UserStore:
     """All data of one HA user."""
 
@@ -196,6 +243,9 @@ class UserStore:
         self.lock = asyncio.Lock()
         self._chat_cache: dict[str, dict] = {}
         self._tile_cache: dict[str, dict] = {}
+        # Stand je Chat für die Oberfläche (chat_rev): zählt jedes Speichern; der Präfix ändert sich mit jedem Start
+        self._revs: dict[str, int] = {}
+        self._boot = new_id()
         self._save_handle: asyncio.TimerHandle | None = None
         # Schreibvorgänge dieser Person nacheinander: Der Stand wird erst unter der Sperre erfasst, so kann ein älterer
         # Stand nie nach einem neueren auf der Platte landen (zwei Executor-Jobs liefen sonst gleichzeitig).
@@ -212,7 +262,7 @@ class UserStore:
 
         meta = await self.hass.async_add_executor_job(_load)
         meta.setdefault("settings", {})
-        for key in ("projects", "skills", "credentials", "tasks", "chats", "usage", "import_tokens", "dashboards", "tiles"):
+        for key in ("projects", "skills", "credentials", "tasks", "chats", "usage", "import_tokens", "dashboards", "tiles", "sections", "backgrounds"):
             meta.setdefault(key, {})
         meta.setdefault("memory", "")
         # Benachrichtigungen auf der Startseite (inbox.py) – eine Liste, kein Verzeichnis
@@ -220,21 +270,37 @@ class UserStore:
             meta["inbox"] = []
         # 1.3.0: Zugänge brauchen eine Freigabe je Agent – bestehende Aufgaben behalten die Zugänge, die es gibt
         migrated = P.migrate_tasks(meta)
+        # Code ersetzt Cowork (ADR-0016): die Übersicht sofort, jeder Chat beim nächsten Laden (async_get_chat)
+        migrated += CE.migrate_meta(meta)
+        # Projekte und Sektionen gehören genau einem Modus, Chat oder Code (sections.migrate_modes)
+        migrated += SEC.migrate_modes(meta)
+        # Skills und Verbindungen sind frei zugeordnet (ADR-0021): connection_id/connector_id am Skill entfallen
+        migrated += CN.migrate_skills(meta)
         self.meta = meta
         if migrated:
             self.schedule_save(5)
 
     def _write(self, rel: str, data: Any) -> None:
+        """Schreiben (im Thread). ``data`` ist schon fertiger JSON-Text (``_snapshot``) oder ein Objekt."""
         path = os.path.join(self.base, rel)
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        write_utf8_file_atomic(path, json.dumps(data, ensure_ascii=False), private=True)
+        text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
+        write_utf8_file_atomic(path, text, private=True)
+
+    @staticmethod
+    def _snapshot(data: Any) -> str:
+        """Stand zum Schreiben festhalten – einmal als Text im Event-Loop (der Chat kann sich danach weiter ändern).
+
+        Vorher: ``json.loads(json.dumps(…))`` als Kopie im Loop und im Thread noch einmal ``json.dumps`` – bei großen
+        Chats (Werkzeugergebnisse, Bilder) doppelte Arbeit, die Home Assistant kurz anhielt."""
+        return json.dumps(data, ensure_ascii=False)
 
     async def async_save_meta(self) -> None:
         if self._save_handle:  # eine verzögerte Speicherung ist hiermit erledigt
             self._save_handle.cancel()
             self._save_handle = None
         async with self._write_lock:
-            data = json.loads(json.dumps(self.meta))
+            data = self._snapshot(self.meta)
             await self.hass.async_add_executor_job(self._write, "meta.json", data)
 
     def schedule_save(self, delay: float = 2.0) -> None:
@@ -265,10 +331,41 @@ class UserStore:
 
         chat = await self.hass.async_add_executor_job(_load)
         if chat is not None:
+            CE.migrate_kind(chat)  # früheres Cowork: wird beim nächsten Speichern als Code geschrieben
             self._chat_cache[chat_id] = chat
             if len(self._chat_cache) > 30:
                 self._chat_cache.pop(next(iter(self._chat_cache)))
         return chat
+
+    async def async_read_chats(self, chat_ids, transform=None) -> list:
+        """Mehrere Chats in einem Rutsch von der Platte lesen – für die Suche, ohne den Zwischenspeicher zu berühren.
+
+        Über ``async_get_chat`` würden 400 Chats den Zwischenspeicher (30 Chats) jedes Mal komplett durchwerfen.
+        ``transform(chat)`` läuft mit im Thread (z. B. Text für den Suchindex falten), fehlende Dateien fallen weg.
+        """
+        ids = [c for c in chat_ids if c in self.meta["chats"]]
+        for cid in ids:
+            _check_id(cid)
+        folder = os.path.join(self.base, "chats")
+
+        def _load_all() -> list:
+            out = []
+            for cid in ids:
+                try:
+                    with open(os.path.join(folder, f"{cid}.json"), encoding="utf-8") as fh:
+                        chat = json.load(fh)
+                except (OSError, ValueError):
+                    continue
+                CE.migrate_kind(chat)
+                out.append(transform(chat) if transform else chat)
+            return out
+
+        return await self.hass.async_add_executor_job(_load_all)
+
+    def chat_rev(self, chat_id: str) -> str:
+        """Kennung des gespeicherten Stands eines Chats (nur im Arbeitsspeicher). Gleiche Kennung = die Oberfläche hat
+        den Chat schon so; ``chat/get`` schickt ihn dann nicht noch einmal ganz."""
+        return f"{self._boot}:{self._revs.get(chat_id, 0)}"
 
     def cached_chat(self, chat_id: str | None) -> dict | None:
         """Ein Chat, der gerade im Speicher ist (z. B. der laufende Hauptchat einer Teilaufgabe) – ohne Laden."""
@@ -277,24 +374,32 @@ class UserStore:
     def chat_summary(self, chat: dict) -> dict:
         return {k: chat.get(k) for k in ("id", "kind", "title", "project_id", "task_id", "model", "model_auto", "created",
                                         "updated", "pinned", "status", "usage", "tools", "last_seen", "voice",
-                                        "no_thinking", "tile_id", "connector_setup", "task_setup")} | SC.summary_fields(chat) | {
+                                        "no_thinking", "effort", "tile_id", "connector_setup", "task_setup", "color", "section_id", "bg",
+                                        "env", "env_extra", "skills_loaded")} | SC.summary_fields(chat) | {
             "messages": len(chat.get("messages") or []), "queued": len(chat.get("queued") or []),
+            "automode": AM.summary(chat),  # Auto-Modus des Chats (automode.py)
             # interne Daten im Verlauf: externe Modelle gesperrt (datalock.py)
             DL.KEY: DL.summary(chat)}
 
-    async def async_save_chat(self, chat: dict, keep_updated: bool = False) -> None:
+    async def async_save_chat(self, chat: dict, keep_updated: bool = False) -> str:
+        """Speichern; zurück kommt die Kennung genau dieses Stands (``chat_rev``), auch wenn während des Schreibens
+        schon das nächste Speichern kommt."""
         if not keep_updated or not chat.get("updated"):
             chat["updated"] = now()
         self._chat_cache[chat["id"]] = chat
+        self._revs[chat["id"]] = self._revs.get(chat["id"], 0) + 1
+        rev = self.chat_rev(chat["id"])
         self.meta["chats"][chat["id"]] = self.chat_summary(chat)
         async with self._write_lock:
-            data = json.loads(json.dumps(chat))
+            data = self._snapshot(chat)
             await self.hass.async_add_executor_job(self._write, f"chats/{chat['id']}.json", data)
         self.schedule_save(0.5)
+        return rev
 
     async def async_delete_chat(self, chat_id: str) -> None:
         _check_id(chat_id)
         self._chat_cache.pop(chat_id, None)
+        self._revs.pop(chat_id, None)
         self.meta["chats"].pop(chat_id, None)
 
         def _rm() -> None:
@@ -349,7 +454,7 @@ class UserStore:
 
     # ---------------------------------------------------------------- files
     def file_dir(self, scope: str, owner: str) -> str:
-        if scope not in ("chat", "project", "skill", "import"):
+        if scope not in ("chat", "project", "skill", "import", "background"):
             raise ValueError("invalid scope")
         return os.path.join(self.base, "files", scope, _check_id(owner))
 
@@ -403,6 +508,19 @@ class UserStore:
 
         return await self.hass.async_add_executor_job(_r)
 
+    async def async_iter_file(self, scope: str, owner: str, name: str, chunk: int = 1024 * 1024):
+        """Datei in Stücken lesen (große Dateien nicht ganz in den Arbeitsspeicher, z. B. für die Werkbank)."""
+        path = self.file_path(scope, owner, name)
+        fh = await self.hass.async_add_executor_job(lambda: open(path, "rb"))
+        try:
+            while True:
+                part = await self.hass.async_add_executor_job(fh.read, chunk)
+                if not part:
+                    break
+                yield part
+        finally:
+            await self.hass.async_add_executor_job(fh.close)
+
     async def async_delete_file(self, scope: str, owner: str, name: str) -> None:
         path = self.file_path(scope, owner, name)
         await self.hass.async_add_executor_job(lambda: os.path.exists(path) and os.remove(path))
@@ -413,9 +531,10 @@ class UserStore:
 
     # ---------------------------------------------------------------- usage
     def add_usage(self, prompt: int, completion: int, requests: int = 1, task: bool = False,
-                  separate: bool = False, external: bool = False) -> dict:
+                  separate: bool = False, external: bool = False, model: str = "") -> dict:
         """Count usage. ``task``: scheduled task run; ``separate``: on a task key other than the normal key;
-        ``external``: a usage-billed external model (limited in euros, not by the daily quota)."""
+        ``external``: a usage-billed external model (limited in euros, not by the daily quota); ``model``: counted per model too
+        (page "Nutzung", usagemodels.py)."""
         day = date.today().isoformat()
         u = self.meta["usage"].setdefault(day, {"requests": 0, "prompt": 0, "completion": 0})
         prompt, completion = int(prompt or 0), int(completion or 0)
@@ -429,6 +548,8 @@ class UserStore:
         if separate or external:
             u["sep_requests"] = u.get("sep_requests", 0) + requests
             u["sep_tokens"] = u.get("sep_tokens", 0) + prompt + completion
+        if model:
+            UM.add(u, model, prompt, completion, requests, task=task)
         if external:
             u["ext_requests"] = u.get("ext_requests", 0) + requests
             u["ext_tokens"] = u.get("ext_tokens", 0) + prompt + completion

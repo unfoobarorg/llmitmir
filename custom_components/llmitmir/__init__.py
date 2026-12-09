@@ -12,6 +12,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_HOMEASSISTANT
 from homeassistant.core import CoreState, HomeAssistant
 from homeassistant.helpers.event import async_track_time_change, async_track_time_interval
 
+from . import panelfiles as PF
 from . import skillcheck as SK
 from .agent import Manager
 from .const import DOMAIN, EXT_MODELS_REFRESH, MODEL_POLL_SECONDS, PANEL_ELEMENT, PANEL_ICON, PANEL_TITLE, PANEL_URL, PRESETS, STATIC_URL, VERSION
@@ -63,14 +64,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ws.async_register(hass)
         http.async_register(hass)
         _register_services(hass)
+        # Mit Cache-Headern: die Adresse des Skripts ändert sich mit seinem Inhalt (panelfiles.py)
         await hass.http.async_register_static_paths(
-            [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)])
+            [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), True)])
         data["registered"] = True
 
+    # Hash des Skripts und vorkomprimierte Fassungen (.gz/.br) – bei jedem Einrichten, das Skript kann sich geändert haben
+    bundle_hash = await hass.async_add_executor_job(PF.prepare, str(Path(__file__).parent / "frontend"))
     panel_args = dict(
         webcomponent_name=PANEL_ELEMENT,
         frontend_url_path=PANEL_URL,
-        module_url=f"{STATIC_URL}/llmitmir-panel.js?v={VERSION}",
+        # v: Version (version.ts vergleicht sie mit dem Server), h: Inhalt (der Browser darf das Skript lange behalten)
+        module_url=f"{STATIC_URL}/llmitmir-panel.js?v={VERSION}" + (f"&h={bundle_hash}" if bundle_hash else ""),
         sidebar_title=PANEL_TITLE,
         sidebar_icon=PANEL_ICON,
         require_admin=False,
@@ -116,6 +121,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 await manager.audit.async_purge()  # Zugriffsprotokoll nach der Frist des Admins
             except Exception:  # noqa: BLE001
                 _LOGGER.exception("Aufräumen des Zugriffsprotokolls fehlgeschlagen")
+            manager.chat_index.expire()   # Suchindex: wer 30 Minuten nicht gesucht hat, fällt heraus
+            manager.ctx_prune()           # Kontextauslastung: Tageszähler nach ctxstats.KEEP_DAYS
 
         # Skill-Richtlinien (skillcheck.py): nachts alles prüfen, was fällig ist (geänderte Richtlinien, ausstehend)
         async def _skills(_now=None) -> None:
@@ -260,16 +267,25 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     manager = data.get("manager")
     await hass.config_entries.async_unload_platforms(entry, ["sensor"])
     if manager:
+        manager.unloading = True  # abgebrochene Läufe hinterlassen einen Hinweis im Chat (interrupted.py)
         await manager.maintenance.cancel(quiet=True)
         for run in list(manager.runs.values()):
             run.cancel.set()
+        manager.deny_open_permissions()  # wartende Läufe (auch Werkzeuge ohne Lauf-Eintrag) kommen sofort frei
         if manager.scheduler:
             await manager.scheduler.async_stop()
         if getattr(manager, "boards", None):
             await manager.boards.async_stop()
         for st in list(manager.users.values()):
             await st.async_save_meta()
+        # Matrix: Verbindungen schließen, entsperrte Schlüssel aus dem Arbeitsspeicher werfen
+        await manager.matrix.lock_all(manager.session)
         await _flush_all(manager)
+        # Exchange: die eigenen Verbindungen je Konto schließen und den gelernten Takt sichern
+        from . import ews as _ews
+
+        await _ews.close_sessions()
+        await manager.ews.async_save()
         # die eigene Client-Session (ohne Cookie-Speicher) gehört zu diesem Eintrag – sonst bliebe sie bis zum
         # Herunterfahren offen, bei jedem Neuladen eine mehr
         await manager.session.close()

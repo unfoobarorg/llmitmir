@@ -149,11 +149,11 @@ def anomalies(events: list[dict], now_ts: float, days: int = 14, tz_hour=None) -
     for user, hosts in new_hosts.items():
         if hosts and any(e.get("user") == user for e in before):
             out.append({"kind": "new_hosts", "user": user, "text": "neue Server: " + ", ".join(sorted(hosts)[:8])})
-    night = Counter(e.get("user") for e in recent if e.get("kind") == "tool" and e.get("agent_kind") in ("chat", "cowork", "voice")
+    night = Counter(e.get("user") for e in recent if e.get("kind") == "tool" and e.get("agent_kind") in ("chat", "code", "cowork", "voice")
                     and hour(e.get("ts", 0)) < 5)
     for user, n in night.items():
         if n >= 10:
-            out.append({"kind": "night", "user": user, "text": f"{n} Zugriffe aus Chats/Coworks zwischen 0 und 5 Uhr"})
+            out.append({"kind": "night", "user": user, "text": f"{n} Zugriffe aus Chats/Code-Sessions zwischen 0 und 5 Uhr"})
     return out
 
 

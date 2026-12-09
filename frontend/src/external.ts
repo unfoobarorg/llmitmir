@@ -3,7 +3,7 @@
 // locked Zugänge; prices only exist for the billed ones.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { base, icon, tokens, safeElement, confirmDialog } from "./ui";
+import { base, icon, tokens, safeElement, confirmDialog, modalBoxCss, showModal } from "./ui";
 import { store } from "./api";
 import { t, tb, dateLocale } from "./i18n";
 
@@ -90,17 +90,23 @@ export async function ensureConsent(operator?: string): Promise<boolean> {
   } catch (e: any) { store.notify(e.message); return false; }
 }
 
-/** Before a chat (with history) or a new chat moves to an external model: consent, then a short reminder. */
-export async function confirmExternal(modelId: string, withHistory: boolean): Promise<boolean> {
+/** Der kurze Hinweis vor einem externen Modell (auch im Popup des Modellwechsels, modelswitch.ts). */
+export function externalReminder(modelId: string, withHistory: boolean, withCost = true): string {
   const m = (store.data?.models || []).find((x: any) => x.id === modelId);
   const op = operatorOf(modelId);
-  const first = !ext().consent;
-  if (!(await ensureConsent(op))) return false;
-  if (first) return true;  // the full explanation was just accepted
-  const cost = m?.price ? " " + t("Ein Modellaufruf kostet grob {x}.", { x: fmtEur(stepCost(m.price), 3) }) : "";
+  const cost = m?.price && withCost ? " " + t("Ein Modellaufruf kostet grob {x}.", { x: fmtEur(stepCost(m.price), 3) }) : "";
   const name = m?.name || t("Dieses Modell");
   const head = isBilled(modelId) ? t("{m} läuft kostenpflichtig bei {op}.", { m: name, op }) : t("{m} läuft bei {op}.", { m: name, op });
-  return confirmDialog(`${head}${withHistory ? t(" Der bisherige Verlauf dieses Chats wird mitgeschickt.") : ""}${cost} ${t("Bitte keine sensiblen Daten eingeben.")}`, t("Weiter"));
+  return `${head}${withHistory ? t(" Der bisherige Verlauf dieses Chats wird mitgeschickt.") : ""}${cost} ${t("Bitte keine sensiblen Daten eingeben.")}`;
+}
+
+/** Before a chat (with history) or a new chat moves to an external model: consent, then a short reminder.
+ *  ``reminded``: the reminder was already part of another popup (model switch) – then only the consent. */
+export async function confirmExternal(modelId: string, withHistory: boolean, reminded = false): Promise<boolean> {
+  const first = !ext().consent;
+  if (!(await ensureConsent(operatorOf(modelId)))) return false;
+  if (first || reminded) return true;  // the full explanation was just accepted
+  return confirmDialog(externalReminder(modelId, withHistory), t("Weiter"));
 }
 
 @safeElement("lm-extinfo")
@@ -108,25 +114,33 @@ export class ExtInfo extends LitElement {
   @property() operator = "";
   @property({ type: Boolean, reflect: true }) dark = false;
   @state() private read = false;
-  static styles = [tokens, base, externalCss, css`
-    .back { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; z-index: 9999; animation: fadeIn .15s; padding: 16px;
-      padding-top: calc(16px + var(--safe-area-inset-top, 0px)); padding-bottom: calc(16px + var(--safe-area-inset-bottom, 0px)); }
-    .box { background: var(--lm-panel); color: var(--lm-text); border-radius: 18px; padding: 20px 22px; width: min(560px, 100%);
-      max-height: calc(100vh - 32px); overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+  private finished = false;
+  // Natives Modal (Top-Layer): liegt auch über den Einstellungen im Popup, Escape bricht ab.
+  static styles = [tokens, base, externalCss, modalBoxCss, css`
+    .box { background: var(--lm-panel); color: var(--lm-text); border-radius: 18px; padding: 20px 22px; width: min(560px, calc(100vw - 32px));
+      box-sizing: border-box; max-height: calc(100dvh - 32px); overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
     h2 { margin: 0 0 12px; font-size: 18px; display: flex; gap: 8px; align-items: center; }
     label { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin: 12px 0 16px; cursor: pointer; }
     label input { width: auto; margin-top: 3px; }`];
-  private done(v: boolean) { this.dispatchEvent(new CustomEvent("done", { detail: v })); }
+  private done(v: boolean) {
+    if (this.finished) return;
+    this.finished = true;
+    this.renderRoot.querySelector("dialog")?.close();
+    this.dispatchEvent(new CustomEvent("done", { detail: v }));
+  }
+  firstUpdated() { showModal(this.renderRoot.querySelector("dialog")); }
   render() {
-    return html`<div class="back" @click=${(e: Event) => e.target === e.currentTarget && this.done(false)}>
-      <div class="box" role="dialog" aria-modal="true"><h2>${icon(ext().has_access ? "euro" : "external", 22)} ${ext().has_access ? t("Kostenpflichtige externe KI-Modelle") : t("Externe KI-Modelle")}</h2>
+    return html`<dialog class="mbox" aria-label=${ext().has_access ? t("Kostenpflichtige externe KI-Modelle") : t("Externe KI-Modelle")}
+      @cancel=${(e: Event) => { e.preventDefault(); this.done(false); }} @close=${() => this.done(false)}
+      @click=${(e: Event) => e.target === e.currentTarget && this.done(false)}>
+      <div class="box"><h2>${icon(ext().has_access ? "euro" : "external", 22)} ${ext().has_access ? t("Kostenpflichtige externe KI-Modelle") : t("Externe KI-Modelle")}</h2>
         ${externalExplanation(this.operator || undefined)}
         <label><input type="checkbox" .checked=${this.read} @change=${(e: any) => (this.read = e.target.checked)}>
           ${t("Ich habe das gelesen und gebe in Chats mit externen Modellen keine sensiblen Informationen ein.")}</label>
         <div class="row" style="justify-content:flex-end;flex-wrap:wrap">
           <button class="btn" @click=${() => this.done(false)}>${t("Abbrechen")}</button>
           <button class="btn primary" ?disabled=${!this.read} @click=${() => this.done(true)}>${icon("check", 16)} ${t("Zustimmen und fortfahren")}</button></div>
-      </div></div>`;
+      </div></dialog>`;
   }
 }
 

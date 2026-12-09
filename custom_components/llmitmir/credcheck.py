@@ -8,9 +8,11 @@ Die Einordnung einer Antwort steckt in ``verdict`` und ist ohne Home Assistant t
 from __future__ import annotations
 
 import asyncio
+import json
 import socket
 import ssl
 import time
+from datetime import date
 from typing import Any
 
 import aiohttp
@@ -21,6 +23,7 @@ REQUIRED: dict[str, tuple[str, ...]] = {
     "webdav": ("url",),
     "basic": ("url", "username", "password"),
     "bearer": ("url", "token"),
+    "gitlab": ("url", "token"),
     "header": ("url", "key"),
     "telegram": ("token",),
     "imap": ("imap_host", "username", "password"),
@@ -59,8 +62,20 @@ def verdict(status: int | None, error: str = "", reachable_404: bool = False) ->
     return True, f"HTTP {status}: erreichbar"
 
 
-def _result(ok: bool, message: str, status: int | None = None) -> dict:
-    return {"ok": bool(ok), "message": message, "status": status, "at": _now()}
+def _result(ok: bool, message: str, status: int | None = None, **extra: Any) -> dict:
+    return {"ok": bool(ok), "message": message, "status": status, "at": _now(), **extra}
+
+
+def apply_result(cred: dict, res: dict) -> bool:
+    """Prüfergebnis am Zugang merken. Nennt der Dienst das Ablaufdatum des Tokens (``expires``, JJJJ-MM-TT), wird es als
+    „Gültig bis“ übernommen – so warnt die Liste zwei Wochen vorher, ohne dass die Person es abtippen muss.
+    True, wenn sich dadurch das Ablaufdatum geändert hat."""
+    cred["check"] = res
+    expires = str(res.get("expires") or "")[:10]
+    if expires and cred.get("valid_until") != expires:
+        cred["valid_until"] = expires
+        return True
+    return False
 
 
 def _missing(cred: dict) -> str:
@@ -268,6 +283,126 @@ async def _check_telegram(session: aiohttp.ClientSession, cred: dict) -> dict:
     return _result(ok, msg, status)
 
 
+# Rechte (Scopes), mit denen sich die GitLab-API überhaupt abfragen lässt (Tickets, Merge Requests, Pipelines …)
+GITLAB_API_SCOPES = ("api", "read_api")
+
+
+async def _gitlab_get(session: aiohttp.ClientSession, url: str, token: str) -> tuple[int, Any]:
+    """Eine GET-Anfrage an die GitLab-API: (Status, JSON oder None). Keine Weiterleitung: der Token geht nur
+    an die Adresse, die die Person eingetragen hat. Die Zeitgrenze gilt je Anfrage."""
+    async with session.request("GET", url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+                               allow_redirects=False, timeout=aiohttp.ClientTimeout(total=CHECK_TIMEOUT)) as r:
+        raw = await r.read()
+        try:
+            data = json.loads(raw.decode("utf-8", "replace")) if raw else None
+        except ValueError:
+            data = None
+        return r.status, data
+
+
+def _gitlab_reason(data: Any) -> str:
+    """Grund einer Ablehnung aus der Antwort von GitLab (``error_description`` bzw. ``message``), klein geschrieben."""
+    if not isinstance(data, dict):
+        return ""
+    return " ".join(str(data.get(k) or "") for k in ("error_description", "message", "error")).lower()
+
+
+def gitlab_verdict(status: int, data: Any, today: date | None = None) -> dict:
+    """Einordnung der Antwort auf ``GET /api/v4/personal_access_tokens/self`` – ohne Netz testbar.
+
+    Gültigkeit, Ablaufdatum (``expires``) und Rechte (``scopes``) stehen im Ergebnis, die Meldung nennt sie im Klartext.
+    """
+    from . import credentials as C
+
+    if 300 <= status < 400:
+        return _result(False, f"HTTP {status}: GitLab leitet weiter – bitte die endgültige Adresse eintragen "
+                       "(z. B. https statt http)", status)
+    if status == 401:
+        why = _gitlab_reason(data)
+        if "revoked" in why:
+            msg = "HTTP 401: Der GitLab-Token wurde zurückgezogen – bitte einen neuen erzeugen"
+        elif "expired" in why:
+            msg = "HTTP 401: Der GitLab-Token ist abgelaufen – bitte einen neuen erzeugen"
+        else:
+            msg = "HTTP 401: GitLab hat den Token abgelehnt (abgelaufen, zurückgezogen oder falsch kopiert?)"
+        return _result(False, msg, status)
+    if status == 403:
+        return _result(False, "HTTP 403: GitLab verweigert den Zugriff – der Token hat dafür keine Rechte, oder die Instanz "
+                       "sperrt ihn", status)
+    if status == 404:
+        return _result(False, "HTTP 404: Hier antwortet kein GitLab – stimmt die Adresse (bei einer Instanz unter einem "
+                       "Unterpfad mit dem Pfad)?", status)
+    if status != 200:
+        ok, msg = verdict(status)
+        return _result(ok, msg, status)
+    if not isinstance(data, dict) or "scopes" not in data:
+        return _result(False, "HTTP 200, aber die Antwort stammt nicht von der GitLab-API – stimmt die Adresse?", status)
+
+    scopes = [str(s) for s in data.get("scopes") or []]
+    expires = str(data.get("expires_at") or "")[:10]
+    extra = {"expires": expires, "scopes": scopes}
+    if data.get("revoked"):
+        return _result(False, "Der GitLab-Token wurde zurückgezogen – bitte einen neuen erzeugen", status, **extra)
+    left: int | None = None
+    if expires:
+        try:
+            left = (date.fromisoformat(expires) - (today or date.today())).days
+        except ValueError:
+            left = None
+    day = _german_day(expires)
+    if left is not None and left < 0:
+        return _result(False, f"Der GitLab-Token ist am {day} abgelaufen – bitte einen neuen erzeugen", status, **extra)
+    if data.get("active") is False:
+        return _result(False, "Der GitLab-Token ist nicht mehr aktiv – bitte einen neuen erzeugen", status, **extra)
+    if scopes and not any(s in GITLAB_API_SCOPES for s in scopes):
+        return _result(False, f"Dem GitLab-Token fehlt das Recht read_api (oder api): Er hat nur {', '.join(scopes)} – "
+                       "damit lassen sich Tickets, Merge Requests und Pipelines nicht abfragen. Bitte einen Token mit "
+                       "read_api erzeugen.", status, **extra)
+    head = f"GitLab-Token gültig · Rechte: {', '.join(scopes) or 'unbekannt'}"
+    if left is None:
+        tail = "ohne Ablaufdatum"
+    elif left == 0:
+        tail = f"läuft heute ab ({day}) – bitte rechtzeitig erneuern"
+    elif left == 1:
+        tail = f"läuft morgen ab ({day}) – bitte rechtzeitig erneuern"
+    elif left <= C.EXPIRY_WARN_DAYS:
+        tail = f"läuft in {left} Tagen ab ({day}) – bitte rechtzeitig erneuern"
+    else:
+        tail = f"gültig bis {day}"
+    return _result(True, f"{head} · {tail}", status, **extra)
+
+
+def _german_day(iso: str) -> str:
+    """JJJJ-MM-TT als TT.MM.JJJJ (unverändert, wenn es kein Datum ist)."""
+    try:
+        d = date.fromisoformat(iso[:10])
+    except ValueError:
+        return iso
+    return f"{d.day:02d}.{d.month:02d}.{d.year}"
+
+
+async def _check_gitlab(session: aiohttp.ClientSession, cred: dict) -> dict:
+    """GitLab-Token prüfen: Gültigkeit, Ablaufdatum und Rechte aus ``/api/v4/personal_access_tokens/self`` (Personal-,
+    Project- und Group-Access-Tokens, GitLab ab 15.5). Älteren Instanzen fehlt dieser Weg: dort reicht ``/api/v4/user``
+    für die Gültigkeit, Ablauf und Rechte bleiben unbekannt. Die Adresse der Instanz ist frei einstellbar."""
+    from . import credentials as C
+
+    f = cred.get("fields") or {}
+    url = str(f.get("url") or "").strip()
+    if not url.lower().startswith(("http://", "https://")):
+        return _result(False, "Die URL muss mit http:// oder https:// beginnen")
+    base, token = C.gitlab_base(url), str(f.get("token") or "").strip()
+    status, data = await _gitlab_get(session, f"{base}/api/v4/personal_access_tokens/self", token)
+    if status == 404:
+        status2, data2 = await _gitlab_get(session, f"{base}/api/v4/user", token)
+        if status2 == 200 and isinstance(data2, dict) and data2.get("username"):
+            return _result(True, f"GitLab antwortet, der Token gilt für @{data2['username']} (diese GitLab-Version nennt "
+                           "Ablaufdatum und Rechte nicht)", status2)
+        if status2 != 404:
+            status, data = status2, data2
+    return gitlab_verdict(status, data)
+
+
 async def _dns(host: str, port: int):
     """Namensaufloesung – eigene Funktion, damit die Pruefung ohne Netz testbar bleibt."""
     return await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -370,6 +505,9 @@ async def check_credential(session: aiohttp.ClientSession, cred: dict) -> dict:
     typ = cred.get("type") or "other"
     if typ == "other":
         return dict(_result(True, "Für diesen Typ gibt es keine automatische Prüfung"), skipped=True)
+    if typ == "matrix":
+        # braucht den entsperrten Tresor – das prüft ws._check_one über matrix_client.Hub.check
+        return dict(_result(True, "Matrix wird nach dem Entsperren geprüft"), skipped=True)
     # Konnektor ohne ein Feld, das die Prüfung braucht (vom Admin abgeschaltet): nicht prüfen statt „fehlt“ melden
     unused = [f for f in REQUIRED.get(typ, ()) if f in (cred.get("unused_fields") or [])]
     if unused:
@@ -377,6 +515,10 @@ async def check_credential(session: aiohttp.ClientSession, cred: dict) -> dict:
                     skipped=True)
     missing = _missing(cred)
     if missing:
+        if missing == "url":
+            return _result(False, "Die Adresse (URL) fehlt – trage die Adresse des Servers ein.")
+        if missing == "token":
+            return _result(False, "Der Token fehlt – trage ihn ein.")
         return _result(False, f"Feld „{missing}“ fehlt")
     try:
         if typ == "gwdg":
@@ -393,6 +535,10 @@ async def check_credential(session: aiohttp.ClientSession, cred: dict) -> dict:
             return await _check_telegram(session, cred)
         if typ == "imap":
             return await _check_imap(cred)
+        from . import credentials as C
+
+        if C.is_gitlab(cred):
+            return await _check_gitlab(session, cred)
         return await _check_http(session, cred)
     except asyncio.TimeoutError:
         return _result(False, "Zeitüberschreitung – der Dienst antwortet nicht")

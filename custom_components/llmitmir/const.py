@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "llmitmir"
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 
 PANEL_URL = "llmitmir"
 PANEL_TITLE = "LLMitMir"
@@ -14,6 +14,7 @@ STORAGE_VERSION = 1
 CONFIG_STORE_KEY = "llmitmir.config"
 BILLING_STORE_KEY = "llmitmir.billing"
 EWS_STORE_KEY = "llmitmir.ews"
+CTXSTATS_STORE_KEY = "llmitmir.ctxstats"  # Monitoring der Kontextauslastung (ctxstats.py): nur Zähler
 
 # Key modes chosen by the admin
 KEY_SHARED = "shared"            # one central key for everybody
@@ -83,6 +84,7 @@ MAX_STEPS_TASK_HEAVY = 150  # geplante Aufgabe, die als besonders aufwaendig mar
 MAX_STEPS_SUB = 40          # Teilaufgabe (Unterchat): ein klar umrissener Auftrag
 SUB_PARALLEL = 3            # so viele Teilaufgaben laufen je Person gleichzeitig (SAIA antwortet sonst schnell mit 429)
 SUB_PER_RUN = 8             # so viele Teilaufgaben darf ein Lauf des Hauptchats starten
+SUB_PER_RUN_SUB = 3         # so viele darf ein Lauf einer Teilaufgabe der ersten Ebene starten (zweite Ebene)
 MAX_STEPS_MORE = 15         # steps added each time the person (expert view) allows a little more
 MAX_STEPS_MORE_LOTS = 100   # … or a lot more, when the person does not want to be asked again soon
 MORE_STEPS = {"once": MAX_STEPS_MORE, "lots": MAX_STEPS_MORE_LOTS}  # answer to "more steps?" -> steps added (deny: none)
@@ -99,7 +101,8 @@ MODEL_POLL_SECONDS = 180       # reload /models (status, demand, new releases); 
 SLOW_AFTER_INTERACTIVE = 20    # no output yet after this long in a chat/cowork: recommend a less loaded model
 SLOW_AFTER_VOICE = 7           # Gespräch: nach so vielen Sekunden ohne Ausgabe übernimmt das nächste schnelle Modell
 SLOW_AFTER_TASK = 180          # … in a scheduled task with an automatic model: switch to the alternative by itself
-SLOW_MEMORY = 600              # a model that hung counts as overloaded for this long (unless it answers quickly again)
+STALL_AFTER = 300              # schon begonnene Antwort: so lange ohne neues Token gilt sie als abgebrochen (Fehler im Chat)
+SLOW_MEMORY = 600             # a model that hung counts as overloaded for this long (unless it answers quickly again)
 FAST_FIRST_TOKEN = 10          # first output within this many seconds clears that mark
 NEW_MODEL_DAYS = 14            # models first seen within this many days are marked "neu"
 
@@ -107,7 +110,7 @@ NEW_MODEL_DAYS = 14            # models first seen within this many days are mar
 EXT_MODELS_REFRESH = 6 * 3600  # look for new deployments / models this often
 FALLBACK_AFTER = 30 * 60       # a scheduled task allowed to move to an external model does so once the main provider
                                # has been blocked (limit, 429) for longer than this
-EFFORT_CHAT = "medium"         # Claude: thinking effort for chats …
+EFFORT_CHAT = "medium"         # Claude: Standard-Effort für Chats (sonst Chat → Admin-Standard des Modells, effort.py) …
 EFFORT_AGENT = "high"          # … and for coworks and scheduled tasks
 
 # Retry policies (seconds)
@@ -118,7 +121,8 @@ RETRY_TASK_MAX_WAIT = 6 * 3600
 EVT = "llmitmir_event"
 
 KIND_CHAT = "chat"
-KIND_COWORK = "cowork"
+KIND_CODE = "code"        # LLMitMir Code (ersetzt Cowork, ADR-0016)
+KIND_COWORK = "cowork"    # frühere Art: wird beim Laden zu "code" (codeenv.migrate_kind)
 KIND_TASK_RUN = "task_run"
 
 PERM_ALLOW = "allow"
