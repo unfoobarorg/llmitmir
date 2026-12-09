@@ -2,7 +2,18 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
-## Unveröffentlicht
+## 2.4.0 – LLMitMir Code, Matrix, Nachricht schreiben, lange Chats verdichtet
+
+Aus Cowork wird **LLMitMir Code**: Code-Sessions arbeiten direkt in GitLab- oder Nextcloud-Ordnern, auch in mehreren
+zugleich, und laufen auf Wunsch im **Auto-Modus**, in dem ein Wächter Heikles weiter nachfragen lässt. **Matrix** kommt
+als Konnektor dazu (lesen, suchen, nach Freigabe senden, auch in verschlüsselten Räumen). **Nachricht schreiben** lernt
+den eigenen Schreibstil und sendet nur noch über das Popup. Lange Chats werden **verdichtet** statt still gekürzt, und
+die Session Rail im Split-Screen zeigt, was im Kontext steckt. Neu sind außerdem Rollen & Teams mit rollenbasierten
+Skills und Pflichtaufgaben, Standard-Skills und Slash-Befehle, Modellgruppen, Sektionen und Hintergründe in der
+Seitenleiste, die globale Suche, Auto-Save mit „Rückgängig“ und Einstellungen und Admin als Popup. Uploads zeigen ihren
+Fortschritt und sind bei großen Dateien schneller. Exchange kommt mit weniger Anfragen aus und gibt dem Modell kurze
+Kennungen statt langer IDs („Id is malformed“ ist behoben). Die Werkbank kopiert nur noch neue oder geänderte Dateien;
+der Werkbank-Dienst selbst ist unverändert.
 
 ### Werkbank: Chatdateien werden nicht mehr bei jeder Antwort neu kopiert
 - Bisher ging bei jeder Antwort, die die Werkbank nutzt, jede Datei des Chats (und der Skills und des Projekts) erneut

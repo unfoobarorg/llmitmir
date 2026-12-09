@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 DOMAIN = "llmitmir"
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 
 PANEL_URL = "llmitmir"
 PANEL_TITLE = "LLMitMir"
