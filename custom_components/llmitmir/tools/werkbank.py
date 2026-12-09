@@ -4,8 +4,30 @@ from __future__ import annotations
 import posixpath
 
 from .. import skillcheck as SK
+from .. import wbsync as W
 from .. import credentials as C
 from . import Tool, obj, register
+
+
+async def _entries(ctx) -> list[W.Entry]:
+    """Alles, was in der Sandbox liegen soll: Chatdateien, erlaubte Skill-Dateien, Projektdateien."""
+    out: list[W.Entry] = []
+
+    async def add(scope, owner, prefix):
+        for f in await ctx.store.async_list_files(scope, owner):
+            out.append(W.Entry(scope, owner, f["name"], f"{prefix}{f['name']}", int(f.get("size") or 0),
+                               int(f.get("modified") or 0)))
+
+    await add("chat", ctx.files_id, "/workspace/")
+    for s in ctx.store.meta["skills"].values():
+        if (ctx.allowed_skills is not None and s["id"] not in ctx.allowed_skills) or not SK.usable(s):
+            continue  # gesperrte oder noch nicht geprüfte Skills kommen nicht in die Sandbox (skillcheck.py)
+        if s.get("internal_only") and not ctx.has_internal():
+            continue  # „nur für interne Modelle“: erst, wenn der Skill geladen und der Chat damit markiert ist
+        await add("skill", s["id"], f"/workspace/skills/{W.skill_dir(s['name'])}/")
+    if ctx.project_id:
+        await add("project", ctx.project_id, "/workspace/projekt/")
+    return out
 
 
 async def _session(ctx):
@@ -14,25 +36,24 @@ async def _session(ctx):
         raise PermissionError("Keine Werkbank eingerichtet (Admin → Werkbank).")
     if not getattr(ctx, "_wb_ready", False):
         info = await wb.session(ctx.files_id)
-        # first contact in this run: copy attachments and skill files into the sandbox
-        if info.get("created") or not getattr(ctx, "_wb_synced", False):
-            for f in await ctx.store.async_list_files("chat", ctx.files_id):
-                data = await ctx.store.async_read_file("chat", ctx.files_id, f["name"])
-                await wb.put(ctx.files_id, f"/workspace/{f['name']}", data)
-            for s in ctx.store.meta["skills"].values():
-                if (ctx.allowed_skills is not None and s["id"] not in ctx.allowed_skills) or not SK.usable(s):
-                    continue  # gesperrte oder noch nicht geprüfte Skills kommen nicht in die Sandbox (skillcheck.py)
-                if s.get("internal_only") and not ctx.has_internal():
-                    continue  # „nur für interne Modelle“: erst, wenn der Skill geladen und der Chat damit markiert ist
-                for f in await ctx.store.async_list_files("skill", s["id"]):
-                    data = await ctx.store.async_read_file("skill", s["id"], f["name"])
-                    safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in s["name"])
-                    await wb.put(ctx.files_id, f"/workspace/skills/{safe}/{f['name']}", data)
-            if ctx.project_id:
-                for f in await ctx.store.async_list_files("project", ctx.project_id):
-                    data = await ctx.store.async_read_file("project", ctx.project_id, f["name"])
-                    await wb.put(ctx.files_id, f"/workspace/projekt/{f['name']}", data)
-            ctx._wb_synced = True
+        # Erster Kontakt in diesem Lauf: nur neue oder geänderte Anhänge, Skill- und Projektdateien in die Sandbox
+        # kopieren (wbsync.py). Was schon drüben liegt, bleibt; eine neue Sandbox beginnt mit leerem Merkzettel.
+        states = ctx.manager.__dict__.setdefault("_wb_sync", {})
+        state = states.setdefault(ctx.files_id, W.SyncState())
+        if info.get("created"):
+            state.reset()
+        entries = await _entries(ctx)
+        W.forget_missing(state, entries)
+        remote = None
+        if state.sent:
+            try:
+                remote = W.remote_files(await wb.list(ctx.files_id, "/workspace"))
+            except Exception:  # noqa: BLE001 – im Zweifel lieber alles erneut kopieren
+                remote = None
+        for e in W.plan(entries, state, remote):
+            await wb.put(ctx.files_id, e.target, ctx.store.async_iter_file(e.scope, e.owner, e.name, W.CHUNK))
+            W.mark_sent(state, e)
+        ctx._wb_synced = True
         ctx._wb_ready = True
     return wb
 
@@ -78,7 +99,7 @@ async def push(ctx, a: dict):
     scope, owner = ("project", ctx.project_id) if a.get("bereich") == "projekt" else ("chat", ctx.files_id)
     if not owner:
         return "Fehler: kein Projekt"
-    data = await ctx.store.async_read_file(scope, owner, src)
+    data = ctx.store.async_iter_file(scope, owner, src, W.CHUNK)  # gestreamt, nicht ganz im Arbeitsspeicher
     target = a.get("ziel") or f"/workspace/{posixpath.basename(src)}"
     return await wb.put(ctx.files_id, target if target.startswith("/") else f"/workspace/{target}", data)
 

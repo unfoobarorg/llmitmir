@@ -4,6 +4,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Werkbank: Chatdateien werden nicht mehr bei jeder Antwort neu kopiert
+- Bisher ging bei jeder Antwort, die die Werkbank nutzt, jede Datei des Chats (und der Skills und des Projekts) erneut
+  nach `/workspace/` – eine 187-MB-Datei also jedes Mal, und dabei komplett in den Arbeitsspeicher gelesen.
+- Jetzt merkt sich LLMitMir je Chat, was schon in der Sandbox liegt (Größe und Änderungszeit der Quelle), und kopiert
+  nur Neues oder Geändertes (`wbsync.py`). Löscht ein Befehl eine Datei oder startet der Container neu, wird sie
+  wieder kopiert; ist die Auflistung der Sandbox nicht lesbar, wird im Zweifel alles kopiert.
+- Dateien gehen in Stücken von 1 MB an die Werkbank statt ganz im Arbeitsspeicher (`werkbank_push` ebenso). Der
+  Werkbank-Dienst selbst ist unverändert.
+
 ### Abhängigkeit: DOMPurify 3.5.1
 - Das Frontend nutzt jetzt DOMPurify 3.5.1 statt 3.4.17. Die Sicherheitshinweise GHSA-qm7q-q8h9-jg8q und
   GHSA-hrxw-jjj6-2g2j betreffen Versionen bis 3.4.18 mit der Option `SAFE_FOR_TEMPLATES`. LLMitMir nutzt diese Option
