@@ -2,6 +2,13 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Session Rail: Icons nicht mehr doppelt
+- Bei offener Session Rail standen ihre Reiter (Session, Umgebung, Dateien, Editor) zweimal da: in der Kopfzeile der Rail
+  und links daneben in der Kopfzeile des Chats. Links steht jetzt nur noch, was es in der Rail nicht gibt (⋯-Menü);
+  bei geschlossener Rail wie bisher der Knopf zum Öffnen.
+
 ## 2.4.0 – LLMitMir Code, Matrix, Nachricht schreiben, lange Chats verdichtet
 
 Aus Cowork wird **LLMitMir Code**: Code-Sessions arbeiten direkt in GitLab- oder Nextcloud-Ordnern, auch in mehreren
