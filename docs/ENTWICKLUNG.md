@@ -123,6 +123,7 @@ Die gemeinsamen Regeln stehen in `.rules-voll`; ein neuer Job, der nur im vollen
 | Zentrale Skills, Skill-Richtlinien | `skillcheck.py` (Prüflogik HA-frei; `check_skill`/`recheck_all` mit dem Manager) |
 | Freigabe von Zugängen je Agent, Art des Zugangs | `policy.py` (HA-frei; eingehängt in `ToolContext._approve_creds`) |
 | Agenten-Identitäten, Zugriffsprotokoll | `audit.py` (HA-frei; eingehängt in `ToolContext.execute`, Admin → Monitoring in `frontend/src/monitoring.ts`) |
+| Prüfpunkte im Agentenlauf (KI-Strategie) | `governance.py` (HA-frei; aufgerufen in `Manager._run` und `ToolContext._execute`, Helfer `ToolContext.gv_*`/`_gv_*`), WS-Befehle in `ws_governance.py`, Admin-Einstellungen unter `governance` – siehe „Prüfung einhängen“ |
 | Werkzeuge | `tools/` – Übersicht in [WERKZEUGE.md](WERKZEUGE.md) |
 | Frontend | `frontend/src/` (Lit, esbuild, marked + DOMPurify); 3D-Roboter `robot3d.ts`, Sprachgespräch `voice*.ts`, Dashboards `pages3.ts`, `grid.ts`, `tiles/` |
 | Werkbank | `werkbank/` – siehe [WERKBANK.md](WERKBANK.md) |
@@ -134,6 +135,69 @@ liefert den Inhalt. Öffnen geht von überall mit `openSide(reiter, ziel)` oder 
 Abschnitte speichert der Bereich je Gerät; Abschnitte heißen `reiter:abschnitt` (`side.sectionOpen`, `side.setSection`).
 Der Seitenbereich ist kein Popup: Chat und Bereich bleiben gleichzeitig bedienbar. Eingebettete Seiten (iframe) gehören
 nicht in den Rahmen, sondern in den Reiter, der sie braucht – mit eigener Sandbox.
+
+## Prüfung einhängen
+
+Prüfungen der KI-Strategie (Datenklasse, Scanner, Ausgangskontrolle, Herkunft, Mengen, Not-Aus …) ändern `agent.py`
+nicht. Sie melden sich an einem der vier Prüfpunkte in `governance.py` an; `agent.py` ruft jeden Punkt an genau einer
+Stelle auf:
+
+| Prüfpunkt | Argumente | Wo | Mögliche Entscheidungen |
+|---|---|---|---|
+| `vor_modell` | `lauf, modell, nachrichten` | `Manager._run`, vor jedem Modellaufruf (auch nach einem Wechsel) | erlaubt · umleiten (anderes Modell, `ziel`) · gesperrt (Lauf endet mit dem Grund) |
+| `vor_werkzeug` | `lauf, werkzeug, argumente` | `ToolContext._execute`, nach den vorhandenen Freigaben | erlaubt · fragen (Freigabekarte; unbeaufsichtigt abgelehnt) · gesperrt |
+| `vor_ausgang` | `lauf, ziel, inhalt` | `ToolContext._execute`, danach; nur wenn das Ziel einen Server hat (Adresse oder Zugang) | erlaubt · fragen · gesperrt |
+| `nach_werkzeug` | `lauf, werkzeug, ergebnis` | `ToolContext._execute`, nach einem erfolgreichen Werkzeug, vor dem Kürzen | erlaubt (ggf. mit ersetztem `inhalt` und `felder`) · gesperrt (Ergebnis zurückgehalten) |
+
+Danach folgen wie bisher Host-Freigabe (`_approve_host`) und Datenregeln (`_data_guard`).
+
+```python
+# custom_components/llmitmir/mengen.py (HA-frei)
+from . import governance as GV
+
+def _grenze(lauf: GV.Lauf, werkzeug: str, argumente: dict) -> GV.Entscheidung | None:
+    if werkzeug == "mail_send" and _heute(lauf.user_id) >= 20:
+        return GV.fragen("Heute schon 20 Mails gesendet")
+    return None  # = erlaubt
+
+def governance_anmelden() -> None:
+    GV.anmelden(GV.VOR_WERKZEUG, "mengen", _grenze, reihenfolge=50)
+```
+
+Dazu eine Zeile `"mengen",` in `governance.PAKETE`. Beim ersten Prüfpunkt wird das Paket importiert und
+`governance_anmelden()` aufgerufen.
+
+- **Entscheidung:** `GV.erlaubt()`, `GV.fragen(grund)`, `GV.gesperrt(grund)`, `GV.umleiten(ziel, grund)` oder `None`.
+  Prüfungen dürfen `async` sein. Was ein Punkt nicht umsetzen kann (z. B. „fragen“ vor dem Modell), gilt als gesperrt.
+- **Mehrere Prüfungen:** Sie laufen nach `reihenfolge` (dann Anmeldung). Die strengste Entscheidung gewinnt
+  (gesperrt > umleiten > fragen > erlaubt), eine Sperre beendet die Runde. Zwei Prüfungen für dieselbe Frage (z. B.
+  Datenklasse P0.4 und Scanner P0.8 vor dem Modell) sprechen ihre `reihenfolge` ab.
+- **Fail closed:** Wirft eine Prüfung oder liefert sie Unsinn, ist das Ergebnis „gesperrt“ und der Fehler steht im Log.
+  Ein Paket aus `PAKETE`, das sich nicht laden lässt, sperrt alle Punkte.
+- **Ohne Prüfung** gibt es keinen Mehraufwand: `GV.aktiv(punkt)` ist falsch, `agent.py` baut dann weder Nachrichten noch
+  Ziel.
+- **Ablehnung und Protokoll:** Gesperrt erscheint wie jede Ablehnung als Werkzeugschritt mit `status="denied"` und dem
+  Grund (das Modell liest ihn und arbeitet ohne die Aktion weiter). Jede Entscheidung außer „erlaubt“ kommt als
+  Ereignis `data_rule` ins Zugriffsprotokoll, mit `target.object = "<prüfpunkt>: <prüfung>"`. Der Grund kommt nicht
+  hinein, damit keine Inhalte im Protokoll landen. „fragen“ nutzt die Freigabekarte (`ask_permission`, Feld
+  `governance`). „Immer erlauben“ wirkt dort nur einmal.
+- **`lauf`** (`GV.Lauf`): `art` (chat, code, cowork, voice, sub, task, tile), Person, Chat, Lauf, Agent, Projekt,
+  Modell, `extern`, `unbeaufsichtigt`, `teilaufgabe`; `kontext` ist der `ToolContext` (nur lesen).
+- **Für wen es gilt:** Chat, Code/Cowork, Gespräch, geplante Aufgaben, Kachel-Läufe und Teilaufgaben laufen alle über
+  `Manager._run` und `ToolContext._execute` (`tests/test_governance.py` prüft das). **Nicht** erfasst sind die
+  Hilfsaufrufe über `Manager.complete` (Titel, Zusammenfassung, Wächter der Datenregeln und des Auto-Modus, Einordnen
+  von Zwischenprompts, Bild lesen, Stilprofil, Skill-Prüfung, „Nachricht schreiben“) und das Senden aus dem Popup
+  „Nachricht schreiben“ (`ws_messages.py`, eine Aktion der Person, kein Werkzeugaufruf). Wer dort prüfen muss, hängt
+  sich dort ein.
+- **Admin-Einstellungen** liegen in der Admin-Konfiguration unter dem Schlüssel `governance` (`const.GOVERNANCE_KEY`),
+  je Paket ein Unterschlüssel; lesen mit `GV.einstellungen(cfg, "<paket>")`. Standardwerte stehen im Paket. Gespeichert
+  wird über eigene Befehle `governance/<paket>/…` in `ws_governance.py` (nicht über `admin/save`).
+- **Oberflächentexte:** Deutsch im Code, Übersetzung in `locales/en.json` (eine Datei für Panel und Backend; `i18n.py`
+  und `i18n.ts` lesen nur `<code>.json`). Ein Paket fügt seine Schlüssel als zusammenhängenden Block hinter verwandten
+  Schlüsseln ein, nicht ans Dateiende; bei einem Merge-Konflikt beide Blöcke behalten. `en.json` steckt im Bundle,
+  danach also `npm run build`. Neue Panel-Ansichten in eigene Dateien (`frontend/src/<paket>.ts`), in
+  `admin.ts`/`pages*.ts` nur eintragen.
+- **Tests:** je Paket `tests/test_<modul>.py`; vor jedem Test `GV.zuruecksetzen()`.
 
 Daten liegen je Person unter `<config>/.storage/llmitmir/<user_id>/` (Chats als Dateien, `files/`, `tiles/`), die
 Admin-Konfiguration in `.storage/llmitmir.config`, das Kostenbuch in `.storage/llmitmir.billing`, das
