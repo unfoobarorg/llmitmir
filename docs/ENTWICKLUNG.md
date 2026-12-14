@@ -164,8 +164,8 @@ def governance_anmelden() -> None:
     GV.anmelden(GV.VOR_WERKZEUG, "mengen", _grenze, reihenfolge=50)
 ```
 
-Dazu eine Zeile `"mengen",` in `governance.PAKETE`. Beim ersten Prüfpunkt wird das Paket importiert und
-`governance_anmelden()` aufgerufen.
+Dazu eine Zeile `"mengen",` in `governance.PAKETE`. Die Pakete werden beim Import von `governance.py` geladen und
+angemeldet. HA importiert die Integration im Executor, ein späterer Import im Event-Loop wäre ein blockierender Aufruf.
 
 - **Entscheidung:** `GV.erlaubt()`, `GV.fragen(grund)`, `GV.gesperrt(grund)`, `GV.umleiten(ziel, grund)` oder `None`.
   Prüfungen dürfen `async` sein. Was ein Punkt nicht umsetzen kann (z. B. „fragen“ vor dem Modell), gilt als gesperrt.

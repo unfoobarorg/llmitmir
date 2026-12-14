@@ -169,6 +169,15 @@ def test_pakete_sind_ladbar():
         assert callable(load(mod).governance_anmelden)
 
 
+def test_pakete_werden_beim_import_geladen_nicht_im_event_loop():
+    # HA importiert die Integration im Executor; ein Import erst beim ersten Prüfpunkt wäre ein blockierender Aufruf
+    # im Event-Loop („Detected blocking call to import_module“, gefunden im lokalen HA). Darum lädt der Import selbst.
+    tree = ast.parse((BASE / "governance.py").read_text(encoding="utf-8"))
+    top = [n for n in tree.body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
+           and getattr(n.value.func, "id", "") == "_laden"]
+    assert len(top) == 1
+
+
 def test_paket_meldet_sich_an_auch_nach_zuruecksetzen(monkeypatch):
     import sys
     import types

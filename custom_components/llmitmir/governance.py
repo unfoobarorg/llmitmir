@@ -21,8 +21,10 @@ Eine Prüfung ist eine Funktion (sync oder async) mit denselben Argumenten wie i
     def governance_anmelden() -> None:
         GV.anmelden(GV.VOR_MODELL, "datenklasse", _gate, reihenfolge=10)
 
-Dazu steht sein Modulname einmal in ``PAKETE`` (eine Zeile je Paket). Beim ersten Prüfpunkt wird jedes Paket importiert
-und ``governance_anmelden()`` aufgerufen (nach ``zuruecksetzen()`` erneut). Ein Paket, das sich nicht laden oder anmelden
+Dazu steht sein Modulname einmal in ``PAKETE`` (eine Zeile je Paket). Die Pakete werden schon beim Import dieses Moduls
+geladen und angemeldet: Home Assistant importiert die Integration im Executor, ein Import erst beim ersten Prüfpunkt
+wäre ein blockierender Aufruf im Event-Loop (HA warnt dann). Nach ``zuruecksetzen()`` meldet der nächste Prüfpunkt sie
+erneut an (die Module sind dann schon geladen). Ein Paket, das sich nicht laden oder anmelden
 lässt, sperrt alle Prüfpunkte (fail closed), bis der Fehler behoben ist.
 
 Regeln:
@@ -289,3 +291,7 @@ def protokoll(punkt: str, e: Entscheidung) -> dict:
     """Felder für das Zugriffsprotokoll (audit.EV_RULE): welche Prüfung an welchem Punkt – nie Inhalte oder Gründe."""
     return {"target": {"object": f"{punkt}: {e.pruefung or '?'}"[:120]},
             "outcome": "denied" if e.gesperrt else "ok", "decision": "rule"}
+
+
+# Pakete beim Import laden (im Executor von Home Assistant), nicht erst im Event-Loop beim ersten Prüfpunkt
+_laden()
