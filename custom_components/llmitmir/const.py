@@ -15,6 +15,8 @@ CONFIG_STORE_KEY = "llmitmir.config"
 BILLING_STORE_KEY = "llmitmir.billing"
 EWS_STORE_KEY = "llmitmir.ews"
 CTXSTATS_STORE_KEY = "llmitmir.ctxstats"  # Monitoring der Kontextauslastung (ctxstats.py): nur Zähler
+# Admin-Einstellungen aller Governance-Pakete (governance.py) in CONFIG_STORE_KEY, je Paket ein Unterschlüssel
+GOVERNANCE_KEY = "governance"
 
 # Key modes chosen by the admin
 KEY_SHARED = "shared"            # one central key for everybody

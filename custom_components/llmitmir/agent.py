@@ -66,6 +66,7 @@ from . import i18n as I18N
 from . import loopguard as LG
 from . import voice as VO
 from . import codeenv as CE
+from . import governance as GV
 from .tools import code as CODE
 from .claude_client import ClaudeClient
 from .claude_client import available as claude_available
@@ -2191,6 +2192,8 @@ class Manager:
                         await self._apply_switch(run, chat, st, amsg)
                         tools = ctx.tool_specs()  # e.g. Nextcloud tools disappear when no Zugang is open to external models
                         final = bool(tools) and left == 1
+                    if GV.aktiv(GV.VOR_MODELL) and await ctx.gv_vor_modell(extra):
+                        continue  # Prüfpunkt vor_modell (governance.py) hat umgeleitet: mit dem neuen Modell
                     ext = PV.is_external(chat["model"])
                     if ext:
                         if extra:
@@ -3260,6 +3263,7 @@ class ToolContext:
         self._auto_cache: dict[str, tuple[bool, str]] = {}
         self._auto_info: dict = {}
         self._auto_ask: dict = {}
+        self._gv_umleitungen = 0  # vor_modell: Umleitungen in Folge (gegen Pingpong zwischen zwei Prüfungen)
         # LLMitMir Code: CLAUDE.md des Ordners (tools/code.prepare, vor dem ersten Schritt geladen)
         self.code_index = ""
 
@@ -4053,6 +4057,102 @@ class ToolContext:
         """Wer den laufenden Aufruf erlaubt oder abgelehnt hat (Antwort auf eine Freigabe oder dauerhafte Freigabe)."""
         self._decision = {"deny": "denied", "skip": "skipped"}.get(decision, decision)
 
+    # ------------------------------------------------------------- Prüfpunkte (governance.py, KI-Strategie P0.1)
+    def gv_lauf(self) -> GV.Lauf:
+        """Was eine Prüfung über diesen Lauf erfährt (frisch je Aufruf: das Modell kann wechseln)."""
+        model = self.chat.get("model") or ""
+        return GV.Lauf(art=self.agent.get("kind") or "", user_id=self.user_id, chat_id=self.chat_id, run_id=self.run.id,
+                       agent_id=self.agent.get("id") or "", projekt_id=self.project_id or "", modell=model,
+                       extern=self.manager.is_external(model), unbeaufsichtigt=self.task is not None,
+                       teilaufgabe=SC.is_sub(self.chat), kontext=self)
+
+    def _gv_log(self, punkt: str, e: GV.Entscheidung, tool=None, **fields: Any) -> None:
+        """Jede Entscheidung außer „erlaubt“ ins Zugriffsprotokoll (wie die Datenregeln: Ereignis ``data_rule``)."""
+        model = self.chat.get("model") or ""
+        try:
+            self.manager.audit.record(AU.EV_RULE, self.agent, self.run.id, tool=tool.name if tool else None,
+                                      group=tool.group if tool else None, model=model,
+                                      model_class=self.manager.model_class(model), **{**GV.protokoll(punkt, e), **fields})
+        except Exception:  # noqa: BLE001 - das Protokoll darf keinen Lauf aufhalten
+            _LOGGER.exception("Zugriffsprotokoll: Entscheidung an %s nicht erfasst", punkt)
+
+    async def gv_vor_modell(self, extra: list[dict]) -> bool:
+        """Prüfpunkt ``vor_modell``: True = umgeleitet (``run.switch_to`` gesetzt). Gesperrt beendet den Lauf mit Grund."""
+        model = self.chat.get("model") or ""
+        e = await GV.vor_modell(self.gv_lauf(), model, self.api_messages() + extra)
+        if e.erlaubt:
+            self._gv_umleitungen = 0
+            return False
+        self._gv_log(GV.VOR_MODELL, e)
+        if e.art == GV.UMLEITEN and e.ziel and e.ziel != model and self._gv_umleitungen < 2:
+            self._gv_umleitungen += 1
+            _LOGGER.info("Run %s: Prüfung %s leitet von %s auf %s um", self.run.id, e.pruefung, model, e.ziel)
+            self.run.switch_to, self.run.switch_auto = e.ziel, True
+            return True
+        self._gv_umleitungen = 0
+        raise QuotaError(e.grund or f"Gesperrt durch die Prüfung „{e.pruefung}“.")
+
+    async def _gv_entscheiden(self, punkt: str, e: GV.Entscheidung, msg: dict, tool) -> dict | None:
+        """„fragen“ und „gesperrt“ eines Prüfpunkts vor dem Werkzeug umsetzen: wie die vorhandenen Freigaben
+        (Karte, im unbeaufsichtigten Lauf abgelehnt, ``status="denied"``, Protokoll). Gibt die Ablehnung zurück oder None."""
+        if e.erlaubt:
+            return None
+        if e.art == GV.FRAGEN and self.task is None:
+            decision = await self.manager.ask_permission(self.run, {
+                "tool": tool.name, "label": msg["label"], "icon": tool.icon, "args": msg["args"],
+                "governance": {"pruefung": e.pruefung, "grund": e.grund}})
+            self._decided("once" if decision == "always" else decision)  # keine Dauerfreigabe über eine Prüfung
+            ok = decision not in ("deny", "skip")
+            self._gv_log(punkt, e, tool, outcome="ok" if ok else "denied", decision=self._decision)
+            if ok:
+                return None
+            msg.update(content=SKIP_TEXT if decision == "skip" else "Abgelehnt: Die Person hat diese Aktion nicht erlaubt.",
+                       status="denied")
+            return msg
+        self._decided("rule")
+        self._gv_log(punkt, e, tool, outcome="denied")
+        why = e.grund or "nicht erlaubt"
+        if e.art == GV.FRAGEN:  # unbeaufsichtigt: niemand, den man fragen kann
+            text = (f"Abgelehnt: „{msg['label']}“ braucht eine Bestätigung ({why}). Ein unbeaufsichtigter Lauf fragt "
+                    "nicht nach – ohne diese Aktion weiterarbeiten und sie im Bericht nennen.")
+        else:
+            text = (f"Gesperrt durch die Prüfung „{e.pruefung}“: {why}. Ohne diese Aktion weiterarbeiten und der Person "
+                    "den Grund nennen.")
+        msg.update(content=text, status="denied")
+        return msg
+
+    async def _gv_vor_werkzeug(self, msg: dict, tool, args: dict) -> dict | None:
+        """Prüfpunkt ``vor_werkzeug`` – nach den vorhandenen Freigaben, vor Host-Freigabe und Datenregeln."""
+        if not GV.aktiv(GV.VOR_WERKZEUG):
+            return None
+        e = await GV.vor_werkzeug(self.gv_lauf(), tool.name, dict(args))
+        return await self._gv_entscheiden(GV.VOR_WERKZEUG, e, msg, tool)
+
+    async def _gv_vor_ausgang(self, msg: dict, tool, args: dict) -> dict | None:
+        """Prüfpunkt ``vor_ausgang`` – nur für Aufrufe mit einem Ziel im Netz (Adresse oder Server eines Zugangs)."""
+        if not GV.aktiv(GV.VOR_AUSGANG):
+            return None
+        target = AU.describe_call(tool.name, tool.group, args, lambda n: C.find(self.creds, n))["target"]
+        if not target.get("host"):
+            return None
+        e = await GV.vor_ausgang(self.gv_lauf(), dict(target, werkzeug=tool.name, gruppe=tool.group), dict(args))
+        return await self._gv_entscheiden(GV.VOR_AUSGANG, e, msg, tool)
+
+    async def _gv_nach_werkzeug(self, msg: dict, tool, text: str) -> tuple[str, str]:
+        """Prüfpunkt ``nach_werkzeug``: Ergebnis ggf. ersetzt (z. B. geschwärzt) oder zurückgehalten (``denied``)."""
+        e = await GV.nach_werkzeug(self.gv_lauf(), tool.name, text)
+        if e.felder:
+            msg["governance"] = e.felder  # Merkmale am Ergebnis (z. B. Herkunft); geht nicht an das Modell
+        if e.gesperrt:
+            self._decided("rule")
+            self._gv_log(GV.NACH_WERKZEUG, e, tool, outcome="denied")
+            return (f"Gesperrt durch die Prüfung „{e.pruefung}“: {e.grund or 'Ergebnis zurückgehalten'}. Das Ergebnis ist "
+                    "hier nicht verfügbar – ohne es weiterarbeiten und der Person den Grund nennen."), "denied"
+        if e.inhalt is not None:
+            self._gv_log(GV.NACH_WERKZEUG, e, tool, outcome="ok")  # Inhalt ersetzt (z. B. geschwärzt)
+            return C.scrub(e.inhalt, self._secrets), "ok"
+        return text, "ok"
+
     async def _execute(self, call: dict) -> dict:
         fn = call.get("function") or {}
         name = fn.get("name") or ""
@@ -4178,6 +4278,10 @@ class ToolContext:
                     self._remember_allow("code_write" if name in CE.WRITE_TOOLS else name)
                 # im Sprachgespraech gilt die Erlaubnis fuer den Rest des Gespraechs (auch bei „einmal“)
                 VO.remember(self.chat, name)
+        if denied := await self._gv_vor_werkzeug(msg, tool, args):
+            return denied  # Prüfpunkt vor_werkzeug (governance.py)
+        if denied := await self._gv_vor_ausgang(msg, tool, args):
+            return denied  # Prüfpunkt vor_ausgang (governance.py)
         if tool.gate is not None and (need := tool.gate(self, args)):
             denied = await self._approve_host(msg, tool, need)
             if denied:
@@ -4217,6 +4321,8 @@ class ToolContext:
         if ews_stats.get("aufrufe"):  # Expertenansicht: wie viele Exchange-Aufrufe, wie lange gewartet
             msg["ews"] = {"aufrufe": int(ews_stats["aufrufe"]), "wartezeit": round(float(ews_stats.get("wartezeit") or 0))}
         text = C.scrub(text, self._secrets)
+        if status == "ok" and GV.aktiv(GV.NACH_WERKZEUG):
+            text, status = await self._gv_nach_werkzeug(msg, tool, text)  # Prüfpunkt nach_werkzeug (governance.py)
         limit = TOOL_RESULT_MAX_CHARS if tool.max_chars is None else tool.max_chars
         if limit and len(text) > limit:
             text = text[:limit] + f"\n… (gekürzt, {len(text)} Zeichen insgesamt)"
