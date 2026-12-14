@@ -3023,3 +3023,5 @@ def async_register(hass: HomeAssistant) -> None:
 
 # Befehle für „Nachricht schreiben“ und das Stilprofil (registrieren sich über ``command`` in HANDLERS)
 from . import ws_messages as _ws_messages  # noqa: E402,F401
+# Befehle der Governance-Pakete (KI-Strategie, governance.py)
+from . import ws_governance as _ws_governance  # noqa: E402,F401

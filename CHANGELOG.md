@@ -9,6 +9,21 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   und links daneben in der Kopfzeile des Chats. Links steht jetzt nur noch, was es in der Rail nicht gibt (⋯-Menü);
   bei geschlossener Rail wie bisher der Knopf zum Öffnen.
 
+## 2.4.1 – Prüfpunkte im Agentenlauf
+
+Grundlage für die KI-Strategie (#3). Für Nutzer ändert sich nichts.
+
+### Governance: Prüfungen lassen sich einhängen, ohne den Agentenlauf zu ändern
+- Neu `governance.py` mit vier Prüfpunkten: `vor_modell` (vor jedem Modellaufruf), `vor_werkzeug`, `vor_ausgang`
+  (Werkzeuge mit Ziel im Netz) und `nach_werkzeug` (Ergebnis vor dem Kürzen). Prüfungen melden sich dort an und
+  entscheiden erlaubt, fragen, gesperrt oder umleiten, jeweils mit Grund. Die strengste Entscheidung gewinnt. Eine
+  fehlerhafte Prüfung sperrt (fail closed).
+- Chat, Code/Cowork, Gespräch, geplante Aufgaben, Kachel-Läufe und Teilaufgaben laufen über dieselben Punkte.
+  Ablehnungen erscheinen wie bisher als „abgelehnt“ mit Grund und stehen im Zugriffsprotokoll.
+- Noch ist keine Prüfung angemeldet. Das Verhalten bleibt gleich. Wie man eine Prüfung einhängt, steht in
+  `docs/ENTWICKLUNG.md` („Prüfung einhängen“). Admin-Einstellungen der Prüfungen kommen unter den Schlüssel
+  `governance`, ihre Websocket-Befehle in `ws_governance.py`.
+
 ## 2.4.0 – LLMitMir Code, Matrix, Nachricht schreiben, lange Chats verdichtet
 
 Aus Cowork wird **LLMitMir Code**: Code-Sessions arbeiten direkt in GitLab- oder Nextcloud-Ordnern, auch in mehreren
