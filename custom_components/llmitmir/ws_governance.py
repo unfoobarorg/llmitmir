@@ -44,6 +44,14 @@ def _mz_protokoll(m, user, tool: str, objekt: str) -> None:
                    outcome="ok", decision="rule")
 
 
+def _mz_melden(m) -> None:
+    """Offene Panels neu laden lassen (wie ``admin/save``): Das Ereignis „models“ allein aktualisiert das Modellmenü
+    eines offenen Chats nicht."""
+    for uid in list(m.subscribers):
+        m.emit(uid, {"type": "meta", "section": "all"})
+    m.emit_models()
+
+
 @command(_t("governance/modellzulassung/get"), admin=True)
 async def ws_governance_modellzulassung_get(hass, conn, msg, m, user, st):
     """Alle angebotenen Modelle mit Klasse und Zulassung, dazu Einträge zu Modellen, die gerade fehlen."""
@@ -67,7 +75,7 @@ async def ws_governance_modellzulassung_modell(hass, conn, msg, m, user, st):
     _mz_speichern(m, neu)
     await m.config.async_save()
     _mz_protokoll(m, user, "modellzulassung", f"Modellzulassung: {msg['modell']}")
-    m.emit_models()
+    _mz_melden(m)
     return MZ.ansicht(m.config.data, m.group_catalog())
 
 
@@ -83,5 +91,5 @@ async def ws_governance_modellzulassung_schalten(hass, conn, msg, m, user, st):
     _mz_speichern(m, neu)
     await m.config.async_save()
     _mz_protokoll(m, user, "modellzulassung", "Modellzulassung: " + ("ein" if msg["aktiv"] else "aus"))
-    m.emit_models()
+    _mz_melden(m)
     return MZ.ansicht(m.config.data, m.group_catalog())
