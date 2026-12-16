@@ -155,6 +155,27 @@ def test_ansicht_liste_aus_alles_zugelassen():
     assert not v["aktiv"] and v["modelle"][0]["zugelassen"] and not v["modelle"][0]["freigegeben"]
 
 
+def test_entfernen_setzt_auf_nicht_festgelegt():
+    kat = [{"key": "a"}, {"key": "b"}]
+    s = MZ.setzen(MZ.setzen({}, "a", _frei(), False, "u", T), "b", _frei("extern"), False, "u", T)
+    neu = MZ.entfernen(s, "b", kat)
+    assert "b" not in neu["modelle"] and "a" in neu["modelle"]
+    cfg = {CONST.GOVERNANCE_KEY: {MZ.PAKET: neu}}
+    assert MZ.gesetzte_klasse(cfg, "b") is None and MZ.klasse(cfg, "b", False) == MZ.LOKAL  # Liste aus: wie bisher
+    with pytest.raises(ValueError, match="keinen Eintrag"):
+        MZ.entfernen(neu, "b", kat)
+
+
+def test_entfernen_laesst_bei_liste_an_ein_modell_uebrig():
+    kat = [{"key": "a"}, {"key": "b"}]
+    s = MZ.schalten(MZ.setzen({}, "a", _frei(), False, "u", T), True, kat)
+    with pytest.raises(ValueError, match="letzte zugelassene"):
+        MZ.entfernen(s, "a", kat)
+    s = MZ.setzen(s, "b", {"klasse": "unklar"}, False, "u", T)  # nur Klasse, nicht zugelassen
+    assert "b" not in MZ.entfernen(s, "b", kat)["modelle"]
+    assert MZ.entfernen(MZ.schalten(s, False, kat), "a", kat)["aktiv"] is False
+
+
 # ----------------------------------------------------------------- agent.py liest die Zulassung
 
 A = _load_agent()

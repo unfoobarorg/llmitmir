@@ -13,6 +13,7 @@ import { fmtPct, showAbsolute } from "./limits";
 import { extraCss, werkbankInfo } from "./settings";
 import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, toggle, switchRow, choices, more, empty, itemCard, type NavItem } from "./setui";
 import "./monitoring";
+import "./modellzulassung";
 import { CTX_DEFAULT } from "./ctxmonitor";
 import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, same, type SaveOpts } from "./autosave";
@@ -1159,6 +1160,7 @@ export class AdminPage extends StoreElement {
       { id: "providers", label: t("Anbieter & Schlüssel"), icon: "cloud" },
       { id: "models", label: t("Modelle"), icon: "sparkle", badge: this.unassignedCount() ? "!" : null },
       { id: "costs", label: t("Externe Modelle & Kosten"), icon: "euro" },
+      { id: "zulassung", label: t("Modellzulassung"), icon: "mdi:shield-check-outline" },  // modellzulassung.ts (KI-Strategie P0.2)
       { id: "credentials", label: t("Zugänge & Konnektoren"), icon: "key", sep: true },
       { id: "skills", label: t("Skills"), icon: "skill" },
       { id: "org", label: t("Rollen & Teams"), icon: "mdi:sitemap-outline", badge: a.org?.enabled && a.org_info?.warnings?.length ? "!" : null },
@@ -1186,6 +1188,7 @@ export class AdminPage extends StoreElement {
       providers: [t("Anbieter & Schlüssel"), t("Woher die KI kommt und mit welchen Schlüsseln die Anfragen laufen."), () => this.providers()],
       models: [t("Modelle"), t("Welche Modelle freigegeben sind und welche LLMitMir standardmäßig nimmt."), () => this.models()],
       costs: [t("Externe Modelle & Kosten"), t("Kostenpflichtige Modelle: Preise, wer sie nutzen darf und wie viel."), () => this.costs()],
+      zulassung: [t("Modellzulassung"), t("Ob ein Modell lokal oder extern läuft und welche Modelle überhaupt genutzt werden dürfen."), () => html`<lm-modellzulassung></lm-modellzulassung>`],
       credentials: [t("Zugänge & Konnektoren"), t("Wie Personen andere Systeme anbinden und was mit ihren Daten passieren darf."), () => this.credentials()],
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
       org: [t("Rollen & Teams"), t("Wer in welchem Team arbeitet, wer leitet – und welche Vorgaben für welche Rolle gelten."), () => orgSection(this.orgHost())],
