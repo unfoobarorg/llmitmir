@@ -71,6 +71,9 @@ export class ModellzulassungPage extends StoreElement {
     .mpop { display: grid; gap: 12px; padding: 16px 18px; overflow: auto; }
     .mpop h3 { margin: 0; font-size: 17px; padding-right: 40px; }
     .mpop .srow { padding: 6px 0; }
+    /* Das Popup ist schmal genug für die Container-Regel aus setui (flex-wrap); untereinander gestapelte Zeilen nicht umbrechen. */
+    .mpop .srow.stack { flex-wrap: nowrap; }
+    .mpop .srow.stack > .stx, .mpop .srow.stack > .ctl { flex: none; }
     .mpop input:not([type]) { width: 100%; box-sizing: border-box; }
     .mpop .mfoot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; padding-top: 4px; }
     .warnline { display: flex; gap: 6px; align-items: flex-start; color: var(--lm-warn); }`];

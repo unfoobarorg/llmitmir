@@ -4246,6 +4246,9 @@ run \`docker build -t llmitmir-werkbank-sandbox:latest werkbank/sandbox\` and \`
     .mpop { display: grid; gap: 12px; padding: 16px 18px; overflow: auto; }
     .mpop h3 { margin: 0; font-size: 17px; padding-right: 40px; }
     .mpop .srow { padding: 6px 0; }
+    /* Das Popup ist schmal genug für die Container-Regel aus setui (flex-wrap); untereinander gestapelte Zeilen nicht umbrechen. */
+    .mpop .srow.stack { flex-wrap: nowrap; }
+    .mpop .srow.stack > .stx, .mpop .srow.stack > .ctl { flex: none; }
     .mpop input:not([type]) { width: 100%; box-sizing: border-box; }
     .mpop .mfoot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; padding-top: 4px; }
     .warnline { display: flex; gap: 6px; align-items: flex-start; color: var(--lm-warn); }`],u([v()],Z5.prototype,"v",2),u([v()],Z5.prototype,"offen",2),u([v()],Z5.prototype,"d",2),u([v()],Z5.prototype,"busy",2),Z5=u([D("lm-modellzulassung")],Z5);function q8(s,r,e=80){let t=s*10;return t>=100?"over":t>=e?"high":t>=r?"warn":"ok"}function L6(s,r="ab"){let e=s*10;return e>=100?`${r} 100 %`:`${e}\u2013${e+10} %`}function $l(s,r,e=80){let t=s.reduce((n,a)=>n+(a||0),0);return t?s.map((n,a)=>({i:a,n:n||0,share:(n||0)*100/t,band:q8(a,r,e)})).filter(n=>n.n>0):[]}function Zl(s){return{local:s.filter(r=>r.cls!=="external"),external:s.filter(r=>r.cls==="external")}}function Ol(s){let r=Number(s)||0;return r>=25?"high":r>=10?"warn":"ok"}function H5(s,r="de-DE"){return s==null||Number.isNaN(Number(s))?"\u2013":`${Number(s).toLocaleString(r,{maximumFractionDigits:1})} %`}function Tl(s){return s.reduce((r,e)=>Math.max(r,e.calls||0),0)}var J8={enabled:!0,warn:60,compact:!0,compact_at:null,v:2},Wp=80,jp=[60,65,70,75,80,85],Gp={chat:"Chats",code:"Code",task:"Geplante Aufgaben",sub:"Teilaufgaben"},Kp=Z`
