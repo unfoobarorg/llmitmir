@@ -20,6 +20,7 @@ import { ObjectSaver } from "./objsave";
 import { roleChip, roleTaskPage } from "./roletask";
 import { credUsers, nextName, userCount, userLine } from "./credmenu";
 import { blockedSkill, connectionsOf } from "./skillconn";
+import { klasseChip, klasseLabel, klasseSelect, klassenHinweis, pbSwitch } from "./datenklasse";
 
 const LS_TILES = "llmitmir.tasks.tiles";
 const showTileTasks = () => { try { return localStorage.getItem(LS_TILES) === "1"; } catch { return false; } };
@@ -991,6 +992,22 @@ export class CredentialPage extends StoreElement {
     catch (e: any) { store.notify(e.message); }
     finally { this.checking = false; }
   }
+  /** Datenklasse (KI-Strategie P0.3): beim eigenen Zugang wählbar, beim Zugang eines Konnektors von dort geerbt. */
+  private klasseCard(c: any) {
+    if (c.connector_id) {
+      const k = c.datenklasse_wirksam;
+      return html`<div class="card"><b>${icon("shield", 16)} ${t("Datenklasse")}</b>
+        <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><span class="chip ${klasseChip(k)}">${klasseLabel(k)}</span>
+          ${c.personenbezogen_wirksam ? html`<span class="chip">${t("personenbezogen")}</span>` : nothing}
+          ${c.datenklasse_gesetzt === false ? html`<span class="hint">(${t("nicht festgelegt, gilt als {k}", { k: klasseLabel(k) })})</span>` : nothing}</div>
+        <div class="hint" style="margin-top:6px">${t("Vom Konnektor geerbt – nur der Admin ändert sie dort.")}</div></div>`;
+    }
+    return html`<div class="card"><b>${icon("shield", 16)} ${t("Datenklasse")}</b>
+      <div class="form" style="margin-top:8px;gap:8px">
+        <label class="f"><span>${t("Wie schützenswert sind die Daten hinter diesem Zugang?")}</span>${klasseSelect(c.datenklasse, (v) => this.set("datenklasse", v || null), { leer: "" })}</label>
+        <label class="row hint" style="gap:10px">${pbSwitch(!!c.personenbezogen, (on) => this.set("personenbezogen", on))} ${t("Enthält personenbezogene Daten")}</label>
+        <div class="hint">${klassenHinweis()}</div></div></div>`;
+  }
   private scopeSection(c: any) {
     const pol = store.data?.cred_policy || {};
     const labels: Record<string, string> = pol.scopes || {};
@@ -1098,6 +1115,7 @@ export class CredentialPage extends StoreElement {
             ${icon("shield", 16)} ${this.checking ? t("Prüfe …") : t("Jetzt prüfen")}</button>
             <span class="hint">${t("Meldet sich mit einer Leseanfrage an, ändert nichts.")}</span></div></div>` : nothing}
         ${c.id ? html`<div class="hint">${useText(c)}</div>` : nothing}
+        ${this.klasseCard(c)}
         ${ext().configured || ext().any_access || c.external || c.ext_uses ? html`<div class="card"><b>${icon("external", 16)} ${t("Externe Modelle")}</b>
           <div class="form" style="margin-top:8px;gap:8px">
             <label class="row" style="gap:10px;align-items:flex-start"><input type="radio" name="extcred" style="width:auto;margin-top:3px" .checked=${!c.external}
