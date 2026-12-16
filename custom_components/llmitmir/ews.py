@@ -418,9 +418,10 @@ DISTINGUISHED = {
     "inbox": "inbox", "posteingang": "inbox", "eingang": "inbox",
     "contacts": "contacts", "kontakte": "contacts", "adressbuch": "contacts",
     "sent": "sentitems", "sentitems": "sentitems", "gesendet": "sentitems", "gesendete objekte": "sentitems",
-    "gesendete elemente": "sentitems",
+    "gesendete elemente": "sentitems", "gesendete": "sentitems", "sent items": "sentitems",
     "trash": "deleteditems", "deleteditems": "deleteditems", "papierkorb": "deleteditems",
-    "gelöschte elemente": "deleteditems", "geloeschte elemente": "deleteditems",
+    "gelöschte elemente": "deleteditems", "geloeschte elemente": "deleteditems", "deleted items": "deleteditems",
+    "gelöschte objekte": "deleteditems",
     "drafts": "drafts", "entwürfe": "drafts", "entwuerfe": "drafts",
     "outbox": "outbox", "postausgang": "outbox", "msgfolderroot": "msgfolderroot", "root": "msgfolderroot",
 }

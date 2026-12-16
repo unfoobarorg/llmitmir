@@ -222,6 +222,7 @@ async def _list_messages(ctx, cred: dict, a: dict) -> dict:
         result = await _list_all(ctx, cred, a, anzahl)
     else:
         folder_id = await _folder_id(ctx, cred, ordner, a.get("ordner_id"))
+        ordner = await _path_of(ctx, cred, folder_id, ordner)  # der tatsächlich verwendete Ordner, nicht der angefragte
         if suche or absender:
             result = await _search_in(ctx, cred, [folder_id], a, anzahl, ordner)
         else:
@@ -251,8 +252,8 @@ async def _no_aqs(ctx, cred: dict, mode: str = "nein") -> None:
 
 
 SPREAD = 8   # so viele Ordner bekommen je eine Volltextsuche, wenn der Server nur einzeln kann
-INBOX_NAMES = {"posteingang", "inbox"}
-SENT_NAMES = {"gesendete elemente", "gesendete objekte", "sent items", "gesendet", "sent"}
+INBOX_NAMES = set(MB.SPECIAL["inbox"][1])
+SENT_NAMES = set(MB.SPECIAL["sent"][1])
 
 
 async def _search_spread(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl: int, ordner: str, query: str,
@@ -652,6 +653,16 @@ async def _folder_id(ctx, cred: dict, ziel: str, ordner_id: str | None = None) -
     return str(found.get("id") or ziel)
 
 
+async def _path_of(ctx, cred: dict, folder_id: str, fallback: str) -> str:
+    """Voller Pfad zu einer FolderId (aus der Ordnerliste) – damit die Antwort den echten Ordner nennt."""
+    if folder_id.casefold() in E.DISTINGUISHED:  # Standardordner brauchen keine Ordnerliste
+        return fallback
+    for f in await _folder_list(ctx, cred):
+        if f.get("id") == folder_id:
+            return str(f.get("pfad") or f.get("name") or fallback)
+    return fallback
+
+
 async def _list_all(ctx, cred: dict, a: dict, anzahl: int) -> dict:
     """Suche über alle Ordner: je Ordner eine Anfrage, Treffer mit Ordnerpfad.
 
@@ -716,7 +727,7 @@ async def change_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
             raise MailEwsError("ziel (Ordnername aus mail_folders) fehlt")
         folder_id = await _folder_id(ctx, cred, ziel, a.get("ziel_id"))
         _check(await call(ctx, cred, E.move_items(uids, folder_id)), "Verschieben")
-        return {"ok": True, "aktion": "verschoben", "ziel": ziel, "uids": shown}
+        return {"ok": True, "aktion": "verschoben", "ziel": await _path_of(ctx, cred, folder_id, ziel), "uids": shown}
     if aktion == "loeschen":  # in den Papierkorb, nicht endgültig
         _check(await call(ctx, cred, E.delete_messages(uids)), "Löschen")
         return {"ok": True, "aktion": "in den Papierkorb verschoben", "uids": shown}
