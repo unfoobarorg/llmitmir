@@ -653,7 +653,8 @@ def copy_name(creds: dict[str, dict], name: str) -> str:
 
 
 # Was eine Kopie übernimmt: Einstellungen, nicht die Geschichte des Zugangs (Prüfung, Nutzung, Änderungen des Geheimnisses)
-_COPY_KEYS = ("type", "notes", "valid_until", "secret_fields", "external", "hosts", "readonly", "scope", "services", "access", "gitlab")
+_COPY_KEYS = ("type", "notes", "valid_until", "secret_fields", "external", "hosts", "readonly", "scope", "services", "access", "gitlab",
+              "datenklasse", "personenbezogen")
 
 
 def duplicate(old: dict, new_id: str, name: str, ts: Any) -> dict:

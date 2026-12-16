@@ -4,6 +4,41 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Exchange: unbekannte Mail-Kennung nach einem Neustart
+- Kennungen wie „mwpvfliu“ liegen nur im Arbeitsspeicher (ADR-0019). Nach einem Neustart oder Neuladen von LLMitMir
+  zwischen `mail_list` und `mail_read` kannte das Werkzeug sie nicht mehr und meldete nur „unbekannt“; das Modell
+  wich daraufhin auf ein eigenes Skript mit Zugangsdaten aus.
+- Jetzt lädt das Werkzeug die Ansicht selbst neu (zuletzt gelistete Ordner, Posteingang, Gesendete, übrige Mailordner,
+  höchstens sechs Ordner mit je 50 Mails, einmal je Minute und Konto) und löst die Kennung dann auf. Nichts kommt auf
+  die Platte. Gilt für `mail_read` (auch mit Anhängen), `mail_change` und Ordner-Kennungen.
+- Bleibt die Kennung unbekannt, sagt die Meldung warum (z. B. „seit der Liste vermutlich neu gestartet“) und dass das
+  Modell nicht auf eigene Skripte oder die Werkbank mit Zugangsdaten ausweichen soll.
+
+### Code-Ordner (GitLab): selbst angelegte Dateien lassen sich überschreiben
+- `code_write` auf eine Datei, die das Modell in einer früheren Antwort desselben Chats selbst angelegt hatte, endete mit
+  „gibt es schon. Erst mit code_read lesen …“: Nach dem eigenen Commit vergaß der Chat den Stand der Datei.
+- Jetzt gilt der Stand nach dem eigenen Commit (volle Commit-ID) als gelesen. Ändert jemand anders die Datei, stimmt er
+  nicht mehr und die Konfliktkarte greift wie bisher. Gelöschte, verschobene und als Konfliktkopie gesicherte Dateien
+  bleiben „unbekannt“. Die Fehlermeldung nennt jetzt auch, dass die Datei in diesem Chat noch nicht gelesen ist.
+- Nextcloud war nicht betroffen (der ETag wird direkt nach dem Schreiben gemerkt).
+
+### Werkzeugaufrufe: fehlende Pflichtfelder werden benannt
+- Neu `toolargs.py`: Vor jedem Werkzeug prüft der Agentenlauf die Pflichtfelder aus dem Schema. Fehlt eins, kommt
+  „Pflichtfeld „befehl“ fehlt. Gesendet: command, timeout_s. …“ statt einer irreführenden Meldung wie „leerer Befehl“
+  (Werkbank mit `command` statt `befehl`).
+- Ein kleiner fester Satz englischer Namen für deutsche Pflichtfelder (`command`/`cmd` → `befehl`, `path` → `pfad`,
+  `source` → `quelle`, `question` → `frage`) wird übernommen, aber nur eindeutig: Ziel ist ein fehlendes
+  Pflichtfeld, der englische Name steht nicht im Schema, und es wurde nur ein solcher Name gesendet.
+
+### Mail: Ordnernamen großzügiger auflösen
+- „Gesendete“ statt „Gesendete Elemente“ ließ `mail_search` scheitern, obwohl der Ordner eindeutig war. Ordnernamen werden jetzt
+  auch über bekannte Spezialordner (Gesendet/Sent, Posteingang/Inbox, Entwürfe/Drafts, Papierkorb/Gelöschte Elemente/Trash,
+  Junk/Spam, Archiv – Deutsch und Englisch, Einzahl und Mehrzahl; bei IMAP zuerst über das Flag) und über ein eindeutiges
+  Wortpräfix des letzten Segments gefunden. Bei mehreren Treffern bleibt es bei „mehrdeutig“, es wird nie geraten.
+- Die Antwort nennt bei Exchange jetzt den tatsächlich verwendeten Ordnerpfad. Die Fehlermeldung sortiert „Ähnliche Pfade“
+  (Präfix- und Teilwort-Treffer zuerst) und verweist auf `mail_folders`.
+- Die Alias-Listen stehen gebündelt in `mailbox.SPECIAL`.
+
 ### Session Rail: Icons nicht mehr doppelt
 - Bei offener Session Rail standen ihre Reiter (Session, Umgebung, Dateien, Editor) zweimal da: in der Kopfzeile der Rail
   und links daneben in der Kopfzeile des Chats. Links steht jetzt nur noch, was es in der Rail nicht gibt (⋯-Menü);
@@ -38,6 +73,35 @@ ihre Werte durch.
   verschärfen; lockern geht nur über eine Ausnahme des Admins je Projekt, mit Grund und optional befristet.
 - Ohne eingeschaltete Policy gibt es keine Vorgaben (ADR-0023). Die Einstellungen liegen in der Admin-Konfiguration
   unter `governance` → `gruppenpolicy`; die Admin-Ansicht folgt mit P0.22.
+
+## 2.6.0 – Datenklasse an Konnektor, Zugang und Projekt
+
+Teil der KI-Strategie (#5). Ohne Gruppen-Policy ändert sich am Verhalten nichts.
+
+### Datenklasse: Konnektoren, Zugänge und Projekte tragen eine Klasse
+- Neu `datenklasse.py` mit drei Klassen (öffentlich, intern, vertraulich+) und dem Merkmal „personenbezogen“.
+- Der Admin legt Klasse und Merkmal am Konnektor fest; Zugänge eines Konnektors erben sie. Eigene Zugänge wählen ihre
+  Klasse selbst. Neue Projekte beginnen mit „intern“, geplante Aufgaben erben die Klasse ihres Projekts.
+- Was noch keine Klasse hat, gilt vorerst als „intern“ (Annahme, noch nicht abgestimmt). Gespeicherte Daten werden
+  dafür nicht umgeschrieben.
+- Ist die Gruppen-Policy aktiv, braucht ein neuer Konnektor eine Klasse. Die Klasse wirkt noch nicht auf die
+  Modellwahl; das kommt mit P0.4.
+
+## 2.5.0 – Modellklasse von Hand und Zulassungsliste
+
+KI-Strategie (#4). Solange der Admin nichts einträgt und die Liste aus ist, ändert sich nichts.
+
+### Modelle: Klasse lokal, extern oder unklar, vom Admin festgelegt
+- Neu `modellzulassung.py`: Für jedes Modell legt der Admin fest, ob es lokal läuft, extern oder ob das unklar ist.
+  Geraten wird nichts; `unklar` gilt wie `extern` (Freigabe je Person, Zustimmung, gesperrte Zugänge und Projekte).
+  Meldet der Anbieter ein Modell als extern, bleibt es extern, auch wenn der Admin „lokal“ eingetragen hat.
+- Zulassungsliste, abschaltbar und standardmäßig aus: Eingeschaltet sind nur zugelassene Modelle wählbar, auch für die
+  automatische Wahl, geplante Aufgaben und den Notfall-Wechsel. Neue Modelle sind bis zur Freigabe nicht zugelassen.
+  Ein Lauf mit einem nicht zugelassenen Modell bricht mit Grund ab. Zur Freigabe gehören Klasse, Herkunft und
+  Hosting-Ort, dazu optional Lizenz und Link zur Modellkarte. Einschalten geht erst, wenn mindestens ein angebotenes
+  Modell zugelassen ist, und nur mit Bestätigung.
+- Admin-Befehle `governance/modellzulassung/get`, `…/modell` und `…/schalten`; jede Änderung steht im
+  Zugriffsprotokoll. Eine Admin-Ansicht im Panel folgt.
 
 ## 2.4.1 – Prüfpunkte im Agentenlauf
 

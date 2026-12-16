@@ -675,3 +675,46 @@ def test_new_project_and_nextcloud_folder():
         _run(CODE.mkdir(nc, NC, "docs", "Alt"))
     with pytest.raises(CODE.CodeError):
         _run(CODE.mkdir(nc, NC, "docs", "../x"))
+
+
+def test_gitlab_own_commit_counts_as_read_so_the_next_write_works():
+    """Fehler vom 16.12.2026: Datei in einer Antwort angelegt, in der nächsten überschreiben → „gibt es schon, erst lesen“.
+    Nach dem eigenen Commit kennt der Chat den Stand; ändert jemand anders die Datei, greift der Konfliktweg."""
+    head = {"v": None}
+
+    def head_rule(kw):
+        return _Resp(404) if head["v"] is None else _Resp(200, headers={"X-Gitlab-Last-Commit-Id": head["v"]})
+
+    commits = []
+
+    def commit(kw):
+        commits.append(kw["json"])
+        head["v"] = f"c{len(commits)}full"
+        return _Resp(201, json.dumps({"id": head["v"], "short_id": f"c{len(commits)}"}).encode())
+
+    s = _Session([("HEAD", "llmm%2Fidee.md", head_rule), ("POST", "/repository/commits", commit)])
+    ctx = _Ctx(GENV, s)
+    assert _run(CODE.code_write(ctx, {"pfad": "idee.md", "inhalt": "eins"}))["ok"]
+    assert _run(CODE.flush(ctx))["ok"]
+    assert ctx.chat["code_seen"]["llmm/idee.md"] == "c1full", "volle Commit-ID, nicht short_id"
+    # zweite Antwort: überschreiben ohne code_read – geht, und der Commit trägt die bekannte last_commit_id
+    assert _run(CODE.code_write(ctx, {"pfad": "idee.md", "inhalt": "zwei"}))["ok"]
+    assert CODE._state(ctx)["pending"]["llmm/idee.md"]["last_commit_id"] == "c1full"
+    assert _run(CODE.flush(ctx))["ok"] and commits[1]["actions"][0]["action"] == "update"
+    # jemand anderes ändert die Datei: der Konfliktweg greift wie bisher
+    head["v"] = "fremd"
+    ctx.manager.answer = "reapply"
+    out = _run(CODE.code_write(ctx, {"pfad": "idee.md", "inhalt": "drei"}))
+    assert "neu liest" in out and ctx.manager.asked[-1]["tool"] == CE.CONFLICT_TOOL
+
+
+def test_gitlab_commit_without_id_asks_for_the_version_and_delete_forgets():
+    head = {"v": "v9"}
+    s = _Session([("HEAD", "llmm%2Fa.md", lambda kw: _Resp(200, headers={"X-Gitlab-Last-Commit-Id": head["v"]})),
+                  ("POST", "/repository/commits", _Resp(201, json.dumps({"short_id": "k1"}).encode()))])
+    ctx = _Ctx(GENV, s)
+    st = CODE._state(ctx)
+    st["pending"] = {"llmm/a.md": {"action": "create", "data": b"x"}, "llmm/b.md": {"action": "delete", "last_commit_id": "z"}}
+    ctx.chat["code_seen"] = {"llmm/b.md": "z"}
+    assert _run(CODE.flush(ctx))["ok"]
+    assert ctx.chat["code_seen"] == {"llmm/a.md": "v9"}, "angelegt = bekannt (per Nachfrage), gelöscht = vergessen"

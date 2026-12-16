@@ -21,6 +21,7 @@ from . import audit as AU
 from . import automode as AM
 from . import chattitle as CT
 from . import ews as EWS
+from . import toolargs as TA
 from . import policy as P
 from . import skillcheck as SK
 from . import skillsauto as SA
@@ -45,6 +46,7 @@ from . import ctxstats as CS
 from . import models as MS
 from . import modelswitch as MW
 from . import modelgroups as MG
+from . import modellzulassung as MZ
 from . import modeluse as MU
 from . import effort as EF
 from . import params as PM
@@ -378,7 +380,13 @@ class Manager:
         (``PV.is_external``): how SAIA buys its external models and at what price is not known."""
         if PV.is_external(key):
             return True
-        return bool(key) and bool(self.model_info(key).get("external"))
+        # Modellklasse von Hand (modellzulassung.py): „extern“ und „unklar“ zählen als extern
+        return bool(key) and MZ.gilt_extern(self.modellklasse(key))
+
+    def modellklasse(self, key: str) -> str:
+        """Modellklasse lokal/extern/unklar (modellzulassung.py): vom Admin festgelegt; meldet der Anbieter das Modell
+        als extern, bleibt es extern."""
+        return MZ.klasse(self.config.data, key or "", PV.is_external(key or "") or bool(self.model_info(key).get("external")))
 
     def model_class(self, key: str) -> str:
         """Modellklasse fürs Zugriffsprotokoll: Hauptanbieter, extern beim Hauptanbieter, kostenpflichtig extern."""
@@ -424,6 +432,8 @@ class Manager:
 
     def may_use_model(self, user_id: str, key: str) -> bool:
         """Admin's per-person model choice: external models only for listed people, main models for all unless listed."""
+        if not MZ.zugelassen(self.config.data, key):  # Zulassungsliste (modellzulassung.py)
+            return False
         acc = (self.config.data.get("model_access") or {}).get(key)
         if self.is_external(key):
             return bool(acc) and user_id in acc
@@ -476,6 +486,8 @@ class Manager:
     def model_selectable(self, user_id: str, key: str, task: bool = False, ps: dict | None = None) -> tuple[bool, str]:
         """Can this person run this (external) model right now? Main models: always (their own checks apply); those
         the main provider marks external only if the admin released them for this person."""
+        if not MZ.zugelassen(self.config.data, key):
+            return False, MZ.grund(key)
         if not PV.is_external(key):
             if self.is_external(key) and not self.may_use_model(user_id, key):
                 return False, "Dieses externe Modell ist für dich nicht freigegeben."
@@ -577,7 +589,7 @@ class Manager:
         t = time.time()
         out = []
         for m in known:
-            if enabled_only and m["id"] not in enabled:
+            if enabled_only and (m["id"] not in enabled or not MZ.zugelassen(self.config.data, m["id"])):
                 continue
             x = dict(m)
             when, how = self.observed.get(m["id"], (0, None))
@@ -1300,7 +1312,10 @@ class Manager:
         return fallback, False
 
     def model_usable(self, model: str) -> bool:
-        """False only if the model list says the model is gone or not ready (unknown list: assume it works)."""
+        """False only if the model list says the model is gone or not ready (unknown list: assume it works), or the
+        admin has not released it (Zulassungsliste, modellzulassung.py)."""
+        if not MZ.zugelassen(self.config.data, model):
+            return False
         if PV.is_external(model):
             m = self.ext_model(model)
             return bool(m and m["price"])
@@ -2007,6 +2022,8 @@ class Manager:
                 chat["model"], chat["model_auto"] = self.default_model(user.id, role), True
                 _LOGGER.info("Model %s is not available, run %s uses %s", old, run.id, chat["model"])
                 self.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+            if not MZ.zugelassen(self.config.data, chat.get("model") or ""):  # auch der Ersatz ist nicht zugelassen
+                raise QuotaError(MZ.grund(chat.get("model") or ""))
             spoken = task is None and VO.is_voice_turn(chat.get("messages"))
             if chat.get("model_auto") and not PV.is_external(chat.get("model") or "") and task is None:
                 # Gespräch: das schnellste taugliche Modell (Tempo vor Tiefe). Wird im selben Chat wieder getippt,
@@ -4179,6 +4196,13 @@ class ToolContext:
         if not tool or tool.group not in self.groups() | self.askable_groups():
             msg.update(content=f"Fehler: Werkzeug „{name}“ ist hier nicht verfügbar.", status="error")
             return msg
+        args, missing = TA.normalize(tool.parameters, args)  # Pflichtfelder laut Schema, vor jeder Freigabe (toolargs.py)
+        if missing:
+            msg.update(content=missing, status="error")
+            return msg
+        msg["args"] = json.loads(C.scrub(json.dumps(args, ensure_ascii=False), self._secrets))
+        if tool.redact:
+            msg["args"] = tool.redact(self, msg["args"])
         if (why := self._folder_guard(name, args)):
             msg.update(content=f"Abgelehnt: {why}", status="denied")
             return msg

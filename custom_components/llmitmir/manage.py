@@ -9,6 +9,7 @@ from . import skillcheck as SK
 from . import styleprofile as SP
 from . import connectors as CN
 from . import codeenv as CE
+from . import datenklasse as DK
 from .const import ORIGIN_DASHBOARD
 from .cron import schedule_to_cron
 from .storage import new_id, now
@@ -139,6 +140,8 @@ def build_credential(st, c: dict, allow_central: bool = False, require_scope: bo
                 # ohne Haken erkennt LLMitMir sie am Vorsatz „glpat-“
                 gitlab=bool(c["gitlab"]) if "gitlab" in c else bool(old.get("gitlab")),
                 updated=now())
+    # Datenklasse und „personenbezogen“ (KI-Strategie P0.3): wählbar bei eigenen Zugängen, bei Konnektor-Zugängen geerbt
+    cred.update(DK.zugang_felder(c, old))
     if scope:
         cred["scope"] = scope  # eigener Zugang, persönliche Zugangsdaten oder zentraler Systemzugang
     if svc is not None:

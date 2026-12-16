@@ -72,9 +72,13 @@ ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode><m:RootFolder><t
 def _clean():
     EC.reset()
     IDS.reset()
+    EW._RECENT.clear()
+    EW._REFILLED.clear()
     yield
     EC.reset()
     IDS.reset()
+    EW._RECENT.clear()
+    EW._REFILLED.clear()
 
 
 class _Store:
@@ -159,10 +163,10 @@ def test_mail_read_with_a_damaged_id_explains_instead_of_asking_exchange(monkeyp
     with pytest.raises(EW.MailEwsError, match="unbekannt – mail_list erneut aufrufen"):
         asyncio.run(EW.read_messages(_ctx(), CRED, {}, [DAMAGED]))
     with pytest.raises(EW.MailEwsError, match="unbekannt"):
-        asyncio.run(EW.read_messages(_ctx(), CRED, {}, ["mzzzzzzz"]))
-    with pytest.raises(EW.MailEwsError, match="unbekannt"):
         asyncio.run(EW.read_message(_ctx(), CRED, {"uid": DAMAGED}))
     assert bodies == [], "nichts Verstümmeltes an Exchange"
+    with pytest.raises(EW.MailEwsError, match="unbekannt"):
+        asyncio.run(EW.read_messages(_ctx(), CRED, {}, ["mzzzzzzz"]))  # kurze Kennung: darf nachladen, bleibt unbekannt
 
 
 def test_mail_read_keeps_good_ids_when_one_is_damaged(monkeypatch):
@@ -250,3 +254,76 @@ def test_imap_uids_stay_numbers():
     with pytest.raises(ML.MailError, match="Zahlen"):
         ML._uids({"uid": "mabcdefg"})
     assert ML._uids({"uid": "mabcdefg"}, ews=True) == ["mabcdefg"]
+
+
+# ------------------------------------------------------------------ Kennung unbekannt (Neustart zwischen Liste und Lesen)
+def test_unknown_short_id_after_restart_refills_the_table_and_reads(monkeypatch):
+    """Fehler vom 16.12.2026: Kennung aus der Liste, dazwischen Neustart – mail_read lädt die Ansicht selbst neu."""
+    bodies = _fake(monkeypatch)
+    ctx = _ctx()
+    uid = asyncio.run(EW.list_messages(ctx, CRED, {"ordner": "inbox"}))["nachrichten"][0]["uid"]
+    IDS.reset()  # Neustart: Tabelle leer, die Kennung steht noch im Chat
+    EC.reset()
+    bodies.clear()
+    asyncio.run(EW.read_messages(ctx, CRED, {}, [uid]))
+    assert any("<m:FindItem" in b for b in bodies), "Posteingang neu geladen"
+    assert f'Id="{MAIL_ID}"' in bodies[-1], "danach mit der echten ItemId gelesen"
+
+
+def test_refill_also_serves_attachment_read_and_change(monkeypatch):
+    bodies = _fake(monkeypatch)
+    ctx = _ctx()
+    uid = asyncio.run(EW.list_messages(ctx, CRED, {"ordner": "inbox"}))["nachrichten"][0]["uid"]
+    IDS.reset()
+    EW._REFILLED.clear()
+    bodies.clear()
+    with pytest.raises(EW.MailEwsError) as e:  # Fake liefert kein MIME – wichtig ist: die Kennung wurde aufgelöst
+        asyncio.run(EW.read_message(ctx, CRED, {"uid": uid, "anhaenge_speichern": True}))
+    assert "unbekannt" not in str(e.value) and any(f'Id="{MAIL_ID}"' in b for b in bodies)
+
+
+def test_refill_looks_in_the_recently_listed_folder_first(monkeypatch):
+    bodies = _fake(monkeypatch)
+    ctx = _ctx()
+    asyncio.run(EW.list_messages(ctx, CRED, {"ordner_id": IDS.short(KEY, FOLDER_ID, "ordner")}))
+    assert EW._RECENT[KEY] == [FOLDER_ID]
+    uid = IDS.short(KEY, MAIL_ID, "mail")
+    IDS.reset()
+    bodies.clear()
+    asyncio.run(EW._refill(ctx, CRED, {uid}))
+    find = [b for b in bodies if "<m:FindItem" in b]
+    assert find and FOLDER_ID in find[0] and len(find) == 1, "zuletzt gelisteter Ordner zuerst, dann ist Schluss"
+    assert IDS.knows(KEY, uid)
+
+
+def test_truly_unknown_id_explains_why_and_refills_only_once_a_minute(monkeypatch):
+    bodies = _fake(monkeypatch)
+    ctx = _ctx()
+    with pytest.raises(EW.MailEwsError) as e:
+        asyncio.run(EW.read_messages(ctx, CRED, {}, ["mzzzzzzz"]))
+    text = str(e.value)
+    assert "unbekannt – mail_list erneut aufrufen" in text and "neu gestartet" in text
+    assert "Nicht auf eigene Skripte" in text and "Zugangsdaten" in text
+    count = len(bodies)
+    assert count > 0
+    with pytest.raises(EW.MailEwsError):
+        asyncio.run(EW.read_messages(ctx, CRED, {}, ["mzzzzzzy"]))
+    assert len(bodies) == count, "keine zweite Suche innerhalb einer Minute"
+
+
+def test_refill_stops_quietly_when_exchange_is_busy(monkeypatch):
+    async def busy(ctx, cred, body):
+        raise EW.MailEwsBusy("Exchange bremst")
+
+    monkeypatch.setattr(EW, "call", busy)
+    with pytest.raises(EW.MailEwsError, match="unbekannt"):
+        asyncio.run(EW.read_messages(_ctx(), CRED, {}, ["mzzzzzzz"]))
+
+
+def test_folder_id_unknown_refills_folders(monkeypatch):
+    _fake(monkeypatch)
+    ctx = _ctx()
+    code = IDS.short(KEY, FOLDER_ID, "ordner")
+    IDS.reset()
+    out = asyncio.run(EW.list_messages(ctx, CRED, {"ordner_id": code}))
+    assert out["nachrichten"], "Ordner-Kennung nach Neustart wieder aufgelöst"
