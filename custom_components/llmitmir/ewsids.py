@@ -112,3 +112,13 @@ def resolve(account: str, value: str, what: str = "mail_list") -> str:
 def reset() -> None:
     """Für Tests und beim Entladen."""
     _MAPS.clear()
+
+
+def knows(account: str, code: str) -> bool:
+    """Ist diese Kennung für das Konto in der Tabelle?"""
+    return str(code or "").strip() in (_MAPS.get(account) or {})
+
+
+def size(account: str) -> int:
+    """Wie viele Kennungen die Tabelle des Kontos hält – 0 heißt: seit dem Start noch nichts gelistet."""
+    return len(_MAPS.get(account) or {})
