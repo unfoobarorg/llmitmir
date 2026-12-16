@@ -22,8 +22,17 @@ KI-Strategie (#4). Solange der Admin nichts einträgt und die Liste aus ist, än
   Ein Lauf mit einem nicht zugelassenen Modell bricht mit Grund ab. Zur Freigabe gehören Klasse, Herkunft und
   Hosting-Ort, dazu optional Lizenz und Link zur Modellkarte. Einschalten geht erst, wenn mindestens ein angebotenes
   Modell zugelassen ist, und nur mit Bestätigung.
-- Admin-Befehle `governance/modellzulassung/get`, `…/modell` und `…/schalten`; jede Änderung steht im
-  Zugriffsprotokoll. Eine Admin-Ansicht im Panel folgt.
+- Admin-Befehle `governance/modellzulassung/get`, `…/modell`, `…/entfernen` und `…/schalten`; jede Änderung steht
+  im Zugriffsprotokoll. `…/entfernen` setzt ein Modell wieder auf „nicht festgelegt“; bei eingeschalteter Liste
+  bleibt mindestens ein angebotenes Modell zugelassen.
+
+### Admin: Bereich „Modellzulassung“
+- Neu im Admin-Bereich: alle Modelle mit wirksamer Klasse (lokal, extern, unklar), Zulassung und Hinweis, wenn der
+  Anbieter ein als lokal eingetragenes Modell als extern meldet. Ein Klick öffnet Klasse, Herkunft, Hosting-Ort,
+  Lizenz, Modellkarte und Zulassung; gespeichert wird mit „Speichern“. „Eintrag entfernen“ setzt alles zurück.
+- Schalter „Nur zugelassene Modelle wählbar“ mit Rückfrage beim Ein- und Ausschalten; beim Einschalten nennt die
+  Rückfrage, wie viele Modelle danach gesperrt sind.
+- Englische Texte für den Bereich und die Meldungen der Modellzulassung.
 
 ## 2.4.1 – Prüfpunkte im Agentenlauf
 
