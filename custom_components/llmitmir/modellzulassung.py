@@ -233,3 +233,19 @@ def _zeile(cfg: dict | None, s: dict, key: str, name: str, ext: bool, billed: bo
             "freigegeben": bool(e and e["zugelassen"]),
             **{f: (e[f] if e else "") for f in (*TEXTFELDER, "modellkarte")},
             "geaendert": e["geaendert"] if e else 0.0, "von": e["von"] if e else "", "hinweis": hinweis}
+
+
+def entfernen(gespeichert: Any, key: str, katalog: list[dict]) -> dict:
+    """Eintrag zu ``key`` löschen: Das Modell ist danach wieder „nicht festgelegt“ (Liste aus: Angabe des Anbieters,
+    Liste an: ``unklar`` und nicht zugelassen). Wirft ValueError, wenn sonst bei eingeschalteter Liste kein angebotenes
+    Modell mehr zugelassen wäre."""
+    key = str(key or "").strip()
+    neu = clean(gespeichert)
+    if key not in neu["modelle"]:
+        raise ValueError("Für dieses Modell gibt es keinen Eintrag")
+    del neu["modelle"][key]
+    if neu["aktiv"]:
+        angeboten = {m.get("key") for m in katalog or []}
+        if not any(e["zugelassen"] for k, e in neu["modelle"].items() if k in angeboten):
+            raise ValueError("Das ist das letzte zugelassene Modell. Erst ein anderes zulassen oder die Liste ausschalten")
+    return neu

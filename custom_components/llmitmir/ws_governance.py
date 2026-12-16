@@ -79,6 +79,17 @@ async def ws_governance_modellzulassung_modell(hass, conn, msg, m, user, st):
     return MZ.ansicht(m.config.data, m.group_catalog())
 
 
+@command(_t("governance/modellzulassung/entfernen") | {vol.Required("modell"): str}, admin=True)
+async def ws_governance_modellzulassung_entfernen(hass, conn, msg, m, user, st):
+    """Eintrag eines Modells löschen: Klasse und Freigabe sind danach wieder „nicht festgelegt“."""
+    neu = MZ.entfernen(MZ.einstellungen(m.config.data), msg["modell"], m.group_catalog())
+    _mz_speichern(m, neu)
+    await m.config.async_save()
+    _mz_protokoll(m, user, "modellzulassung", f"Modellzulassung entfernt: {msg['modell']}")
+    _mz_melden(m)
+    return MZ.ansicht(m.config.data, m.group_catalog())
+
+
 @command(_t("governance/modellzulassung/schalten") | {
     vol.Required("aktiv"): bool, vol.Optional("confirmed"): bool}, admin=True)
 async def ws_governance_modellzulassung_schalten(hass, conn, msg, m, user, st):
