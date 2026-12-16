@@ -124,6 +124,7 @@ Die gemeinsamen Regeln stehen in `.rules-voll`; ein neuer Job, der nur im vollen
 | Freigabe von Zugängen je Agent, Art des Zugangs | `policy.py` (HA-frei; eingehängt in `ToolContext._approve_creds`) |
 | Agenten-Identitäten, Zugriffsprotokoll | `audit.py` (HA-frei; eingehängt in `ToolContext.execute`, Admin → Monitoring in `frontend/src/monitoring.ts`) |
 | Prüfpunkte im Agentenlauf (KI-Strategie) | `governance.py` (HA-frei; aufgerufen in `Manager._run` und `ToolContext._execute`, Helfer `ToolContext.gv_*`/`_gv_*`), WS-Befehle in `ws_governance.py`, Admin-Einstellungen unter `governance` – siehe „Prüfung einhängen“ |
+| Gruppen-Policy (KI-Strategie) | `gruppenpolicy.py` (HA-frei): Policy je Org-Einheit (`org.py`, nur lesend), Standard-Policy, wirksame Policy `wirksam(cfg, person, projekt, aufgabe)` mit strengster Regel je Feld, Projekt/Aufgabe nur verschärfend, Ausnahmen des Admins je Projekt; Admin-Konfiguration `governance` → `gruppenpolicy`; ADR-0023, ADR-0025 |
 | Werkzeuge | `tools/` – Übersicht in [WERKZEUGE.md](WERKZEUGE.md) |
 | Frontend | `frontend/src/` (Lit, esbuild, marked + DOMPurify); 3D-Roboter `robot3d.ts`, Sprachgespräch `voice*.ts`, Dashboards `pages3.ts`, `grid.ts`, `tiles/` |
 | Werkbank | `werkbank/` – siehe [WERKBANK.md](WERKBANK.md) |
