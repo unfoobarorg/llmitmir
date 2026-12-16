@@ -21,6 +21,7 @@ from . import audit as AU
 from . import automode as AM
 from . import chattitle as CT
 from . import ews as EWS
+from . import toolargs as TA
 from . import policy as P
 from . import skillcheck as SK
 from . import skillsauto as SA
@@ -4176,6 +4177,13 @@ class ToolContext:
         if not tool or tool.group not in self.groups() | self.askable_groups():
             msg.update(content=f"Fehler: Werkzeug „{name}“ ist hier nicht verfügbar.", status="error")
             return msg
+        args, missing = TA.normalize(tool.parameters, args)  # Pflichtfelder laut Schema, vor jeder Freigabe (toolargs.py)
+        if missing:
+            msg.update(content=missing, status="error")
+            return msg
+        msg["args"] = json.loads(C.scrub(json.dumps(args, ensure_ascii=False), self._secrets))
+        if tool.redact:
+            msg["args"] = tool.redact(self, msg["args"])
         if (why := self._folder_guard(name, args)):
             msg.update(content=f"Abgelehnt: {why}", status="denied")
             return msg

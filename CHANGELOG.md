@@ -4,6 +4,24 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Exchange: unbekannte Mail-Kennung nach einem Neustart
+- Kennungen wie „mwpvfliu“ liegen nur im Arbeitsspeicher (ADR-0019). Nach einem Neustart oder Neuladen von LLMitMir
+  zwischen `mail_list` und `mail_read` kannte das Werkzeug sie nicht mehr und meldete nur „unbekannt“; das Modell
+  wich daraufhin auf ein eigenes Skript mit Zugangsdaten aus.
+- Jetzt lädt das Werkzeug die Ansicht selbst neu (zuletzt gelistete Ordner, Posteingang, Gesendete, übrige Mailordner,
+  höchstens sechs Ordner mit je 50 Mails, einmal je Minute und Konto) und löst die Kennung dann auf. Nichts kommt auf
+  die Platte. Gilt für `mail_read` (auch mit Anhängen), `mail_change` und Ordner-Kennungen.
+- Bleibt die Kennung unbekannt, sagt die Meldung warum (z. B. „seit der Liste vermutlich neu gestartet“) und dass das
+  Modell nicht auf eigene Skripte oder die Werkbank mit Zugangsdaten ausweichen soll.
+
+### Werkzeugaufrufe: fehlende Pflichtfelder werden benannt
+- Neu `toolargs.py`: Vor jedem Werkzeug prüft der Agentenlauf die Pflichtfelder aus dem Schema. Fehlt eins, kommt
+  „Pflichtfeld „befehl“ fehlt. Gesendet: command, timeout_s. …“ statt einer irreführenden Meldung wie „leerer Befehl“
+  (Werkbank mit `command` statt `befehl`).
+- Ein kleiner fester Satz englischer Namen für deutsche Pflichtfelder (`command`/`cmd` → `befehl`, `path` → `pfad`,
+  `source` → `quelle`, `question` → `frage`) wird übernommen, aber nur eindeutig: Ziel ist ein fehlendes
+  Pflichtfeld, der englische Name steht nicht im Schema, und es wurde nur ein solcher Name gesendet.
+
 ### Mail: Ordnernamen großzügiger auflösen
 - „Gesendete“ statt „Gesendete Elemente“ ließ `mail_search` scheitern, obwohl der Ordner eindeutig war. Ordnernamen werden jetzt
   auch über bekannte Spezialordner (Gesendet/Sent, Posteingang/Inbox, Entwürfe/Drafts, Papierkorb/Gelöschte Elemente/Trash,
