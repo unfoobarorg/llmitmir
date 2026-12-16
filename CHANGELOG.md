@@ -9,6 +9,19 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   und links daneben in der Kopfzeile des Chats. Links steht jetzt nur noch, was es in der Rail nicht gibt (⋯-Menü);
   bei geschlossener Rail wie bisher der Knopf zum Öffnen.
 
+## 2.6.0 – Datenklasse an Konnektor, Zugang und Projekt
+
+Teil der KI-Strategie (#5). Ohne Gruppen-Policy ändert sich am Verhalten nichts.
+
+### Datenklasse: Konnektoren, Zugänge und Projekte tragen eine Klasse
+- Neu `datenklasse.py` mit drei Klassen (öffentlich, intern, vertraulich+) und dem Merkmal „personenbezogen“.
+- Der Admin legt Klasse und Merkmal am Konnektor fest; Zugänge eines Konnektors erben sie. Eigene Zugänge wählen ihre
+  Klasse selbst. Neue Projekte beginnen mit „intern“, geplante Aufgaben erben die Klasse ihres Projekts.
+- Was noch keine Klasse hat, gilt vorerst als „intern“ (Annahme, noch nicht abgestimmt). Gespeicherte Daten werden
+  dafür nicht umgeschrieben.
+- Ist die Gruppen-Policy aktiv, braucht ein neuer Konnektor eine Klasse. Die Klasse wirkt noch nicht auf die
+  Modellwahl; das kommt mit P0.4.
+
 ## 2.4.1 – Prüfpunkte im Agentenlauf
 
 Grundlage für die KI-Strategie (#3). Für Nutzer ändert sich nichts.
