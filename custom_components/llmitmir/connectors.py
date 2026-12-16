@@ -33,6 +33,7 @@ from typing import Any
 
 from . import credentials as C
 from . import datarules as DR
+from . import datenklasse as DK
 
 LOGIN_FORM, LOGIN_NEXTCLOUD, LOGIN_MATRIX = "form", "nextcloud_flow", "matrix_device"
 LOGINS = (LOGIN_FORM, LOGIN_NEXTCLOUD, LOGIN_MATRIX)
@@ -141,8 +142,12 @@ def _clean_custom(raw: Any, fixed: Any, name: str) -> list[dict]:
     return out
 
 
-def clean(raw: Any) -> list[dict]:
-    """Konnektoren aus den Admin-Einstellungen prüfen. Geheime Felder lassen sich nicht fest vorgeben."""
+def clean(raw: Any, old: list | None = None, pflicht: bool = False) -> list[dict]:
+    """Konnektoren aus den Admin-Einstellungen prüfen. Geheime Felder lassen sich nicht fest vorgeben.
+
+    Datenklasse und „personenbezogen“ (datenklasse.py): mit ``pflicht`` (Gruppen-Policy aktiv) muss ein neuer Konnektor
+    eine Klasse haben; ``old`` sind die bisher gespeicherten Konnektoren (neu = ID dort unbekannt)."""
+    known = {k.get("id"): k for k in old or [] if isinstance(k, dict)}
     out: list[dict] = []
     seen: set[str] = set()
     for i, k in enumerate(raw if isinstance(raw, list) else []):
@@ -222,6 +227,8 @@ def clean(raw: Any) -> list[dict]:
                     "setup": _clip(k.get("setup"), INSTRUCTIONS_MAX),
                     "rules": DR.clean_rules(k.get("rules"), name), "mcp": mcp,
                     **_audience(k),
+                    # Datenklasse (KI-Strategie P0.3): nur der Admin setzt sie; Zugänge des Konnektors erben sie
+                    **DK.konnektor_felder(k, known.get(k.get("id")) if k.get("id") else None, pflicht, name),
                     "enabled": k.get("enabled", True) is not False})
     if len(out) > MAX_CONNECTORS:
         raise ValueError(f"Höchstens {MAX_CONNECTORS} Konnektoren.")
@@ -300,6 +307,8 @@ def public_view(k: dict) -> dict:
             "secret": sorted(secret_of(k)), "labels": {f["name"]: f["label"] for f in k.get("custom_fields") or [] if f.get("label")},
             "disabled": list(k.get("disabled") or []),
             "services": k.get("services"), "has_setup": bool(k.get("setup")),
+            # Datenklasse des Konnektors (gilt für seine Zugänge); ohne Angabe die Regel für den Bestand
+            "datenklasse": DK.konnektor_klasse(k), "personenbezogen": bool(k.get(DK.FELD_PB)),
             # Datenregeln: Personen sehen, dass es welche gibt und wofür (Name und Bereich), nicht als Schalter
             "rules": [{"name": r["name"], "scope": r.get("scope", "")} for r in k.get("rules") or [] if r.get("enabled", True)],
             "mcp_tools": [t["name"] for t in (k.get("mcp") or {}).get("tools") or [] if t.get("enabled", True)]

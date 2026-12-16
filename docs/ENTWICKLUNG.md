@@ -125,6 +125,8 @@ Die gemeinsamen Regeln stehen in `.rules-voll`; ein neuer Job, der nur im vollen
 | Agenten-Identitäten, Zugriffsprotokoll | `audit.py` (HA-frei; eingehängt in `ToolContext.execute`, Admin → Monitoring in `frontend/src/monitoring.ts`) |
 | Prüfpunkte im Agentenlauf (KI-Strategie) | `governance.py` (HA-frei; aufgerufen in `Manager._run` und `ToolContext._execute`, Helfer `ToolContext.gv_*`/`_gv_*`), WS-Befehle in `ws_governance.py`, Admin-Einstellungen unter `governance` – siehe „Prüfung einhängen“ |
 | Gruppen-Policy (KI-Strategie) | `gruppenpolicy.py` (HA-frei): Policy je Org-Einheit (`org.py`, nur lesend), Standard-Policy, wirksame Policy `wirksam(cfg, person, projekt, aufgabe)` mit strengster Regel je Feld, Projekt/Aufgabe nur verschärfend, Ausnahmen des Admins je Projekt; Admin-Konfiguration `governance` → `gruppenpolicy`; ADR-0023, ADR-0025 |
+| Datenklasse an Konnektor, Zugang, Projekt (KI-Strategie) | `datenklasse.py` (HA-frei; gesetzt in `connectors.clean`, `manage.build_credential`, `ws_project_save` und beim Import in `http.py`; Regel für Bestand ohne Klasse nur in `OHNE_KLASSE`; ADR 0024) |
+| Modellklasse von Hand, Zulassungsliste (KI-Strategie) | `modellzulassung.py` (HA-frei; gelesen in `Manager.is_external`/`modellklasse`, `may_use_model`, `model_selectable`, `model_usable`, `live_models` und einmal in `Manager._run`), WS `governance/modellzulassung/*` in `ws_governance.py`; Liste standardmäßig aus |
 | Werkzeuge | `tools/` – Übersicht in [WERKZEUGE.md](WERKZEUGE.md) |
 | Frontend | `frontend/src/` (Lit, esbuild, marked + DOMPurify); 3D-Roboter `robot3d.ts`, Sprachgespräch `voice*.ts`, Dashboards `pages3.ts`, `grid.ts`, `tiles/` |
 | Werkbank | `werkbank/` – siehe [WERKBANK.md](WERKBANK.md) |

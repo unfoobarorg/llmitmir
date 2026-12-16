@@ -19,6 +19,7 @@ from . import docpreview as DP
 from . import speech as SP
 from . import uploadparts as UP
 from . import skillcheck as SK
+from . import datenklasse as DK
 from .const import DOMAIN, KIND_CHAT
 from .provider import QuotaExhausted, TranscribeLimit
 from .storage import new_id, now, safe_name
@@ -450,6 +451,8 @@ async def import_bundle(hass: HomeAssistant, m, user, st, b: dict, skip_existing
                                      description=str(p.get("description") or "")[:500],
                                      instructions=str(p.get("instructions") or ""), credentials=cred_ids(p.get("credentials")),
                                      skills=skill_ids, updated=now(), imported=True)
+        # Datenklasse (KI-Strategie P0.3): ein neues Projekt beginnt mit „intern“, ein bestehendes behält seine
+        meta["projects"][pid].update(DK.projekt_felder({}, old))
         for f in p.get("files") or []:
             if f.get("name") and f.get("content") is not None:
                 await st.async_write_file("project", pid, f["name"], str(f["content"]).encode("utf-8"))
