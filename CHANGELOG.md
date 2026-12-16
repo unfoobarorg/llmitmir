@@ -14,6 +14,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Bleibt die Kennung unbekannt, sagt die Meldung warum (z. B. „seit der Liste vermutlich neu gestartet“) und dass das
   Modell nicht auf eigene Skripte oder die Werkbank mit Zugangsdaten ausweichen soll.
 
+### Code-Ordner (GitLab): selbst angelegte Dateien lassen sich überschreiben
+- `code_write` auf eine Datei, die das Modell in einer früheren Antwort desselben Chats selbst angelegt hatte, endete mit
+  „gibt es schon. Erst mit code_read lesen …“: Nach dem eigenen Commit vergaß der Chat den Stand der Datei.
+- Jetzt gilt der Stand nach dem eigenen Commit (volle Commit-ID) als gelesen. Ändert jemand anders die Datei, stimmt er
+  nicht mehr und die Konfliktkarte greift wie bisher. Gelöschte, verschobene und als Konfliktkopie gesicherte Dateien
+  bleiben „unbekannt“. Die Fehlermeldung nennt jetzt auch, dass die Datei in diesem Chat noch nicht gelesen ist.
+- Nextcloud war nicht betroffen (der ETag wird direkt nach dem Schreiben gemerkt).
+
 ### Werkzeugaufrufe: fehlende Pflichtfelder werden benannt
 - Neu `toolargs.py`: Vor jedem Werkzeug prüft der Agentenlauf die Pflichtfelder aus dem Schema. Fehlt eins, kommt
   „Pflichtfeld „befehl“ fehlt. Gesendet: command, timeout_s. …“ statt einer irreführenden Meldung wie „leerer Befehl“
