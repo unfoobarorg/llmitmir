@@ -3975,3 +3975,54 @@ def test_title_request_reads_text_parts_and_skips_errors():
                          {"role": "assistant", "content": "<think>…</think>Einen Stromzähler."}]
     body = chattitle.request(chat)[1]["content"]
     assert "Zählerschrank" in body and "Zeitüberschreitung" not in body and "<think>" not in body
+
+
+def _fl(*names, flags=None):
+    flags = flags or {}
+    return [{"name": n, "flags": flags.get(n, []), "trennzeichen": "/"} for n in names]
+
+
+def test_resolve_folder_prefix_and_aliases():
+    """„Gesendete“ meint „Gesendete Elemente“: Alias, Flag und eindeutiges Wortpräfix – nie raten."""
+    MB = load("mailbox")
+    ews = [{"name": n, "id": f"id{i}", "pfad": n} for i, n in enumerate(
+        ["Posteingang", "Gesendete Elemente", "Gelöschte Elemente", "Entwürfe", "Geplant", "Feeds",
+         "Wissensdatenbank OX"])]
+    # der beobachtete Fall (Exchange): Alias und Wortpräfix führen zum selben Ordner
+    for wish in ("Gesendete", "gesendet", "Sent", "Sent Items", "Gesendete Objekte", "GESENDETE"):
+        assert MB.resolve_folder(wish, ews)["pfad"] == "Gesendete Elemente", wish
+    assert MB.resolve_folder("Inbox", ews)["pfad"] == "Posteingang"
+    assert MB.resolve_folder("Drafts", ews)["pfad"] == "Entwürfe"
+    assert MB.resolve_folder("Papierkorb", ews)["pfad"] == "Gelöschte Elemente"
+    assert MB.resolve_folder("Trash", ews)["pfad"] == "Gelöschte Elemente"
+    assert MB.resolve_folder("Wissensdatenbank", ews)["pfad"] == "Wissensdatenbank OX"  # Wortpräfix
+    # Teile eines Wortes zählen nicht, und unbekannte Spezialordner bleiben unbekannt
+    for bad in ("Gesend", "Wissens", "Junk"):
+        with pytest.raises(MB.FolderNotFound):
+            MB.resolve_folder(bad, ews)
+    # IMAP: das Flag gewinnt vor der Namensliste
+    imap = _fl("INBOX", "Sent", "Mein Versand", "Trash", flags={"Mein Versand": ["\\Sent"]})
+    assert MB.resolve_folder("Gesendete", imap)["name"] == "Mein Versand"
+    assert MB.resolve_folder("Sent", imap)["name"] == "Sent"  # exakter Name bleibt exakt
+    # ohne Flag über den Namen (englischer Server, deutscher Wunsch)
+    assert MB.resolve_folder("Gesendete Elemente", _fl("INBOX", "Sent Items"))["name"] == "Sent Items"
+    assert MB.resolve_folder("Papierkorb", _fl("INBOX", "Deleted Items"))["name"] == "Deleted Items"
+    # Spezialordner unter anderem Ordner: mehrdeutig statt geraten
+    with pytest.raises(MB.FolderNotFound) as e:
+        MB.resolve_folder("Gesendete", _fl("Gesendete Elemente", "Archiv/Gesendete Elemente", "Archiv/Alt/Sent"))
+    assert e.value.mehrdeutig
+    with pytest.raises(MB.FolderNotFound) as e:  # zwei Wortpräfix-Treffer
+        MB.resolve_folder("Projekt", _fl("Projekt Alpha", "Projekt Beta"))
+    assert e.value.mehrdeutig == ["Projekt Alpha", "Projekt Beta"]
+
+
+def test_resolve_folder_error_hints():
+    MB = load("mailbox")
+    ews = [{"name": n, "pfad": n} for n in ["Posteingang", "Gesendete Elemente", "Geplant", "Feeds", "Wissensdatenbank OX"]]
+    with pytest.raises(MB.FolderNotFound) as e:
+        MB.resolve_folder("Gesendete Mails", ews)
+    assert "mail_folders" in str(e.value)
+    sim = MB.similar_paths("Gesendete Mails", ews, "/")
+    assert sim[0] == "Gesendete Elemente" and "Feeds" not in sim  # Teilwort-Treffer zuerst, Rauschen weg
+    assert MB.similar_paths("Wissen", ews, "/")[0] == "Wissensdatenbank OX"
+    assert MB.special_kind("Gesendete") == "sent" and MB.special_kind("Foo") is None

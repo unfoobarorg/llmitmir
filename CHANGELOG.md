@@ -4,6 +4,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Mail: Ordnernamen großzügiger auflösen
+- „Gesendete“ statt „Gesendete Elemente“ ließ `mail_search` scheitern, obwohl der Ordner eindeutig war. Ordnernamen werden jetzt
+  auch über bekannte Spezialordner (Gesendet/Sent, Posteingang/Inbox, Entwürfe/Drafts, Papierkorb/Gelöschte Elemente/Trash,
+  Junk/Spam, Archiv – Deutsch und Englisch, Einzahl und Mehrzahl; bei IMAP zuerst über das Flag) und über ein eindeutiges
+  Wortpräfix des letzten Segments gefunden. Bei mehreren Treffern bleibt es bei „mehrdeutig“, es wird nie geraten.
+- Die Antwort nennt bei Exchange jetzt den tatsächlich verwendeten Ordnerpfad. Die Fehlermeldung sortiert „Ähnliche Pfade“
+  (Präfix- und Teilwort-Treffer zuerst) und verweist auf `mail_folders`.
+- Die Alias-Listen stehen gebündelt in `mailbox.SPECIAL`.
+
 ### Session Rail: Icons nicht mehr doppelt
 - Bei offener Session Rail standen ihre Reiter (Session, Umgebung, Dateien, Editor) zweimal da: in der Kopfzeile der Rail
   und links daneben in der Kopfzeile des Chats. Links steht jetzt nur noch, was es in der Rail nicht gibt (⋯-Menü);
