@@ -449,8 +449,8 @@ async def _write_checked(ctx, be, full: str, data: bytes, a: dict, verb: str, se
     else:
         seen = seen_id if seen_id is not None else _seen(ctx).get(full)
         if seen is None:
-            return (f"Fehler: /{rel} gibt es schon. Erst mit code_read lesen, dann schreiben – oder code_edit für eine "
-                    "gezielte Änderung nutzen.")
+            return (f"Fehler: /{rel} gibt es schon und ist in diesem Chat noch nicht gelesen. Erst mit code_read lesen, "
+                    "dann schreiben – oder code_edit für eine gezielte Änderung nutzen.")
         use = current
         if not current or seen != current:  # ohne Versionskennung lässt sich nichts prüfen: wie ein Konflikt
             choice = await _conflict(ctx, rel)
@@ -779,6 +779,18 @@ async def flush(ctx) -> dict | None:
     return results[0] | ({"weitere": results[1:]} if len(results) > 1 else {})
 
 
+async def _version_after(be, full: str, res) -> str:
+    """``last_commit_id`` einer Datei nach dem eigenen Commit: die volle Commit-ID (GitLab setzt sie für jede
+    Datei des Commits); fehlt sie in der Antwort, einmal nachfragen. Leer = unbekannt (dann gilt: neu lesen)."""
+    cid = (res or {}).get("id") if isinstance(res, dict) else ""
+    if cid:
+        return str(cid)
+    try:
+        return (await be.version(full)) or ""
+    except CodeError:
+        return ""
+
+
 async def _flush_one(ctx, st: dict) -> dict | None:
     if not st["pending"]:
         return None
@@ -792,6 +804,7 @@ async def _flush_one(ctx, st: dict) -> dict | None:
         msg = CE.commit_message(title, st["zwecke"], model, (ctx.task or {}).get("name") or "")
         s, res = await be.commit(msg, CE.commit_actions(pend))
         copies: list[str] = []
+        committed = pend
         if s >= 400 and CE.looks_like_conflict(s, str(res)):
             # jemand hat zwischendurch geändert: betroffene Dateien als Kopie, der Rest normal
             fixed: dict[str, dict] = {}
@@ -806,12 +819,19 @@ async def _flush_one(ctx, st: dict) -> dict | None:
                         continue  # Löschen/Verschieben einer geänderten Datei: weglassen
                 fixed[p] = ch
             s, res = await be.commit(msg, CE.commit_actions(fixed)) if fixed else (200, {})
+            committed = {p: ch for p, ch in fixed.items() if p in pend}  # Konfliktkopien zählen nicht als „gelesen“
         st["pending"].clear()
         st["zwecke"].clear()
         if s >= 400:
             return {"fehler": _commit_error(s, res)}
         for p, ch in pend.items():
-            _seen(ctx).pop(p, None)  # neuer Stand: vor dem nächsten Überschreiben neu lesen
+            _seen(ctx).pop(p, None)  # Löschen, Verschieben, Konfliktfälle: vor dem nächsten Überschreiben neu lesen
+        for p, ch in committed.items():
+            if ch["action"] in ("create", "update"):
+                # Selbst geschrieben = bekannt: der Stand nach dem eigenen Commit gilt als gelesen. Ändert später
+                # jemand anders die Datei, stimmt er nicht mehr und der Konfliktweg greift wie gewohnt.
+                if ver := await _version_after(be, p, res):
+                    _seen(ctx)[p] = ver
         return {"ok": True, "id": (res or {}).get("short_id") or "", "url": (res or {}).get("web_url") or "",
                 "branch": await be.branch(), "dateien": len(pend), "kopien": copies, "text": msg.split("\n", 1)[0]}
     except (CodeError, PermissionError, ValueError) as e:

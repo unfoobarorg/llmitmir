@@ -91,12 +91,96 @@ async def folders(ctx, cred: dict, baum: bool = False, tiefe: int | None = None)
     return result
 
 
-def _full(cred: dict, value, what: str = "mail_list") -> str:
+NO_SCRIPTS = ("Nicht auf eigene Skripte oder die Werkbank mit Zugangsdaten ausweichen – die Mailwerkzeuge "
+              "(mail_list, mail_read) sind der Weg.")
+_RECENT: dict[str, list[str]] = {}    # je Konto: die zuletzt gelisteten Ordner (volle IDs), nur im Arbeitsspeicher
+_REFILLED: dict[str, float] = {}      # je Konto: wann die Tabelle zuletzt neu gefüllt wurde (Drosselung)
+REFILL_PAUSE = 60                     # Sekunden, bevor ein erneutes Nachladen erlaubt ist
+REFILL_FOLDERS = 6                    # höchstens so viele Ordner pro Nachladen
+REFILL_ROWS = 50                      # und so viele neueste Mails je Ordner
+
+
+def _full(cred: dict, value, what: str = "mail_list", restart: bool = False) -> str:
     """Kurze Kennung oder volle ID → volle ID; Unbekanntes und Verstümmeltes als klare Meldung (ewsids.py)."""
+    key = _server_key(cred)
     try:
-        return IDS.resolve(_server_key(cred), str(value or ""), what)
+        return IDS.resolve(key, str(value or ""), what)
     except IDS.UnknownId as e:
-        raise MailEwsError(str(e)) from e
+        why = ""
+        if IDS.looks_short(str(value or "")):
+            if restart or not IDS.size(key):
+                why = (" Die Kennungstabelle war leer: LLMitMir wurde seit der Liste vermutlich neu gestartet oder "
+                       "neu geladen (Kennungen liegen nur im Arbeitsspeicher). Die neuesten Mails wurden neu gelesen, "
+                       "die Kennung ist aber nicht darunter.")
+            else:
+                why = " Sie ist weder in den zuletzt gelisteten Ordnern noch unter den neuesten Mails zu finden."
+        raise MailEwsError(f"{e}{why} {NO_SCRIPTS}") from e
+
+
+def _remember_folder(cred: dict, folder_id: str) -> None:
+    """Zuletzt gelistete Ordner merken (nur Arbeitsspeicher) – Grundlage fürs Nachladen unbekannter Kennungen."""
+    if not folder_id:
+        return
+    recent = _RECENT.setdefault(_server_key(cred), [])
+    if folder_id in recent:
+        recent.remove(folder_id)
+    recent.insert(0, folder_id)
+    del recent[4:]
+
+
+async def _refill(ctx, cred: dict, wanted: set[str]) -> None:
+    """Die Kennungstabelle neu füllen, damit unbekannte Kennungen wieder aufgelöst werden können.
+
+    Kennungen sind Hashes und lassen sich nicht zurückrechnen. Nach einem Neustart oder Neuladen steht die Tabelle
+    aber leer, während das Modell die Kennungen noch im Chat hat. Dann werden dieselben Ansichten neu gelesen, aus
+    denen die Kennungen stammen können: zuletzt gelistete Ordner, Posteingang, Gesendete, die übrigen Mailordner –
+    und zwar nur, bis alle gesuchten Kennungen da sind. Nichts kommt auf die Platte (ADR-0019). Höchstens einmal je
+    Minute und Konto, damit eine wirklich fremde Kennung keine Anfragen aufstaut.
+    """
+    key = _server_key(cred)
+    now = time.time()
+    if now - _REFILLED.get(key, 0) < REFILL_PAUSE:
+        return
+    _REFILLED[key] = now
+    wanted = {w for w in wanted if not IDS.knows(key, w)}
+    if any(w[0] == "o" for w in wanted):
+        try:
+            for f in await _folder_list(ctx, cred):
+                if f.get("id"):
+                    IDS.short(key, f["id"], "ordner")
+        except MailEwsBusy:
+            return
+        except (MailEwsError, E.EwsError):
+            pass
+    wanted = {w for w in wanted if not IDS.knows(key, w)}
+    if not any(w[0] == "m" for w in wanted):
+        return
+    order = list(_RECENT.get(key, [])) + ["inbox", "sentitems"]
+    try:
+        order += [f for f in E.mail_folder_ids(await _folder_list(ctx, cred)) if f not in order]
+    except MailEwsBusy:
+        pass
+    for folder_id in list(dict.fromkeys(order))[:REFILL_FOLDERS]:
+        try:
+            _, rows = await _find_fresh(ctx, cred, folder_id, {}, REFILL_ROWS)
+        except MailEwsBusy:
+            return
+        except (MailEwsError, E.EwsError):
+            continue
+        _public(cred, rows)  # trägt die Kennungen der Mails (und ihrer Ordner) wieder ein
+        if all(IDS.knows(key, w) for w in wanted):
+            return
+
+
+async def _full_auto(ctx, cred: dict, value, what: str = "mail_list") -> str:
+    """Wie ``_full``; ist eine kurze Kennung unbekannt, wird die Tabelle einmal neu gefüllt und erneut versucht."""
+    text = str(value or "").strip()
+    key = _server_key(cred)
+    emptied = False
+    if IDS.looks_short(text) and not IDS.knows(key, text):
+        emptied = not IDS.size(key)
+        await _refill(ctx, cred, {text})
+    return _full(cred, value, what, restart=emptied)
 
 
 def _public(cred: dict, rows: list[dict]) -> list[dict]:
@@ -199,7 +283,7 @@ def _result(ordner: str, out: dict, rows: list[dict], who: str) -> dict:
 async def list_messages(ctx, cred: dict, a: dict) -> dict:
     """mail_list über Exchange. Intern und im Zwischenspeicher mit den vollen IDs, nach außen mit kurzen Kennungen."""
     if str(a.get("ordner_id") or "").strip():
-        a = dict(a, ordner_id=_full(cred, a["ordner_id"], "mail_folders"))
+        a = dict(a, ordner_id=await _full_auto(ctx, cred, a["ordner_id"], "mail_folders"))
     result = await _list_messages(ctx, cred, a)
     return dict(result, nachrichten=_public(cred, result.get("nachrichten") or []))
 
@@ -222,6 +306,8 @@ async def _list_messages(ctx, cred: dict, a: dict) -> dict:
         result = await _list_all(ctx, cred, a, anzahl)
     else:
         folder_id = await _folder_id(ctx, cred, ordner, a.get("ordner_id"))
+        _remember_folder(cred, folder_id)
+        ordner = await _path_of(ctx, cred, folder_id, ordner)  # der tatsächlich verwendete Ordner, nicht der angefragte
         if suche or absender:
             result = await _search_in(ctx, cred, [folder_id], a, anzahl, ordner)
         else:
@@ -251,8 +337,8 @@ async def _no_aqs(ctx, cred: dict, mode: str = "nein") -> None:
 
 
 SPREAD = 8   # so viele Ordner bekommen je eine Volltextsuche, wenn der Server nur einzeln kann
-INBOX_NAMES = {"posteingang", "inbox"}
-SENT_NAMES = {"gesendete elemente", "gesendete objekte", "sent items", "gesendet", "sent"}
+INBOX_NAMES = set(MB.SPECIAL["inbox"][1])
+SENT_NAMES = set(MB.SPECIAL["sent"][1])
 
 
 async def _search_spread(ctx, cred: dict, folder_ids: list[str], a: dict, anzahl: int, ordner: str, query: str,
@@ -496,7 +582,7 @@ async def read_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
     asked, uids, bad = uids[:E.BATCH * 2], [], {}
     for uid in asked:
         try:
-            uids.append(_full(cred, uid))
+            uids.append(await _full_auto(ctx, cred, uid))
         except MailEwsError as e:
             bad[uid] = str(e)
     if not uids:
@@ -549,7 +635,7 @@ async def _read_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
 
 
 async def read_message(ctx, cred: dict, a: dict) -> dict:
-    uid = _full(cred, a.get("uid"))
+    uid = await _full_auto(ctx, cred, a.get("uid"))
     out = _check(await call(ctx, cred, E.get_mime(uid, str(a.get("change_key") or ""))), "Nachricht lesen")
     raw = E.mime_content(out.get("raw") or "")
     if not raw:
@@ -634,7 +720,7 @@ async def _folder_id(ctx, cred: dict, ziel: str, ordner_id: str | None = None) -
     „Microsoft 365“ hängt, ist über seinen Namen allein nicht eindeutig.
     """
     if str(ordner_id or "").strip():
-        return _full(cred, ordner_id, "mail_folders")
+        return await _full_auto(ctx, cred, ordner_id, "mail_folders")
     if ziel.casefold() in E.DISTINGUISHED:
         return ziel
     if IDS.looks_short(ziel):  # kurze Ordner-Kennung als „ordner“ – ein Name, der nur so aussieht, bleibt ein Name
@@ -650,6 +736,16 @@ async def _folder_id(ctx, cred: dict, ziel: str, ordner_id: str | None = None) -
     except MB.FolderNotFound as e:
         raise MailEwsError(e.text()) from e
     return str(found.get("id") or ziel)
+
+
+async def _path_of(ctx, cred: dict, folder_id: str, fallback: str) -> str:
+    """Voller Pfad zu einer FolderId (aus der Ordnerliste) – damit die Antwort den echten Ordner nennt."""
+    if folder_id.casefold() in E.DISTINGUISHED:  # Standardordner brauchen keine Ordnerliste
+        return fallback
+    for f in await _folder_list(ctx, cred):
+        if f.get("id") == folder_id:
+            return str(f.get("pfad") or f.get("name") or fallback)
+    return fallback
 
 
 async def _list_all(ctx, cred: dict, a: dict, anzahl: int) -> dict:
@@ -691,7 +787,7 @@ async def _change_key(ctx, cred: dict, uid: str) -> str:
 
 async def change_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
     shown = list(uids)
-    uids = [_full(cred, u) for u in uids]  # alles oder nichts: keine halbe Änderung wegen einer falschen Kennung
+    uids = [await _full_auto(ctx, cred, u) for u in uids]  # alles oder nichts: keine halbe Änderung wegen einer falschen Kennung
     _forget(ctx, cred)  # das Postfach ändert sich – Zwischengespeichertes gilt nicht mehr
     aktion = str(a.get("aktion") or "")
     flags = {"gelesen": {"gelesen": True}, "ungelesen": {"gelesen": False},
@@ -716,7 +812,7 @@ async def change_messages(ctx, cred: dict, a: dict, uids: list[str]) -> dict:
             raise MailEwsError("ziel (Ordnername aus mail_folders) fehlt")
         folder_id = await _folder_id(ctx, cred, ziel, a.get("ziel_id"))
         _check(await call(ctx, cred, E.move_items(uids, folder_id)), "Verschieben")
-        return {"ok": True, "aktion": "verschoben", "ziel": ziel, "uids": shown}
+        return {"ok": True, "aktion": "verschoben", "ziel": await _path_of(ctx, cred, folder_id, ziel), "uids": shown}
     if aktion == "loeschen":  # in den Papierkorb, nicht endgültig
         _check(await call(ctx, cred, E.delete_messages(uids)), "Löschen")
         return {"ok": True, "aktion": "in den Papierkorb verschoben", "uids": shown}

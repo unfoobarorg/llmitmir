@@ -23,8 +23,20 @@ from email.utils import formatdate, make_msgid, parsedate_to_datetime
 TIMEOUT = 30
 MAX_TEXT = 50_000
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
-SENT_NAMES = ("sent items", "gesendete elemente", "gesendete objekte", "sent", "gesendet")
-TRASH_NAMES = ("deleted items", "gelöschte elemente", "gelöschte objekte", "trash", "papierkorb")
+# Bekannte Spezialordner an einer Stelle: Art → (IMAP-Flag, Namen casefold; Einzahl/Mehrzahl, Deutsch/Englisch).
+# Das Modell schreibt „Gesendete“, „Sent“ oder „Gesendete Objekte“ und meint denselben Ordner.
+SPECIAL = {
+    "inbox": ("\\Inbox", ("inbox", "posteingang", "eingang")),
+    "sent": ("\\Sent", ("sent items", "sent", "sent mail", "gesendete elemente", "gesendete objekte", "gesendete",
+                        "gesendet", "gesendete nachrichten", "gesendete e-mails")),
+    "drafts": ("\\Drafts", ("drafts", "draft", "entwürfe", "entwuerfe", "entwurf")),
+    "trash": ("\\Trash", ("deleted items", "deleted", "trash", "bin", "gelöschte elemente", "gelöschte objekte",
+                          "geloeschte elemente", "gelöschte", "gelöscht", "papierkorb")),
+    "junk": ("\\Junk", ("junk", "junk email", "junk e-mail", "junk-e-mail", "spam")),
+    "archive": ("\\Archive", ("archive", "archiv")),
+}
+SENT_NAMES = SPECIAL["sent"][1]
+TRASH_NAMES = SPECIAL["trash"][1]
 
 
 class ReadOnly(PermissionError):
@@ -115,6 +127,12 @@ def parse_list(data: list) -> list[dict]:
     return out
 
 
+def special_kind(name: str) -> str | None:
+    """Art des Spezialordners, den dieser Name meint („Gesendete“ → „sent“) – oder None."""
+    n = re.sub(r"\s+", " ", str(name or "").strip().strip('"')).casefold()
+    return next((k for k, (_f, names) in SPECIAL.items() if n in names), None)
+
+
 def find_special(folders: list[dict], flag: str, names: tuple[str, ...]) -> str | None:
     for f in folders:
         if flag.lower() in (x.lower() for x in f["flags"]):
@@ -144,7 +162,8 @@ class FolderNotFound(LookupError):
         msg = f"Ordner „{self.name}“ nicht gefunden."
         if self.kandidaten:
             msg += " Ähnliche Pfade: " + ", ".join(f"„{x}“" for x in self.kandidaten) + "."
-        return msg + " Verschachtelte Ordner brauchen den vollen Pfad (Trennzeichen wie in mail_folders)."
+        return (msg + " Die Ordnerliste mit mail_folders abrufen; verschachtelte Ordner brauchen den vollen Pfad "
+                "(Trennzeichen wie dort).")
 
 
 def delimiter_of(folders: list[dict]) -> str:
@@ -177,12 +196,51 @@ def _suffix(path: str, form: str, delimiter: str) -> bool:
     return bool(delimiter) and path.casefold().endswith(delimiter + form.casefold())
 
 
+def _path(f: dict) -> str:
+    """Voller Pfad eines Ordners (Exchange führt ihn als ``pfad``, IMAP als ``name``)."""
+    return str(f.get("pfad") or f.get("name") or "")
+
+
+def _leaf(path: str, delimiter: str) -> str:
+    return path.rsplit(delimiter, 1)[-1] if delimiter else path
+
+
+def _word_prefix(leaf: str, form: str) -> bool:
+    """Beginnt das Segment mit dem Suchbegriff als ganzem Wort? („Gesendete Elemente“ mit „Gesendete“)"""
+    leaf, form = leaf.casefold().strip(), form.casefold().strip()
+    return bool(form) and (leaf == form or leaf.startswith(form + " "))
+
+
+def _special_hits(kind: str, folders: list[dict], delimiter: str) -> list[dict]:
+    """Ordner dieser Art: zuerst über das IMAP-Flag, sonst über die Namensliste (nur letzte Segmente)."""
+    flag, names = SPECIAL[kind]
+    flagged = [f for f in folders if flag.lower() in (x.lower() for x in f.get("flags") or [])]
+    if flagged:
+        return flagged
+    return [f for f in folders if _leaf(_path(f), f.get("trennzeichen") or delimiter).casefold() in names]
+
+
+def similar_paths(raw: str, folders: list[dict], delimiter: str, n: int = 5) -> list[str]:
+    """Vorschläge für einen unbekannten Ordnernamen: Präfix- und Teilwort-Treffer zuerst, dann ähnliche Schreibweise."""
+    want = raw.casefold().strip()
+    paths = [_path(f) for f in folders]
+    words = set(re.findall(r"\w+", want))
+    first = [p for p in paths if want and _leaf(p, delimiter).casefold().startswith(want)]
+    second = [p for p in paths if p not in first and (
+        (want and want in p.casefold()) or (words and words & set(re.findall(r"\w+", _leaf(p, delimiter).casefold()))))]
+    third = [p for p in difflib.get_close_matches(raw, paths, n=n, cutoff=0.6) if p not in first + second]
+    return (first + second + third)[:n]
+
+
 def resolve_folder(name: str, folders: list[dict], delimiter: str | None = None) -> dict:
-    """Ordnername → Ordner: über ID, vollen Pfad oder ein eindeutiges letztes Segment.
+    """Ordnername → Ordner: ID, voller Pfad, letztes Segment, bekannter Spezialordner, eindeutiges Wortpräfix.
 
     Mehrdeutigkeit wird nicht stillschweigend aufgelöst: Gibt es „MPG“ sowohl oben als auch unter
     „Microsoft 365“, kommt ein ``FolderNotFound`` mit beiden Pfaden zurück – dann muss der Pfad oder die ID
     genannt werden, statt im falschen Ordner zu suchen. Ohne ``delimiter`` gilt das Trennzeichen des Postfachs.
+    Reihenfolge: 1. ID, 2. voller Pfad, 3. eindeutiges letztes Segment, 4. Spezialordner über einen Alias
+    („Gesendete“, „Sent“, „Papierkorb“ …; bei IMAP zuerst über das Flag), 5. letztes Segment, das mit dem Namen
+    als ganzem Wort beginnt („Gesendete“ → „Gesendete Elemente“).
     """
     delimiter = delimiter or delimiter_of(folders)
     raw = str(name or "").strip()
@@ -191,24 +249,35 @@ def resolve_folder(name: str, folders: list[dict], delimiter: str | None = None)
     for f in folders:  # 1. Ordner-ID
         if f.get("id") and raw == str(f["id"]):
             return f
-    for form in _forms(raw, delimiter):  # 2./3. voller Pfad, Schreibweise normalisiert
-        hits = [f for f in folders if f["name"].casefold() == form.casefold()]
+    for form in _forms(raw, delimiter):  # 2. voller Pfad, Schreibweise normalisiert
+        hits = [f for f in folders if _path(f).casefold() == form.casefold()]
         if len(hits) > 1:
-            raise FolderNotFound(raw, mehrdeutig=[f["name"] for f in hits])
+            raise FolderNotFound(raw, mehrdeutig=[_path(f) for f in hits])
         if hits:
-            nested = [f["name"] for f in folders if f is not hits[0] and _suffix(f["name"], form, delimiter)]
+            nested = [_path(f) for f in folders if f is not hits[0] and _suffix(_path(f), form, delimiter)]
             if nested:
-                raise FolderNotFound(raw, mehrdeutig=[hits[0]["name"], *nested])
+                raise FolderNotFound(raw, mehrdeutig=[_path(hits[0]), *nested])
             return hits[0]
-    for form in _forms(raw, delimiter):  # 4. eindeutiges letztes Segment
-        hits = [f for f in folders if _suffix(f["name"], form, delimiter)]
+    for form in _forms(raw, delimiter):  # 3. eindeutiges letztes Segment
+        hits = [f for f in folders if _suffix(_path(f), form, delimiter)]
         if len(hits) > 1:
-            raise FolderNotFound(raw, mehrdeutig=[f["name"] for f in hits])
+            raise FolderNotFound(raw, mehrdeutig=[_path(f) for f in hits])
         if hits:
             return hits[0]
-    # 5. nichts gefunden: die nächsten ähnlichen Pfade vorschlagen
-    raise FolderNotFound(raw, kandidaten=difflib.get_close_matches(
-        raw, [f["name"] for f in folders], n=5, cutoff=0.4))
+    kind = special_kind(raw)  # 4. bekannter Spezialordner unter anderem Namen
+    if kind:
+        hits = _special_hits(kind, folders, delimiter)
+        if len(hits) > 1:
+            raise FolderNotFound(raw, mehrdeutig=[_path(f) for f in hits])
+        if hits:
+            return hits[0]
+    if not any(c in raw for c in "/\\:>") and not (delimiter and delimiter in raw):  # 5. Wortpräfix des letzten Segments
+        hits = [f for f in folders if _word_prefix(_leaf(_path(f), delimiter), raw)]
+        if len(hits) > 1:
+            raise FolderNotFound(raw, mehrdeutig=[_path(f) for f in hits])
+        if hits:
+            return hits[0]
+    raise FolderNotFound(raw, kandidaten=similar_paths(raw, folders, delimiter))  # 6. nichts gefunden
 
 
 def folder_out(folders: list[dict], baum: bool = False, tiefe: int | None = None) -> dict:
