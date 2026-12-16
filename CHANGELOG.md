@@ -9,6 +9,21 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   und links daneben in der Kopfzeile des Chats. Links steht jetzt nur noch, was es in der Rail nicht gibt (⋯-Menü);
   bei geschlossener Rail wie bisher der Knopf zum Öffnen.
 
+## 2.8.0 – Rechte-Rollen
+
+KI-Strategie P0.23 (#11). Für Nutzer ändert sich nichts, solange die Gruppen-Policy aus ist (Standard).
+
+### Governance: Rollen, die Funktionen freischalten
+- Neu `rechte.py`: Rechte-Rollen „Nutzung“, „Erweitert“, „Freigabe“, „Admin“ und „Datenschutz/Audit“. Sie sind getrennt
+  von den Rollen im Organisationsbaum, die weiterhin keine Rechte geben (ADR-0013, ADR-0025).
+- „Nutzung“ hat jede Person mit Zugriff, „Admin“ kommt aus Home Assistant. Admins vergeben „Erweitert“, „Freigabe“ und
+  „Datenschutz/Audit“ je Person, je Einheit oder für alle. Leitungen bekommen keine Rollen ihrer Einheit. Jede Änderung
+  steht im Zugriffsprotokoll; „Datenschutz/Audit“ kann man sich nicht selbst geben.
+- Ist die Gruppen-Policy eingeschaltet, sind ohne „Erweitert“ Code-Sessions, geplante Aufgaben und die Werkbank gesperrt,
+  mit einem Hinweis, wer helfen kann.
+- WS-Befehle `governance/rechte/get`, `governance/rechte/save` und `governance/rechte/meine`. Die Admin-Oberfläche folgt.
+- „Freigabe“ ist vorerst nur eine Rolle; der Vier-Augen-Weg kommt mit einem eigenen Paket.
+
 ## 2.7.0 – Gruppen-Policy: Datenmodell und Berechnung
 
 KI-Strategie P0.21 (#9). Für Nutzer ändert sich nichts: Die Policy ist standardmäßig aus, und noch setzt kein Paket
