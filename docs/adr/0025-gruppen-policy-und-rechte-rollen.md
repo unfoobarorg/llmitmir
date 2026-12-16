@@ -2,10 +2,17 @@
 # Vorlage nach MADR (Markdown Architectural Decision Records), deutsch.
 status: vorgeschlagen
 datum: 2026-12-14
-entscheidung: offen (Entwurf, mit dem Mitentwickler zu klären)
+entscheidung: Abstimmung am 16.12.2026; Freigabe mit dem Merge Request
 ---
 
 # 0025: Gruppen-Policy und Rechte-Rollen – getrennt von den Organisations-Rollen
+
+## Status der Abstimmung
+
+Status bleibt `vorgeschlagen`; angenommen wird mit der Freigabe des Merge Requests. Am 16.12.2026 abgestimmt:
+Policy an der Org-Einheit, bei mehreren Gruppen gilt die strengste Regel (Optionen 1), eigene Rechte-Rollen
+statt Änderung von ADR-0013 (Option 4). Die Optionen 2, 3 und 5 gelten als verworfen. Die Unterfragen im Abschnitt
+„Offene Fragen“ sind **nicht** abgestimmt.
 
 ## Ausgangslage
 
@@ -100,12 +107,12 @@ Mitglieder, Berichtsweg und Pflege durch Admins liefert und ADR-0013 unveränder
 - Pro: Mitglieder und Pflege sind vorhanden, ein Berichtsweg bleibt eindeutig.
 - Contra: Fachliche Gruppen quer zum Baum sind nur über freie Rollen oder Einheiten abbildbar.
 
-### Option 2: Eigenes Objekt
+### Option 2: Eigenes Objekt (verworfen)
 
 - Pro: unabhängig vom Baum, flexibel.
 - Contra: zweite Mitgliederverwaltung, doppelte Pflege.
 
-### Option 3: Freie Rolle als Träger
+### Option 3: Freie Rolle als Träger (verworfen)
 
 - Pro: quer zum Baum.
 - Contra: Rollen sind laut ADR-0013 Etiketten; Policy-Wirkung an ihnen vermischt die Konzepte.
@@ -115,7 +122,7 @@ Mitglieder, Berichtsweg und Pflege durch Admins liefert und ADR-0013 unveränder
 - Pro: ADR-0013 bleibt, klare Trennung von Berichtsweg und Recht.
 - Contra: zwei Begriffe.
 
-### Option 5: ADR-0013 ändern
+### Option 5: ADR-0013 ändern (verworfen)
 
 - Pro: ein Rollenbegriff.
 - Contra: widerspricht dem Grundsatz „keine Rechte durch Leitung“ und dem Leitsatz, angenommene ADRs nicht
@@ -123,9 +130,8 @@ Mitglieder, Berichtsweg und Pflege durch Admins liefert und ADR-0013 unveränder
 
 ## Offene Fragen
 
-- **Offen, mit dem Mitentwickler klären:** Org-Einheit als Träger (hier vorgeschlagen) oder eigenes Objekt? Falls die
-  Arbeitsgruppe quer zum Baum liegt, wäre Option 2 nötig.
-- **Offen:** Reicht „strengste gewinnt“, oder braucht es eine Rangfolge der Gruppen?
+- **Offen:** Reicht „strengste gewinnt“ auf Dauer, oder braucht es eine Rangfolge der Gruppen? (Beschlossen ist
+  „strengste gewinnt“; neu bewerten, falls Matrix-Organisationen zu strenge Werte ergeben.)
 - **Offen:** Wer vergibt die Rolle `Datenschutz/Audit`, und darf ein Admin sie sich selbst geben? Vorschlag: nicht
   selbst; die Vergabe steht im Protokoll.
 - **Offen:** Gehört die Rolle `Freigabe` dem Admin allein oder auch der Leitung einer Einheit? Wegen ADR-0013 nur über

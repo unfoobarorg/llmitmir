@@ -2,10 +2,16 @@
 # Vorlage nach MADR (Markdown Architectural Decision Records), deutsch.
 status: vorgeschlagen
 datum: 2026-12-14
-entscheidung: offen (Entwurf, mit dem Mitentwickler zu klären)
+entscheidung: Abstimmung am 16.12.2026 (fremde Inhalte); Vier-Augen offen; Freigabe mit dem Merge Request
 ---
 
 # 0027: Vertrauensgrenze für fremde Inhalte und Vier-Augen-Freigabe
+
+## Status der Abstimmung
+
+Status bleibt `vorgeschlagen`; angenommen wird mit der Freigabe des Merge Requests. Am 16.12.2026 abgestimmt:
+**fremde Inhalte und Auto-Modus** (Taint je Lauf, Schreiben fragt auch im Auto-Modus, Option 1; Optionen 2 und 3 verworfen).
+**Noch offen:** das **Vier-Augen-Prinzip** (Entscheidung Punkt 6 und 7, Optionen 4 und 5).
 
 ## Ausgangslage
 
@@ -66,7 +72,7 @@ wahrt.
    die ihm sonst erlaubt wären. Das ist die vorgesehene Verschärfung, keine Änderung der Sperrliste.
 5. **Code aus Werkzeugergebnissen** läuft nur in der Sandbox, nie direkt in Home-Assistant-Diensten oder der Shell
    ohne Bestätigung.
-6. **Vier-Augen-Freigabe:** Für festgelegte Aktionen (Mail an externe Empfänger bei Datenklasse `intern` oder höher,
+6. **Vier-Augen-Freigabe** (**offen, noch nicht abgestimmt**; Vorschlag): Für festgelegte Aktionen (Mail an externe Empfänger bei Datenklasse `intern` oder höher,
    Freigaben für andere Personen, Änderungen an Konnektoren oder Projekten) entsteht ein **Antrag**. Die zweite Person
    sieht Aktion, Ziel und Datenklasse, **nicht den Chat und nicht den Inhalt**. Bestätigen dürfen nur Personen mit der
    Rechte-Rolle `Freigabe` ([0025](0025-gruppen-policy-und-rechte-rollen.md)), nie die antragstellende Person. Beide
@@ -104,13 +110,13 @@ wahrt.
 - Pro: einfach, ohne Datenflussverfolgung, sicher.
 - Contra: viele Rückfragen, grob.
 
-### Option 2: Taint je Aktion
+### Option 2: Taint je Aktion (verworfen)
 
 - Pro: weniger Rückfragen.
 - Contra: aufwendig, in einem Modell nicht zuverlässig nachzuverfolgen; falsche Entwarnung ist gefährlicher als eine
   Rückfrage.
 
-### Option 3: Unverändert
+### Option 3: Unverändert (verworfen)
 
 - Pro: keine Reibung.
 - Contra: erfüllt die Anforderung nicht; Injection löst Aktionen im Auto-Modus aus.
@@ -127,8 +133,8 @@ wahrt.
 
 ## Offene Fragen
 
-- **Offen, mit dem Mitentwickler klären:** Ist der gefärbte Lauf im Auto-Modus akzeptabel, oder soll der Auto-Modus
-  bei fremden Inhalten ganz ausgesetzt werden (strenger) bzw. nur auf der Sperrliste fragen (lockerer)?
+- **Offen:** Das Vier-Augen-Prinzip insgesamt (eigener Freigabeweg gegen Bestätigung im selben Chat) ist noch nicht
+  beantwortet.
 - **Offen:** Welche Quellen gelten als `fremd_geprüft`? Vorschlag: Dateien aus Projekten der Person und Einträge aus
   Konnektoren, die der Admin als vertrauenswürdig kennzeichnet.
 - **Offen:** Ob die Färbung sich nach einer Bestätigung zurücksetzen darf. Vorschlag: nein, sie gilt für den

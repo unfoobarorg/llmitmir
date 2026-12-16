@@ -2,10 +2,15 @@
 # Vorlage nach MADR (Markdown Architectural Decision Records), deutsch.
 status: vorgeschlagen
 datum: 2026-12-14
-entscheidung: offen (Entwurf, mit dem Mitentwickler zu klären)
+entscheidung: Abstimmung am 16.12.2026; Freigabe mit dem Merge Request
 ---
 
 # 0024: Datenklassen und Modellwahl – ablehnen statt still wechseln
+
+## Status der Abstimmung
+
+Status bleibt `vorgeschlagen`; angenommen wird mit der Freigabe des Merge Requests. Am 16.12.2026 abgestimmt:
+**Ablehnen mit Wechselangebot statt stillem Wechsel** (Option 1). Die Optionen 2 und 3 gelten als verworfen.
 
 ## Ausgangslage
 
@@ -87,21 +92,19 @@ trotzdem keinen stillen Wechsel erzeugt (passt zu ADR-0010: Wechsel nur mit Rüc
 - Pro: erzwungen und nachvollziehbar, passt zu ADR-0010.
 - Contra: ein Klick mehr; in unbeaufsichtigten Läufen bleibt nur die Ablehnung.
 
-### Option 2: Automatisch umleiten
+### Option 2: Automatisch umleiten (verworfen)
 
 - Pro: bequem, Läufe brechen nicht ab.
 - Contra: stiller Wechsel von Modell, Qualität und Kosten; widerspricht ADR-0010; Verlauf und Fähigkeiten ändern sich
   ohne Wissen der Person.
 
-### Option 3: Nur warnen
+### Option 3: Nur warnen (verworfen)
 
 - Pro: einfach.
 - Contra: keine technische Erzwingung, erfüllt die Richtlinie nicht.
 
 ## Offene Fragen
 
-- **Offen, mit dem Mitentwickler klären:** Ablehnen mit Wechselangebot (hier vorgeschlagen) oder Umleiten? Die
-  Anforderung widerspricht sich an zwei Stellen.
 - **Offen:** Zählt eine Datenregel („nur dem Hauptanbieter erlaubt“) als eigene Klasse oder bleibt sie daneben
   bestehen? Vorschlag: daneben, weil sie ein Modell des Hauptanbieters meint, nicht lokal gegen extern.
 - **Offen:** Das Merkmal `personenbezogen` wird erfasst, wirkt aber zunächst nur im Protokoll und in der Anzeige. Ob es

@@ -2,10 +2,16 @@
 # Vorlage nach MADR (Markdown Architectural Decision Records), deutsch.
 status: vorgeschlagen
 datum: 2026-12-14
-entscheidung: offen (Entwurf, mit dem Mitentwickler zu klären)
+entscheidung: Abstimmung am 16.12.2026 (Geltungsbereich); Bestandsdaten offen; Freigabe mit dem Merge Request
 ---
 
 # 0023: Geltungsbereich der Richtlinien-Funktionen und Umgang mit Bestandsdaten
+
+## Status der Abstimmung
+
+Status bleibt `vorgeschlagen`; angenommen wird mit der Freigabe des Merge Requests. Am 16.12.2026 abgestimmt:
+der **Geltungsbereich** (nur bei aktiver Gruppen-Policy, Option 2). **Noch offen:** der Umgang mit Bestandsdaten
+(Entscheidung Punkt 3) und die Changelog-Regel.
 
 ## Ausgangslage
 
@@ -48,7 +54,7 @@ unverändert lässt und trotzdem einen klaren Zustand „Richtlinie gilt“ lief
 2. **Fähigkeiten ohne Policy bleiben nutzbar.** Was unabhängig von der Richtlinie sinnvoll ist (Scanner als
    Werkzeug, Hash-Kette im Protokoll, Zulassungsliste als Option), darf der Admin einzeln einschalten. Es gilt nie
    „aus Versehen strenger“.
-3. **Bestandsdaten bei Aktivierung:**
+3. **Bestandsdaten bei Aktivierung** (**offen, noch nicht abgestimmt**; die Punkte sind ein Vorschlag):
    - Was **keine Datenklasse** hat (Projekte, Zugänge, Konnektoren), gilt als `intern`. Das ist die vorsichtige Lesart;
      der Admin kann herabstufen.
    - **Bestehende Schreibrechte bleiben**, bis ein Admin sie geprüft hat. Sie erscheinen in der Admin-Liste
@@ -98,13 +104,12 @@ unverändert lässt und trotzdem einen klaren Zustand „Richtlinie gilt“ lief
 
 ## Offene Fragen
 
-- **Offen, mit dem Mitentwickler klären:** Gilt die Aktivierung je Installation oder je Gruppe (eine Installation mit
-  einer Arbeitsgruppe und anderen Personen ohne Policy)? Vorschlag hier: je Installation; Personen ohne Gruppe fallen
-  unter eine Standard-Policy.
-- **Offen:** Wie streng ist „Bestand gilt als intern“ für Projekte, die schon externe Modelle nutzen? Vorschlag: sie
-  laufen bis zur ersten Prüfung durch den Admin weiter, werden aber in der Admin-Liste hervorgehoben.
+- **Offen:** Bestandsdaten (Entscheidung Punkt 3): Was gilt für Projekte, Zugänge und Konnektoren ohne Klasse, für
+  bestehende Schreibrechte und Dauerfreigaben? Die Antwort steht noch aus.
+- **Offen:** Gilt die Aktivierung je Installation oder je Gruppe (eine Installation mit einer Arbeitsgruppe und anderen
+  Personen ohne Policy)? Annahme hier: je Installation; Personen ohne Gruppe fallen unter eine Standard-Policy.
 - **Offen:** Die Changelog-Regel für parallele Arbeit (Feature-MRs ohne Versionssprung, Abschnitt „Unveröffentlicht“)
-  ist eine Änderung des Ablaufs, kein Teil dieses ADR. Sie wird gesondert mit dem Mitentwickler geklärt.
+  ist eine Änderung des Ablaufs, kein Teil dieses ADR, und noch nicht beantwortet.
 
 ## Weitere Informationen
 
