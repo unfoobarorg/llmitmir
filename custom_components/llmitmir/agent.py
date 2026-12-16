@@ -67,6 +67,7 @@ from . import loopguard as LG
 from . import voice as VO
 from . import codeenv as CE
 from . import governance as GV
+from . import rechte as RE
 from .tools import code as CODE
 from .claude_client import ClaudeClient
 from .claude_client import available as claude_available
@@ -1970,6 +1971,8 @@ class Manager:
             later_note = ""  # Erinnerung an zurückgestellte Einträge (einmal je Lauf, wenn das Modell fertig wäre)
             proj = st.meta["projects"].get(chat.get("project_id") or "") or {}
             await self.ensure_lock(st, chat)
+            if why := RE.sperre(self.config.data, user.id, ctx.agent.get("kind") or ""):
+                raise QuotaError(why)  # Rechte-Rolle „Erweitert“ fehlt (Code-Session, geplante Aufgabe; P0.23)
             if self.is_external(chat.get("model") or ""):
                 ok, why = self.model_selectable(user.id, chat["model"], task is not None)
                 if not self.has_consent(user.id):

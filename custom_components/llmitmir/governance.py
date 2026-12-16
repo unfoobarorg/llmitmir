@@ -85,6 +85,7 @@ STORE_KEY = GOVERNANCE_KEY
 
 # Module, die Prüfungen anmelden (relativ zu diesem Paket, z. B. "datenklasse"). Eine Zeile je Paket.
 PAKETE: tuple[str, ...] = (
+    "rechte",        # Rechte-Rollen: Werkbank ohne „Erweitert“ gesperrt (P0.23)
 )
 
 

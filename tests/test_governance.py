@@ -13,10 +13,12 @@ GV = load("governance")
 CONST = load("const")
 
 LAUF = GV.Lauf(art="chat", user_id="u1", chat_id="c1", run_id="r1")
+PAKETE = GV.PAKETE  # die eingetragenen Pakete (die Tests hier laufen ohne sie)
 
 
 @pytest.fixture(autouse=True)
-def _leer():
+def _leer(monkeypatch):
+    monkeypatch.setattr(GV, "PAKETE", ())  # die eingetragenen Pakete prüft test_pakete_sind_ladbar bzw. ihr eigener Test
     GV.zuruecksetzen()
     yield
     GV.zuruecksetzen()
@@ -165,7 +167,8 @@ def test_paket_laesst_sich_nicht_laden_sperrt_alles(monkeypatch, caplog):
 
 
 def test_pakete_sind_ladbar():
-    for mod in GV.PAKETE:  # heute leer; jedes eingetragene Paket muss sich ohne Home Assistant laden lassen
+    assert PAKETE  # rechte (P0.23)
+    for mod in PAKETE:  # jedes eingetragene Paket muss sich ohne Home Assistant laden lassen
         assert callable(load(mod).governance_anmelden)
 
 
