@@ -44,6 +44,22 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   und links daneben in der Kopfzeile des Chats. Links steht jetzt nur noch, was es in der Rail nicht gibt (⋯-Menü);
   bei geschlossener Rail wie bisher der Knopf zum Öffnen.
 
+## 2.5.0 – Modellklasse von Hand und Zulassungsliste
+
+KI-Strategie (#4). Solange der Admin nichts einträgt und die Liste aus ist, ändert sich nichts.
+
+### Modelle: Klasse lokal, extern oder unklar, vom Admin festgelegt
+- Neu `modellzulassung.py`: Für jedes Modell legt der Admin fest, ob es lokal läuft, extern oder ob das unklar ist.
+  Geraten wird nichts; `unklar` gilt wie `extern` (Freigabe je Person, Zustimmung, gesperrte Zugänge und Projekte).
+  Meldet der Anbieter ein Modell als extern, bleibt es extern, auch wenn der Admin „lokal“ eingetragen hat.
+- Zulassungsliste, abschaltbar und standardmäßig aus: Eingeschaltet sind nur zugelassene Modelle wählbar, auch für die
+  automatische Wahl, geplante Aufgaben und den Notfall-Wechsel. Neue Modelle sind bis zur Freigabe nicht zugelassen.
+  Ein Lauf mit einem nicht zugelassenen Modell bricht mit Grund ab. Zur Freigabe gehören Klasse, Herkunft und
+  Hosting-Ort, dazu optional Lizenz und Link zur Modellkarte. Einschalten geht erst, wenn mindestens ein angebotenes
+  Modell zugelassen ist, und nur mit Bestätigung.
+- Admin-Befehle `governance/modellzulassung/get`, `…/modell` und `…/schalten`; jede Änderung steht im
+  Zugriffsprotokoll. Eine Admin-Ansicht im Panel folgt.
+
 ## 2.4.1 – Prüfpunkte im Agentenlauf
 
 Grundlage für die KI-Strategie (#3). Für Nutzer ändert sich nichts.
