@@ -44,6 +44,21 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   und links daneben in der Kopfzeile des Chats. Links steht jetzt nur noch, was es in der Rail nicht gibt (⋯-Menü);
   bei geschlossener Rail wie bisher der Knopf zum Öffnen.
 
+## 2.7.0 – Gruppen-Policy: Datenmodell und Berechnung
+
+KI-Strategie P0.21 (#9). Für Nutzer ändert sich nichts: Die Policy ist standardmäßig aus, und noch setzt kein Paket
+ihre Werte durch.
+
+### Governance: wirksame Policy je Person, Projekt und Aufgabe
+- Neu `gruppenpolicy.py`: eine Policy je Einheit des Organisationsbaums (Team, Gruppe) und eine Standard-Policy für
+  Personen ohne Einheit. Felder: erlaubte Modelle, erlaubte Werkzeuggruppen, Pflicht „nur lesen“ je Werkzeuggruppe,
+  erlaubte Ziel-Domains, maximale Freigabedauer, Standard-Lebensdauer und maximale Modellaufrufe je Chat.
+- `wirksam(cfg, person, projekt, aufgabe)` rechnet die geltende Policy. Gehört eine Person mehreren Einheiten an
+  (Team und Gruppe darüber, geleitete Einheiten), gilt je Feld die strengste Regel. Projekt und Aufgabe können nur
+  verschärfen; lockern geht nur über eine Ausnahme des Admins je Projekt, mit Grund und optional befristet.
+- Ohne eingeschaltete Policy gibt es keine Vorgaben (ADR-0023). Die Einstellungen liegen in der Admin-Konfiguration
+  unter `governance` → `gruppenpolicy`; die Admin-Ansicht folgt mit P0.22.
+
 ## 2.6.0 – Datenklasse an Konnektor, Zugang und Projekt
 
 Teil der KI-Strategie (#5). Ohne Gruppen-Policy ändert sich am Verhalten nichts.
