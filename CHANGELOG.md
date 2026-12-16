@@ -22,6 +22,14 @@ Teil der KI-Strategie (#5). Ohne Gruppen-Policy ändert sich am Verhalten nichts
 - Ist die Gruppen-Policy aktiv, braucht ein neuer Konnektor eine Klasse. Die Klasse wirkt noch nicht auf die
   Modellwahl; das kommt mit P0.4.
 
+### Oberfläche: Feld „Datenklasse“
+- Admin → Zugänge & Konnektoren: Im Konnektor wählt der Admin Datenklasse und „personenbezogen“; die Kachel zeigt
+  die Klasse.
+- Zugang: Eigene Zugänge haben eine Karte „Datenklasse“ mit Auswahl und Schalter „personenbezogen“. Zugänge eines
+  Konnektors zeigen die geerbte Klasse ohne Auswahl.
+- Projekt: Karte „Datenklasse“ in den Projekteinstellungen; „nicht festgelegt“ gibt es nur, solange nichts gewählt ist.
+- Englische Texte für die Felder und die Meldungen der Datenklasse.
+
 ## 2.4.1 – Prüfpunkte im Agentenlauf
 
 Grundlage für die KI-Strategie (#3). Für Nutzer ändert sich nichts.

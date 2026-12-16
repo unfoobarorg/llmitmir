@@ -18,6 +18,7 @@ import { COLORS, colorDot, colorLabel } from "./colors";
 import { bgAttrs } from "./backgrounds";
 import { bgCss } from "./bgstyle";
 import { imageUrl } from "./bgimages";
+import { klasseSelect, klassenHinweis } from "./datenklasse";
 import { inModeItems, isCodeKind, sideMode } from "./codemode";
 
 export async function startChat(d: SendDetail) {
@@ -308,6 +309,9 @@ export class ProjectPage extends StoreElement {
             ? t("Derzeit: {d} ab der letzten Benutzung; danach wird der Chat samt Anhängen, Arbeitsbereich und Sandbox restlos gelöscht.", { d: daysText(pdays) })
             : t("Aus – die Chats und Code-Sessions dieses Projekts bleiben, bis du sie selbst löschst.")}
             ${t("Angeheftete Chats und die Läufe geplanter Aufgaben bleiben.")}</div></div>
+        <div class="card"><h3>${icon("shield", 18)} ${t("Datenklasse")}</h3>
+          <label class="f"><span>${t("Wie schützenswert sind die Inhalte dieses Projekts?")}</span>${klasseSelect(p.datenklasse, (v) => { if (v) this.set("datenklasse", v); })}</label>
+          <div class="hint" style="margin-top:6px">${t("Gilt auch für die geplanten Aufgaben des Projekts. Lässt sich ändern, aber nicht wieder entfernen.")} ${klassenHinweis()}</div></div>
         ${adv(html`<div class="card"><h3>${icon("key", 18)} ${t("Zugänge")}</h3><div class="chips">
           ${(d.credentials || []).map((c: any) => html`<button class=${(p.credentials || []).includes(c.id) ? "on" : ""} @click=${() => this.toggle("credentials", c.id)}>${c.name}</button>`)}
           ${!(d.credentials || []).length ? html`<span class="hint">${t("Noch keine Zugänge angelegt.")}</span>` : nothing}</div>
