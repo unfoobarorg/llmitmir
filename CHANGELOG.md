@@ -4,6 +4,24 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“
+- `web_fetch` meldete bei einer nicht vorhandenen Seite nur „Fehler: HTTP 404“; das Modell hatte die Adresse vorher
+  geraten (die Websuche war gesperrt). Jetzt sagt die Meldung, dass es die Seite nicht gibt und Adressen nicht geraten
+  werden sollen.
+- Dazu ruft LLMitMir höchstens zwei Zusatzseiten derselben Website ab (nächsthöherer Pfad, dann Startseite; 8 Sekunden,
+  höchstens 1 MB, gleiche Prüfungen wie jeder Abruf, kein anderer Server) und nennt bis zu zehn Links, deren Text oder
+  Pfad zu Frage und Adresse passt. Die `sitemap.xml` wird nicht gelesen.
+
+### Websuche: DuckDuckGo-Bot-Schutz (HTTP 202) wird abgefangen
+- DuckDuckGo weist automatische Anfragen oft mit HTTP 202 oder einer Bestätigungsseite ab. Die Suche versucht es jetzt
+  nach 1–3 Sekunden (zufällig) über die schlichte Seite `lite.duckduckgo.com/lite/` (eigener Parser, keine neue
+  Abhängigkeit). Hilft auch das nicht, merkt sich LLMitMir die Sperre im Arbeitsspeicher und meldet in der folgenden
+  Minute sofort, ohne weitere Anfragen an DuckDuckGo zu schicken.
+- Die Meldung an das Modell sagt jetzt, was passiert ist, dass es nicht erneut oder umformuliert suchen und keine
+  Adressen raten soll, und dass es der Person die Sperre nennen kann.
+- Admin-Bereich „Weitere Dienste“ → Websuche: Hat DuckDuckGo in den letzten sechs Stunden blockiert, steht dort ein
+  Hinweis mit Anzahl und Empfehlung SearXNG.
+
 ### Exchange: unbekannte Mail-Kennung nach einem Neustart
 - Kennungen wie „mwpvfliu“ liegen nur im Arbeitsspeicher (ADR-0019). Nach einem Neustart oder Neuladen von LLMitMir
   zwischen `mail_list` und `mail_read` kannte das Werkzeug sie nicht mehr und meldete nur „unbekannt“; das Modell
