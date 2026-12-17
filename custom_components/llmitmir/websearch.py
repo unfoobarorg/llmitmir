@@ -11,6 +11,8 @@ prüfen). Die Anfrage selbst stellt ``tools/web.py``.
 from __future__ import annotations
 
 import re
+import urllib.parse
+from html import unescape
 import time
 
 STAGES = ("schnell", "normal", "gruendlich")
@@ -100,7 +102,7 @@ def view(cfg) -> dict:
     """Einstellung für den Admin-Bereich: alle Werte gesetzt, Listen ausgefüllt, dazu die Vorgabe zum Zurücksetzen."""
     c = clean(cfg)
     return {**c, "engines": engine_lists(cfg), "engine_defaults": {k: list(v) for k, v in DEFAULT_ENGINES.items()},
-            "stages": list(STAGES)}
+            "stages": list(STAGES), "ddg_block": DDG.report()}
 
 
 def reachable(cfg) -> list[str]:
@@ -327,3 +329,84 @@ def cache_key(url: str, q: str, stage: str, lang: str, time_range: str, engines:
 def time_range_of(value) -> str:
     """`zeitraum` des Modells (Tag, Woche, Monat, Jahr – deutsch oder englisch) für SearXNG; sonst leer."""
     return RANGES.get(str(value or "").strip().lower(), "")
+
+
+# ------------------------------------------------------------------------------------------- DuckDuckGo sperrt
+DDG_COOLDOWN = 60.0  # nach einer Sperre so lange gar nicht erneut anfragen (Sekunden)
+DDG_REPORT_HOURS = 6  # so lange zeigt der Admin-Bereich „DuckDuckGo hat blockiert“
+
+
+class DdgGuard:
+    """Merkt (nur im Arbeitsspeicher, je Instanz), wann DuckDuckGo zuletzt blockiert hat: kurze Sperrzeit gegen
+    Wiederholungen und eine Zahl für den Hinweis an den Admin. Nach einem Neustart ist alles leer."""
+
+    def __init__(self) -> None:
+        self._mono = 0.0
+        self._wall: list[float] = []
+
+    def mark(self, now: float | None = None, wall: float | None = None) -> None:
+        self._mono = time.monotonic() if now is None else now
+        self._wall = (self._wall + [time.time() if wall is None else wall])[-50:]
+
+    def cooling(self, now: float | None = None) -> float:
+        """Restliche Sperrzeit in Sekunden (0 = anfragen erlaubt)."""
+        now = time.monotonic() if now is None else now
+        return max(0.0, self._mono + DDG_COOLDOWN - now) if self._mono else 0.0
+
+    def clear(self) -> None:
+        self._mono = 0.0
+        self._wall = []
+
+    def report(self, wall: float | None = None) -> dict | None:
+        """Für den Admin: Minuten seit der letzten Sperre und Zahl der Sperren in den letzten Stunden, sonst None."""
+        wall = time.time() if wall is None else wall
+        recent = [w for w in self._wall if wall - w <= DDG_REPORT_HOURS * 3600]
+        if not recent:
+            return None
+        return {"minuten": int((wall - recent[-1]) // 60), "anzahl": len(recent), "stunden": DDG_REPORT_HOURS}
+
+
+DDG = DdgGuard()
+
+DDG_BLOCKED_TEXT = (
+    "DuckDuckGo hat die automatische Suche gerade gesperrt (HTTP 202, Bot-Schutz) – das liegt an der Server-IP und "
+    "nicht an der Suchanfrage. Nicht erneut suchen: Auch ein anderer Wortlaut hilft in den nächsten Minuten nicht. "
+    "Keine Adressen raten oder aus dem Gedächtnis abrufen (eine geratene Seite gibt meist 404). Der Person sagen, dass die "
+    "Websuche gerade gesperrt ist; sie kann es später noch einmal versuchen, oder ihr Admin richtet SearXNG ein (stabiler). "
+    "Nur wenn die Person eine genaue Adresse nennt, diese mit web_fetch abrufen.")
+
+
+def is_ddg_block(status: int, html: str = "") -> bool:
+    """Antwort von DuckDuckGo, die „Bot-Schutz“ bedeutet: 202/403/418/429 oder die Anomalie-Seite."""
+    return status in (202, 403, 418, 429) or "anomaly" in (html or "").lower()
+
+
+def _plain(t: str) -> str:
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", t or ""))).strip()
+
+
+def parse_ddg_lite(html: str, limit: int = 8) -> list[dict]:
+    """Treffer der schlichten Seite lite.duckduckgo.com/lite/: Links mit class result-link, Auszug in result-snippet."""
+    out: list[dict] = []
+    links = list(re.finditer(r"<a\b([^>]*)>(.*?)</a>", html, re.S | re.I))
+    for i, m in enumerate(links):
+        attrs = m.group(1)
+        if not re.search(r"class\s*=\s*['\"][^'\"]*result-link", attrs):
+            continue
+        h = re.search(r"href\s*=\s*['\"]([^'\"]+)['\"]", attrs)
+        if not h:
+            continue
+        href = unescape(h.group(1))
+        if "uddg=" in href:
+            href = urllib.parse.unquote(re.search(r"uddg=([^&]+)", href).group(1))
+        if href.startswith("//"):
+            href = "https:" + href
+        if not href.startswith(("http://", "https://")) or "duckduckgo.com/y.js" in href or "ad_provider" in href:
+            continue
+        end = next((n.start() for n in links[i + 1:] if "result-link" in n.group(1)), len(html))
+        sn = re.search(r"class\s*=\s*['\"][^'\"]*result-snippet[^'\"]*['\"][^>]*>(.*?)</td>", html[m.end():end], re.S | re.I)
+        out.append({"titel": _plain(m.group(2)), "url": href, "auszug": _plain(sn.group(1)) if sn else ""})
+        if len(out) >= limit:
+            break
+    return out
+

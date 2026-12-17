@@ -4,6 +4,16 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Websuche: DuckDuckGo-Bot-Schutz (HTTP 202) wird abgefangen
+- DuckDuckGo weist automatische Anfragen oft mit HTTP 202 oder einer Bestätigungsseite ab. Die Suche versucht es jetzt
+  nach 1–3 Sekunden (zufällig) über die schlichte Seite `lite.duckduckgo.com/lite/` (eigener Parser, keine neue
+  Abhängigkeit). Hilft auch das nicht, merkt sich LLMitMir die Sperre im Arbeitsspeicher und meldet in der folgenden
+  Minute sofort, ohne weitere Anfragen an DuckDuckGo zu schicken.
+- Die Meldung an das Modell sagt jetzt, was passiert ist, dass es nicht erneut oder umformuliert suchen und keine
+  Adressen raten soll, und dass es der Person die Sperre nennen kann.
+- Admin-Bereich „Weitere Dienste“ → Websuche: Hat DuckDuckGo in den letzten sechs Stunden blockiert, steht dort ein
+  Hinweis mit Anzahl und Empfehlung SearXNG.
+
 ### Exchange: unbekannte Mail-Kennung nach einem Neustart
 - Kennungen wie „mwpvfliu“ liegen nur im Arbeitsspeicher (ADR-0019). Nach einem Neustart oder Neuladen von LLMitMir
   zwischen `mail_list` und `mail_read` kannte das Werkzeug sie nicht mehr und meldete nur „unbekannt“; das Modell
