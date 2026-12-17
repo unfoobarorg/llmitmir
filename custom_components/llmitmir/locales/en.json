@@ -3812,5 +3812,10 @@
   "Der Anbieter meldet dieses Modell als extern. Es gilt als extern.": "The provider reports this model as external. It counts as external.",
   "Danach sind {n} nicht zugelassene Modelle nicht mehr wählbar": "make {n} unapproved models unavailable",
   "Für dieses Modell gibt es keinen Eintrag": "There is no entry for this model",
-  "Das ist das letzte zugelassene Modell. Erst ein anderes zulassen oder die Liste ausschalten": "This is the last approved model. Approve another one first or turn the list off"
+  "Das ist das letzte zugelassene Modell. Erst ein anderes zulassen oder die Liste ausschalten": "This is the last approved model. Approve another one first or turn the list off",
+  "{was}Bitte eine Datenklasse wählen ({liste}).": "{was}Please choose a data class ({liste}).",
+  "{was}unbekannte Datenklasse „{wert}“ (möglich: {liste}).": "{was}unknown data class \"{wert}\" (possible: {liste}).",
+  "Code-Sessions brauchen die Rechte-Rolle „Erweitert“. Ein Admin kann sie dir zuordnen.": "Code sessions need the \"Advanced\" role. An admin can assign it to you.",
+  "Geplante Aufgaben brauchen die Rechte-Rolle „Erweitert“. Ein Admin kann sie der Person zuordnen, der die Aufgabe gehört.": "Scheduled tasks need the \"Advanced\" role. An admin can assign it to the person who owns the task.",
+  "Die Werkbank braucht die Rechte-Rolle „Erweitert“. Ein Admin kann sie dir zuordnen.": "The workbench needs the \"Advanced\" role. An admin can assign it to you."
 }
