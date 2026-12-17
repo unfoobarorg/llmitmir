@@ -410,3 +410,64 @@ def parse_ddg_lite(html: str, limit: int = 8) -> list[dict]:
             break
     return out
 
+
+# ------------------------------------------------------------------------------------------- Seite nicht gefunden
+_STOP = {"the", "und", "der", "die", "das", "wie", "was", "ein", "eine", "mit", "für", "fuer", "von", "nach", "ist", "zum",
+         "zur", "how", "for", "and", "with", "https", "http", "www", "html", "htm", "php"}
+
+
+def question_words(*texts: str) -> list[str]:
+    """Suchwörter aus Frage und Adresse: klein, mindestens 3 Zeichen, ohne Füllwörter, ohne Doppelte."""
+    out: list[str] = []
+    for t in texts:
+        for w in re.split(r"[^0-9a-zäöüß]+", str(t or "").lower()):
+            if len(w) >= 3 and w not in _STOP and w not in out:
+                out.append(w)
+    return out
+
+
+def suggest_links(links: list[tuple[str, str]], base_url: str, words: list[str], skip: str = "",
+                  limit: int = 10) -> list[tuple[str, str]]:
+    """Aus den Links einer Seite die, deren Text oder Pfad zu den Wörtern passt: nur http(s) und gleicher Host wie
+    `base_url`, ohne `skip` (die nicht gefundene Adresse), nach Trefferzahl geordnet, höchstens `limit`."""
+    host = (urllib.parse.urlparse(base_url).hostname or "").lower()
+    best: dict[str, tuple[int, int, str]] = {}
+
+    for n, (text, href) in enumerate(links):
+        u = urllib.parse.urldefrag(urllib.parse.urljoin(base_url, str(href or "").strip()))[0]
+        pu = urllib.parse.urlparse(u)
+        if pu.scheme not in ("http", "https") or (pu.hostname or "").lower() != host:
+            continue
+        if u.rstrip("/") in (skip.rstrip("/"), base_url.rstrip("/")):
+            continue
+        hay = (str(text) + " " + urllib.parse.unquote(pu.path)).lower()
+        score = sum(1 for w in words if w in hay)
+        if score:
+            if u not in best or best[u][0] > -score:
+                best[u] = (-score, n, str(text).strip()[:80])
+    scored = sorted((s, n, t, u) for u, (s, n, t) in best.items())
+    return [(t, u) for _s, _n, t, u in scored[:limit]]
+
+
+def parent_urls(url: str) -> list[str]:
+    """Die nächsthöhere Adresse und die Startseite (ohne Doppelte), höchstens zwei – in dieser Reihenfolge."""
+    pu = urllib.parse.urlparse(url)
+    segs = [s for s in pu.path.split("/") if s]
+    root = f"{pu.scheme}://{pu.netloc}/"
+    out: list[str] = []
+    if len(segs) > 1:
+        out.append(root + "/".join(segs[:-1]) + "/")
+    if root != url:
+        out.append(root)
+    return out
+
+
+def not_found_text(status: int, url: str, found: list[tuple[str, str]]) -> str:
+    what = "gibt es nicht" if status in (404, 410) else "ist nicht abrufbar"
+    s = (f"Fehler: HTTP {status} – diese Seite {what} ({url}). Adressen nicht raten oder aus dem Gedächtnis bilden: "
+         "erst web_search nutzen oder eine Adresse nehmen, die die Person genannt hat oder die in einem Treffer steht.")
+    if found:
+        s += "\nPassende Seiten derselben Website:\n" + "\n".join(f"- {t or u}: {u}" for t, u in found)
+    else:
+        s += "\nAuf der Website fand sich kein Link, der zur Frage passt."
+    return s

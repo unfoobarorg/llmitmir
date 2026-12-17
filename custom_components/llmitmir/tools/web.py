@@ -402,6 +402,31 @@ async def search_probe(session, cfg) -> dict:
     return {"ok": any(r["status"] == "ok" for r in rows), "error": "", "engines": rows, "hits": len(parsed["results"])}
 
 
+async def _suggest_pages(ctx, url: str, final: str, frage: str) -> list[tuple[str, str]]:
+    """Nach 404/410: höchstens zwei Zusatzabrufe (nächsthöherer Pfad, dann Startseite) derselben Website, kurze Zeitgrenze,
+    kleines Größenlimit. Sie laufen über `fetch` – gleiche Sperre für die eigene HA-Instanz, jedes Ziel geprüft –
+    und nur auf dem Host, den die Person/das Modell schon angefragt hat (Freigabe und Prüfpunkt vor_ausgang des
+    ursprünglichen Aufrufs gelten damit auch hier). Fehler bleiben still: dann gibt es eben keine Vorschläge."""
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    if (urllib.parse.urlparse(final).hostname or "").lower() != host:
+        return []  # Weiterleitung auf einen anderen Server: dafür gibt es keine Freigabe
+    words = WS.question_words(frage, urllib.parse.unquote(urllib.parse.urlparse(final).path))
+    for cand in WS.parent_urls(final)[:2]:
+        try:
+            res = await fetch(ctx, "GET", cand, limit=1_000_000, headers={"User-Agent": UA, "Accept-Language": "de,en;q=0.8"},
+                              timeout=aiohttp.ClientTimeout(total=8))
+        except (aiohttp.ClientError, asyncio.TimeoutError, UnicodeError):
+            continue
+        if res.get("error") or res.get("status", 0) >= 400 or "html" not in res.get("ctype", ""):
+            continue
+        if (urllib.parse.urlparse(res["url"]).hostname or "").lower() != host:
+            continue
+        _t, _x, links = html_to_text(res["data"].decode(res.get("charset") or "utf-8", "ignore"))
+        if found := WS.suggest_links(links, res["url"], words, skip=final):
+            return found
+    return []
+
+
 async def web_fetch(ctx, a: dict):
     url = str(a.get("url") or "").strip()
     if not re.match(r"^https?://", url):
@@ -414,6 +439,8 @@ async def web_fetch(ctx, a: dict):
         return res["error"]
     ctype, data, status, url = res["ctype"], res["data"], res["status"], res["url"]
     if status >= 400:
+        if status in (404, 410):
+            return WS.not_found_text(status, url, await _suggest_pages(ctx, str(a.get("url") or "").strip(), url, str(a.get("frage") or "")))
         return f"Fehler: HTTP {status}"
     from .files import extract_document
 
@@ -439,7 +466,8 @@ register(Tool("web_search", "web",
                    "zeitraum": {"type": "string", "enum": ["tag", "woche", "monat", "jahr"],
                                 "description": "nur Neueres; nicht jede Suchmaschine kann das"}}, ["anfrage"]),
               web_search, label="Websuche", icon="mdi:magnify"))
-register(Tool("web_fetch", "web", "Ruft eine Webseite oder Datei (PDF, Bild, Text) ab und liefert den lesbaren Inhalt.",
+register(Tool("web_fetch", "web", "Ruft eine Webseite oder Datei (PDF, Bild, Text) ab und liefert den lesbaren Inhalt. Nur Adressen nehmen, die die Person "
+              "genannt hat oder die in einem Suchtreffer stehen – nie raten.",
               obj({"url": {"type": "string"}, "links": {"type": "boolean", "description": "Links mit ausgeben"},
                    "frage": {"type": "string", "description": "Bei Bildern/Scans: worauf achten"}}, ["url"]),
               web_fetch, label="Seite abrufen", icon="mdi:web"))
