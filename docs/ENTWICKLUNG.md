@@ -65,8 +65,18 @@ Die gemeinsamen Regeln stehen in `.rules-voll`; ein neuer Job, der nur im vollen
 
 ## Konventionen
 
-- Version in `custom_components/llmitmir/manifest.json` und `VERSION` in `const.py` immer gemeinsam hochzählen
-  (Semver); Änderungen in [CHANGELOG.md](../CHANGELOG.md) eintragen.
+Wohin sich LLMitMir entwickelt, was Kern ist und welche Grundregeln gelten: [ZIELBILD.md](ZIELBILD.md).
+
+- **Expertenansicht zuerst:** Neue Funktionen entstehen in der Expertenansicht; was in die einfache Ansicht kommt, wird
+  danach bewusst entschieden.
+- **Software oder Schulung:** Arbeitsweisen (Ordnerstruktur, ADRs, Teilaufgaben, Zusammenarbeit) gehören in Doku und
+  Schulung, nicht in Code.
+- **Code klein halten:** Was sich als Konfiguration mitgeben lässt (Vorlage, Skill, Admin-Einstellung), wird nicht fest
+  eingebaut.
+- **Monitoring:** Funktionen mit spürbarem Ressourcenbedarf liefern Messwerte (Admin → Monitoring oder Sensor).
+- Version in `custom_components/llmitmir/manifest.json` und `VERSION` in `const.py` bei jeder Änderung am
+  Integrationscode gemeinsam hochzählen (Semver), sonst erkennt Home Assistant das Update nicht; Änderungen in
+  [CHANGELOG.md](../CHANGELOG.md) eintragen. Reine Entwicklungsdoku und -werkzeuge brauchen keine neue Version.
 - Logik möglichst in HA-freien, testbaren Modulen (`access.py`, `taskedit.py`, `credentials.py`, `dashboards.py` …).
 - Das Repository ist öffentlich: keine Geheimnisse, internen Adressen oder persönlichen Daten in Code, Tests und Commits
   (`tests/test_release.py` sucht nach Token-Mustern).

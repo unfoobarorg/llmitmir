@@ -79,6 +79,7 @@ Anleitung, Sicherheit und Betrieb: [docs/WERKBANK.md](docs/WERKBANK.md)
 
 Entwickelt wird auf [git.unfoobar.org/ha-integrations/llmitmir](https://git.unfoobar.org/ha-integrations/llmitmir);
 GitHub ist ein Spiegel. Bauen, Tests, CI und Aufbau: [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) ·
+Zielbild und Grundregeln: [docs/ZIELBILD.md](docs/ZIELBILD.md) ·
 Änderungen: [CHANGELOG.md](CHANGELOG.md) · Lizenz: [MIT](LICENSE)
 
 ---
@@ -152,4 +153,5 @@ Guide, security and operation (German): [docs/WERKBANK.md](docs/WERKBANK.md)
 
 Development happens on [git.unfoobar.org/ha-integrations/llmitmir](https://git.unfoobar.org/ha-integrations/llmitmir);
 GitHub is a mirror. Build, tests, CI and architecture (German): [docs/ENTWICKLUNG.md](docs/ENTWICKLUNG.md) ·
+Vision and ground rules (German): [docs/ZIELBILD.md](docs/ZIELBILD.md) ·
 Changes: [CHANGELOG.md](CHANGELOG.md) · License: [MIT](LICENSE)
