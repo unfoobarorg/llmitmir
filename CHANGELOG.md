@@ -2,7 +2,7 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
-## 2.8.2 – Korrekturen
+## Unveröffentlicht
 
 ### Spracherkennung: schneller fertig im Gespräch und beim Diktat
 - Sprachgespräch: Seit dem Sparen von Zwischenabschriften (2.4.0, Limits des Anbieters) fiel oft gerade die an der letzten
@@ -23,6 +23,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Zahlen, nur im Arbeitsspeicher (nach einem Neustart leer), keine Texte, keine Personen.
 - Getrennt nach „Sprache fest“ und „automatisch“: Seit „Sprache beim Sprechen“ (Standard „Automatisch“) bekommt die
   Spracherkennung keine Sprache mehr vorgegeben und muss sie selbst erkennen. Die Übersicht zeigt, ob das Zeit kostet.
+
+## 2.8.2 – Korrekturen
 
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“
 - `web_fetch` meldete bei einer nicht vorhandenen Seite nur „Fehler: HTTP 404“; das Modell hatte die Adresse vorher
