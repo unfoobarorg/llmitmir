@@ -122,8 +122,8 @@
   Zeilen eingeklappt und aufklappbar), Anhängen (Bilder, PDFs, Texte, **Tonaufnahmen** –
   sie werden mit derselben Spracherkennung wie die Spracheingabe abgeschrieben; zwei Anhänge mit demselben Namen
   bleiben beide erhalten, der zweite heißt dann `image (2).png`) und **Spracheingabe**
-  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; lange Diktate gehen in Stücken von
-  höchstens 4 Minuten an den Anbieter, ein kurzes Limit des Anbieters wird abgewartet; das Mikrofon bleibt auch während
+  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; Stille am Anfang und Ende wird abgeschnitten,
+  lange Diktate gehen in Stücken von höchstens 4 Minuten an den Anbieter, je zwei gleichzeitig, ein kurzes Limit des Anbieters wird abgewartet; das Mikrofon bleibt auch während
   einer Antwort neben dem Stopp-Knopf). Das **„+“** links im Eingabefeld fügt Dateien oder Fotos hinzu, wählt in Code
   den Ordner und schaltet im Chat die Werkzeuge (einfache Ansicht: nur Dateien). Stehen in der Seitenleiste mehr als
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.
@@ -918,6 +918,11 @@
   Verteilung in 10-%-Stufen und die Anteile ab der Schwelle „wird dümmer“ (50/60/70 %, Standard 60) und ab 80 %, lokale
   Modelle des Hauptanbieters getrennt von externen. Gespeichert werden nur Zähler je Tag, Modell und Art – keine
   Personen, keine Chats, keine Inhalte; 400 Tage, abschaltbar, löschbar.
+- **Tempo der Spracherkennung** (*Admin → Monitoring*, nur für Admins): je Abschrift Gesamtzeit in Home Assistant,
+  Zeit beim Anbieter, Wartezeit in der eigenen Drossel und auf ein Limit des Anbieters, Empfang der Aufnahme, Aufbereiten
+  im Browser, Länge und Größe; als Median und 95-%-Wert, filterbar nach Art (Diktat, Zwischenabschrift, Lauschen, Teil
+  eines langen Diktats), mit Einschätzung, ob die Zeit beim Anbieter oder bei LLMitMir bleibt. Nur Zahlen der letzten
+  200 Abschriften, nur im Arbeitsspeicher; im Log auf Stufe „debug“ eine Zeile je Abschrift (ohne Text).
 - **Agenten-Identitäten und Zugriffsprotokoll** (*Admin → Monitoring*, nur für Admins): Jeder Lauf gehört zu einem
   Agenten mit fester ID – ein Chat, eine Code-Session, ein Sprachgespräch oder eine Teilaufgabe ist `agt-<Chat-ID>`, eine geplante
   Aufgabe oder Kachel ist über alle ihre Läufe derselbe Agent `agt-<Aufgaben-ID>`; Teilaufgaben nennen ihren Eltern-Agenten.

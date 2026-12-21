@@ -36,6 +36,7 @@ from . import credcheck as CK
 from . import credentials as C
 from . import ctxlimit as CL
 from . import ctxstats as CS
+from . import sttstats as STT
 from . import inbox as IB
 from . import manage as M
 from . import models as MS
@@ -2857,6 +2858,21 @@ async def ws_admin_ctx_stats_reset(hass, conn, msg, m, user, st):
     await m.ctxstats.async_save()
     m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="ctx_stats_reset", target={"object": "Kontextauslastung"},
                    outcome="ok", decision="rule")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- Tempo der Spracherkennung (nur Admins, sttstats.py)
+@command(_t("admin/stt_stats") | {vol.Optional("kind"): str}, admin=True)
+async def ws_admin_stt_stats(hass, conn, msg, m, user, st):
+    """Zeiten der letzten Abschriften (nur Zahlen, nur im Arbeitsspeicher): Median und 95-%-Wert je Abschnitt."""
+    kind = msg.get("kind")
+    return m.sttstats.report(kind if kind in STT.KINDS else None)
+
+
+@command(_t("admin/stt_stats_reset"), admin=True)
+async def ws_admin_stt_stats_reset(hass, conn, msg, m, user, st):
+    """Die gemessenen Zeiten der Spracherkennung verwerfen (z. B. nach einem Wechsel des Anbieters)."""
+    m.sttstats.clear()
     return {"ok": True}
 
 

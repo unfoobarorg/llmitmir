@@ -20,6 +20,7 @@ from . import speech as SP
 from . import uploadparts as UP
 from . import skillcheck as SK
 from . import datenklasse as DK
+from . import sttstats as STT
 from .const import DOMAIN, KIND_CHAT
 from .provider import QuotaExhausted, TranscribeLimit
 from .storage import new_id, now, safe_name
@@ -227,30 +228,53 @@ class TranscribeView(_Base):
     name = "api:llmitmir:transcribe"
 
     async def post(self, request):
+        # Zeitmessung (sttstats.py): Empfang, eigene Drossel, Anbieter, Limit – nur Zahlen, ins Log und in die
+        # Übersicht unter Admin → Monitoring. Der Browser nennt die Art der Abschrift und seine eigene Zeit.
+        q = request.query
+        interim = q.get("interim") == "1"
+        timer = STT.Timer(q.get("kind") or ("interim" if interim else "final"))
         hass, m, user, st = await self._user_store(request)
+        t0 = time.monotonic()
         data = await request.read()
+        timer.set(recv_ms=round((time.monotonic() - t0) * 1000, 1), bytes=len(data), audio_s=STT.wav_seconds(data),
+                  enc_ms=STT.clean_ms(q.get("enc_ms")))
         if len(data) > 25 * 1024 * 1024:
             return self.json_message("Aufnahme zu lang", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         key = m.key_for(user.id, st)
         model = (m.config.data.get("provider") or {}).get("transcription_model") or "whisper-1"
         # Zwischenabschrift im Sprachgespräch: nur, wenn der Schlüssel gerade Luft hat, und ohne zu warten –
         # sonst stellt sie sich vor die eigentliche Abschrift und das Kontingent schmilzt.
-        interim = request.query.get("interim") == "1"
         if interim and m.provider.busy(key):
+            self._timed(m, timer, "skipped")
             return self._limit("Die Spracherkennung ist gerade ausgelastet.", 2)
+        lang = m.speech_lang(user.id)  # Sprache beim Sprechen; None = die Spracherkennung erkennt sie selbst
+        timer.set(lang="fixed" if lang else "auto")
         try:
             m.check_quota(user.id)
-            text = await m.provider.transcribe(key, data, "aufnahme.wav", model, m.speech_lang(user.id),  # Sprache beim Sprechen
-                                               max_wait=0 if interim else 15)
+            text = await m.provider.transcribe(key, data, "aufnahme.wav", model, lang, max_wait=0 if interim else 15, timer=timer)
         except TranscribeLimit as e:
+            self._timed(m, timer, "limit")
             return self._limit("Die Spracherkennung ist gerade ausgelastet.", e.retry_after)
         except QuotaExhausted as e:
+            self._timed(m, timer, "limit")
             return self._limit("Das Limit der Spracherkennung beim Anbieter ist erreicht.", e.reset_in)
         except Exception as e:  # noqa: BLE001
+            self._timed(m, timer, "error")
             return self.json_message(f"Spracherkennung fehlgeschlagen: {e}", HTTPStatus.BAD_GATEWAY)
+        rec = self._timed(m, timer, "ok")
         st.add_usage(0, 0, model=model)
         m.emit(user.id, {"type": "usage", "usage": m.usage_snapshot(user.id)})
-        return self.json({"text": text})
+        return self.json({"text": text, "timing": {k: rec.get(k) for k in ("total_ms", "provider_ms", "throttle_ms", "limit_ms")}})
+
+    @staticmethod
+    def _timed(m, timer, outcome: str) -> dict:
+        """Messung abschließen: ins Log (debug, ohne Inhalte) und in die Übersicht im Arbeitsspeicher."""
+        rec = timer.finish(outcome)
+        _LOGGER.debug("LLMitMir: %s", STT.log_line(rec))
+        stats = getattr(m, "sttstats", None)
+        if stats is not None:
+            stats.add(rec)
+        return rec
 
     def _limit(self, message: str, retry_after: float):
         """429 mit der Wartezeit, damit die Ansicht weiß, wann es wieder geht (statt „HTTP 429“ im Klartext)."""

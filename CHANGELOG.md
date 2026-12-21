@@ -2,6 +2,28 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Spracherkennung: schneller fertig im Gespräch und beim Diktat
+- Sprachgespräch: Seit dem Sparen von Zwischenabschriften (2.4.0, Limits des Anbieters) fiel oft gerade die an der letzten
+  Sprechpause weg. Dann wartete LLMitMir die volle Pause ab und schickte erst danach die Aufnahme – und ein fertig
+  klingender Satz konnte die Pause nicht mehr abkürzen. Jetzt bietet das Mikrofon eine abgelehnte Zwischenabschrift
+  nach 0,7 s Stille noch einmal an. Sie ersetzt die Abschrift am Ende (keine zusätzliche Anfrage, wenn danach nichts
+  mehr gesagt wird) und liegt meist schon vor, wenn die Pause vorbei ist.
+- Diktat: Stille am Anfang und Ende der Aufnahme wird abgeschnitten (0,4 s Rand bleiben; nur wenn deutlich leiser
+  als die Sprache). Weniger Upload und weniger Audio für den Anbieter.
+- Lange Diktate (über 4 Minuten): zwei Teile gleichzeitig statt nacheinander.
+
+### Spracherkennung: Zeitmessung (Admin → Monitoring)
+- Je Abschrift misst LLMitMir, wo die Zeit bleibt: Empfang der Aufnahme, eigene Drossel, Warten auf ein Limit des
+  Anbieters, Zeit beim Anbieter (Übertragung, Erkennung, Antwort), Anzahl der Versuche und Gesamtzeit; der Browser
+  meldet dazu, wie lange er die Aufnahme aufbereitet hat. Im Log eine Zeile je Abschrift auf Stufe „debug“, ohne Text.
+- *Admin → Monitoring* zeigt „Tempo der Spracherkennung“: Median und 95-%-Wert der letzten 200 Abschriften, Anteil
+  des Anbieters, Anbieterzeit je Minute Audio und eine Einschätzung, ob der Anbieter oder LLMitMir bremst. Nur
+  Zahlen, nur im Arbeitsspeicher (nach einem Neustart leer), keine Texte, keine Personen.
+- Getrennt nach „Sprache fest“ und „automatisch“: Seit „Sprache beim Sprechen“ (Standard „Automatisch“) bekommt die
+  Spracherkennung keine Sprache mehr vorgegeben und muss sie selbst erkennen. Die Übersicht zeigt, ob das Zeit kostet.
+
 ## 2.8.2 – Korrekturen
 
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“
