@@ -9,6 +9,7 @@
 // eigene Sprachausgabe hat. Ist sie nicht eingerichtet, mit der Sprachausgabe von Home Assistant (die Stimme des
 // Sprachassistenten, z. B. Piper oder Home Assistant Cloud), sonst mit der Stimme des Browsers.
 import { encodeWav } from "./ui";
+import { latePeekDue } from "./sttplan";
 
 type Hass = any;
 
@@ -29,10 +30,15 @@ export class Mic {
   maxMs = 120000;
   /** Nach so viel Stille gibt es schon einen Zwischenstand (`onPause`) – lange vor dem Ende der Äußerung. */
   peekMs = 450;
+  /** Wurde der Zwischenstand abgelehnt (`onPause` gibt `false` zurück, z. B. weil kurz vorher schon einer ging), kommt
+   *  er nach so viel Stille noch einmal – als „später Zwischenstand“. Das ist meist die letzte Pause der Äußerung:
+   *  Ihre Abschrift läuft dann schon, während die Pause noch abgewartet wird, und ersetzt die Abschrift am Ende. */
+  latePeekMs = 700;
   onStart?: () => void;
   /** Kurze Pause mitten in der Äußerung: das bisher Gesagte, damit schon mitgedacht werden kann.
-   *  `id` kennzeichnet den Zwischenstand; `onEnd` nennt ihn wieder, wenn danach nichts mehr gesagt wurde. */
-  onPause?: (wav: Blob, id: number) => void;
+   *  `id` kennzeichnet den Zwischenstand; `onEnd` nennt ihn wieder, wenn danach nichts mehr gesagt wurde.
+   *  `late`: der zweite Anlauf in derselben Pause. Rückgabe `false`: abgelehnt, später noch einmal anbieten. */
+  onPause?: (wav: Blob, id: number, late?: boolean) => boolean | void;
   /** Äußerung fertig; `null`, wenn es doch nur ein Geräusch war. `id` > 0: Sie ist dieselbe wie der
    *  Zwischenstand mit dieser Nummer (danach kam nur noch Stille) – dessen Abschrift gilt also weiter. */
   onEnd?: (wav: Blob | null, id: number) => void;
@@ -47,6 +53,7 @@ export class Mic {
   private peeked = false;   // für die laufende Pause gibt es schon einen Zwischenstand
   private snap = 0; private seq = 0;
   private cut = 0;          // für die laufende Pause gilt diese (kürzere oder längere) Wartezeit
+  private retry = false;    // der Zwischenstand dieser Pause wurde abgelehnt: nach latePeekMs noch einmal anbieten
 
   /** Die Abschrift des Zwischenstands `id` ist da: Die laufende Pause endet nach `ms` Stille statt nach
    *  `silenceMs` – kürzer, wenn der Satz fertig klingt, länger, wenn er mitten im Gedanken abbricht.
@@ -74,7 +81,7 @@ export class Mic {
   /** Mikrofon stumm (Pause): das Betriebssystem zeigt dann auch keine Aufnahme mehr an. */
   setMuted(m: boolean) { this.stream?.getAudioTracks().forEach(t => (t.enabled = !m)); if (m) { this.reset(); this.level = 0; } }
 
-  private reset() { this.hearing = false; this.chunks = []; this.pre = []; this.voiced = 0; this.silence = 0; this.total = 0; this.fresh = 0; this.peeked = false; this.snap = 0; this.cut = 0; }
+  private reset() { this.hearing = false; this.chunks = []; this.pre = []; this.voiced = 0; this.silence = 0; this.total = 0; this.fresh = 0; this.peeked = false; this.snap = 0; this.cut = 0; this.retry = false; }
 
   private block(d: Float32Array) {
     let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * d[i];
@@ -97,13 +104,16 @@ export class Mic {
       return;
     }
     this.chunks.push(copy);
-    if (rms > thr * 0.65) { this.silence = 0; this.total += ms; this.fresh += ms; this.peeked = false; this.cut = 0; }
+    if (rms > thr * 0.65) { this.silence = 0; this.total += ms; this.fresh += ms; this.peeked = false; this.cut = 0; this.retry = false; }
     else this.silence += ms;
     const trimmed = (keepMs: number) => this.chunks.slice(0, Math.max(1, this.chunks.length - Math.floor(Math.max(0, this.silence - keepMs) / ms)));
     // kurze Pause: Zwischenstand herausgeben, damit schon abgeschrieben und mitgedacht werden kann
     if (!this.peeked && this.onPause && this.silence >= this.peekMs && this.fresh >= 250 && this.total >= 280) {
       this.peeked = true; this.fresh = 0; this.snap = ++this.seq;
-      this.onPause(encodeWav(trimmed(300), this.rate), this.snap);
+      this.retry = this.onPause(encodeWav(trimmed(300), this.rate), this.snap) === false;
+    } else if (this.onPause && latePeekDue({ retry: this.retry, fresh: this.fresh, silence: this.silence, lateMs: this.latePeekMs, endMs: this.cut || this.silenceMs })) {
+      this.retry = false;
+      this.onPause(encodeWav(trimmed(300), this.rate), this.snap, true);
     }
     if (this.silence >= (this.cut || this.silenceMs) || this.chunks.length * ms > this.maxMs) {
       const chunks = trimmed(350), enough = this.total >= 280;                // Stille am Ende kürzen

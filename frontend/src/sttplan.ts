@@ -19,6 +19,13 @@ export function speechLocale(choice: string | undefined, uiLocale: string): stri
   return SPEECH_LANGS.some(l => l.code === c) ? c : uiLocale;
 }
 
+/** Art einer Abschrift für die Zeitmessung (sttstats.py): Diktat bzw. fertige Äußerung, Zwischenabschrift im Gespräch,
+ *  Lauschen auf Stopp/Rufnamen, Teil eines langen Diktats. */
+export type SttKind = "final" | "interim" | "check" | "part";
+
+/** Wie lange der Browser für das Aufbereiten einer Aufnahme gebraucht hat (ms) – geht mit der Abschrift an den Server. */
+export const encodeMs = new WeakMap<Blob, number>();
+
 /** Abtastrate, die die Spracherkennung bekommt. */
 export const STT_RATE = 16000;
 /** Höchstens so lang ist ein Stück einer langen Aufnahme (4 Minuten ≈ 7,7 MB; Home Assistant nimmt bis 16 MB an). */
@@ -51,6 +58,48 @@ export function wavBlob(pcm: Int16Array): Blob {
   new Int16Array(buf, 44).set(pcm);
   return new Blob([buf], { type: "audio/wav" });
 }
+
+/** Stille am Anfang und Ende eines Diktats abschneiden (zwischen Klick und erstem Wort, nach dem letzten Wort bis
+ *  zum Klick auf Stopp). Spart Upload und Rechenzeit beim Anbieter und nimmt Whisper die Gelegenheit, in Stille Text zu
+ *  erfinden. Vorsichtig: Schwelle aus dem Grundrauschen der Aufnahme selbst, `marginMs` Rand bleibt stehen; ist nichts
+ *  deutlich lauter als das Rauschen, bleibt die Aufnahme, wie sie ist. */
+export function trimSilence(pcm: Int16Array, marginMs = 400, frameMs = 20): Int16Array {
+  const fl = Math.max(1, Math.round(STT_RATE * frameMs / 1000)), n = Math.floor(pcm.length / fl);
+  if (n < 10) return pcm;
+  const e = new Float64Array(n);
+  for (let f = 0; f < n; f++) { let s = 0; for (let i = f * fl; i < (f + 1) * fl; i += 2) s += Math.abs(pcm[i]); e[f] = s / (fl / 2); }
+  // Schwelle: deutlich über dem Rauschen (leisestes Zehntel), aber höchstens ein Viertel der lauten Sprache – sonst
+  // fiele bei einer Aufnahme ganz ohne Pausen leise Sprache unter die Schwelle.
+  const sorted = Array.from(e).sort((x, y) => x - y);
+  const thr = Math.max(200, Math.min(sorted[Math.floor(n * 0.1)] * 3, sorted[Math.floor(n * 0.9)] * 0.25));
+  let first = -1, last = -1;
+  for (let f = 0; f < n; f++) if (e[f] > thr) { if (first < 0) first = f; last = f; }
+  if (first < 0) return pcm;
+  const margin = Math.round(STT_RATE * marginMs / 1000), min = Math.round(STT_RATE * 0.3);  // unter 0,3 s lohnt es nicht
+  let a = Math.max(0, first * fl - margin), b = Math.min(pcm.length, (last + 1) * fl + margin);
+  if (a < min) a = 0;
+  if (pcm.length - b < min) b = pcm.length;
+  return a === 0 && b === pcm.length ? pcm : pcm.subarray(a, b);
+}
+
+/** Aufgaben mit höchstens `limit` gleichzeitig ausführen; Ergebnisse in der Reihenfolge der Aufgaben. */
+export async function inParallel<T>(jobs: (() => Promise<T>)[], limit: number): Promise<T[]> {
+  const out: T[] = new Array(jobs.length);
+  let next = 0;
+  const worker = async () => { while (next < jobs.length) { const i = next++; out[i] = await jobs[i](); } };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, jobs.length)) }, worker));
+  return out;
+}
+
+/** Mikrofon im Gespräch: Soll der abgelehnte Zwischenstand dieser Pause jetzt noch einmal angeboten werden?
+ *  Nur, wenn seither nichts gesagt wurde, `lateMs` Stille erreicht sind und die Pause (`endMs`) noch läuft. */
+export function latePeekDue(o: { retry: boolean; fresh: number; silence: number; lateMs: number; endMs: number }): boolean {
+  return o.retry && o.fresh === 0 && o.silence >= o.lateMs && o.silence < o.endMs;
+}
+
+/** So viele Teile eines langen Diktats gehen gleichzeitig zum Anbieter (SAIA: 10 Anfragen je 10 s – zwei lassen dem
+ *  Gespräch und dem Chat genug Luft). */
+export const PART_PARALLEL = 2;
 
 /** Lange Aufnahmen in Stücke von höchstens `maxSamples` teilen – jeweils an der leisesten Stelle (200 ms) in den
  *  letzten `searchSamples` vor der Grenze, damit kein Wort zerschnitten wird. Kurze Aufnahmen bleiben ein Stück. */

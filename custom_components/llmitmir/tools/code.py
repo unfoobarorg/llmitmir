@@ -30,6 +30,7 @@ from typing import Any
 import aiohttp
 from multidict import CIMultiDict
 
+from .. import chatfiles as CF
 from .. import codeenv as CE
 from . import Tool, obj, read_body, register
 from .dav import PROPFIND, NS, _auth, files_base
@@ -520,7 +521,7 @@ async def code_read(ctx, a: dict):
         _seen(ctx)[full] = ver
     extra = await _sub_index(ctx, be, full)
     if a.get("speichern_als"):
-        info = await ctx.store.async_write_file("chat", ctx.files_id, str(a["speichern_als"]), data)
+        info = await CF.save(ctx, str(a["speichern_als"]), data)
         await ctx.emit_files()
         return {"ok": True, "gespeichert": info, "hinweis": "Liegt im Arbeitsbereich (file_read, Werkbank)."} | extra
     if CE.is_text(data):
