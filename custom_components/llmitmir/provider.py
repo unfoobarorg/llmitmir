@@ -269,15 +269,23 @@ class Provider:
         return st.lock.locked() or len(recent) >= max(1, limit10 - 3)
 
     async def transcribe(self, key: str, audio: bytes, filename: str, model: str, language: str | None,
-                         max_wait: float = 15.0) -> str:
+                         max_wait: float = 15.0, timer: Any = None) -> str:
         """Audio abschreiben. Meldet der Anbieter ein Limit, wird bis zu ``max_wait`` Sekunden gewartet und neu
-        versucht; danach kommt ``TranscribeLimit`` (bzw. ``QuotaExhausted``, wenn Stunde oder Tag verbraucht sind)."""
+        versucht; danach kommt ``TranscribeLimit`` (bzw. ``QuotaExhausted``, wenn Stunde oder Tag verbraucht sind).
+
+        ``timer`` (``sttstats.Timer``) bekommt die Wartezeit in der eigenen Drossel, die Zeit beim Anbieter und das
+        Warten auf ein Limit eingetragen – so sieht man, ob LLMitMir oder der Anbieter langsam ist."""
         waited = 0.0
         attempt = 0
         while True:
             attempt += 1
             self._check_daily(key)
+            t0 = time.monotonic()
             await self._throttle(key, True)
+            t1 = time.monotonic()
+            if timer is not None:
+                timer.add("throttle_ms", t1 - t0)
+                timer.set(attempts=attempt)
             form = aiohttp.FormData()
             form.add_field("file", audio, filename=filename, content_type=audio_type(filename))
             form.add_field("model", model)
@@ -293,9 +301,13 @@ class Provider:
                     st.updated = time.time()
                 if r.status == 200:
                     data = await r.json(content_type=None)
+                    if timer is not None:
+                        timer.add("provider_ms", time.monotonic() - t1)
                     return (data.get("text") or "").strip()
                 text = (await r.text())[:400]
                 status, headers = r.status, r.headers
+            if timer is not None:
+                timer.add("provider_ms", time.monotonic() - t1)
             wait = limit_wait(status, headers, text)
             is_limit = wait is not None
             if wait is None and status in TRANSCRIBE_RETRY and attempt < 3:
@@ -307,6 +319,8 @@ class Provider:
                 _LOGGER.info("LLMitMir: Spracherkennung am Limit (HTTP %s, %s. Versuch): %s", status, attempt, text[:200])
                 raise TranscribeLimit(f"HTTP {status}: {text[:200]}", max(1.0, wait))
             waited += wait + 0.3
+            if timer is not None:
+                timer.add("limit_ms", wait + 0.3)
             await asyncio.sleep(wait + 0.3)
 
     async def chat_stream(

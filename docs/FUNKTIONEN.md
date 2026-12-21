@@ -122,8 +122,8 @@
   Zeilen eingeklappt und aufklappbar), Anhängen (Bilder, PDFs, Texte, **Tonaufnahmen** –
   sie werden mit derselben Spracherkennung wie die Spracheingabe abgeschrieben; zwei Anhänge mit demselben Namen
   bleiben beide erhalten, der zweite heißt dann `image (2).png`) und **Spracheingabe**
-  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; lange Diktate gehen in Stücken von
-  höchstens 4 Minuten an den Anbieter, ein kurzes Limit des Anbieters wird abgewartet; das Mikrofon bleibt auch während
+  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; Stille am Anfang und Ende wird abgeschnitten,
+  lange Diktate gehen in Stücken von höchstens 4 Minuten an den Anbieter, je zwei gleichzeitig, ein kurzes Limit des Anbieters wird abgewartet; das Mikrofon bleibt auch während
   einer Antwort neben dem Stopp-Knopf). Das **„+“** links im Eingabefeld fügt Dateien oder Fotos hinzu, wählt in Code
   den Ordner und schaltet im Chat die Werkzeuge (einfache Ansicht: nur Dateien). Stehen in der Seitenleiste mehr als
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.
@@ -145,8 +145,8 @@
   als Text gesucht. Die alte Adresse `/llmitmir/chats` öffnet das Popup über der Startseite.
   **Suchindex**: Damit die Suche im Inhalt schnell ist, hält LLMitMir die Chattexte (vereinfacht, nur zum Vergleichen) im
   Arbeitsspeicher, je Person; geänderte Chats werden beim nächsten Suchen neu gelesen, wer 30 Minuten nicht gesucht hat,
-  fällt heraus. Der Admin legt unter *Admin → Weitere Dienste → Chatsuche* die Höchstzahl für alle Personen zusammen fest
-  (Standard 5000, 0 = kein Index: jede Suche liest dann die jüngsten 400 Chats) und sieht die Belegung; *Jetzt aufräumen*
+  fällt heraus. Der Admin legt unter *Admin → Weitere Dienste → Chatsuche* die Höchstzahl der Chats im Arbeitsspeicher fest (für alle Personen
+  zusammen gezählt; ist sie zu klein, werden nur die jüngsten Chats der suchenden Person durchsucht; Standard 5000, 0 = kein Index: jede Suche liest dann die jüngsten 400 Chats) und sieht die Belegung; *Jetzt aufräumen*
   kürzt sofort auf die Einstellung.
 - **Farbmarken**: Chats (Menü → *Farbe*) und Projekte (Projektseite → *Einstellungen* → *Allgemein*) bekommen eine von zwölf Grundfarben. Sie
   erscheint als Punkt in der Seitenleiste und in der Suche, die danach filtert (`/farbe`) und sortiert. Gespeichert wird nur
@@ -375,6 +375,12 @@
     Der nächste Schritt arbeitet schon mit den neuen Ordnern. Braucht das Modell unterwegs einen anderen Ordner, fragt es mit einer Karte: *Lesen erlauben*,
     *Lesen und schreiben* oder *Ablehnen* (immer, auch im Auto-Modus; geplante Aufgaben fragen nie). Nextcloud- und
     HTTP-Werkzeuge bleiben mit dem Zugang eines Ordners in den Ordnern der Session (bei GitLab in deren Projekten).
+  - **Diffs** (nur Expertenansicht): Unter jedem Werkzeugschritt, der Dateien geändert hat, steht je Datei eine Zeile
+    mit Pfad und Zeilen +/−, aufklappbar zum Diff mit Zeilennummern (kleine Änderungen sind gleich offen). An der Antwort
+    fasst eine Karte „n Dateien geändert +x −y“ alle Dateien der Antwort zusammen (erste gegen letzte Fassung), je Datei
+    aufklappbar. Erfasst werden die Code-Werkzeuge in GitLab und Nextcloud (auch Verschieben, Löschen, Konfliktkopien)
+    und Textdateien im Arbeitsbereich. Text bis 300 KB je Fassung, höchstens 400 Diff-Zeilen je Datei und 2000 je
+    Antwort; Binärdateien zeigen nur die Größen. Die Diffs liegen an der Nachricht im Chat und gehen nie an ein Modell.
   - **Konflikte**: Eine vorhandene Datei überschreibt das Modell nur, wenn es sie gelesen hat. Hat sie sich seitdem
     geändert, fragt eine Karte: *Neu lesen und Änderung neu anwenden*, *Als Kopie speichern* oder *Überschreiben*.
     Geplante Aufgaben speichern immer eine Kopie (`Name (Konflikt LLMitMir JJJJ-MM-TT HH-MM).ext`).
@@ -925,6 +931,11 @@
   Verteilung in 10-%-Stufen und die Anteile ab der Schwelle „wird dümmer“ (50/60/70 %, Standard 60) und ab 80 %, lokale
   Modelle des Hauptanbieters getrennt von externen. Gespeichert werden nur Zähler je Tag, Modell und Art – keine
   Personen, keine Chats, keine Inhalte; 400 Tage, abschaltbar, löschbar.
+- **Tempo der Spracherkennung** (*Admin → Monitoring*, nur für Admins): je Abschrift Gesamtzeit in Home Assistant,
+  Zeit beim Anbieter, Wartezeit in der eigenen Drossel und auf ein Limit des Anbieters, Empfang der Aufnahme, Aufbereiten
+  im Browser, Länge und Größe; als Median und 95-%-Wert, filterbar nach Art (Diktat, Zwischenabschrift, Lauschen, Teil
+  eines langen Diktats), mit Einschätzung, ob die Zeit beim Anbieter oder bei LLMitMir bleibt. Nur Zahlen der letzten
+  200 Abschriften, nur im Arbeitsspeicher; im Log auf Stufe „debug“ eine Zeile je Abschrift (ohne Text).
 - **Agenten-Identitäten und Zugriffsprotokoll** (*Admin → Monitoring*, nur für Admins): Jeder Lauf gehört zu einem
   Agenten mit fester ID – ein Chat, eine Code-Session, ein Sprachgespräch oder eine Teilaufgabe ist `agt-<Chat-ID>`, eine geplante
   Aufgabe oder Kachel ist über alle ihre Läufe derselbe Agent `agt-<Aufgaben-ID>`; Teilaufgaben nennen ihren Eltern-Agenten.

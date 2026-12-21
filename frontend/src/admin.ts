@@ -13,6 +13,7 @@ import { fmtPct, showAbsolute } from "./limits";
 import { extraCss, werkbankInfo } from "./settings";
 import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, toggle, switchRow, choices, more, empty, itemCard, type NavItem } from "./setui";
 import "./monitoring";
+import "./sttmonitor";
 import "./modellzulassung";
 import { CTX_DEFAULT } from "./ctxmonitor";
 import { inSecretField } from "./secretfield";
@@ -362,6 +363,15 @@ export class AdminPage extends StoreElement {
     catch (e: any) { store.notify(e.message); }
     this.provBusy = "";
   }
+  private async removeProv(pid: string, label: string) {
+    if (!(await this.saved())) return;
+    const n = (this.a.providers.find((p: any) => p.id === pid)?.models || []).length;
+    if (!(await confirmDialog(t("„{n}“ wirklich löschen? Zugang, Schlüssel und {c} abgerufene Modelle werden entfernt, ebenso ihre Freigaben, Preise und Gruppenzuordnungen. Bestehende Chats mit diesen Modellen lassen sich danach nicht mehr mit ihnen fortsetzen. Das kann nicht rückgängig gemacht werden.", { n: label, c: String(n) }), t("Löschen")))) return;
+    this.provBusy = pid;
+    try { this.a = await store.api.ws("admin/provider_remove", { provider_id: pid }); store.notify(t("Anbieter gelöscht")); if (store.data) await store.load(); }
+    catch (e: any) { store.notify(e.message); }
+    this.provBusy = "";
+  }
   private providersGroup() {
     const a = this.a; const info = a.provider_info || {};
     const f = (lbl: string, el: any) => html`<label class="f"><span>${lbl}</span>${el}</label>`;
@@ -371,6 +381,7 @@ export class AdminPage extends StoreElement {
         return itemCard(html`<span class="step keep">${i + 1}</span><b class="grow">${ext ? tb(info[p.id]?.label) : `${a.provider.name || t("Hauptanbieter")} (${t("Hauptanbieter")})`}</b>
             <button class="iconbtn keep" title=${t("Nach oben")} ?disabled=${i === 0} @click=${() => this.moveProv(i, -1)}>${icon("up", 18)}</button>
             <button class="iconbtn keep" title=${t("Nach unten")} ?disabled=${i === a.providers.length - 1} @click=${() => this.moveProv(i, 1)}>${icon("arrowDown", 18)}</button>
+            ${ext ? html`<button class="iconbtn keep" title=${t("Anbieter löschen")} ?disabled=${this.provBusy === p.id} @click=${() => this.removeProv(p.id, tb(info[p.id]?.label))}>${icon("trash", 18)}</button>` : nothing}
             ${ext ? html`<span class="keep">${toggle(!!p.enabled, (on) => this.setProv(p.id, { enabled: on }), { label: t("eingeschaltet") })}</span>` : nothing}`,
           !ext ? html`<div class="hint">${t("Einstellungen oben unter „Hauptanbieter“ und „API-Schlüssel“.")}</div>` : !p.enabled ? nothing : html`
           <div class="two">${f(t("Verfügbarkeit"), html`<select @change=${(e: any) => this.setProv(p.id, { mode: e.target.value })}>
@@ -1122,10 +1133,10 @@ export class AdminPage extends StoreElement {
     const si = this.a.search_index || {};
     const mb = ((si.bytes || 0) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 });
     return group(t("Chatsuche"), html`
-      ${row(t("Suchindex: höchstens so viele Chats im Arbeitsspeicher"),
-        t("Für alle Personen zusammen. Der Index macht die Suche in Chatinhalten schnell, braucht aber Arbeitsspeicher. 0 = kein Index: Jede Suche liest dann die jüngsten 400 Chats von der Platte (langsamer, ältere Chats werden nicht durchsucht)."),
+      ${row(t("Suchindex: Höchstzahl Chats im Arbeitsspeicher"),
+        t("Gezählt werden Chats (nicht Zeichen oder Treffer), für alle Personen zusammen. So viele Chat-Texte hält LLMitMir im Arbeitsspeicher, damit die Suche im Inhalt schnell ist. Ist die Zahl zu klein, kommen nur die jüngsten Chats der suchenden Person in den Index, ältere werden nicht durchsucht, und die Indizes anderer Personen werden verworfen und beim nächsten Suchen neu aufgebaut (langsamer). Höher: mehr ältere Chats auffindbar, mehr Arbeitsspeicher (siehe Belegung). Sinnvoll: etwas mehr als alle Chats zusammen, 5000 reicht meist. 0 = kein Index: Jede Suche liest dann die jüngsten 400 Chats von der Platte (langsamer, ältere Chats werden nicht durchsucht)."),
         html`<input class="short" type="number" min="0" max="100000" step="500" .value=${String(si.limit ?? 5000)}
-          @input=${(e: any) => this.set("search_index", { ...si, limit: Number(e.target.value) })}>`)}
+          @input=${(e: any) => this.set("search_index", { ...si, limit: Number(e.target.value) })}> <span class="hint">${t("Chats")}</span>`)}
       ${row(t("Belegung"), t("Wer {m} Minuten nicht gesucht hat, fällt von selbst heraus. „Jetzt aufräumen“ kürzt sofort auf die gespeicherte Höchstzahl – die am längsten nicht Suchenden zuerst.", { m: si.idle_minutes ?? 30 }),
         html`<div class="row" style="gap:10px;flex-wrap:wrap"><span class="hint">${t("Chats im Index: {n} · Personen: {p} · etwa {mb} MB", { n: si.chats ?? 0, p: si.people ?? 0, mb })}</span>
           <button class="btn" @click=${() => this.trimIndex()}>${icon("trash", 16)} ${t("Jetzt aufräumen")}</button></div>`)}`);
@@ -1199,7 +1210,7 @@ export class AdminPage extends StoreElement {
       services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe, Dashboards und Chatsuche."), () => this.services()],
       context: [t("Kontextauslastung"), t("Wie voll der Kontext der Modelle im Alltag ist, wie oft LLMitMir kürzen oder verdichten muss – je Modell, ohne Personen und ohne Inhalte."),
         () => html`<lm-ctx-monitor .cfg=${{ ...CTX_DEFAULT, ...(this.a.ctx_monitor || {}) }} .change=${(v: any) => this.set("ctx_monitor", v)}></lm-ctx-monitor>`],
-      monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jede Code-Session und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<lm-monitoring embedded></lm-monitoring>`],
+      monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jede Code-Session und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<div class="hint" style="margin-bottom:12px">${t("Wie voll der Kontext der Modelle im Alltag ist und wie oft gekürzt wird, steht unter")} ${this.tabLink("context", t("Kontextauslastung"))}.</div><lm-stt-monitor></lm-stt-monitor><lm-monitoring embedded></lm-monitoring>`],
     };
     const [heading, lead, body] = meta[active];
     return settingsLayout({ title: t("Admin"), items, active, pick: (id) => this.pick(id), heading, lead, body: body(),
