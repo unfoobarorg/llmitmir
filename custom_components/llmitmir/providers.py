@@ -57,6 +57,44 @@ def normalize(stored: list | None) -> list[dict]:
     return out
 
 
+def defaults_of(pid: str) -> dict:
+    return next(p for p in defaults() if p["id"] == pid)
+
+
+def remove(cfg: dict, pid: str) -> dict:
+    """Konfiguration ohne den externen Anbieter ``pid``: Zugang und Modelle zurückgesetzt, Verweise aufgeräumt.
+
+    Die Anbieter sind fest eingebaut (``normalize`` ergänzt jeden fehlenden wieder); „Löschen“ heißt deshalb: ausschalten,
+    Endpunkt, Schlüssel und Modellliste leeren und alles entfernen, was am Modellschlüssel ``<pid>:…`` hängt
+    (Freigaben je Person, Preise, Notfall-Modell, Modellgruppen, Zulassungsliste). Der Hauptanbieter ist nicht löschbar.
+    Gibt eine neue Konfiguration zurück; ``cfg`` bleibt unverändert. Wirft ValueError bei unbekannter Kennung."""
+    if pid not in EXTERNAL:
+        raise ValueError("Dieser Anbieter kann nicht gelöscht werden")
+    out = dict(cfg)
+    pre = pid + ":"
+    out["providers"] = normalize([defaults_of(pid) if p.get("id") == pid else p for p in cfg.get("providers") or []])
+    out["model_access"] = {k: v for k, v in (cfg.get("model_access") or {}).items() if not str(k).startswith(pre)}
+    b = dict(cfg.get("billing") or {})
+    b["prices"] = {k: v for k, v in (b.get("prices") or {}).items() if not str(k).startswith(pre)}
+    if str(b.get("fallback_model") or "").startswith(pre):
+        b["fallback_model"] = ""
+    out["billing"] = b
+    mg = cfg.get("model_groups")
+    if isinstance(mg, dict):
+        mg = dict(mg)
+        mg["assign"] = {k: v for k, v in (mg.get("assign") or {}).items() if not str(k).startswith(pre)}
+        mg["seen"] = {k: v for k, v in (mg.get("seen") or {}).items() if not str(k).startswith(pre)}
+        if "order" in mg:
+            mg["order"] = [k for k in mg.get("order") or [] if not str(k).startswith(pre)]
+        out["model_groups"] = mg
+    gov = cfg.get("governance")
+    mz = gov.get("modellzulassung") if isinstance(gov, dict) else None
+    if isinstance(mz, dict) and isinstance(mz.get("modelle"), dict):
+        out["governance"] = {**gov, "modellzulassung": {
+            **mz, "modelle": {k: v for k, v in mz["modelle"].items() if not str(k).startswith(pre)}}}
+    return out
+
+
 def foundry_base(endpoint: str) -> tuple[str, str]:
     """("base_url", "") or ("", "resource") from what the admin pasted: the resource name, the resource URL, the base URL
     (…/anthropic) or the target URI of a deployment (…/anthropic/v1/messages)."""

@@ -53,6 +53,60 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Getrennt nach „Sprache fest“ und „automatisch“: Seit „Sprache beim Sprechen“ (Standard „Automatisch“) bekommt die
   Spracherkennung keine Sprache mehr vorgegeben und muss sie selbst erkennen. Die Übersicht zeigt, ob das Zeit kostet.
 
+### Projekte: aufgeräumte Projektansicht
+- Rechts standen bisher alle Einstellungen eines Projekts untereinander (Ordner, Farbe, Dateien, Lebensdauer, Datenklasse,
+  Zugänge, externe Modelle, Skills, Modelle, Werkzeuge, Löschen). Jetzt zeigt die Seite rechts nur drei Karten:
+  *Anweisungen* mit Vorschau (bearbeitet wird in einem eigenen Dialog), *Dateien* mit den zuletzt geänderten und
+  *Einstellungen* mit dem, was vom Standard abweicht (z. B. „2 Zugänge, nur diese“, „Löscht nach 30 Tagen“).
+- Alle übrigen Einstellungen stehen im Dialog *Projekt-Einstellungen* (Zahnrad im Kopf oder in der Karte), gegliedert wie
+  die persönlichen Einstellungen: *Allgemein* (Farbe, Modelle, Standard-Ordner, Lebensdauer, Projekt löschen),
+  *Zugänge & Skills*, *Werkzeuge & Freigaben*, *Datenschutz* (Datenklasse, externe Modelle). Nichts ist weggefallen.
+- Links: Eingabefeld und die Chats des Projekts als ruhige Liste, angeheftete zuerst, dann die zuletzt benutzten; ab
+  zehn Einträgen gekürzt. Die Anweisungen stehen nicht mehr als großes Textfeld unter der Liste.
+- Name und Kurzbeschreibung sehen im Kopf aus wie Text und werden beim Anklicken zum Feld; die Projektfarbe erscheint
+  als schmaler Streifen am Namen.
+- Schmale Fenster (auch mit offener Seitenleiste): Eingabefeld, Karten, Chats untereinander.
+
+### Konnektoren: neue Verbindung erscheint nur einmal, Namen zählen weiter
+- Nach „Verbinden und prüfen“ stand eine neue Verbindung bis „Fertig“ doppelt auf der Seite: als Karte in der Liste
+  (der Server legt sie schon an und meldet die Änderung) und als offenes Formular darunter. Die Liste lässt sie jetzt
+  weg, solange das Formular offen ist.
+- Der vorgeschlagene Name war „Name (Anzahl + 1)“ und konnte schon vergeben sein; der Server machte dann
+  „GitLab (2) (2)“ daraus, und „Fertig“ schickte den alten Namen zurück. Jetzt schlägt die Seite den ersten freien
+  Namen vor, der Server zählt eine vorhandene Nummer weiter („GitLab (3)“), und das Formular übernimmt den Namen des
+  Servers. Die Grenze bei „(99)“ ist weg.
+
+### Konnektoren: Verbindungen gruppiert, „Alle N anzeigen“
+- Hat ein Konnektor mehr als vier Verbindungen, zeigt seine Karte unter *Plugins → Konnektoren* die ersten drei
+  (nach Name, „GitLab (2)“ vor „GitLab (10)“) und darunter *Alle N anzeigen*. Verbindungen mit Warnung und solche mit
+  offenem Formular bleiben immer sichtbar. Der Browser merkt sich, welche Gruppen ganz aufgeklappt sind.
+- *Plugins → Zugänge → Zugänge von Konnektoren* zeigt die Zugänge nicht mehr als lange Liste, sondern je Konnektor als
+  Gruppe: Kopf mit Name, Anzahl und *Zum Konnektor*, darunter dieselbe Kürzung.
+
+### Konnektoren: beliebig viele Verbindungen je Konnektor
+- Eine Person konnte einen Konnektor höchstens zehnmal verbinden. Die Grenze ist weg: Eigene Zugänge hatten nie eine,
+  und weder Speicher noch Werkzeugliste des Modells wachsen davon nennenswert (die Werkzeuge gehören zum Konnektor, nicht
+  zur Verbindung).
+
+### Oberfläche: Unterfenster bleiben nicht mehr offen stehen
+- Die Raumauswahl der Matrix-Verbindung (Plugins → Matrix → „Wählen“) hängt an `document.body` und gehörte zu keinem
+  Popup: Verschwand die Karte oder das Einstellungs-Popup (Seitenwechsel, Zurück-Taste, Schließen), blieb sie über dem
+  Chat stehen. Jetzt schließt sie mit ihrer Karte und bei jedem Adresswechsel, ein zweiter Klick öffnet keine zweite
+  Instanz, und schließt der Browser sie von sich aus, räumt sie sich auf.
+- Dasselbe gilt für das Prüf-Ergebnis eines Zugangs und für Rückfragen („… löschen?“, zählt als Abbrechen).
+
+### Admin: Chatsuche verständlicher beschriftet
+- Die Zahl unter *Weitere Dienste → Chatsuche* (Standard 5000) ist jetzt als Höchstzahl der **Chats** im Arbeitsspeicher
+  beschriftet (Einheit „Chats“) und erklärt, was bei zu kleinem Wert passiert und welcher Bereich sinnvoll ist.
+  Das Verhalten ist unverändert.
+
+### Admin: Anbieter löschen
+- Unter „Anbieter & Schlüssel“ hat jeder externe Anbieter (Foundry, Claude API) einen Löschen-Knopf mit Rückfrage. Er leert Endpunkt, Schlüssel und Modellliste, schaltet den Anbieter aus und entfernt, was an seinen Modellen hängt: Freigaben je Person, Preise, ein als Notfall gewähltes Modell, Modellgruppen-Zuordnungen und Einträge der Zulassungsliste. Der Anbieter selbst bleibt als leere Vorlage stehen und lässt sich neu einrichten; der Hauptanbieter ist nicht löschbar.
+
+### Admin: Kontextauslastung leichter zu finden
+- Die Seite „Kontextauslastung“ ist weiter ein eigener Punkt in der Admin-Seitenleiste (unter „Monitoring“); auf der Monitoring-Seite steht jetzt ein Verweis dorthin.
+- Der Leerzustand erklärt, was zu tun ist: Zählung einschalten bzw. einen Chat mit einem lokalen Modell schreiben und aktualisieren.
+
 ## 2.8.2 – Korrekturen
 
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“

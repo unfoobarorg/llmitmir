@@ -325,3 +325,16 @@ async def test_unloading_answers_open_questions(hass, llmitmir, hass_ws_client, 
     assert m.deny_open_permissions() == 1
     assert await asyncio.wait_for(task, 5) == "deny"
     assert not m.permissions and m.deny_open_permissions() == 0
+
+
+async def test_a_connector_can_be_connected_more_than_ten_times(hass, llmitmir, hass_ws_client, hass_admin_user):
+    """Früher war bei zehn Verbindungen je Konnektor Schluss (Nutzer, 21.12.2026: Limit aufheben)."""
+    m = llmitmir["manager"]
+    admin = await hass_ws_client(hass)
+    view = await _ok(admin, "admin/save", confirmed=True, config={"connectors": [WETTER]})
+    kid = view["connectors"][0]["id"]
+    for i in range(12):
+        await _ok(admin, "connector/connect", connector_id=kid, fields={"token": f"{i:02d}" + "t" * 22},
+                  name=f"Wetter {i + 1}")
+    st = await m.user_store(hass_admin_user.id)
+    assert sum(1 for c in st.meta["credentials"].values() if c.get("connector_id") == kid) == 12
