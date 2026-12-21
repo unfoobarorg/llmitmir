@@ -123,14 +123,15 @@ unit-py313:
   stage: test
   extends: .pip-cache
   image: python:${PY}
-  # Normal 2–4 min (Stand 30.11.2026). Ein hängender Test bricht so nach 20 statt 60 Minuten ab.
+  # Die Tests laufen parallel (pytest-xdist, gehört zum Harness): je nach Kernen des Runners ein Vielfaches schneller.
+  # Ein hängender Test bricht so nach 20 statt 60 Minuten ab.
   timeout: 20m
   script:
     - >-
       if [ "$HA_HARNESS" != "requirements" ]; then pip install -q -c constraints_test_ha.txt "pytest-homeassistant-custom-component==$HA_HARNESS";
       else pip install -q -c constraints_test_ha.txt -r requirements_test_ha.txt; fi
     - python -c "from homeassistant.const import __version__; print('Home Assistant', __version__)"
-    - pytest tests_ha -q -rxX -p no:cacheprovider --junitxml=report.xml
+    - pytest tests_ha -q -rxX -p no:cacheprovider -n auto --junitxml=report.xml
   artifacts:
     when: always
     reports:
@@ -172,7 +173,7 @@ homeassistant-latest:
   script:
     - pip install -q --upgrade pytest-homeassistant-custom-component
     - python -c "from homeassistant.const import __version__; print('Home Assistant', __version__)"
-    - pytest tests_ha -q -rxX -p no:cacheprovider --junitxml=report.xml
+    - pytest tests_ha -q -rxX -p no:cacheprovider -n auto --junitxml=report.xml
   allow_failure: true
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule"
