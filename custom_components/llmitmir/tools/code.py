@@ -33,10 +33,12 @@ from multidict import CIMultiDict
 from .. import chatfiles as CF
 from .. import diffs as DF
 from .. import codeenv as CE
+from .. import gitlabprojects as GP
 from . import Tool, obj, read_body, register
 from .dav import PROPFIND, NS, _auth, files_base
 
 TIMEOUT = aiohttp.ClientTimeout(total=90)
+PICK_TIMEOUT = aiohttp.ClientTimeout(total=20)  # Projektliste für die Auswahl: lieber früh Fehler als ein hängender Dialog
 MAX_READ_BYTES = 30_000_000
 MAX_LIST = 2000
 
@@ -165,6 +167,7 @@ class GitLab:
 
     def __init__(self, ctx, e: dict, cred: dict) -> None:
         self.ctx, self.env, self.cred = ctx, e, cred
+        GP.check(cred, e["projekt"])  # nur ausgewählte Projekte (leere Auswahl = alle), PermissionError mit klarer Meldung
         self.api = CE.gitlab_api(cred)
         self.proj = CE.project_ref(e["projekt"])
         token = str((cred.get("fields") or {}).get("token") or "")
@@ -890,6 +893,9 @@ async def browse(session, cred: dict, art: str, projekt: str = "", ordner: str =
     c = _Ctx()
     c.session, c.chat, c.task = session, {}, None
     if art == CE.ART_GITLAB and not projekt:
+        sel = GP.selection(cred)
+        if sel:  # Auswahl des Zugangs: nur diese Projekte zur Ordnerwahl anbieten
+            return {"projekte": [{"pfad": p["path"], "name": p.get("name") or p["path"], "branch": ""} for p in sel]}
         api = CE.gitlab_api(cred)
         token = str((cred.get("fields") or {}).get("token") or "")
         try:
@@ -907,6 +913,35 @@ async def browse(session, cred: dict, art: str, projekt: str = "", ordner: str =
     be = GitLab(c, e, cred) if art == CE.ART_GITLAB else Nextcloud(c, e, cred)
     items = await be.list(e["ordner"], False)
     return {"ordner": e["ordner"], "unterordner": sorted(i["pfad"].rsplit("/", 1)[-1] for i in items if i.get("ordner"))}
+
+
+async def projects_page(session, cred: dict, page: int = 1, search: str = "") -> dict:
+    """Projektauswahl (Plugins → Konnektor-Karte): eine Seite der Projekte, in denen das Token Mitglied ist.
+    Gleiche Regeln wie sonst für ausgehende Anfragen an GitLab: Adresse aus dem Zugang (gitlab_api), keine Weiterleitung,
+    Zeitlimit, begrenzte Antwortgröße."""
+    api = CE.gitlab_api(cred)
+    token = str((cred.get("fields") or {}).get("token") or "")
+    if not token:
+        raise CodeError("Im Zugang fehlt das Token.")
+    try:
+        async with session.get(f"{api}/projects", headers={"Authorization": f"Bearer {token}"}, timeout=PICK_TIMEOUT,
+                               allow_redirects=False, params=GP.query(page, search)) as r:
+            body, cut = await read_body(r, GP.MAX_BODY)
+            status, headers = r.status, CIMultiDict(r.headers)
+    except aiohttp.ClientError as e:
+        raise CodeError(f"Keine Verbindung zu GitLab ({type(e).__name__})") from e
+    except TimeoutError as e:
+        raise CodeError("GitLab antwortet zu langsam (Zeitlimit 20 Sekunden).") from e
+    if 300 <= status < 400:
+        raise CodeError(f"GitLab leitet weiter (HTTP {status}) – Adresse des Zugangs prüfen.")
+    if status >= 400:
+        raise CodeError(GP.http_message(status))
+    if cut:
+        raise CodeError("Die Antwort von GitLab ist zu groß.")
+    try:
+        return GP.parse_page(body, headers, max(1, int(page or 1)), GP.selection(cred))
+    except ValueError as e:
+        raise CodeError(str(e)) from e
 
 
 def _new_name(name: str) -> str:
@@ -956,7 +991,7 @@ async def new_project(session, cred: dict, name: str) -> dict:
         raise CodeError(f"GitLab HTTP {status}: Projekt nicht angelegt")
     p = json.loads(body or b"{}")
     return {"pfad": p.get("path_with_namespace") or "", "name": p.get("name_with_namespace") or p.get("name") or "",
-            "branch": p.get("default_branch") or ""}
+            "branch": p.get("default_branch") or "", "id": p.get("id")}
 
 
 # ------------------------------------------------------------------ Seitenbereich: Dateien und Editor (Paket 15d)

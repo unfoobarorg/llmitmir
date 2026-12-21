@@ -29,6 +29,8 @@ import urllib.parse
 from datetime import datetime
 from typing import Any
 
+from . import gitlabprojects as GP
+
 ART_WORKSPACE = "arbeitsbereich"
 ART_GITLAB = "gitlab"
 ART_NEXTCLOUD = "nextcloud"
@@ -90,10 +92,11 @@ def clean_path(value: Any) -> str:
     return "/".join(parts)
 
 
-def clean_env(value: Any, creds: dict | None = None) -> dict:
+def clean_env(value: Any, creds: dict | None = None, *, select: bool = True) -> dict:
     """Eine Umgebung aus der Oberfläche oder einer Aufgabe prüfen und auf die bekannten Felder kürzen.
 
-    ``creds`` (id → Zugang) prüft, ob der Zugang existiert und zur Art passt."""
+    ``creds`` (id → Zugang) prüft, ob der Zugang existiert und zur Art passt. ``select`` prüft bei GitLab zusätzlich die
+    Projektauswahl des Zugangs (gitlabprojects.py); nur die Ordnerwahl (Projekte listen) schaltet das ab."""
     if not value:
         return {"art": ART_WORKSPACE}
     if not isinstance(value, dict):
@@ -119,6 +122,8 @@ def clean_env(value: Any, creds: dict | None = None) -> dict:
         projekt = str(value.get("projekt") or "").strip().strip("/")
         if not projekt or not re.fullmatch(r"[A-Za-z0-9_.\-/]{1,255}", projekt):
             raise ValueError("GitLab-Projekt fehlt oder ist ungültig (Pfad wie gruppe/repo oder Nummer)")
+        if creds is not None and select and not GP.allows(creds[cred_id], projekt):
+            raise ValueError(GP.denied_message(creds[cred_id], projekt))
         env["projekt"] = projekt
         branch = str(value.get("branch") or "").strip()
         if branch and not re.fullmatch(r"[A-Za-z0-9_.\-/]{1,200}", branch):

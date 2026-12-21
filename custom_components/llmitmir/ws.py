@@ -31,6 +31,7 @@ from . import colors as CO
 from . import sections as SEC
 from . import backgrounds as BG
 from . import codeenv as CE
+from . import gitlabprojects as GP
 from . import search as SE
 from . import credcheck as CK
 from . import credentials as C
@@ -563,7 +564,7 @@ async def ws_code_browse(hass, conn, msg, m, user, st):
     if not cred:
         raise ValueError("Zugang unbekannt")
     CE.clean_env({"art": msg["art"], "zugang": cred["id"], "projekt": msg["projekt"] or "x", "ordner": msg["ordner"]},
-                 {cred["id"]: cred})
+                 {cred["id"]: cred}, select=False)
     try:
         return await CODE.browse(m.session, cred, msg["art"], msg["projekt"], msg["ordner"], msg["branch"])
     except CODE.CodeError as e:
@@ -578,7 +579,7 @@ def _code_write_cred(m, user, st, zugang: str, art: str) -> dict:
     cred = _code_creds(m, st).get(zugang)
     if not cred:
         raise ValueError("Zugang unbekannt")
-    CE.clean_env({"art": art, "zugang": cred["id"], "projekt": "x"}, {cred["id"]: cred})
+    CE.clean_env({"art": art, "zugang": cred["id"], "projekt": "x"}, {cred["id"]: cred}, select=False)
     if C.read_only(cred):
         raise PermissionError(f"Der Zugang „{cred.get('name')}“ ist auf „nur lesen“ gestellt.")
     return cred
@@ -603,9 +604,49 @@ async def ws_code_new_project(hass, conn, msg, m, user, st):
 
     cred = _code_write_cred(m, user, st, msg["zugang"], CE.ART_GITLAB)
     try:
-        return await CODE.new_project(m.session, cred, msg["name"])
+        res = await CODE.new_project(m.session, cred, msg["name"])
     except CODE.CodeError as e:
         raise ValueError(str(e)) from e
+    if GP.restricted(cred) and res.get("pfad"):
+        # Auswahl aktiv: das eben angelegte eigene Projekt gehört dazu, sonst ließe es sich nicht öffnen
+        cred["projects"] = GP.clean_selection([*GP.selection(cred), {"id": res.get("id") or 0, "path": res["pfad"], "name": res.get("name")}])
+        cred["updated"] = now()
+        await st.async_save_meta()
+        m.emit(user.id, {"type": "meta", "section": "credentials"})
+    return res
+
+
+def _gitlab_cred(m, st, cid: str) -> dict:
+    """GitLab-Zugang der Person für die Projektauswahl (nutzbar, nicht gesperrt)."""
+    cred = _code_creds(m, st).get(cid)
+    if not cred or not C.is_gitlab(cred):
+        raise ValueError("GitLab-Zugang nicht gefunden.")
+    return cred
+
+
+@command(_t("gitlab/projects") | {vol.Required("credential_id"): str, vol.Optional("page", default=1): vol.All(int, vol.Range(min=1, max=GP.MAX_PAGE)),
+                                  vol.Optional("search", default=""): vol.All(str, vol.Length(max=100))})
+async def ws_gitlab_projects(hass, conn, msg, m, user, st):
+    """Auswahldialog: eine Seite der Projekte des Tokens (mit Suche). ``selected`` markiert die schon freigegebenen."""
+    from .tools import code as CODE
+
+    cred = _gitlab_cred(m, st, msg["credential_id"])
+    try:
+        res = await CODE.projects_page(m.session, cred, msg["page"], msg["search"])
+    except (CODE.CodeError, ValueError) as e:
+        raise ValueError(str(e)) from e
+    return {**res, "selected": GP.selection(cred)}
+
+
+@command(_t("gitlab/projects_save") | {vol.Required("credential_id"): str, vol.Required("projects"): list})
+async def ws_gitlab_projects_save(hass, conn, msg, m, user, st):
+    """Freigegebene Projekte speichern. Leere Liste = alle Projekte des Tokens (wie bisher)."""
+    cred = _gitlab_cred(m, st, msg["credential_id"])
+    cred["projects"] = GP.clean_selection(msg["projects"])
+    cred["updated"] = now()
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "credentials"})
+    return {"projects": cred["projects"]}
 
 
 async def _chat_folder(m, user, st, chat_id: str) -> tuple[dict, dict, dict]:

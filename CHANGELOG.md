@@ -53,6 +53,18 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Getrennt nach „Sprache fest“ und „automatisch“: Seit „Sprache beim Sprechen“ (Standard „Automatisch“) bekommt die
   Spracherkennung keine Sprache mehr vorgegeben und muss sie selbst erkennen. Die Übersicht zeigt, ob das Zeit kostet.
 
+### GitLab: Projekte des Tokens auswählen
+- Bei einem GitLab-Zugang wählt man jetzt die Projekte aus, die LLMitMir nutzen darf: unter *Plugins → Konnektoren* auf der
+  Karte des Zugangs („Projekte wählen“) und im Einrichten-Schritt „Wofür darf der Zugang verwendet werden?“. Der Dialog lädt
+  die Projekte des Tokens seitenweise, hat eine Suche und Mehrfachauswahl; Fehler (Token abgelehnt, Adresse falsch, Zeitlimit)
+  stehen im Dialog mit „Erneut versuchen“.
+- Gewählt = freigegeben: Die Code-Werkzeuge, die Ordnerwahl und der Seitenbereich lehnen ein anderes Projekt dieses
+  Zugangs mit einer klaren Meldung ab. **Nichts gewählt = alle Projekte des Tokens** – bestehende Zugänge verhalten sich
+  unverändert. Ein im Ordnerdialog neu angelegtes Projekt kommt bei aktiver Auswahl automatisch dazu.
+- Der Auswahl-Dialog (`pickdialog.ts`) ist allgemein gebaut (Liste, Suche, Laden, Fehler, leer, Speichern) und schließt mit
+  seinem Besitzer und bei Adresswechsel; spätere Konnektor-Vorlagen können ihn für andere Listen nutzen.
+- Hinweis: Die Auswahl gilt für die Code-Werkzeuge. Ein allgemeiner HTTP-Aufruf mit demselben Token bleibt davon unberührt.
+
 ### Projekte: aufgeräumte Projektansicht
 - Rechts standen bisher alle Einstellungen eines Projekts untereinander (Ordner, Farbe, Dateien, Lebensdauer, Datenklasse,
   Zugänge, externe Modelle, Skills, Modelle, Werkzeuge, Löschen). Jetzt zeigt die Seite rechts nur drei Karten:

@@ -691,7 +691,7 @@ def test_new_project_and_nextcloud_folder():
                                       "default_branch": "main"}).encode())
 
     s = _Session([("POST", "/api/v4/projects", create)])
-    assert _run(CODE.new_project(s, GL_API, "neu")) == {"pfad": "ich/neu", "name": "Ich / neu", "branch": "main"}
+    assert _run(CODE.new_project(s, GL_API, "neu")) == {"pfad": "ich/neu", "name": "Ich / neu", "branch": "main", "id": None}
     assert made == [{"name": "neu", "visibility": "private", "initialize_with_readme": True}]
     assert s.calls[0][1] == "https://gitlab.arbeit.example.org/api/v4/projects"
     with pytest.raises(CODE.CodeError, match="api"):   # ohne „api“ gar nicht erst fragen
