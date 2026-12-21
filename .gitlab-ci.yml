@@ -118,6 +118,7 @@ unit-py313:
 # ------------------------------------------------------------------ Integrationstests (echtes Home Assistant)
 # Volles Python-Image: einige Abhängigkeiten von Home Assistant werden je nach Version aus dem Quellcode gebaut.
 # HA_HARNESS "requirements" = Version aus requirements_test_ha.txt, sonst genau diese Version des Harness.
+# constraints_test_ha.txt begrenzt habluetooth (neuere Version bricht den Harness, Grund steht in der Datei).
 .ha:
   stage: test
   extends: .pip-cache
@@ -126,8 +127,8 @@ unit-py313:
   timeout: 20m
   script:
     - >-
-      if [ "$HA_HARNESS" != "requirements" ]; then pip install -q "pytest-homeassistant-custom-component==$HA_HARNESS";
-      else pip install -q -r requirements_test_ha.txt; fi
+      if [ "$HA_HARNESS" != "requirements" ]; then pip install -q -c constraints_test_ha.txt "pytest-homeassistant-custom-component==$HA_HARNESS";
+      else pip install -q -c constraints_test_ha.txt -r requirements_test_ha.txt; fi
     - python -c "from homeassistant.const import __version__; print('Home Assistant', __version__)"
     - pytest tests_ha -q -rxX -p no:cacheprovider --junitxml=report.xml
   artifacts:
