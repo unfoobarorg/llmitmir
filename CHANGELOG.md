@@ -2,6 +2,11 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Admin: Anbieter löschen
+- Unter „Anbieter & Schlüssel“ hat jeder externe Anbieter (Foundry, Claude API) einen Löschen-Knopf mit Rückfrage. Er leert Endpunkt, Schlüssel und Modellliste, schaltet den Anbieter aus und entfernt, was an seinen Modellen hängt: Freigaben je Person, Preise, ein als Notfall gewähltes Modell, Modellgruppen-Zuordnungen und Einträge der Zulassungsliste. Der Anbieter selbst bleibt als leere Vorlage stehen und lässt sich neu einrichten; der Hauptanbieter ist nicht löschbar.
+
 ## 2.8.2 – Korrekturen
 
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“

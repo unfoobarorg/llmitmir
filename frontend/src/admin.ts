@@ -362,6 +362,15 @@ export class AdminPage extends StoreElement {
     catch (e: any) { store.notify(e.message); }
     this.provBusy = "";
   }
+  private async removeProv(pid: string, label: string) {
+    if (!(await this.saved())) return;
+    const n = (this.a.providers.find((p: any) => p.id === pid)?.models || []).length;
+    if (!(await confirmDialog(t("„{n}“ wirklich löschen? Zugang, Schlüssel und {c} abgerufene Modelle werden entfernt, ebenso ihre Freigaben, Preise und Gruppenzuordnungen. Bestehende Chats mit diesen Modellen lassen sich danach nicht mehr mit ihnen fortsetzen. Das kann nicht rückgängig gemacht werden.", { n: label, c: String(n) }), t("Löschen")))) return;
+    this.provBusy = pid;
+    try { this.a = await store.api.ws("admin/provider_remove", { provider_id: pid }); store.notify(t("Anbieter gelöscht")); if (store.data) await store.load(); }
+    catch (e: any) { store.notify(e.message); }
+    this.provBusy = "";
+  }
   private providersGroup() {
     const a = this.a; const info = a.provider_info || {};
     const f = (lbl: string, el: any) => html`<label class="f"><span>${lbl}</span>${el}</label>`;
@@ -371,6 +380,7 @@ export class AdminPage extends StoreElement {
         return itemCard(html`<span class="step keep">${i + 1}</span><b class="grow">${ext ? tb(info[p.id]?.label) : `${a.provider.name || t("Hauptanbieter")} (${t("Hauptanbieter")})`}</b>
             <button class="iconbtn keep" title=${t("Nach oben")} ?disabled=${i === 0} @click=${() => this.moveProv(i, -1)}>${icon("up", 18)}</button>
             <button class="iconbtn keep" title=${t("Nach unten")} ?disabled=${i === a.providers.length - 1} @click=${() => this.moveProv(i, 1)}>${icon("arrowDown", 18)}</button>
+            ${ext ? html`<button class="iconbtn keep" title=${t("Anbieter löschen")} ?disabled=${this.provBusy === p.id} @click=${() => this.removeProv(p.id, tb(info[p.id]?.label))}>${icon("trash", 18)}</button>` : nothing}
             ${ext ? html`<span class="keep">${toggle(!!p.enabled, (on) => this.setProv(p.id, { enabled: on }), { label: t("eingeschaltet") })}</span>` : nothing}`,
           !ext ? html`<div class="hint">${t("Einstellungen oben unter „Hauptanbieter“ und „API-Schlüssel“.")}</div>` : !p.enabled ? nothing : html`
           <div class="two">${f(t("Verfügbarkeit"), html`<select @change=${(e: any) => this.setProv(p.id, { mode: e.target.value })}>
