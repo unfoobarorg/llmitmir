@@ -3875,5 +3875,22 @@
   "Die Adresse antwortet nicht wie ein GitLab – bitte die Adresse des Zugangs prüfen.": "The address does not answer like a GitLab – please check the address of the credential.",
   "Im Zugang fehlt das Token.": "The credential has no token.",
   "GitLab antwortet zu langsam (Zeitlimit 20 Sekunden).": "GitLab answers too slowly (time limit 20 seconds).",
-  "Die Antwort von GitLab ist zu groß.": "The answer from GitLab is too large."
+  "Die Antwort von GitLab ist zu groß.": "The answer from GitLab is too large.",
+  "Projekte wählen": "Choose projects",
+  "Nur gewählte Projekte sind für das Modell freigegeben. Nichts gewählt: alle Projekte, die dein Token sehen darf.": "Only the chosen projects are released to the model. None chosen: all projects your token may see.",
+  "{n} Projekte freigegeben": "{n} projects released",
+  "Alle Projekte des Tokens": "All projects of the token",
+  "Projekte für {name}": "Projects for {name}",
+  "Nichts gewählt: LLMitMir darf alle Projekte deines Tokens nutzen.": "None chosen: LLMitMir may use all projects of your token.",
+  "Dein Token hat keine Projekte, in denen er Mitglied ist.": "Your token has no projects it is a member of.",
+  "Kein Projekt gefunden.": "No project found.",
+  "Projekt suchen …": "Search projects …",
+  "Gewählt, noch nicht geladen": "Chosen, not loaded yet",
+  "Gewählt, nicht in dieser Suche": "Chosen, not in this search",
+  "Lade …": "Loading …",
+  "Nichts gefunden.": "Nothing found.",
+  "Die Liste ist leer.": "The list is empty.",
+  "Mehr laden": "Load more",
+  "{n} gewählt": "{n} chosen",
+  "Speichere …": "Saving …"
 }

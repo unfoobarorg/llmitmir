@@ -13,6 +13,9 @@ import { isMatrix } from "./matrix";
 import { flipped, skillsOf } from "./skillconn";
 import { freeName, groupConnections, listedConnections, loadShown, needsAttention, saveShown, visibleItems } from "./conngroups";
 import { countText, groupCss, moreToggle } from "./conngroupview";
+import { hasProjectPick, projectNames, projectsSummary } from "./gitlablogic";
+import { openGitlabProjects } from "./gitlabpick";
+import { closeOverlays } from "./overlays";
 import "./skilllinks";
 
 const LABELS: Record<string, string> = { url: "Adresse", username: "Benutzername", password: "Passwort", token: "Token",
@@ -95,7 +98,7 @@ export class ConnectorForm extends StoreElement {
     this.name = this.credential?.name || this.suggested || this.connector?.name || "";
     if (this.optionsOnly && this.cred) this.toOptions(this.cred);
   }
-  disconnectedCallback() { super.disconnectedCallback(); window.clearTimeout(this.timer); }
+  disconnectedCallback() { super.disconnectedCallback(); window.clearTimeout(this.timer); closeOverlays(this); }
 
   private toOptions(c: any) {
     this.cred = c;
@@ -204,6 +207,16 @@ export class ConnectorForm extends StoreElement {
         <button class="btn ghost" @click=${() => this.cancel()}>${t("Abbrechen")}</button></div>`;
   }
 
+  /** GitLab: Projekte des Tokens wählen (nichts gewählt = alle); die Karte zeigt immer den aktuellen Stand aus dem Store. */
+  private projectsOption(c: any) {
+    const cur = (store.data?.credentials || []).find((x: any) => x.id === c.id) || c;
+    const { shown, more } = projectNames(cur, 6);
+    return html`<div class="f"><span>${t("Projekte")}</span>
+      <div class="row" style="gap:8px"><span class="grow">${projectsSummary(cur)}${shown.length ? html`: ${shown.join(", ")}${more ? ` +${more}` : ""}` : nothing}</span>
+        <button class="btn" @click=${() => void openGitlabProjects(cur, this)}>${icon("gitlab", 14)} ${t("Projekte wählen")}</button></div>
+      <span class="hint">${t("Nur gewählte Projekte sind für das Modell freigegeben. Nichts gewählt: alle Projekte, die dein Token sehen darf.")}</span></div>`;
+  }
+
   private optionsStep() {
     const c = this.cred; const o = this.opts;
     // Matrix: Rechte im Stil der übrigen Einrichtung (matrix.ts), gleiche Logik (finish, cancel)
@@ -227,6 +240,7 @@ export class ConnectorForm extends StoreElement {
             <div><b>${l}</b><div class="hint">${d}</div></div></label>`)}`}
       ${this.extShown() ? html`<label class="opt ${o.external ? "on" : ""}"><input type="checkbox" .checked=${!!o.external} @change=${(e: any) => set({ external: e.target.checked })}>
           <div><b>${t("Auch für externe Modelle freigeben")}</b><div class="hint">${t("Aus (Standard): Externe Modelle sehen diesen Zugang nicht. An: Was sie damit abrufen, geht an den externen Anbieter – das Passwort selbst nie.")}</div></div></label>` : nothing}
+      ${hasProjectPick(c) ? this.projectsOption(c) : nothing}
       ${isMatrix(c) ? nothing : html`<label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
         <input type="date" .value=${o.valid_until || ""} @input=${(e: any) => set({ valid_until: e.target.value })}>
         <span class="hint">${t("Läuft dein Token ab, warnt LLMitMir zwei Wochen vorher.")}</span></label>`}
@@ -274,6 +288,7 @@ export class ConnectorsPage extends StoreElement {
   /** Konnektoren, bei denen die Person „Alle N anzeigen“ gewählt hat (gemerkt im Browser, conngroups.ts). */
   @state() private showAll: ReadonlySet<string> = loadShown();
   static styles = [base, styles, groupCss];
+  disconnectedCallback() { super.disconnectedCallback(); closeOverlays(this); }  // die Projektauswahl hängt an body und geht sonst nicht mit
 
   private flipAll(kid: string) {
     this.showAll = toggled(this.showAll, kid);
@@ -293,6 +308,13 @@ export class ConnectorsPage extends StoreElement {
     if (!(await confirmDialog(t("Verbindung {name} trennen? Der Zugang wird gelöscht; Aufgaben und Skills, die ihn nutzen, gehen dann nicht mehr.", { name: `„${c.name}“` })
       + (sk.length ? " " + t("Die Skills {names} bleiben erhalten, sind dann aber keiner Verbindung mehr zugeordnet.", { names: sk.map((s: any) => `„${s.name}“`).join(", ") }) : ""), t("Trennen")))) return;
     try { await store.api.ws("connector/disconnect", { credential_id: c.id }); await store.load(); store.notify(t("Getrennt")); } catch (e: any) { store.notify(e.message); }
+  }
+
+  /** GitLab: welche Projekte des Tokens LLMitMir nutzen darf (Auswahl-Dialog; nichts gewählt = alle). */
+  private projectsRow(c: any) {
+    const { shown, more } = projectNames(c);
+    return html`<div class="row" style="gap:8px"><span class="hint grow">${icon("gitlab", 13)} ${projectsSummary(c)}${shown.length ? html`: ${shown.join(", ")}${more ? ` +${more}` : ""}` : nothing}</span>
+      <button class="btn tiny" @click=${() => void openGitlabProjects(c, this)}>${t("Projekte wählen")}</button></div>`;
   }
 
   private connection(k: any, c: any) {
@@ -319,6 +341,7 @@ export class ConnectorsPage extends StoreElement {
           : bad ? html`<span class="chip err" title=${tb(c.check.message)}>${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : html`<span class="chip ok">${icon("check", 13)} ${t("verbunden")}</span>`}</div>
       <div class="hint">${icon("shield", 13)} ${rightsText(c)}${c.external ? ` · ${t("extern frei")}` : ""}${c.valid_until ? ` · ${t("bis")} ${c.valid_until.split("-").reverse().join(".")}` : ""}</div>
       ${bad ? html`<div class="hint" style="color:var(--lm-err)">${tb(c.check.message)}</div>` : nothing}
+      ${hasProjectPick(c) ? this.projectsRow(c) : nothing}
       <lm-skill-links .credential=${c}></lm-skill-links>
       <div class="acts">
         <button class="btn" @click=${() => (this.open = c.id)}>${icon("edit", 14)} ${isMatrix(c) ? t("Neu anmelden") : t("Anmeldedaten")}</button>
