@@ -4,6 +4,13 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Konnektoren: Verbindungen gruppiert, „Alle N anzeigen“
+- Hat ein Konnektor mehr als vier Verbindungen, zeigt seine Karte unter *Plugins → Konnektoren* die ersten drei
+  (nach Name, „GitLab (2)“ vor „GitLab (10)“) und darunter *Alle N anzeigen*. Verbindungen mit Warnung und solche mit
+  offenem Formular bleiben immer sichtbar. Der Browser merkt sich, welche Gruppen ganz aufgeklappt sind.
+- *Plugins → Zugänge → Zugänge von Konnektoren* zeigt die Zugänge nicht mehr als lange Liste, sondern je Konnektor als
+  Gruppe: Kopf mit Name, Anzahl und *Zum Konnektor*, darunter dieselbe Kürzung.
+
 ### Konnektoren: beliebig viele Verbindungen je Konnektor
 - Eine Person konnte einen Konnektor höchstens zehnmal verbinden. Die Grenze ist weg: Eigene Zugänge hatten nie eine,
   und weder Speicher noch Werkzeugliste des Modells wachsen davon nennenswert (die Werkzeuge gehören zum Konnektor, nicht

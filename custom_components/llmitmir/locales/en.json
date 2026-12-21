@@ -235,6 +235,8 @@
   "Wofür darf der Zugang verwendet werden?": "What may the credential be used for?",
   "Zugänge von Konnektoren": "Credentials of connectors",
   "Zum Konnektor": "Go to connector",
+  "Alle {n} anzeigen": "Show all {n}",
+  "Weniger anzeigen": "Show less",
   "Zurück": "Back",
   "aus": "off",
   "bis": "until",

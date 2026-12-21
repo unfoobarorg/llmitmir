@@ -11,6 +11,8 @@ import { t, tb } from "./i18n";
 import { ext } from "./external";
 import { isMatrix } from "./matrix";
 import { flipped, skillsOf } from "./skillconn";
+import { groupConnections, loadShown, needsAttention, saveShown, visibleItems } from "./conngroups";
+import { countText, groupCss, moreToggle } from "./conngroupview";
 import "./skilllinks";
 
 const LABELS: Record<string, string> = { url: "Adresse", username: "Benutzername", password: "Passwort", token: "Token",
@@ -260,7 +262,14 @@ export class ConnectorsPage extends StoreElement {
   @state() private expanded: ReadonlySet<string> = new Set();
   /** Matrix-Verbindungen, bei denen die Skill-Zuordnung unter der Karte offen ist (die anderen zeigen sie immer). */
   @state() private skillsOpen: ReadonlySet<string> = new Set();
-  static styles = [base, styles];
+  /** Konnektoren, bei denen die Person „Alle N anzeigen“ gewählt hat (gemerkt im Browser, conngroups.ts). */
+  @state() private showAll: ReadonlySet<string> = loadShown();
+  static styles = [base, styles, groupCss];
+
+  private flipAll(kid: string) {
+    this.showAll = toggled(this.showAll, kid);
+    saveShown(this.showAll);
+  }
 
   /** Wer ein Formular öffnet, hat die Karte offen: sie bleibt es, wenn das Formular schließt (auch nach dem Verbinden). */
   willUpdate(ch: Map<string, any>) {
@@ -315,7 +324,12 @@ export class ConnectorsPage extends StoreElement {
   }
 
   private card(k: any) {
-    const conns = (store.data?.credentials || []).filter((c: any) => c.connector_id === k.id);
+    // nach Name sortiert, wie unter Zugänge (conngroups.ts)
+    const conns: any[] = groupConnections(store.data?.credentials || [], [k]).find(g => g.id === k.id)?.items || [];
+    // Viele Verbindungen: die ersten drei, der Rest hinter „Alle N anzeigen“ – Warnungen und offene Formulare bleiben sichtbar
+    const all = this.showAll.has(k.id);
+    const listed = conns.filter((c: any) => !(c.setup_pending && this.open === `${k.id}:new`));  // läuft gerade unten im Formular
+    const vis = visibleItems(listed, all, (c: any) => needsAttention(c) || this.open === c.id || this.open === `${c.id}:opts`);
     // Mit Verbindungen standardmäßig eingeklappt: nur die Kopfzeile. Ein Klick darauf (oder Enter/Leertaste) klappt auf und zu.
     const foldable = conns.length > 0;
     const open = isExpanded(k.id, conns.map((c: any) => c.id), this.open, this.expanded);
@@ -327,14 +341,14 @@ export class ConnectorsPage extends StoreElement {
         @click=${foldable ? (e: Event) => { if (!(e.target as HTMLElement).closest(FOLD_IGNORE)) flip(); } : nothing}
         @keydown=${foldable ? (e: KeyboardEvent) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); flip(); } } : nothing}>
         <div class="ic">${icon(connectorIcon(k), 20)}</div>
-        <div class="grow"><b>${k.name}</b><div class="hint">${conns.length ? (conns.length === 1 ? t("1 Verbindung") : t("{n} Verbindungen", { n: conns.length })) : t("nicht verbunden")}</div></div>
+        <div class="grow"><b>${k.name}</b><div class="hint">${conns.length ? countText(conns.length) : t("nicht verbunden")}</div></div>
         ${problem ? html`<span class="chip warn">${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : nothing}
         ${foldable ? html`<span class="chev">${icon(open ? "down" : "right", 18)}</span>` : nothing}</div>
       ${open ? html`${k.description ? html`<div class="hint">${k.description}</div>` : nothing}
       ${k.mcp_tools ? html`<div class="hint">${icon("mdi:connection", 13)} ${t("MCP-Server mit {n} Werkzeugen", { n: k.mcp_tools.length })}${k.mcp_tools.length ? `: ${k.mcp_tools.slice(0, 6).join(", ")}${k.mcp_tools.length > 6 ? " …" : ""}` : ""}</div>` : nothing}
       ${(k.rules || []).length ? html`<div class="hint">${icon("shield", 13)} ${t("Datenregeln:")} ${k.rules.map((r: any) => r.name + (r.scope ? ` (${r.scope})` : "")).join(", ")}</div>` : nothing}
-      ${conns.filter((c: any) => !(c.setup_pending && this.open === `${k.id}:new`))  // läuft gerade unten im Formular
-        .map((c: any) => this.connection(k, c))}
+      ${vis.shown.map((c: any) => this.connection(k, c))}
+      ${moreToggle(vis.foldable, listed.length, all, () => this.flipAll(k.id))}
       ${this.open === `${k.id}:new` ? this.newForm(k, conns)
         : html`<div class="row more" style="flex-wrap:wrap">
           <!-- Einrichten direkt hier im Formular (Nutzer, 30.11.2026: die Variante mit geführtem Chat entfällt auf dieser Seite) -->

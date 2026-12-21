@@ -623,6 +623,9 @@
   die Anmeldeart, eine **Einrichtungsanleitung für den geführten Chat** und optional eine Anleitung für das Modell fest.
   Jede Person verbindet nur ihr eigenes Konto – **auch mehrfach** (z. B. GitLab mit je einem Token für verschiedene
   Projekte, beliebig viele Verbindungen je Konnektor); jede Verbindung ist ein eigener Zugang mit eigenem Namen.
+  Ab fünf Verbindungen zeigt die Karte die ersten drei und *Alle N anzeigen* (Warnungen und offene Formulare bleiben
+  sichtbar, der Browser merkt sich den Zustand); unter *Zugänge* stehen Konnektor-Zugänge je Konnektor als Gruppe
+  (`conngroups.ts`, `conngroupview.ts`).
   - **Felder je Konnektor:** Jedes Feld des Typs hat im Admin-Editor eine Kachel mit Schalter. *Fester Wert* gilt für
     alle, *leer* trägt jede Person selbst ein, *ausgeschaltet* heißt „wird nicht gebraucht“: Die Person sieht das Feld
     nicht, ein vorhandener Wert fliegt aus ihrem Zugang, und die automatische Prüfung verlangt es nicht (fehlt ihr dadurch

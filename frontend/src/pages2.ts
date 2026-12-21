@@ -20,6 +20,10 @@ import { ObjectSaver } from "./objsave";
 import { roleChip, roleTaskPage } from "./roletask";
 import { credUsers, nextName, userCount, userLine } from "./credmenu";
 import { blockedSkill, connectionsOf } from "./skillconn";
+import { groupConnections, loadShown, needsAttention, saveShown, visibleItems } from "./conngroups";
+import { groupCss, groupHead, moreToggle } from "./conngroupview";
+import { connectorIcon } from "./connectors";
+import { toggled } from "./connfold";
 import { klasseChip, klasseLabel, klasseSelect, klassenHinweis, pbSwitch } from "./datenklasse";
 
 const LS_TILES = "llmitmir.tasks.tiles";
@@ -583,13 +587,15 @@ function ownedPage(what: string, name: string, credId: string, back: string) {
 }
 
 /** Ausgegrauter Eintrag eines Skills oder Zugangs, der zu einem Konnektor gehört (nicht anklickbar, Weg zum Konnektor). */
-function ownedItem(ic: string, name: string, desc: string, credId: string) {
+/** Zeile eines Elements, das einem Konnektor gehört. `inGroup`: steht unter dem Kopf seines Konnektors (conngroupview.ts),
+ *  der Name des Konnektors und „Zum Konnektor“ stehen dann schon dort. */
+function ownedItem(ic: string, name: string, desc: string, credId: string, inGroup = false) {
   const c = (store.data?.credentials || []).find((x: any) => x.id === credId);
   const k = (store.data?.connectors || []).find((x: any) => x.id === c?.connector_id);
   return html`<div class="item owned" aria-disabled="true" title=${t("Gehört zum Konnektor – bearbeiten unter Konnektoren")}>
     ${icon(ic)}<div class="grow"><div class="ellipsis">${name}</div>${desc ? html`<div class="hint clamp2">${desc}</div>` : nothing}</div>
-    <span class="chip">${icon("share", 13)} ${k?.name || t("Konnektor (aus)")}${c && k && c.name !== k.name ? ` · ${c.name}` : ""}</span>
-    <button class="btn ghost" @click=${(e: Event) => { e.stopPropagation(); navigate("/plugins/connectors"); }}>${t("Zum Konnektor")}</button></div>`;
+    ${inGroup ? nothing : html`<span class="chip">${icon("share", 13)} ${k?.name || t("Konnektor (aus)")}${c && k && c.name !== k.name ? ` · ${c.name}` : ""}</span>
+    <button class="btn ghost" @click=${(e: Event) => { e.stopPropagation(); navigate("/plugins/connectors"); }}>${t("Zum Konnektor")}</button>`}</div>`;
 }
 
 /** Ein zentraler Skill, den die Person über eine Aufgabe nutzt: nur lesen, mit den Aufgaben, die auf ihm beruhen. */
@@ -811,13 +817,15 @@ function extUseText(c: any) {
 export class Credentials extends StoreElement {
   /** In der Plugins-Seite eingebettet: ohne eigene Überschrift. */
   @property({ type: Boolean }) embedded = false;
-  static styles = [base, pageCss, menuItemStyles, css`
+  static styles = [base, pageCss, menuItemStyles, groupCss, css`
     /* Menü ⋯ immer oben rechts in der Kachel, egal wie Name und Chips umbrechen (die Kachel lässt rechts Platz dafür) */
     .item.cred { position: relative; padding-right: 54px; }
     .item.cred > .credmenu { position: absolute; top: 10px; right: 8px; }
     .rn { width: 100%; font: inherit; color: var(--lm-text); background: var(--lm-bg); border: 1.5px solid var(--lm-accent);
       border-radius: 7px; padding: 3px 7px; margin: -4px 0; outline: none; box-sizing: border-box; }`];
   @state() private checking = false;
+  /** Konnektor-Gruppen, bei denen „Alle N anzeigen“ gewählt ist (derselbe gemerkte Satz wie auf der Seite Konnektoren). */
+  @state() private showAll: ReadonlySet<string> = loadShown();
   /** Id des Zugangs, dessen Name gerade in der Kachel geändert wird. */
   @state() private renaming: string | null = null;
   private startRename(c: any) {
@@ -855,6 +863,17 @@ export class Credentials extends StoreElement {
     try { await store.api.ws("credential/check_all"); await store.load(); }
     catch (e: any) { store.notify(e.message); }
     finally { this.checking = false; }
+  }
+  /** Zugänge eines Konnektors als Gruppe: Kopf, die ersten drei, „Alle N anzeigen“ (conngroups.ts). */
+  private connGroup(g: { id: string; connector: any; items: any[] }, types: any) {
+    const all = this.showAll.has(g.id);
+    const vis = visibleItems(g.items, all, needsAttention);
+    const go = html`<button class="btn ghost" @click=${() => navigate("/plugins/connectors")}>${t("Zum Konnektor")}</button>`;
+    return html`<div class="cg">
+      ${groupHead(g.connector ? connectorIcon(g.connector) : "share", g.connector?.name || t("Konnektor (aus)"), g.items.length, go)}
+      <div class="list">${vis.shown.map((c: any) => ownedItem(c.check && !c.check.ok ? "alert" : "key", c.name,
+        `${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}`, c.id, true))}</div>
+      ${moreToggle(vis.foldable, g.items.length, all, () => { this.showAll = toggled(this.showAll, g.id); saveShown(this.showAll); })}</div>`;
   }
   render() {
     const allc = store.data?.credentials || [];
@@ -902,7 +921,7 @@ export class Credentials extends StoreElement {
         </lm-menu></div>`) : html`<div class="hint">${t("Noch keine eigenen Zugänge.")}</div>`}</div>
       ${kn.length ? html`<h3 class="sub">${icon("share", 16)} ${t("Zugänge von Konnektoren")}</h3>
         <p class="hint">${t("Diese Zugänge sind beim Verbinden eines Konnektors entstanden. Du änderst oder trennst sie über den Konnektor – sonst funktioniert er nicht mehr.")}</p>
-        <div class="list">${kn.map((c: any) => ownedItem(c.check && !c.check.ok ? "alert" : "key", c.name, `${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}`, c.id))}</div>` : nothing}</div>`;
+        ${groupConnections(kn, store.data?.connectors || []).map(g => this.connGroup(g, types))}` : nothing}</div>`;
   }
 }
 
