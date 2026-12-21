@@ -234,6 +234,13 @@ export class LLMitMirPanel extends LitElement {
     .modesw .wdot { position: absolute; top: 1px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--lm-warn);
       border: 1.5px solid var(--lm-side); box-sizing: content-box; }
     .col .modesw { display: none; }
+    /* Code: Die Leiste nimmt einen Hauch des Code-Tons an, „Neue Code-Session“ und der Schalter tragen ihn ganz – man sieht,
+       in welchem Raum man ist. Die Liste ist etwas dichter (Sessions sind Arbeitsstände, keine Gespräche). */
+    nav.code { background: color-mix(in srgb, var(--lm-code) 6%, var(--lm-side)); }
+    nav.code .ni.new { color: var(--lm-code); }
+    nav.code .ni.new .plus { background: var(--lm-code); }
+    nav.code .modesw button.on { background: var(--lm-code-soft); color: var(--lm-code); }
+    nav.code .rc { height: 29px; }
   `];
 
   /** Chat oder Code: welche Chats und Bereiche die Seitenleiste zeigt. Ohne Code (einfache Ansicht) immer „Chat“. */
@@ -1119,7 +1126,7 @@ export class LLMitMirPanel extends LitElement {
     const waiting = modeWaiting(d?.chats || [], store.permissions);
     const modeBtn = (m: SideMode, ic: string, label: string) => html`<button class=${mode === m ? "on" : ""} aria-pressed=${mode === m} title=${label} aria-label=${waiting[m] ? `${label} – ${t("Wartet auf deine Freigabe")}` : label}
           @click=${() => this.setMode(m)}>${icon(ic, 18)}${waiting[m] ? html`<span class="wdot"></span>` : nothing}</button>`;
-    return html`<nav class="${this.collapsed && !this.small ? "col" : ""} ${this.drawer ? "open" : ""} ${this.drag ? "dragging" : ""} ${this.sizing ? "sizing" : ""}" style="--nav-w:${this.navW}px">
+    return html`<nav class="${mode === "code" ? "code" : ""} ${this.collapsed && !this.small ? "col" : ""} ${this.drawer ? "open" : ""} ${this.drag ? "dragging" : ""} ${this.sizing ? "sizing" : ""}" style="--nav-w:${this.navW}px">
       <div class="grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label=${t("Breite der Seitenleiste")} title=${t("Zum Ändern der Breite ziehen, Doppelklick setzt sie zurück")}
         aria-valuemin=${NAV_MIN} aria-valuemax=${NAV_MAX} aria-valuenow=${this.navW}
         @pointerdown=${this.gripDown} @keydown=${this.gripKey} @dblclick=${this.gripReset}></div>

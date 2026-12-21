@@ -822,7 +822,9 @@ export class Composer extends LitElement {
     } catch (e: any) { store.notify(tb(String(e?.message || e))); }
   }
 
-  private openEnv() { (this.renderRoot.querySelector("lm-env-pick:not([addMode])") as any)?.show?.(); }
+  private openEnv() { this.pickEnv(); }
+  /** Ordnerwahl öffnen – auch von außen (Ortszeile und Einführung auf der Code-Startseite), mit `art` gleich bei dieser Art. */
+  pickEnv(art = "") { (this.renderRoot.querySelector("lm-env-pick:not([addMode])") as any)?.show?.(art); }
   private openExtra() { (this.renderRoot.querySelector("lm-env-pick[addMode]") as any)?.show?.(); }
 
   private extraTitle(x: any): string {
