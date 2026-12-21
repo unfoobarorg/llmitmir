@@ -3009,7 +3009,7 @@ class Manager:
             chat_model = chat.get("model") or ""
             # extern nur, wenn der Chat ohnehin extern läuft und nicht für externe Modelle gesperrt ist
             ext_ok = (self.is_external(chat_model) or bool(chat.get("external_used"))) and not self.chat_lock(st, chat)
-            lang_name = I18N.PROMPT_NAMES.get(self.lang(user_id))  # Titel in der Sprache der Oberfläche
+            lang_name = I18N.PROMPT_NAMES.get(self.lang(user_id))  # nur Rückfall: Titel folgt der Sprache der Person
             title, answered = "", False
             for model in CT.pick_models(self.default_model(user_id, "sub"), chat_model, self.is_external, ext_ok):
                 ext = self.is_external(model)

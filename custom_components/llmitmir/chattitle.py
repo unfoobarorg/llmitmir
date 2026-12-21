@@ -238,11 +238,12 @@ def _transcript(chat: dict) -> str:
     return "\n".join(head + ["[…]"] + tail)
 
 
-# Die Sprachvorgabe zusätzlich in der Zielsprache (Schlüssel: Name wie in i18n.PROMPT_NAMES)
-TARGET_LINE = {"Englisch": "Write the title in English. If the conversation is in German or another language, "
-                           "translate the title into English (e.g. „Brandenburger Tor Baujahr“ → "
-                           "„Brandenburg Gate construction date“).\n"}
-TARGET_ASK = {"Englisch": "Title in English:"}
+# Die Sprachregel zusätzlich auf Englisch: Kleine Modelle folgen sonst der Sprache der Anweisungen und Beispiele (Deutsch)
+# oder übersetzen in die Sprache der Oberfläche (Befund 21.12.2026: deutsche Frage → „Bathroom radiator not heating up“)
+LANG_LINE_EN = ("Write the title in the language the person writes in, never translated: German message → German "
+                "title, English message → English title – whatever language the interface, these instructions or the "
+                "answers use.\n")
+ASK = "Titel in der Sprache der Person / Title in the person's language:"
 
 
 SIMILAR_MAX = 8  # so viele Titel anderer Chats sieht das Titelmodell zur Orientierung
@@ -299,13 +300,14 @@ def pick_models(sub_model: str, chat_model: str, is_external: Any, external_ok: 
 # Gute und schlechte Beispiele im Prompt: Kleine Modelle lernen daraus mehr als aus Regeln. Bewusst auch diktierte,
 # klein geschriebene Nachrichten mit Füllwörtern, weil viele Chats per Sprache beginnen.
 _EXAMPLES = (
-    "Beispiele (Nachricht → Titel):\n"
+    "Beispiele (Nachricht → Titel, jeweils in der Sprache der Nachricht):\n"
     "- „ja also ähm kannst du mal schauen warum mein wohnzimmer licht abends nicht mehr angeht“ → "
     "Wohnzimmerlicht geht abends nicht an\n"
     "- „Wie lange muss ein 5-kg-Truthahn in den Ofen?“ → Garzeit Truthahn 5 kg\n"
     "- „schreib mir ne kündigung für mein fitnessstudio zum monatsende“ → Kündigung Fitnessstudio\n"
     "- „python skript das ne csv in excel umwandelt“ → Python: CSV nach Excel\n"
     "- „wir wollen im juli nach südtirol was kann man da mit kindern machen“ → Südtirol mit Kindern im Juli\n"
+    "- „can you help me write a cover letter for a data analyst job“ → Cover letter data analyst job\n"
     "Schlecht: „Frage zur Beleuchtung“ (Floskel, zu allgemein), „Hilfe bei einem Python-Problem“ (kein Gegenstand), "
     "„Die Person möchte kündigen“ (Satz über das Gespräch), „Smart Home“ (nur die Gattung), "
     "„Ja also kannst du mal schauen“ (Anfang der Nachricht).\n")
@@ -316,15 +318,18 @@ def request(chat: dict, lang_name: str | None = None, others: list[str] | None =
 
     ``others``: Titel anderer Chats (``similar_titles``) – nur für interne Modelle, Titel können Internes verraten.
 
-    ``lang_name`` ist die Sprache der Oberfläche (i18n.PROMPT_NAMES): Titel stehen in der Seitenleiste und folgen ihr,
-    auch wenn das Gespräch eine andere Sprache hat. Ohne Angabe die Sprache des Gesprächs.
+    Der Titel steht in der Sprache, in der die Person schreibt – wie die Antworten (i18n.answer_language_prompt), nicht
+    in der Sprache der Oberfläche (Nutzer, 21.12.2026). ``lang_name`` (i18n.PROMPT_NAMES, Sprache der Oberfläche) gilt
+    nur, wenn die Nachrichten keine Sprache erkennen lassen (nur Code, Zahlen, ein Link).
     """
-    # Vorn und am Ende genannt, für andere Sprachen auch in der Zielsprache selbst: Kleine Modelle (DeepSeek V4.1
-    # Flash) folgten sonst dem deutschen Gespräch und den deutschen Beispielen
-    where = f"auf {lang_name}" if lang_name else "in der Sprache des Gesprächs"
-    first = (f"Schreib den Titel auf {lang_name} – das ist die Sprache der Oberfläche. Ist das Gespräch in einer "
-             "anderen Sprache, übersetze den Titel.\n" + TARGET_LINE.get(lang_name, "")) if lang_name else ""
-    ask = TARGET_ASK.get(lang_name or "", f"Titel auf {lang_name}:" if lang_name else "Titel:")
+    # Vorn, in der Liste und am Ende genannt, auch auf Englisch: siehe LANG_LINE_EN
+    where = "in der Sprache, in der die Person schreibt"
+    fallback = (f" Nur wenn ihre Nachrichten keine Sprache erkennen lassen (etwa nur Code, Zahlen oder ein Link), "
+                f"schreib ihn auf {lang_name}." if lang_name else "")
+    first = ("Schreib den Titel in der Sprache, in der die Person schreibt – auch wenn die Oberfläche, diese Anweisungen "
+             "oder die Antworten eine andere Sprache haben. Deutsche Nachricht → deutscher Titel, englische → "
+             "englischer. Nie übersetzen." + fallback + "\n" + LANG_LINE_EN)
+    ask = ASK
     return [{"role": "system", "content": first + (
         "Du benennst Chats für eine Seitenleiste. Am Titel soll man später auf einen Blick erkennen, worum es ging.\n"
         "Ein guter Titel:\n"

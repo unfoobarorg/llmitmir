@@ -12,7 +12,7 @@
   oder „Automatisch“ (folgt der Sprache ihres Profils in Home Assistant; eine Sprache, die LLMitMir nicht kennt, wird
   Englisch). Nach dem Speichern lädt die Seite einmal neu. Die Wahl gilt für die ganze Oberfläche samt Datum und Zahlen,
   für Fehlermeldungen und Hinweise des Servers, Push-Nachrichten (Freigaben, Ergebnisse geplanter Aufgaben) und die
-  Stimme im Sprachgespräch, außerdem für Chat-Titel und Berichte geplanter Aufgaben. Im Chat antworten die Modelle
+  Stimme im Sprachgespräch, außerdem für Berichte geplanter Aufgaben. Im Chat antworten die Modelle (und Chat-Titel)
   dagegen immer in der Sprache der letzten Nachricht der Person: Eine deutsche Frage bekommt eine deutsche Antwort,
   auch bei englischer Oberfläche (`i18n.answer_language_prompt`). Das gilt auch für Code-Sessions, Teilaufgaben (in der
   Sprache des Auftrags) und nach einem Modellwechsel. **Sprache beim Sprechen** ist eine eigene Einstellung daneben, unabhängig von der Oberfläche:
@@ -216,7 +216,8 @@
 - **Chat-Titel aus dem Inhalt**: Beim Absenden steht zunächst der Anfang der Nachricht in der Seitenleiste. Ist die erste
   Antwort fertig, schreibt ein sparsames Modell (Rolle „Teilaufgabe“, ohne Denkphase, im Hintergrund) einen kurzen Titel
   aus dem Verlauf – 2 bis 5 Wörter, das konkrete Thema wie eine Überschrift („Kündigung Fitnessstudio“ statt „Kannst du
-  mir bei einem Brief helfen“), in der Sprache des Gesprächs. Nach der vierten Nachricht wird der Titel einmal
+  mir bei einem Brief helfen“), in der Sprache, in der die Person schreibt – nicht in der Sprache der Oberfläche; die
+  gilt nur, wenn die Nachrichten keine Sprache erkennen lassen. Nach der vierten Nachricht wird der Titel einmal
   nachgeschärft, weil sich das Thema oft erst dann zeigt. Selbst umbenannte Chats, geplante Aufgaben, Einrichtungs-Chats
   und Teilaufgaben behalten ihren Titel. Ältere Chats, deren Titel noch der Anfang der ersten Nachricht ist, bekommen
   beim nächsten Lauf einen neuen. Schlägt der Aufruf fehl, bleibt der bisherige Titel stehen. Ein internes Titelmodell

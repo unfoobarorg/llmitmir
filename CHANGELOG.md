@@ -16,6 +16,9 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Stufe). Bisher blieb nach einer einzigen unbrauchbaren Antwort der Textanfang stehen.
 - Der vorläufige Titel (und Rückfall ohne Modell) beginnt nicht mehr mit „ja also ähm kannst du mir mal …“, sondern
   mit dem Anliegen, groß geschrieben und an einer Wortgrenze gekürzt.
+- Titel stehen in der Sprache, in der die Person schreibt, nicht mehr in der Sprache der Oberfläche (eine deutsche
+  Frage bei englischer Oberfläche bekam bisher einen übersetzten englischen Titel). Die Oberflächensprache gilt nur
+  noch, wenn die Nachrichten keine Sprache erkennen lassen.
 - Als Vorbild für den Stil dienen nur noch richtige Titel anderer Chats, keine vorläufigen Textanfänge.
 - Selbst umbenannte Chats bleiben unverändert.
 
