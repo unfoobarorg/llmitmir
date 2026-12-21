@@ -4,6 +4,12 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Session Rail: Abschnitt „Dateien“ im Chat
+- Im normalen Chat zeigt die Session Rail (rechts) jetzt alle Dateien des Chats: hochgeladene, vom Modell erstellte und
+  geänderte, neueste oben, je Eintrag Name, Art, Zeit und Größe. Ein Klick öffnet die Datei im Betrachter (mit
+  Herunterladen). Die Liste entsteht aus den Anhängen und den Dateischritten im Verlauf und der Dateiliste des
+  Arbeitsbereichs; was dort inzwischen fehlt, steht nicht mehr da. Der Code-Modus behält seinen bisherigen Abschnitt.
+
 ### Chat: vom Modell erstellte Dateien sind im Verlauf anklickbar
 - Legt das Modell eine Datei an (`file_write`, `werkbank_fetch`, Download per `speichern_als` bei Nextcloud, HTTP und
   Code-Ordner, Mail-Anhänge), zeigt der Werkzeugschritt jetzt eine Dateikarte mit Name und „erstellt“ oder „geändert“.
