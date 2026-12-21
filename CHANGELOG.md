@@ -4,6 +4,17 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Code: Änderungen als Diff je Schritt und Antwort
+- In Code-Sessions (und für Textdateien im Arbeitsbereich jedes Chats) zeigt der Verlauf jetzt, was das Modell an Dateien
+  geändert hat: unter dem Werkzeugschritt je Datei Pfad und Zeilen +/−, aufklappbar zum Diff mit Zeilennummern; an der
+  Antwort eine Karte „3 Dateien geändert +12 −4“ mit allen Dateien der Antwort (erste gegen letzte Fassung). Nur in
+  der Expertenansicht.
+- Erfasst: `code_write`, `code_edit`, `code_move`, `code_delete` (GitLab und Nextcloud, auch Konfliktkopien) und
+  `chatfiles.save`. Scheitert der GitLab-Commit, sagt die Karte das.
+- Grenzen: Text bis 300 KB je Fassung, 400 Diff-Zeilen je Datei, 2000 je Schritt bzw. Antwort, 60 Dateien; Binärdateien
+  nur mit Größe. Neue Felder `diff` (Werkzeugschritt) und `changes` (Antwort) liegen an der Nachricht und gehen nie an
+  ein Modell; keine eigene Ablage.
+
 ### Session Rail: Abschnitt „Dateien“ im Chat
 - Im normalen Chat zeigt die Session Rail (rechts) jetzt alle Dateien des Chats: hochgeladene, vom Modell erstellte und
   geänderte, neueste oben, je Eintrag Name, Art, Zeit und Größe. Ein Klick öffnet die Datei im Betrachter (mit

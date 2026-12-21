@@ -31,6 +31,7 @@ import aiohttp
 from multidict import CIMultiDict
 
 from .. import chatfiles as CF
+from .. import diffs as DF
 from .. import codeenv as CE
 from . import Tool, obj, read_body, register
 from .dav import PROPFIND, NS, _auth, files_base
@@ -482,6 +483,30 @@ async def _write_copy(ctx, be, full: str, data: bytes, a: dict, verb: str) -> di
                              f"/{_rel(ctx, copy)} – das im Bericht nennen."}
 
 
+# ------------------------------------------------------------------ Diff (diffs.py)
+def _folder_label(ctx) -> str:
+    """Kurzer Name des Ordners für die Diff-Ansicht: Name des weiteren Ordners, sonst Projekt/Pfad."""
+    e = env(ctx)
+    path = "/".join(p for p in (str(e.get("projekt") or ""), str(e.get("ordner") or "").strip("/")) if p)
+    return str(e.get("name") or path or CE.LABELS.get(e.get("art"), ""))
+
+
+async def _before(be, full: str) -> bytes | None:
+    """Inhalt vor der Änderung (GitLab: auch noch nicht committete Änderungen dieses Laufs); None = gibt es nicht."""
+    try:
+        got = await be.get(full)
+    except CodeError:
+        return None
+    return got[0] if got else None
+
+
+def _note_write(ctx, res: Any, full: str, before: bytes | None, data: bytes) -> None:
+    """Geschrieben: im Diff vormerken. Eine Konfliktkopie ist eine neue Datei neben der alten."""
+    if not isinstance(res, dict) or not res.get("ok") or not res.get("pfad"):
+        return
+    DF.note(ctx, _folder_label(ctx), res["pfad"], before if res["pfad"] == _rel(ctx, full) else None, data)
+
+
 # ------------------------------------------------------------------ Werkzeuge
 def _write_blocked(be) -> str | None:
     """GitLab-Token ohne Recht „api“: gleich beim Schreiben ablehnen, nicht erst beim Commit am Ende der Antwort."""
@@ -548,7 +573,11 @@ async def code_write(ctx, a: dict):
     full = CE.inner_path(env(ctx), a.get("pfad"))
     if not CE.clean_path(a.get("pfad")):
         return "Fehler: Dateipfad fehlt"
-    return await _write_checked(ctx, be, full, await _data_from(ctx, a), a, "Geschrieben:")
+    data = await _data_from(ctx, a)
+    before = await _before(be, full)
+    res = await _write_checked(ctx, be, full, data, a, "Geschrieben:")
+    _note_write(ctx, res, full, before, data)
+    return res
 
 
 @in_folder(write=True)
@@ -568,7 +597,9 @@ async def code_edit(ctx, a: dict):
     except ValueError as e:
         return f"Fehler: {e}"
     # gerade frisch gelesen: der Stand ist aktuell (außer jemand schreibt in genau diesem Moment)
-    return await _write_checked(ctx, be, full, new.encode("utf-8"), a, "Geändert:", seen_id=ver)
+    res = await _write_checked(ctx, be, full, new.encode("utf-8"), a, "Geändert:", seen_id=ver)
+    _note_write(ctx, res, full, data, new.encode("utf-8"))
+    return res
 
 
 @in_folder(write=True)
@@ -595,12 +626,14 @@ async def code_move(ctx, a: dict):
                          "data": old.get("data") if old else None}
             pend[src] = {"action": "delete", "weg": True, "intern": True}
         _note_zweck(ctx, a, f"Verschoben: {_rel(ctx, src)} → {_rel(ctx, dst)}")
+        DF.note_moved(ctx, _folder_label(ctx), _rel(ctx, src), _rel(ctx, dst))
         return {"ok": True, "von": _rel(ctx, src), "nach": _rel(ctx, dst), "commit": "am Ende der Antwort"}
     s = await be.move(src, dst)
     if s >= 400:
         return f"Fehler: Nextcloud HTTP {s} beim Verschieben"
     _seen(ctx).pop(src, None)
     _note_zweck(ctx, a, f"Verschoben: {_rel(ctx, src)} → {_rel(ctx, dst)}")
+    DF.note_moved(ctx, _folder_label(ctx), _rel(ctx, src), _rel(ctx, dst))
     return {"ok": True, "von": _rel(ctx, src), "nach": _rel(ctx, dst)}
 
 
@@ -613,6 +646,14 @@ async def code_delete(ctx, a: dict):
     rel = _rel(ctx, full)
     if not CE.clean_path(a.get("pfad")):
         return "Fehler: Den gewählten Ordner selbst löscht LLMitMir nicht"
+    before = await _before(be, full)
+    res = await _delete(ctx, be, a, full, rel)
+    if isinstance(res, dict) and before is not None:
+        DF.note(ctx, _folder_label(ctx), rel, before, None)
+    return res
+
+
+async def _delete(ctx, be, a: dict, full: str, rel: str) -> dict | str:
     if be.art == CE.ART_GITLAB:
         pend = _state(ctx)["pending"]
         if (old := pend.get(full)) and old["action"] == "create":

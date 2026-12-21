@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from _lm import load
 
 CF = load("chatfiles")
+DF = load("diffs")
 
 
 class FakeStore:
@@ -17,6 +18,9 @@ class FakeStore:
         assert (scope, owner) == ("chat", "c1")
         return [{"name": n, "size": len(d)} for n, d in self.files.items()]
 
+    async def async_read_file(self, scope, owner, name):
+        return self.files[name]
+
     async def async_write_file(self, scope, owner, name, data, unique=False):
         assert (scope, owner) == ("chat", "c1")
         if unique and name in self.files:
@@ -26,7 +30,7 @@ class FakeStore:
 
 
 def _ctx(files=None):
-    return SimpleNamespace(store=FakeStore(files), files_id="c1", files_seen=[])
+    return SimpleNamespace(store=FakeStore(files), files_id="c1", files_seen=[], diffs=DF.Collector(), diff_step=DF.Collector())
 
 
 def test_action_new_or_overwritten():
@@ -77,3 +81,19 @@ def test_clean_keeps_known_fields_and_limits():
     assert len(out) == CF.MAX_PER_STEP
     assert out[0] == {"name": "f0.txt", "aktion": "erstellt", "size": 0}
     assert CF.clean([{"name": "x", "aktion": "?"}, {"aktion": "erstellt"}]) == []
+
+
+def test_save_text_file_goes_into_the_diff():
+    ctx = _ctx({"bericht.md": b"eins\nzwei\n"})
+    asyncio.run(CF.save(ctx, "bericht.md", b"eins\ndrei\n"))
+    asyncio.run(CF.save(ctx, "neu.txt", b"hallo"))
+    out = DF.entries(ctx.diff_step.records())
+    assert [(f["ordner"], f["pfad"], f["status"], f["plus"], f["minus"]) for f in out["dateien"]] == [
+        ("Arbeitsbereich", "bericht.md", "geaendert", 1, 1), ("Arbeitsbereich", "neu.txt", "neu", 1, 0)]
+    assert DF.entries(ctx.diffs.records()) == out
+
+
+def test_save_binary_file_stays_out_of_the_diff():
+    ctx = _ctx()
+    asyncio.run(CF.save(ctx, "bild.png", b"\x89PNG\0\0"))
+    assert ctx.diff_step.records() == [] and ctx.files_seen[0]["name"] == "bild.png"

@@ -11,6 +11,8 @@ import { subPath } from "./subpath";
 import { offerCard, isBilled, isExternal, externalCss, chatLock, ext } from "./external";
 import { openFileViewer } from "./viewer";
 import { fileFromHref, kindLabel, linkFileNames, stepFiles } from "./chatfiles";
+import { diffSet } from "./difflogic";
+import "./diffview";
 import { IMAGE_NAME, attachmentThumbs, toolThumbs, type Thumb } from "./thumbs";  // Miniaturen verarbeiteter Bilder
 import type { SendDetail } from "./composer";
 import "./composer";
@@ -248,6 +250,7 @@ export class ChatView extends LitElement {
     @keyframes caret { 50% { opacity: 0; } }
     .error { border: 1px solid color-mix(in srgb, var(--lm-err) 40%, var(--lm-line)); background: color-mix(in srgb, var(--lm-err) 7%, var(--lm-panel));
       border-radius: 12px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+    lm-diff.changes { margin: 8px 0 4px; }
     .commit { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--lm-muted); margin: 6px 0 2px; min-width: 0; }
     .commit.err { color: var(--lm-err); }
     .commit a { color: var(--lm-accent); white-space: nowrap; }
@@ -684,6 +687,7 @@ export class ChatView extends LitElement {
           @click=${(e: Event) => { e.stopPropagation(); openMessage(reply); }}>${icon("compose", 16)}</button>` : nothing}</div>
         ${prev.length ? html`<div class="prev">${prev.map(l => html`<div>${l}</div>`)}</div>` : nothing}</div>
       ${this.stepFileCards(m)}
+      ${diffSet(m.diff) && !isSimple() ? html`<div class="chgd"><lm-diff mode="step" .set=${diffSet(m.diff)}></lm-diff></div>` : nothing}
       ${m.change ? html`<div class="chgd">${changeView(m.change, st)}</div>` : nothing}
       ${vorlageContext(m, this.chat) ? html`<div class="chgd"><button class="btn" @click=${() => openMessage(vorlageContext(m, this.chat))}>
         ${icon("compose", 16)} ${t("Entwurf öffnen und selbst senden")}</button></div>` : nothing}
@@ -748,6 +752,7 @@ export class ChatView extends LitElement {
             ${offerCard(chat.id, m.offer, false, last && !run)}</div>
           <button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Erneut versuchen")}</button></div>` : nothing}
         ${m.code_commit && !streaming ? this.commitLine(m.code_commit) : nothing}
+        ${diffSet(m.changes) && !streaming && !isSimple() ? html`<lm-diff class="changes" mode="answer" .set=${diffSet(m.changes)}></lm-diff>` : nothing}
         ${(m.content || m.error) && !streaming ? html`<div class="meta">
           ${m.content ? html`<button class="iconbtn" title=${t("Kopieren")} @click=${() => copyText(m.content)}>${icon("copy", 16)}</button>` : nothing}
           ${m.content && chat.kind !== "task_run" && store.data?.messages?.enabled !== false ? html`<button class="iconbtn" title=${t("Nachricht schreiben")} @click=${() => openMessage(chatContext(chat, m.content))}>${icon("compose", 16)}</button>` : nothing}
