@@ -3009,7 +3009,7 @@ class Manager:
             chat_model = chat.get("model") or ""
             # extern nur, wenn der Chat ohnehin extern läuft und nicht für externe Modelle gesperrt ist
             ext_ok = (self.is_external(chat_model) or bool(chat.get("external_used"))) and not self.chat_lock(st, chat)
-            lang_name = I18N.PROMPT_NAMES.get(self.lang(user_id))  # Titel in der Sprache der Oberfläche
+            lang_name = I18N.PROMPT_NAMES.get(self.lang(user_id))  # nur Rückfall: Titel folgt der Sprache der Person
             title, answered = "", False
             for model in CT.pick_models(self.default_model(user_id, "sub"), chat_model, self.is_external, ext_ok):
                 ext = self.is_external(model)
@@ -3034,10 +3034,7 @@ class Manager:
             chat = await st.async_get_chat(chat_id)  # inzwischen umbenannt, gelöscht oder weitergeschrieben?
             if not chat or not CT.is_auto(chat):
                 return
-            chat["title_gen"] = max(int(chat.get("title_gen") or 0), stage)
-            chat["title_auto"] = True
-            if title:
-                chat["title"] = title
+            CT.settle(chat, stage, title)  # ohne brauchbaren Titel: beim nächsten Lauf noch ein Versuch
             await st.async_save_chat(chat, keep_updated=True)  # ein neuer Titel macht den Chat nicht „neu“
             self.emit(user_id, {"type": "chat", "chat": st.chat_summary(chat)})
         except Exception:  # noqa: BLE001 - ein Titel ist nie wichtig genug für einen Fehler

@@ -375,7 +375,9 @@ class UserStore:
         return {k: chat.get(k) for k in ("id", "kind", "title", "project_id", "task_id", "model", "model_auto", "created",
                                         "updated", "pinned", "status", "usage", "tools", "last_seen", "voice",
                                         "no_thinking", "effort", "tile_id", "connector_setup", "task_setup", "color", "section_id", "bg",
-                                        "env", "env_extra", "skills_loaded")} | SC.summary_fields(chat) | {
+                                        "env", "env_extra", "skills_loaded",
+                                        # Titel vom Modell oder selbst benannt? (chattitle.similar_titles liest den Index)
+                                        "title_auto", "title_gen")} | SC.summary_fields(chat) | {
             "messages": len(chat.get("messages") or []), "queued": len(chat.get("queued") or []),
             "automode": AM.summary(chat),  # Auto-Modus des Chats (automode.py)
             # interne Daten im Verlauf: externe Modelle gesperrt (datalock.py)

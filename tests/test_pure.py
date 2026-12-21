@@ -3889,10 +3889,10 @@ def _tchat(*pairs, **extra):
 
 
 def test_provisional_title_drops_greetings_and_markdown():
-    assert chattitle.provisional("Hallo, kannst du mir helfen?") == "kannst du mir helfen?"
-    assert chattitle.provisional("Bitte **erkläre** mir RAID 5") == "erkläre mir RAID 5"
+    assert chattitle.provisional("Hallo, kannst du mir helfen?") == "Hallo, kannst du mir helfen"
+    assert chattitle.provisional("Bitte **erkläre** mir RAID 5") == "Erkläre mir RAID 5"
     assert chattitle.provisional("") == "Neuer Chat"
-    assert chattitle.provisional("x" * 80).endswith("…") and len(chattitle.provisional("x" * 80)) == 58
+    assert chattitle.provisional("x" * 80).endswith("…") and len(chattitle.provisional("x" * 80)) == 49
 
 
 @pytest.mark.parametrize("answer,expected", [
@@ -3901,7 +3901,7 @@ def test_provisional_title_drops_greetings_and_markdown():
     ('**"Python: CSV nach Excel"**.', "Python: CSV nach Excel"),
     ("<think>hm, worum geht es</think>\nUrlaubsplanung Südtirol Juli\n\nErklärung: …", "Urlaubsplanung Südtirol Juli"),
     ("Frage zu iPhone-Backup in Nextcloud", "iPhone-Backup in Nextcloud"),
-    ("Hilfe bei der Steuererklärung 2026", "der Steuererklärung 2026"),
+    ("Hilfe bei der Steuererklärung 2026", "Steuererklärung 2026"),
     ("", ""),
     ("Gerne! Der Chat dreht sich vor allem um die Frage, wie man am besten die Heizung im Haus steuert", ""),
 ])
@@ -3911,7 +3911,7 @@ def test_model_answer_becomes_a_clean_short_title(answer, expected):
 
 def test_long_titles_are_cut_at_a_word():
     t = chattitle.clean("Vergleich Wärmepumpenhersteller Viessmann Vaillant Stiebel-Eltron Buderus")
-    assert len(t) <= chattitle.MAX_CHARS and t.endswith("…") and not t.endswith(" …")
+    assert len(t) <= chattitle.MAX_CHARS and not t.endswith(("…", " ")) and t.startswith("Vergleich Wärmepumpenhersteller")
 
 
 def test_title_is_written_after_the_first_answer_and_once_more_later():
@@ -3951,14 +3951,22 @@ def test_older_chats_count_as_automatic_only_with_the_old_title():
     assert not chattitle.is_auto(setup)
 
 
-def test_title_request_follows_the_interface_language():
-    chat = _tchat(("Wie binde ich das Thermostat ein?", "So geht es …"))
-    en = chattitle.request(chat, "Englisch")
-    assert en[0]["content"].startswith("Schreib den Titel auf Englisch") and "übersetze den Titel" in en[0]["content"]
-    assert "Write the title in English" in en[0]["content"] and en[1]["content"].endswith("Title in English:")
-    assert chattitle.request(chat, "Deutsch")[1]["content"].endswith("Titel auf Deutsch:")
-    plain = chattitle.request(chat)
-    assert "in der Sprache des Gesprächs" in plain[0]["content"] and plain[1]["content"].endswith("\n\nTitel:")
+def test_title_request_follows_the_language_of_the_person():
+    """Nutzer 21.12.2026: deutsche Nachricht → deutscher Titel, auch bei englischer Oberfläche (vorher übersetzt, etwa
+    „Bathroom radiator not heating up“). Die Oberflächensprache gilt nur ohne erkennbare Sprache."""
+    chat = _tchat(("hey ich hab da mal ne frage zu meiner heizung die wird im bad nicht warm", "Prüf das Ventil …"))
+    for ui in ("Englisch", "Deutsch", None):
+        sys_prompt, user = (m["content"] for m in chattitle.request(chat, ui))
+        assert sys_prompt.startswith("Schreib den Titel in der Sprache, in der die Person schreibt")
+        assert "Nie übersetzen" in sys_prompt and "Write the title in the language the person writes in" in sys_prompt
+        assert "übersetze den Titel" not in sys_prompt and "Write the title in English" not in sys_prompt
+        assert "Title in English" not in user and user.endswith(chattitle.ASK)
+        assert ("keine Sprache erkennen lassen" in sys_prompt) == bool(ui)
+        if ui:
+            assert f"schreib ihn auf {ui}." in sys_prompt
+    # Beispiele in beiden Sprachen, damit kleine Modelle nicht ins Deutsche der Anleitung kippen
+    sys_prompt = chattitle.request(chat)[0]["content"]
+    assert "→ Cover letter data analyst job" in sys_prompt and "→ Kündigung Fitnessstudio" in sys_prompt
 
 
 def test_title_request_shows_start_and_end_of_long_chats():
