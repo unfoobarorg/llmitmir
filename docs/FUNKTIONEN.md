@@ -117,8 +117,8 @@
   Zeilen eingeklappt und aufklappbar), Anhängen (Bilder, PDFs, Texte, **Tonaufnahmen** –
   sie werden mit derselben Spracherkennung wie die Spracheingabe abgeschrieben; zwei Anhänge mit demselben Namen
   bleiben beide erhalten, der zweite heißt dann `image (2).png`) und **Spracheingabe**
-  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; lange Diktate gehen in Stücken von
-  höchstens 4 Minuten an den Anbieter, ein kurzes Limit des Anbieters wird abgewartet; das Mikrofon bleibt auch während
+  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; Stille am Anfang und Ende wird abgeschnitten,
+  lange Diktate gehen in Stücken von höchstens 4 Minuten an den Anbieter, je zwei gleichzeitig, ein kurzes Limit des Anbieters wird abgewartet; das Mikrofon bleibt auch während
   einer Antwort neben dem Stopp-Knopf). Das **„+“** links im Eingabefeld fügt Dateien oder Fotos hinzu, wählt in Code
   den Ordner und schaltet im Chat die Werkzeuge (einfache Ansicht: nur Dateien). Stehen in der Seitenleiste mehr als
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.

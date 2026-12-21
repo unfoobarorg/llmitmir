@@ -2,7 +2,7 @@
 import { builtVersion, isStale } from "./version";
 import { lang, setLang, t, tb } from "./i18n";
 import { replaceInPopup } from "./popuproute";
-import { encodeMs, type SttKind } from "./sttplan";
+import { PART_PARALLEL, encodeMs, inParallel, type SttKind } from "./sttplan";
 import { CHUNK, MAX_FILE, PARALLEL, abortError, isAbort, partCount, sendParts, tooLarge, tooLargeText, type UploadOptions } from "./uploadtask";
 
 // Version, mit der dieses Skript geladen wurde (aus seiner eigenen Adresse)
@@ -117,15 +117,17 @@ export class Api {
     return j.text || "";
   }
 
-  /** Lange Aufnahmen in Stücken abschreiben (Home Assistant nimmt höchstens 16 MB je Anfrage an). */
+  /** Lange Aufnahmen in Stücken abschreiben (Home Assistant nimmt höchstens 16 MB je Anfrage an). Zwei Stücke
+   *  gleichzeitig statt nacheinander – das Limit des Anbieters (10 je 10 s) lässt dafür reichlich Luft. */
   async transcribeParts(parts: Blob[], onPart?: (done: number, total: number) => void): Promise<string> {
-    const out: string[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      onPart?.(i, parts.length);
-      const txt = await this.transcribe(parts[i], parts.length > 1 ? "part" : "final");
-      if (txt) out.push(txt.trim());
-    }
-    return out.join(" ");
+    let done = 0;
+    const kind: SttKind = parts.length > 1 ? "part" : "final";
+    const out = await inParallel(parts.map(p => async () => {
+      const txt = await this.transcribe(p, kind);
+      onPart?.(++done, parts.length);
+      return txt.trim();
+    }), PART_PARALLEL);
+    return out.filter(Boolean).join(" ");
   }
 }
 
