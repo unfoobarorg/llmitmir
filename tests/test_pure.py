@@ -3889,10 +3889,10 @@ def _tchat(*pairs, **extra):
 
 
 def test_provisional_title_drops_greetings_and_markdown():
-    assert chattitle.provisional("Hallo, kannst du mir helfen?") == "kannst du mir helfen?"
-    assert chattitle.provisional("Bitte **erkläre** mir RAID 5") == "erkläre mir RAID 5"
+    assert chattitle.provisional("Hallo, kannst du mir helfen?") == "Hallo, kannst du mir helfen"
+    assert chattitle.provisional("Bitte **erkläre** mir RAID 5") == "Erkläre mir RAID 5"
     assert chattitle.provisional("") == "Neuer Chat"
-    assert chattitle.provisional("x" * 80).endswith("…") and len(chattitle.provisional("x" * 80)) == 58
+    assert chattitle.provisional("x" * 80).endswith("…") and len(chattitle.provisional("x" * 80)) == 49
 
 
 @pytest.mark.parametrize("answer,expected", [
@@ -3901,7 +3901,7 @@ def test_provisional_title_drops_greetings_and_markdown():
     ('**"Python: CSV nach Excel"**.', "Python: CSV nach Excel"),
     ("<think>hm, worum geht es</think>\nUrlaubsplanung Südtirol Juli\n\nErklärung: …", "Urlaubsplanung Südtirol Juli"),
     ("Frage zu iPhone-Backup in Nextcloud", "iPhone-Backup in Nextcloud"),
-    ("Hilfe bei der Steuererklärung 2026", "der Steuererklärung 2026"),
+    ("Hilfe bei der Steuererklärung 2026", "Steuererklärung 2026"),
     ("", ""),
     ("Gerne! Der Chat dreht sich vor allem um die Frage, wie man am besten die Heizung im Haus steuert", ""),
 ])
@@ -3911,7 +3911,7 @@ def test_model_answer_becomes_a_clean_short_title(answer, expected):
 
 def test_long_titles_are_cut_at_a_word():
     t = chattitle.clean("Vergleich Wärmepumpenhersteller Viessmann Vaillant Stiebel-Eltron Buderus")
-    assert len(t) <= chattitle.MAX_CHARS and t.endswith("…") and not t.endswith(" …")
+    assert len(t) <= chattitle.MAX_CHARS and not t.endswith(("…", " ")) and t.startswith("Vergleich Wärmepumpenhersteller")
 
 
 def test_title_is_written_after_the_first_answer_and_once_more_later():

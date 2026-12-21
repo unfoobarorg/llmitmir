@@ -3034,10 +3034,7 @@ class Manager:
             chat = await st.async_get_chat(chat_id)  # inzwischen umbenannt, gelöscht oder weitergeschrieben?
             if not chat or not CT.is_auto(chat):
                 return
-            chat["title_gen"] = max(int(chat.get("title_gen") or 0), stage)
-            chat["title_auto"] = True
-            if title:
-                chat["title"] = title
+            CT.settle(chat, stage, title)  # ohne brauchbaren Titel: beim nächsten Lauf noch ein Versuch
             await st.async_save_chat(chat, keep_updated=True)  # ein neuer Titel macht den Chat nicht „neu“
             self.emit(user_id, {"type": "chat", "chat": st.chat_summary(chat)})
         except Exception:  # noqa: BLE001 - ein Titel ist nie wichtig genug für einen Fehler

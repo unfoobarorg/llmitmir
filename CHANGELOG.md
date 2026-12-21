@@ -4,6 +4,21 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Chat: bessere automatische Titel
+- Das Titelmodell bekommt eine neue Anleitung mit guten und schlechten Beispielen, auch für diktierte, klein
+  geschriebene Nachrichten mit Füllwörtern: konkreter Gegenstand statt Gattung, Überschrift statt Satz, das Anliegen
+  der Person statt Einzelheiten der Antwort.
+- Die Antwort des Modells wird gründlicher bereinigt: Vorspann („Hier ist ein Titel:“, „Klar!“), Aufzählungszeichen,
+  Emojis, „Titel auf Deutsch:“, Angaben wie „(3 Wörter)“ und unvollständige Denkphasen fallen weg. Beschreibungen
+  („Die Person möchte …“) und Titel ohne Gegenstand („Allgemeine Frage“) werden verworfen. Zu lange Titel werden an
+  einer Wortgrenze ohne „…“ und ohne „und“/„nach“ am Ende gekürzt.
+- Liefert das Modell nichts Brauchbares, versucht es LLMitMir beim nächsten Lauf noch einmal (höchstens zweimal je
+  Stufe). Bisher blieb nach einer einzigen unbrauchbaren Antwort der Textanfang stehen.
+- Der vorläufige Titel (und Rückfall ohne Modell) beginnt nicht mehr mit „ja also ähm kannst du mir mal …“, sondern
+  mit dem Anliegen, groß geschrieben und an einer Wortgrenze gekürzt.
+- Als Vorbild für den Stil dienen nur noch richtige Titel anderer Chats, keine vorläufigen Textanfänge.
+- Selbst umbenannte Chats bleiben unverändert.
+
 ### Code: Änderungen als Diff je Schritt und Antwort
 - In Code-Sessions (und für Textdateien im Arbeitsbereich jedes Chats) zeigt der Verlauf jetzt, was das Modell an Dateien
   geändert hat: unter dem Werkzeugschritt je Datei Pfad und Zeilen +/−, aufklappbar zum Diff mit Zeilennummern; an der
