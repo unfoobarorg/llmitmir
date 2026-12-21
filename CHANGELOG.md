@@ -4,6 +4,18 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Chat: vom Modell erstellte Dateien sind im Verlauf anklickbar
+- Legt das Modell eine Datei an (`file_write`, `werkbank_fetch`, Download per `speichern_als` bei Nextcloud, HTTP und
+  Code-Ordner, Mail-Anhänge), zeigt der Werkzeugschritt jetzt eine Dateikarte mit Name und „erstellt“ oder „geändert“.
+  Ein Klick öffnet die Datei im Betrachter (wie bei hochgeladenen Dateien), mit Herunterladen. In der einfachen Ansicht
+  stehen die Karten unter der Antwort.
+- Bisher stand im Verlauf nur ein JSON-Text im aufklappbaren Schritt; der Name war weder Link noch Karte.
+- Nennt die Antwort eine Datei dieses Chats im Text (`bericht.md`, `/workspace/daten/zahlen.csv`), wird der Name zum Link.
+  Code, Codeblöcke und vorhandene Links bleiben unverändert; verlinkt werden nur Dateien, die im Arbeitsbereich dieses
+  Chats liegen.
+- Neu im Werkzeugschritt: Feld `files` (Name, Art, Größe; nur im Chat des Nutzers, geht nie an ein Modell) und `aktion`
+  im Ergebnis von `file_write`/`werkbank_fetch`. Ältere Chats zeigen die Karten ebenfalls (Name aus dem Ergebnis).
+
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“
 - `web_fetch` meldete bei einer nicht vorhandenen Seite nur „Fehler: HTTP 404“; das Modell hatte die Adresse vorher
   geraten (die Websuche war gesperrt). Jetzt sagt die Meldung, dass es die Seite nicht gibt und Adressen nicht geraten
