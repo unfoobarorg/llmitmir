@@ -32,6 +32,8 @@ def test_similar_titles_prefer_the_project_then_the_newest():
         "c7": {"id": "c7", "title": CT.FALLBACK, "kind": "chat", "updated": "2026-12-04"},
         "c8": {"id": "c8", "title": "Steuer 2025", "kind": "chat", "updated": "2026-12-02"},
     }
+    for c in chats.values():  # wie im Index (storage.chat_summary): Anzahl statt Nachrichten, selbst benannt
+        c.update(title_auto=False, messages=3)
     me = {"id": "c1", "kind": "chat", "project_id": "p"}
     assert CT.similar_titles(chats, me) == ["Umzug Berlin – Kisten", "Heizung Wohnzimmer", "Steuer 2025"]
     assert CT.similar_titles(chats, {"id": "c1"}, limit=2) == ["Heizung Wohnzimmer", "Steuer 2025"]
@@ -136,3 +138,24 @@ def test_request_has_examples_and_no_preamble_rule():
     sys_prompt = CT.request({"messages": [{"role": "user", "content": "hi"}]})[0]["content"]
     assert "Beispiele" in sys_prompt and "Schlecht:" in sys_prompt and "ohne Vorspann" in sys_prompt
     assert "diktierte" in sys_prompt
+
+
+def test_similar_titles_read_the_index_not_full_chats():
+    """Befund 21.12.2026 im lokalen HA: ``meta["chats"]`` hat ``messages`` als Anzahl – ``is_auto`` brach mit
+    TypeError ab, und kein Chat bekam einen Modell-Titel."""
+    index = {
+        "a": {"id": "a", "title": "Zigbee-Stick einrichten", "title_auto": True, "title_gen": 1, "messages": 4, "updated": "5"},
+        "b": {"id": "b", "title": "Mein Projekt", "title_auto": False, "title_gen": None, "messages": 2, "updated": "4"},
+        "c": {"id": "c", "title": "Wie ich den zigbee stick…", "title_auto": True, "title_gen": None, "messages": 2,
+              "updated": "3"},
+        "d": {"id": "d", "title": "Alter Eintrag", "messages": 7, "updated": "2"},  # vor dieser Version gespeichert
+        "e": {"id": "e", "title": "Unbekannt", "title_auto": None, "title_gen": None, "messages": 1, "updated": "1"},
+    }
+    assert CT.similar_titles(index, {"id": "x", "messages": []}) == ["Zigbee-Stick einrichten", "Mein Projekt"]
+
+
+def test_index_entries_do_not_crash_the_title_logic():
+    meta = {"id": "a", "title": "Heizung", "messages": 5}
+    assert CT.is_auto(meta) is False and CT.stage(meta) == 0 and not CT.wanted(meta, "done")
+    assert CT.is_auto({"id": "b", "title": "", "messages": 0}) is True
+    assert "Verlauf:\n" in CT.request({"messages": 3})[1]["content"]

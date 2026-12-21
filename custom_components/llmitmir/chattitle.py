@@ -146,8 +146,15 @@ def provisional(text: str) -> str:
     return _upper_first(short) + ("…" if short != line else "")
 
 
+def _messages(chat: dict) -> list[dict]:
+    """Nachrichten eines vollen Chats. Im Index (``meta["chats"]``, storage.chat_summary) ist ``messages`` nur die
+    Anzahl – dann keine."""
+    msgs = chat.get("messages") if isinstance(chat, dict) else None
+    return [m for m in msgs if isinstance(m, dict)] if isinstance(msgs, list) else []
+
+
 def _user_turns(chat: dict) -> list[dict]:
-    return [m for m in chat.get("messages") or [] if m.get("role") == "user" and _text(m.get("content")).strip()]
+    return [m for m in _messages(chat) if m.get("role") == "user" and _text(m.get("content")).strip()]
 
 
 def is_auto(chat: dict) -> bool:
@@ -180,7 +187,7 @@ def wanted(chat: dict, finished: str) -> bool:
     """Soll nach diesem Lauf ein Titel geschrieben werden?"""
     if finished != "done" or not is_auto(chat):
         return False
-    if not any(m.get("role") == "assistant" and _text(m.get("content")).strip() for m in chat.get("messages") or []):
+    if not any(m.get("role") == "assistant" and _text(m.get("content")).strip() for m in _messages(chat)):
         return False  # nur Werkzeugaufrufe oder Fehler: noch nichts, woraus sich ein Thema ablesen ließe
     return stage(chat) > int(chat.get("title_gen") or 0)
 
@@ -211,7 +218,7 @@ def settle(chat: dict, at_stage: int, title: str) -> bool:
 def _transcript(chat: dict) -> str:
     """Kurzfassung des Verlaufs: der Anfang (worum es ging) und das Ende (wo das Gespräch steht)."""
     lines: list[str] = []
-    for m in chat.get("messages") or []:
+    for m in _messages(chat):
         role = m.get("role")
         text = _squash(_text(m.get("content")))
         if role not in ("user", "assistant") or not text or m.get("error"):
@@ -243,10 +250,15 @@ SIMILAR_MAX = 8  # so viele Titel anderer Chats sieht das Titelmodell zur Orient
 
 def _settled_title(c: dict) -> bool:
     """Hat der Chat einen richtigen Titel (vom Modell oder von der Person) – nicht nur den vorläufigen Textanfang?
-    Nur solche Titel taugen als Vorbild; sonst ahmt das Modell abgeschnittene Nachrichtenanfänge nach."""
-    if "title_auto" in c:
-        return not c["title_auto"] or bool(c.get("title_gen"))
-    return not is_auto(c)
+    Nur solche Titel taugen als Vorbild; sonst ahmt das Modell abgeschnittene Nachrichtenanfänge nach.
+
+    ``c`` ist ein Eintrag aus dem Index (``meta["chats"]``): ohne Nachrichten, ``title_auto``/``title_gen`` erst seit
+    storage.chat_summary sie mitführt. Fehlt die Kennzeichnung (alter Eintrag, ``None``), bleibt der Titel weg –
+    lieber ein Vorbild zu wenig als einen Textanfang nachahmen."""
+    auto = c.get("title_auto")
+    if auto is False:
+        return True  # selbst benannt
+    return auto is True and bool(c.get("title_gen"))  # vom Modell geschrieben
 
 
 def similar_titles(chats: dict | list, chat: dict, limit: int = SIMILAR_MAX) -> list[str]:
