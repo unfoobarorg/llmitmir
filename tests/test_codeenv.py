@@ -14,6 +14,7 @@ CE = load("codeenv")
 P = load("policy")
 TE = load("taskedit")
 CODE = load("tools.code")
+DF = load("diffs")
 
 GL = {"id": "g1", "name": "GitLab privat", "type": "bearer", "gitlab": True,
       "fields": {"url": "https://git.example.org", "token": "t0k3n"}}   # secret-scan:ignore
@@ -364,6 +365,39 @@ def test_gitlab_edit_move_delete_and_limits():
     ctx.manager.werkbank = object()
     assert "/workspace/" in _run(CODE.code_write(ctx, {"pfad": "neu.md", "inhalt": "zu groß"}))
     ctx.manager.werkbank = None
+
+
+def test_gitlab_changes_go_into_the_diff():
+    s = _Session([("GET", "llmm%2Fa.md", _gl_file("eins\nzwei\n", "v1")),
+                  ("HEAD", "llmm%2Fa.md", _Resp(200, headers={"X-Gitlab-Last-Commit-Id": "v1"})),
+                  ("GET", "llmm%2Fweg.md", _gl_file("x\ny\n", "w1")),
+                  ("HEAD", "llmm%2Fweg.md", _Resp(200, headers={"X-Gitlab-Last-Commit-Id": "w1"}))])
+    ctx = _Ctx(GENV, s)
+    ctx.diffs = DF.Collector()
+
+    def step(coro):
+        ctx.diff_step = DF.Collector()
+        res = _run(coro)
+        return res, DF.entries(ctx.diff_step.records())
+
+    res, d = step(CODE.code_edit(ctx, {"pfad": "a.md", "alt": "zwei", "neu": "drei"}))
+    assert res["ok"] and d["dateien"] == [{"ordner": "ich/notizen/llmm", "pfad": "a.md", "status": "geaendert", "plus": 1,
+                                           "minus": 1, "rows": [[" ", "eins"], ["-", "zwei"], ["+", "drei"]]}]
+    res, d = step(CODE.code_write(ctx, {"pfad": "neu.md", "inhalt": "hallo"}))
+    assert d["dateien"][0]["status"] == "neu" and d["dateien"][0]["rows"] == [["+", "hallo"]]
+    res, d = step(CODE.code_move(ctx, {"von": "a.md", "nach": "b.md"}))
+    assert (d["dateien"][0]["status"], d["dateien"][0]["von"]) == ("verschoben", "a.md")
+    res, d = step(CODE.code_delete(ctx, {"pfad": "weg.md"}))
+    assert (d["dateien"][0]["status"], d["dateien"][0]["minus"]) == ("geloescht", 2)
+    res, d = step(CODE.code_delete(ctx, {"pfad": "neu.md"}))    # im selben Lauf angelegt und wieder verworfen
+    assert d["dateien"][0]["status"] == "geloescht"
+    # die ganze Antwort: a.md geändert und verschoben, weg.md gelöscht, neu.md angelegt und verworfen = nicht da
+    run = {f["pfad"]: (f["status"], f.get("von")) for f in DF.entries(ctx.diffs.records())["dateien"]}
+    assert run == {"b.md": ("geaendert", "a.md"), "weg.md": ("geloescht", None)}
+    # gescheitertes Löschen landet nicht im Diff
+    ctx.diff_step = DF.Collector()
+    assert "Ordner selbst" in _run(CODE.code_delete(ctx, {"pfad": ""}))
+    assert ctx.diff_step.records() == []
 
 
 NENV = {"art": "nextcloud", "zugang": "n1", "ordner": "Projekte"}

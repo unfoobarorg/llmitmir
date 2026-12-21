@@ -42,6 +42,7 @@ from . import credentials as C
 from . import ctxlimit as CL
 from . import ctxparts as CP
 from . import chatfiles as CF
+from . import diffs as DF
 from . import imagethumbs as IT
 from . import interrupted as IR
 from . import ctxstats as CS
@@ -2483,15 +2484,22 @@ class Manager:
                 await self._start_queued(user, st, chat)
 
     async def _code_commit(self, user_id: str, chat: dict, ctx: "ToolContext") -> None:
-        """GitLab: die Änderungen dieser Antwort als ein Commit; das Ergebnis steht an der letzten Antwort."""
+        """GitLab: die Änderungen dieser Antwort als ein Commit. An der letzten Antwort stehen das Ergebnis und die
+        Übersicht der geänderten Dateien (diffs.py)."""
         res = await CODE.flush(ctx)
-        if not res:
+        changes = DF.entries(ctx.diffs.records())
+        if not res and not changes:
             return
         target = next((m for m in reversed(chat["messages"]) if m.get("role") == "assistant"), None)
         if target is None:
             target = {"id": new_id("m"), "role": "assistant", "created": now(), "content": ""}
             chat["messages"].append(target)
-        target["code_commit"] = res
+        if res:
+            target["code_commit"] = res
+        if changes:
+            if res and any(r.get("fehler") for r in (res, *(res.get("weitere") or []))):
+                changes["commit_fehler"] = True  # in GitLab ist (noch) nichts davon angekommen
+            target["changes"] = changes
         self.emit(user_id, {"type": "message", "chat_id": chat["id"], "message": target})
 
     # ------------------------------------------------------------- Teilaufgaben (Delegation)
@@ -3274,6 +3282,9 @@ class ToolContext:
         self._img: dict[str, str] = {}
         self.images_seen: list[dict] = []  # Miniaturen des laufenden Werkzeugaufrufs (imagethumbs.py)
         self.files_seen: list[dict] = []  # Dateien, die der laufende Werkzeugaufruf angelegt hat (chatfiles.py)
+        # Geänderte Dateien als Diff (diffs.py): je Lauf (Karte an der Antwort) und je Werkzeugaufruf (am Schritt)
+        self.diffs = DF.Collector()
+        self.diff_step: DF.Collector | None = None
         # Kontext der letzten Anfrage in Zeichen, nach Art (ctxparts.py, Session Rail)
         self._prompt_sizes: dict[str, int] = {}
         self.ctx_measure: dict | None = None
@@ -4040,7 +4051,11 @@ class ToolContext:
         self._auto_info = {}
         self.images_seen = []  # Bilder, die dieser Aufruf gelesen hat (Miniaturen, imagethumbs.py)
         self.files_seen = []
+        self.diff_step = DF.Collector()
         msg = await self._execute(call)
+        if msg.get("status") == "ok" and (d := DF.entries(self.diff_step.records())):
+            msg["diff"] = d  # nur fürs Panel, geht nie an ein Modell
+        self.diff_step = None
         if self.images_seen and msg.get("status") == "ok":
             msg["images"] = IT.clean(self.images_seen)  # nur fürs Panel, geht nie an ein Modell
         self.images_seen = []

@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import diffs as DF
+
 ERSTELLT = "erstellt"
 GEAENDERT = "geändert"
 AKTIONEN = (ERSTELLT, GEAENDERT)
@@ -57,10 +59,18 @@ async def save(ctx, name: str, data: bytes, unique: bool = False) -> dict:
     """Datei im Arbeitsbereich des Chats ablegen und im Werkzeugschritt vormerken.
 
     Einziger Weg für Werkzeuge, die dem Chat eine Datei hinzufügen: Er liefert die Antwort von ``async_write_file``
-    (``name``, ``size``) und ergänzt ``aktion`` – bei ``unique`` ist die Datei immer neu.
+    (``name``, ``size``) und ergänzt ``aktion`` – bei ``unique`` ist die Datei immer neu. Textdateien kommen
+    zusätzlich in den Diff des Schritts (``diffs.py``); Binärdateien zeigt schon die Dateikarte.
     """
-    vorher = [] if unique else [f["name"] for f in await ctx.store.async_list_files("chat", ctx.files_id)]
+    vorher = {} if unique else {f["name"]: f.get("size") for f in await ctx.store.async_list_files("chat", ctx.files_id)}
+    alt: bytes | int | None = None
+    text = DF.textual(data)
+    if text and name in vorher:
+        size = vorher[name]
+        alt = size if isinstance(size, int) and size > DF.TEXT_MAX else await ctx.store.async_read_file("chat", ctx.files_id, name)
     info = await ctx.store.async_write_file("chat", ctx.files_id, name, data, unique=unique)
-    aktion = action(vorher, info["name"])
+    aktion = action(list(vorher), info["name"])
     note(getattr(ctx, "files_seen", None), info["name"], aktion, info.get("size"))
+    if text:
+        DF.note(ctx, DF.WORKSPACE, info["name"], alt, data)
     return {**info, "aktion": aktion}
