@@ -1,7 +1,7 @@
 // Verbindungen eines Konnektors gruppieren: Reihenfolge, Sortierung, wie viele sichtbar, gemerkter Zustand.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { LS_MAX, PREVIEW, groupConnections, needsAttention, parseShown, serializeShown, visibleItems } from "../src/conngroups";
+import { LS_MAX, PREVIEW, freeName, groupConnections, listedConnections, needsAttention, parseShown, serializeShown, visibleItems } from "../src/conngroups";
 
 const K = [{ id: "k1", name: "GitLab" }, { id: "k2", name: "Nextcloud" }, { id: "k3", name: "Mail" }];
 const c = (id: string, connector_id: string | null, name = id, more: any = {}) => ({ id, connector_id, name, ...more });
@@ -60,4 +60,21 @@ test("gemerkter Zustand: lesen verträgt Unsinn, schreiben kürzt auf die letzte
   assert.equal(back.length, LS_MAX);
   assert.equal(back[0], "k5");
   assert.deepEqual([...parseShown(serializeShown(new Set(["a", "b"])))], ["a", "b"]);
+});
+
+test("freeName: frei bleibt, vergeben zählt weiter statt zu verdoppeln, ohne Obergrenze", () => {
+  assert.equal(freeName("GitLab", []), "GitLab");
+  assert.equal(freeName("GitLab", ["GitLab"]), "GitLab (2)");
+  assert.equal(freeName("GitLab", ["gitlab", "GitLab (2)", "GitLab (4)"]), "GitLab (3)");
+  assert.equal(freeName("GitLab (2)", ["GitLab", "GitLab (2)"]), "GitLab (3)");
+  assert.equal(freeName("(2)", ["(2)"]), "(2) (2)");
+  const many = ["Wetter", ...Array.from({ length: 148 }, (_, i) => `Wetter (${i + 2})`)];
+  assert.equal(freeName("Wetter", many), "Wetter (150)");
+});
+
+test("listedConnections: die Verbindung im offenen Formular steht nicht zusätzlich in der Liste", () => {
+  const conns = [{ id: "a" }, { id: "b" }, { id: "neu" }, { id: "mx", setup_pending: true }];
+  assert.deepEqual(listedConnections(conns, false, "neu").map(c => c.id), ["a", "b", "neu", "mx"]);
+  assert.deepEqual(listedConnections(conns, true, "neu").map(c => c.id), ["a", "b"]);
+  assert.deepEqual(listedConnections(conns, true, "").map(c => c.id), ["a", "b", "neu"]);
 });

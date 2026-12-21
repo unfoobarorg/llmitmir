@@ -81,3 +81,29 @@ export function loadShown(): Set<string> {
 export function saveShown(s: ReadonlySet<string>): void {
   try { localStorage.setItem(LS_ALL, serializeShown(s)); } catch { /* privates Fenster: gilt bis zum Neuladen */ }
 }
+
+// ---- Name und Liste beim Anlegen einer Verbindung ----
+
+const NUMBERED = /^(.*\S) \((\d+)\)$/;
+
+/** Freier Name für eine neue Verbindung: `base`, oder – ist er vergeben – der erste freie „Stamm (n)“ ab 2. Eine Nummer
+ *  am Ende zählt weiter statt sich zu verdoppeln. Groß-/Kleinschreibung zählt nicht. Gegenstück zu `unique_name` in
+ *  connectors.py (der Server prüft beim Speichern noch einmal gegen alle Zugänge der Person). */
+export function freeName(base: string, taken: Iterable<string>): string {
+  const names = new Set([...taken].map(n => String(n || "").toLocaleLowerCase()));
+  if (!names.has(base.toLocaleLowerCase())) return base;
+  const stem = NUMBERED.exec(base)?.[1] ?? base;
+  let n = 2;
+  while (names.has(`${stem} (${n})`.toLocaleLowerCase())) n++;
+  return `${stem} (${n})`;
+}
+
+/** Verbindungen, die die Liste eines Konnektors zeigt, solange unten das Formular „neue Verbindung“ offen ist:
+ *  ohne die, die gerade darin entsteht. Der Server legt sie schon bei „Verbinden und prüfen“ an und meldet die
+ *  Änderung; ohne diesen Filter stünde sie bis „Fertig“ doppelt da – als Karte und als Formular (Befund 21.12.2026).
+ *  `creating` ist ihre Id (sobald das Formular sie kennt); Matrix meldet sie erst am Ende und ist bis dahin
+ *  `setup_pending`. */
+export function listedConnections(conns: any[], newFormOpen: boolean, creating: string): any[] {
+  if (!newFormOpen) return conns;
+  return conns.filter(c => !(c.setup_pending || (creating && c.id === creating)));
+}

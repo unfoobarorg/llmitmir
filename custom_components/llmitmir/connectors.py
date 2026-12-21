@@ -530,15 +530,22 @@ def setup_prompt(k: dict, cred: dict | None, skills: list[dict] | None, person: 
     return "\n".join(lines)
 
 
+_NUMBERED = re.compile(r"^(.*\S) \((\d+)\)$")
+
+
 def unique_name(creds: dict, base: str, own_id: str | None = None) -> str:
-    names = {c["name"].casefold() for c in creds.values() if c.get("id") != own_id}
+    """``base``, oder – ist der Name vergeben – der erste freie ``Stamm (n)`` ab 2. Eine Nummer am Ende zählt weiter
+    statt sich zu verdoppeln: „GitLab (2)“ vergeben → „GitLab (3)“, nicht „GitLab (2) (2)“. Ohne Obergrenze (Konnektoren
+    lassen sich beliebig oft verbinden). Gegenstück im Frontend: ``freeName`` in ``conngroups.ts``."""
+    names = {str(c.get("name") or "").casefold() for c in creds.values() if c.get("id") != own_id}
     if base.casefold() not in names:
         return base
-    for n in range(2, 100):
-        cand = f"{base} ({n})"
-        if cand.casefold() not in names:
-            return cand
-    raise ValueError("Zu viele Zugänge mit diesem Namen")
+    m = _NUMBERED.match(base)
+    stem = m.group(1) if m else base
+    n = 2
+    while f"{stem} ({n})".casefold() in names:
+        n += 1
+    return f"{stem} ({n})"
 
 
 def prompt_section(creds: dict, cfg: dict) -> str:

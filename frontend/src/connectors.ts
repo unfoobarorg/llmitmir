@@ -11,7 +11,7 @@ import { t, tb } from "./i18n";
 import { ext } from "./external";
 import { isMatrix } from "./matrix";
 import { flipped, skillsOf } from "./skillconn";
-import { groupConnections, loadShown, needsAttention, saveShown, visibleItems } from "./conngroups";
+import { freeName, groupConnections, listedConnections, loadShown, needsAttention, saveShown, visibleItems } from "./conngroups";
 import { countText, groupCss, moreToggle } from "./conngroupview";
 import "./skilllinks";
 
@@ -102,6 +102,13 @@ export class ConnectorForm extends StoreElement {
     this.opts = { access: { ...(c.access || {}) }, readonly: c.readonly ?? this.isNew, external: !!c.external, valid_until: c.valid_until || "" };
     this.step = "options";
   }
+  /** Der Server hat die Verbindung gespeichert: seinen Namen übernehmen (er macht vergebene Namen eindeutig, sonst
+   *  schickte „Fertig“ den alten zurück) und der Seite melden, welche Verbindung hier entsteht (listedConnections). */
+  private created(c: any) {
+    this.cred = c; this.fields = {};
+    if (c?.name) this.name = c.name;
+    if (this.isNew) this.dispatchEvent(new CustomEvent("created", { detail: c, bubbles: true, composed: true }));
+  }
   private done(c: any) { this.dispatchEvent(new CustomEvent("done", { detail: c, bubbles: true, composed: true })); }
   private async cancel() {
     window.clearTimeout(this.timer);
@@ -115,7 +122,7 @@ export class ConnectorForm extends StoreElement {
     try {
       const c = await store.api.ws("connector/connect", { connector_id: this.connector.id, fields: this.fields, name: this.name,
         credential_id: this.cred?.id || null, check: true, permission_id: this.permissionId || null });
-      this.cred = c; this.fields = {};
+      this.created(c);
       if (!c.check || c.check.ok) this.toOptions(c);
     } catch (e: any) { store.notify(e.message); }
     this.busy = false;
@@ -140,7 +147,7 @@ export class ConnectorForm extends StoreElement {
         const s = await store.api.ws("connector/flow_status", { flow_id: this.flow.flow_id });
         this.flow = { ...this.flow, status: s.status, error: s.error };
         if (s.status === "waiting") return this.poll();
-        if (s.status === "done" && s.credential) { this.flow = null; this.cred = s.credential; if (!s.credential.check || s.credential.check.ok) this.toOptions(s.credential); }
+        if (s.status === "done" && s.credential) { this.flow = null; this.created(s.credential); if (!s.credential.check || s.credential.check.ok) this.toOptions(s.credential); }
       } catch (e: any) { store.notify(e.message); this.flow = null; }
     }, 2500);
   }
@@ -258,6 +265,8 @@ export class ConnectorsPage extends StoreElement {
   @property({ type: Boolean }) embedded = false;
   /** Offenes Formular: "<connector>:new" (ohne Chat einrichten), "<credential>" (Anmeldedaten) oder "<credential>:opts" (Rechte). */
   @state() private open = "";
+  /** Id der Verbindung, die im offenen Formular „neue Verbindung“ gerade entsteht (die Liste zeigt sie nicht doppelt). */
+  @state() private creating = "";
   /** Konnektoren, die die Person aufgeklappt hat (nicht gespeichert: beim nächsten Öffnen der Seite sind sie wieder zu). */
   @state() private expanded: ReadonlySet<string> = new Set();
   /** Matrix-Verbindungen, bei denen die Skill-Zuordnung unter der Karte offen ist (die anderen zeigen sie immer). */
@@ -274,6 +283,7 @@ export class ConnectorsPage extends StoreElement {
   /** Wer ein Formular öffnet, hat die Karte offen: sie bleibt es, wenn das Formular schließt (auch nach dem Verbinden). */
   willUpdate(ch: Map<string, any>) {
     if (!ch.has("open")) return;
+    if (!this.open.endsWith(":new")) this.creating = "";  // Formular zu (Fertig, Abbrechen): ab jetzt normal in der Liste
     const kid = openConnector(this.open, id => (store.data?.credentials || []).find((c: any) => c.id === id)?.connector_id);
     if (kid && !this.expanded.has(kid)) this.expanded = new Set([...this.expanded, kid]);
   }
@@ -317,8 +327,11 @@ export class ConnectorsPage extends StoreElement {
         <button class="btn ghost danger" @click=${() => this.disconnect(k, c)}>${t("Trennen")}</button></div></div>`;
   }
 
-  private newForm(k: any, conns: any[]) {
-    const form = html`<lm-connector-form .connector=${k} .suggested=${conns.length ? `${k.name} (${conns.length + 1})` : k.name}
+  private newForm(k: any) {
+    // vergebene Namen zählen weiter: „GitLab (3)“, nie „GitLab (2)“ ein zweites Mal (freeName, Befund 21.12.2026)
+    const taken = (store.data?.credentials || []).map((c: any) => c.name);
+    const form = html`<lm-connector-form .connector=${k} .suggested=${freeName(k.name, taken)}
+      @created=${(e: CustomEvent) => (this.creating = e.detail?.id || "")}
       @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form>`;
     return isMatrix(k) ? form : html`<div class="conn">${form}</div>`;  // Matrix: eigener Rahmen mit Schrittliste
   }
@@ -328,7 +341,7 @@ export class ConnectorsPage extends StoreElement {
     const conns: any[] = groupConnections(store.data?.credentials || [], [k]).find(g => g.id === k.id)?.items || [];
     // Viele Verbindungen: die ersten drei, der Rest hinter „Alle N anzeigen“ – Warnungen und offene Formulare bleiben sichtbar
     const all = this.showAll.has(k.id);
-    const listed = conns.filter((c: any) => !(c.setup_pending && this.open === `${k.id}:new`));  // läuft gerade unten im Formular
+    const listed = listedConnections(conns, this.open === `${k.id}:new`, this.creating);  // läuft gerade unten im Formular
     const vis = visibleItems(listed, all, (c: any) => needsAttention(c) || this.open === c.id || this.open === `${c.id}:opts`);
     // Mit Verbindungen standardmäßig eingeklappt: nur die Kopfzeile. Ein Klick darauf (oder Enter/Leertaste) klappt auf und zu.
     const foldable = conns.length > 0;
@@ -349,7 +362,7 @@ export class ConnectorsPage extends StoreElement {
       ${(k.rules || []).length ? html`<div class="hint">${icon("shield", 13)} ${t("Datenregeln:")} ${k.rules.map((r: any) => r.name + (r.scope ? ` (${r.scope})` : "")).join(", ")}</div>` : nothing}
       ${vis.shown.map((c: any) => this.connection(k, c))}
       ${moreToggle(vis.foldable, listed.length, all, () => this.flipAll(k.id))}
-      ${this.open === `${k.id}:new` ? this.newForm(k, conns)
+      ${this.open === `${k.id}:new` ? this.newForm(k)
         : html`<div class="row more" style="flex-wrap:wrap">
           <!-- Einrichten direkt hier im Formular (Nutzer, 30.11.2026: die Variante mit geführtem Chat entfällt auf dieser Seite) -->
           <button class="btn ${conns.length ? "" : "primary"}" @click=${() => (this.open = `${k.id}:new`)}>${icon("plus", 16)} ${conns.length ? t("Weitere Verbindung") : t("Verbinden")}</button></div>`}` : nothing}
