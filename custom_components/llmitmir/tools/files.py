@@ -5,6 +5,7 @@ import base64
 import io
 import logging
 
+from .. import chatfiles as CF
 from .. import imagethumbs as IT
 from . import Tool, obj, register
 
@@ -189,9 +190,9 @@ async def file_write(ctx, a: dict):
     content = a.get("inhalt")
     if content is None:
         return "Fehler: inhalt fehlt"
-    info = await ctx.store.async_write_file("chat", ctx.files_id, name, str(content).encode("utf-8"))
+    info = await CF.save(ctx, name, str(content).encode("utf-8"))
     await ctx.emit_files()
-    return {"ok": True, "datei": info["name"], "groesse": info["size"]}
+    return {"ok": True, "datei": info["name"], "groesse": info["size"], "aktion": info["aktion"]}
 
 
 register(Tool("file_list", "files", "Listet die Dateien im Arbeitsbereich dieses Chats (Anhänge, Ergebnisse) und im Projekt.",

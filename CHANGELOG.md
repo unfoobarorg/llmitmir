@@ -4,6 +4,24 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Session Rail: Abschnitt „Dateien“ im Chat
+- Im normalen Chat zeigt die Session Rail (rechts) jetzt alle Dateien des Chats: hochgeladene, vom Modell erstellte und
+  geänderte, neueste oben, je Eintrag Name, Art, Zeit und Größe. Ein Klick öffnet die Datei im Betrachter (mit
+  Herunterladen). Die Liste entsteht aus den Anhängen und den Dateischritten im Verlauf und der Dateiliste des
+  Arbeitsbereichs; was dort inzwischen fehlt, steht nicht mehr da. Der Code-Modus behält seinen bisherigen Abschnitt.
+
+### Chat: vom Modell erstellte Dateien sind im Verlauf anklickbar
+- Legt das Modell eine Datei an (`file_write`, `werkbank_fetch`, Download per `speichern_als` bei Nextcloud, HTTP und
+  Code-Ordner, Mail-Anhänge), zeigt der Werkzeugschritt jetzt eine Dateikarte mit Name und „erstellt“ oder „geändert“.
+  Ein Klick öffnet die Datei im Betrachter (wie bei hochgeladenen Dateien), mit Herunterladen. In der einfachen Ansicht
+  stehen die Karten unter der Antwort.
+- Bisher stand im Verlauf nur ein JSON-Text im aufklappbaren Schritt; der Name war weder Link noch Karte.
+- Nennt die Antwort eine Datei dieses Chats im Text (`bericht.md`, `/workspace/daten/zahlen.csv`), wird der Name zum Link.
+  Code, Codeblöcke und vorhandene Links bleiben unverändert; verlinkt werden nur Dateien, die im Arbeitsbereich dieses
+  Chats liegen.
+- Neu im Werkzeugschritt: Feld `files` (Name, Art, Größe; nur im Chat des Nutzers, geht nie an ein Modell) und `aktion`
+  im Ergebnis von `file_write`/`werkbank_fetch`. Ältere Chats zeigen die Karten ebenfalls (Name aus dem Ergebnis).
+
 ### Spracherkennung: schneller fertig im Gespräch und beim Diktat
 - Sprachgespräch: Seit dem Sparen von Zwischenabschriften (2.4.0, Limits des Anbieters) fiel oft gerade die an der letzten
   Sprechpause weg. Dann wartete LLMitMir die volle Pause ab und schickte erst danach die Aufnahme – und ein fertig
