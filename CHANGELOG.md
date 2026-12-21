@@ -2,6 +2,15 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Oberfläche: Unterfenster bleiben nicht mehr offen stehen
+- Die Raumauswahl der Matrix-Verbindung (Plugins → Matrix → „Wählen“) hängt an `document.body` und gehörte zu keinem
+  Popup: Verschwand die Karte oder das Einstellungs-Popup (Seitenwechsel, Zurück-Taste, Schließen), blieb sie über dem
+  Chat stehen. Jetzt schließt sie mit ihrer Karte und bei jedem Adresswechsel, ein zweiter Klick öffnet keine zweite
+  Instanz, und schließt der Browser sie von sich aus, räumt sie sich auf.
+- Dasselbe gilt für das Prüf-Ergebnis eines Zugangs und für Rückfragen („… löschen?“, zählt als Abbrechen).
+
 ## 2.8.2 – Korrekturen
 
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“
