@@ -4,6 +4,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Spracherkennung: Zeitmessung (Admin → Monitoring)
+- Je Abschrift misst LLMitMir, wo die Zeit bleibt: Empfang der Aufnahme, eigene Drossel, Warten auf ein Limit des
+  Anbieters, Zeit beim Anbieter (Übertragung, Erkennung, Antwort), Anzahl der Versuche und Gesamtzeit; der Browser
+  meldet dazu, wie lange er die Aufnahme aufbereitet hat. Im Log eine Zeile je Abschrift auf Stufe „debug“, ohne Text.
+- *Admin → Monitoring* zeigt „Tempo der Spracherkennung“: Median und 95-%-Wert der letzten 200 Abschriften, Anteil
+  des Anbieters, Anbieterzeit je Minute Audio und eine Einschätzung, ob der Anbieter oder LLMitMir bremst. Nur
+  Zahlen, nur im Arbeitsspeicher (nach einem Neustart leer), keine Texte, keine Personen.
+
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“
 - `web_fetch` meldete bei einer nicht vorhandenen Seite nur „Fehler: HTTP 404“; das Modell hatte die Adresse vorher
   geraten (die Websuche war gesperrt). Jetzt sagt die Meldung, dass es die Seite nicht gibt und Adressen nicht geraten

@@ -19,6 +19,13 @@ export function speechLocale(choice: string | undefined, uiLocale: string): stri
   return SPEECH_LANGS.some(l => l.code === c) ? c : uiLocale;
 }
 
+/** Art einer Abschrift für die Zeitmessung (sttstats.py): Diktat bzw. fertige Äußerung, Zwischenabschrift im Gespräch,
+ *  Lauschen auf Stopp/Rufnamen, Teil eines langen Diktats. */
+export type SttKind = "final" | "interim" | "check" | "part";
+
+/** Wie lange der Browser für das Aufbereiten einer Aufnahme gebraucht hat (ms) – geht mit der Abschrift an den Server. */
+export const encodeMs = new WeakMap<Blob, number>();
+
 /** Abtastrate, die die Spracherkennung bekommt. */
 export const STT_RATE = 16000;
 /** Höchstens so lang ist ein Stück einer langen Aufnahme (4 Minuten ≈ 7,7 MB; Home Assistant nimmt bis 16 MB an). */

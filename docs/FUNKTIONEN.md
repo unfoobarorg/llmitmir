@@ -904,6 +904,11 @@
   Verteilung in 10-%-Stufen und die Anteile ab der Schwelle „wird dümmer“ (50/60/70 %, Standard 60) und ab 80 %, lokale
   Modelle des Hauptanbieters getrennt von externen. Gespeichert werden nur Zähler je Tag, Modell und Art – keine
   Personen, keine Chats, keine Inhalte; 400 Tage, abschaltbar, löschbar.
+- **Tempo der Spracherkennung** (*Admin → Monitoring*, nur für Admins): je Abschrift Gesamtzeit in Home Assistant,
+  Zeit beim Anbieter, Wartezeit in der eigenen Drossel und auf ein Limit des Anbieters, Empfang der Aufnahme, Aufbereiten
+  im Browser, Länge und Größe; als Median und 95-%-Wert, filterbar nach Art (Diktat, Zwischenabschrift, Lauschen, Teil
+  eines langen Diktats), mit Einschätzung, ob die Zeit beim Anbieter oder bei LLMitMir bleibt. Nur Zahlen der letzten
+  200 Abschriften, nur im Arbeitsspeicher; im Log auf Stufe „debug“ eine Zeile je Abschrift (ohne Text).
 - **Agenten-Identitäten und Zugriffsprotokoll** (*Admin → Monitoring*, nur für Admins): Jeder Lauf gehört zu einem
   Agenten mit fester ID – ein Chat, eine Code-Session, ein Sprachgespräch oder eine Teilaufgabe ist `agt-<Chat-ID>`, eine geplante
   Aufgabe oder Kachel ist über alle ihre Läufe derselbe Agent `agt-<Aufgaben-ID>`; Teilaufgaben nennen ihren Eltern-Agenten.

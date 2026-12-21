@@ -8,7 +8,7 @@ import * as mdi from "./icons";
 import { t, isDe, dateLocale } from "./i18n";
 import { store } from "./api";
 import { blockedImageLabel, linkable, loadsSafely } from "./safeurl";
-import { splitPcm, toPcm16k, wavBlob } from "./sttplan";
+import { encodeMs, splitPcm, toPcm16k, wavBlob } from "./sttplan";
 
 // ------------------------------------------------------------------ safe element registration
 /** Like Lit's @customElement, but skips names that are already defined (HA may load a newer panel module
@@ -641,13 +641,20 @@ export const menuItemStyles = css`
 // ------------------------------------------------------------------ voice recorder (16 kHz mono WAV)
 /** Aufnahme (Float-Blöcke in der Abtastrate des Geräts) als WAV mit 16 kHz mono – so erwartet es die Spracherkennung. */
 export function encodeWav(chunks: Float32Array[], rate: number): Blob {
-  return wavBlob(toPcm16k(chunks, rate));
+  const t0 = performance.now();
+  const wav = wavBlob(toPcm16k(chunks, rate));
+  encodeMs.set(wav, performance.now() - t0);
+  return wav;
 }
 
 /** Wie `encodeWav`, aber lange Aufnahmen in Stücken von höchstens 4 Minuten (Home Assistant nimmt höchstens 16 MB
  *  je Anfrage an – vorher endete ein Diktat ab etwa 8,5 Minuten mit „HTTP 413“). */
 export function encodeWavParts(chunks: Float32Array[], rate: number): Blob[] {
-  return splitPcm(toPcm16k(chunks, rate)).map(wavBlob);
+  const t0 = performance.now();
+  const parts = splitPcm(toPcm16k(chunks, rate)).map(wavBlob);
+  const ms = performance.now() - t0;
+  for (const p of parts) encodeMs.set(p, ms);
+  return parts;
 }
 
 export class VoiceRecorder {

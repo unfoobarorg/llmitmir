@@ -419,7 +419,7 @@ export class Voice extends StoreElement {
     const h = this.heardIn;
     if (this.naming || h.standby || !(h.phase === "listening" || h.phase === "waiting")) return;
     this.peekAt = now; this.peeking++;
-    const p = store.api.transcribe(wav, true).then(x => x.trim()).catch(e => { this.sttLimited(e); return ""; });
+    const p = store.api.transcribe(wav, "interim").then(x => x.trim()).catch(e => { this.sttLimited(e); return ""; });
     this.interim.set(id, p);
     p.then(txt => {
       this.peeking = Math.max(0, this.peeking - 1);
@@ -450,7 +450,7 @@ export class Voice extends StoreElement {
     let txt = "";
     try {
       txt = pre ? await pre : "";                                   // die Abschrift aus der Pause gilt noch
-      if (!txt) txt = (await store.api.transcribe(wav, checking)).trim();
+      if (!txt) txt = (await store.api.transcribe(wav, checking ? "check" : "final")).trim();
     } catch (e: any) {
       this.sttLimited(e);
       if (!checking) this.fail(e instanceof SttLimit ? t("Die Spracherkennung ist gerade ausgelastet – bitte in {s} s noch einmal sagen.", { s: Math.ceil(e.retryAfter) }) : String(e?.message || e));

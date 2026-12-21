@@ -2,6 +2,7 @@
 import { builtVersion, isStale } from "./version";
 import { lang, setLang, t, tb } from "./i18n";
 import { replaceInPopup } from "./popuproute";
+import { encodeMs, type SttKind } from "./sttplan";
 import { CHUNK, MAX_FILE, PARALLEL, abortError, isAbort, partCount, sendParts, tooLarge, tooLargeText, type UploadOptions } from "./uploadtask";
 
 // Version, mit der dieses Skript geladen wurde (aus seiner eigenen Adresse)
@@ -99,10 +100,15 @@ export class Api {
   async fileUrl(scope: string, owner: string, name: string): Promise<string> {
     return URL.createObjectURL((await this.fileBlob(scope, owner, name)).blob);
   }
-  /** Aufnahme abschreiben. `interim`: Zwischenabschrift im Gespräch – der Server lässt sie aus, wenn der Schlüssel
-   *  gerade ausgelastet ist, statt sie anzustellen. Am Limit kommt ein `SttLimit` mit der Wartezeit. */
-  async transcribe(wav: Blob, interim = false): Promise<string> {
-    const r = await this.hass.fetchWithAuth(`/api/llmitmir/transcribe${interim ? "?interim=1" : ""}`,
+  /** Aufnahme abschreiben. `kind` „interim“/„check“: Zwischenabschrift bzw. Lauschen im Gespräch – der Server lässt
+   *  sie aus, wenn der Schlüssel gerade ausgelastet ist, statt sie anzustellen. Am Limit kommt ein `SttLimit` mit der
+   *  Wartezeit. Art und Zeit fürs Aufbereiten gehen für die Zeitmessung mit (Admin → Monitoring). */
+  async transcribe(wav: Blob, kind: SttKind = "final"): Promise<string> {
+    const q = new URLSearchParams({ kind });
+    if (kind === "interim" || kind === "check") q.set("interim", "1");
+    const enc = encodeMs.get(wav);
+    if (enc !== undefined) q.set("enc_ms", enc.toFixed(1));
+    const r = await this.hass.fetchWithAuth(`/api/llmitmir/transcribe?${q}`,
       { method: "POST", body: wav, headers: { "Content-Type": "audio/wav" } });
     const j = await r.json().catch(() => ({}));
     if (r.status === 429) throw new SttLimit(tb(j.message) || t("Die Spracherkennung ist gerade ausgelastet."), Number(j.retry_after) || 5);
@@ -116,7 +122,7 @@ export class Api {
     const out: string[] = [];
     for (let i = 0; i < parts.length; i++) {
       onPart?.(i, parts.length);
-      const txt = await this.transcribe(parts[i]);
+      const txt = await this.transcribe(parts[i], parts.length > 1 ? "part" : "final");
       if (txt) out.push(txt.trim());
     }
     return out.join(" ");
