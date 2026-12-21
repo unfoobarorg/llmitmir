@@ -10,6 +10,7 @@ import { modelById, modelName } from "./modelpick";
 import { subPath } from "./subpath";
 import { offerCard, isBilled, isExternal, externalCss, chatLock, ext } from "./external";
 import { openFileViewer } from "./viewer";
+import { fileFromHref, kindLabel, linkFileNames, stepFiles } from "./chatfiles";
 import { IMAGE_NAME, attachmentThumbs, toolThumbs, type Thumb } from "./thumbs";  // Miniaturen verarbeiteter Bilder
 import type { SendDetail } from "./composer";
 import "./composer";
@@ -315,6 +316,11 @@ export class ChatView extends LitElement {
     .bubble.me .bt { display: block; text-align: right; margin-top: 1px; }
     .mini { border: 0; background: none; color: var(--lm-faint); width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; cursor: pointer; }
     .mini:hover { background: var(--lm-hover); color: var(--lm-text); }
+    .fcards { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px 8px; background: var(--lm-panel); border-top: 1px solid var(--lm-line); }
+    .fcards button, .fcards-simple button { border: 1px solid var(--lm-line); background: var(--lm-raise); border-radius: 10px; padding: 5px 10px; font-size: 13px;
+      cursor: pointer; display: inline-flex; gap: 7px; align-items: center; max-width: 100%; min-width: 0; }
+    .fcards button:hover, .fcards-simple button:hover { background: var(--lm-hover); }
+    .fk { color: var(--lm-muted); font-size: 11.5px; flex: none; }
     .batt { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
     .batt button { border: 0; background: color-mix(in srgb, var(--lm-panel) 70%, transparent); border-radius: 10px; padding: 6px 10px; font-size: 13px;
       cursor: pointer; display: inline-flex; gap: 6px; align-items: center; max-width: 100%; }
@@ -382,9 +388,10 @@ export class ChatView extends LitElement {
     super.connectedCallback();
     store.addEventListener("change", this._onChange);
     store.addEventListener(DELTA, this._onChange);   // laufender Text
+    this.addEventListener("click", this._onLink);
     this._tick = setInterval(() => { if (store.runs[this.chatId]) this.now = Date.now(); }, 1000);
   }
-  disconnectedCallback() { super.disconnectedCallback(); store.removeEventListener("change", this._onChange); store.removeEventListener(DELTA, this._onChange); clearInterval(this._tick); }
+  disconnectedCallback() { super.disconnectedCallback(); this.removeEventListener("click", this._onLink); store.removeEventListener("change", this._onChange); store.removeEventListener(DELTA, this._onChange); clearInterval(this._tick); }
 
   updated(ch: Map<string, any>) {
     // Das Modell will senden (ADR 0020): Popup „Nachricht schreiben“ öffnet sich von selbst – nur dort wird gesendet
@@ -472,6 +479,28 @@ export class ChatView extends LitElement {
   /** Teilaufgaben teilen Dateien und Sandbox mit ihrem Hauptchat. */
   private get fileOwner(): string { return this.chat?.root_id || this.chat?.parent_id || this.chatId; }
   private openFile(name: string) { openFileViewer("chat", this.fileOwner, name); }
+  /** Namen der Dateien dieses Chats: Nennt eine Antwort eine davon, wird sie zum Link (chatfiles.ts). */
+  private get fileNames(): string[] { return (store.chatFiles.get(this.fileOwner) || []).map((f: any) => f.name); }
+  private mdFiles(text: string) { return md(linkFileNames(text, this.fileNames)); }
+  /** Klick auf einen Dateilink im Antworttext: im Betrachter öffnen statt in einem neuen Tab. */
+  private _onLink = (e: Event) => {
+    const a = e.composedPath().find((n: any) => n instanceof HTMLAnchorElement) as HTMLAnchorElement | undefined;
+    const name = fileFromHref(a?.getAttribute("href"));
+    if (name) { e.preventDefault(); this.openFile(name); }
+  };
+  /** Dateikarten unter einem Werkzeugschritt: was der Schritt angelegt oder geändert hat. */
+  private stepFileCards(m: any) {
+    const fs = stepFiles(m);
+    return fs.length ? html`<div class="fcards">${fs.map(f => html`<button @click=${(e: Event) => { e.stopPropagation(); this.openFile(f.name); }}
+      title=${t("Datei öffnen")}>${icon("file", 16)}<span class="ellipsis">${f.name}</span><span class="fk">${kindLabel(f.aktion)}</span>${icon("download", 15)}</button>`)}</div>` : nothing;
+  }
+  /** Laienansicht: die Dateien, die in dieser Runde (Schritte nach der Anfrage) entstanden sind. */
+  private turnFileCards(steps: any[]) {
+    const seen = new Set<string>(), list: any[] = [];
+    for (const m of steps) for (const f of stepFiles(m)) if (!seen.has(f.name)) { seen.add(f.name); list.push(f); }
+    return list.length ? html`<div class="batt fcards-simple">${list.map(f => html`<button @click=${() => this.openFile(f.name)} title=${t("Datei öffnen")}>
+      ${icon("file", 15)}<span class="ellipsis">${f.name}</span><span class="fk">${kindLabel(f.aktion)}</span></button>`)}</div>` : nothing;
+  }
 
   /** „Als Teilaufgabe weiterarbeiten“: aus dieser Nachricht eine eigene Teilaufgabe machen und sie öffnen. */
   private async branch(m: any) {
@@ -654,6 +683,7 @@ export class ChatView extends LitElement {
         ${reply ? html`<button class="iconbtn reply" title=${t("Antworten")} aria-label=${t("Antworten")}
           @click=${(e: Event) => { e.stopPropagation(); openMessage(reply); }}>${icon("compose", 16)}</button>` : nothing}</div>
         ${prev.length ? html`<div class="prev">${prev.map(l => html`<div>${l}</div>`)}</div>` : nothing}</div>
+      ${this.stepFileCards(m)}
       ${m.change ? html`<div class="chgd">${changeView(m.change, st)}</div>` : nothing}
       ${vorlageContext(m, this.chat) ? html`<div class="chgd"><button class="btn" @click=${() => openMessage(vorlageContext(m, this.chat))}>
         ${icon("compose", 16)} ${t("Entwurf öffnen und selbst senden")}</button></div>` : nothing}
@@ -713,7 +743,7 @@ export class ChatView extends LitElement {
         ${pics.length ? html`<lm-thumbs .items=${pics}></lm-thumbs>` : nothing}
         ${m.reasoning && showThink ? html`<details class="think" ?open=${streaming && !m.content}><summary>${icon("brain", 16)} ${streaming && !m.content ? html`<span class="shimmer">${t("Denkt nach …")}</span>` : t("Gedanken")}</summary>
           <div class="txt">${m.reasoning}</div></details>` : nothing}
-        ${m.content ? html`<div class="md">${md(m.content)}${streaming ? html`<span class="caret"></span>` : nothing}</div>` : nothing}
+        ${m.content ? html`<div class="md">${this.mdFiles(m.content)}${streaming ? html`<span class="caret"></span>` : nothing}</div>` : nothing}
         ${m.error ? html`<div class="error">${icon("alert")}<div class="grow"><b>${t("Das hat nicht geklappt.")}</b><div>${tb(m.error)}</div>
             ${offerCard(chat.id, m.offer, false, last && !run)}</div>
           <button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Erneut versuchen")}</button></div>` : nothing}
@@ -1038,6 +1068,8 @@ export class ChatView extends LitElement {
         out.push(pics.length ? html`<div class="arow">${this.aiBubble(ans, live, isLast && !run)}<lm-thumbs .items=${pics}></lm-thumbs></div>`
           : this.aiBubble(ans, live, isLast && !run));
       }
+      const made = this.turnFileCards(tn.rest);
+      if (made !== nothing) out.push(made);
     });
     return out;
   }
@@ -1059,7 +1091,7 @@ export class ChatView extends LitElement {
       <div class="bfoot">${last ? html`<button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Noch einmal versuchen")}</button><span class="grow"></span>` : nothing}
         <span class="bt">${hm(m.created)}</span></div></div>`;
     return html`<div class="bubble ai">
-      <div class="md">${md(m.content)}${streaming ? html`<span class="caret"></span>` : nothing}</div>
+      <div class="md">${this.mdFiles(m.content)}${streaming ? html`<span class="caret"></span>` : nothing}</div>
       ${streaming ? nothing : html`<div class="bfoot">
         <button class="mini" title=${t("Kopieren")} @click=${() => copyText(m.content)}>${icon("copy", 15)}</button>
         ${last ? html`<button class="mini" title=${t("Neue Antwort")} @click=${() => this.retry()}>${icon("retry", 15)}</button>` : nothing}
