@@ -969,6 +969,8 @@ class Manager:
 
     async def switch_model(self, user_id: str, chat_id: str, model: str) -> dict:
         """Change the model of a chat; a running answer is restarted on the new model at the current step."""
+        if not MZ.zugelassen(self.config.data, model):  # Zulassungsliste (modellzulassung.py), auch im laufenden Lauf
+            raise QuotaError(MZ.grund(model))
         st0 = await self.user_store(user_id)
         chat0 = await st0.async_get_chat(chat_id)
         if chat0:
@@ -2962,6 +2964,10 @@ class Manager:
         if new != old and self.is_external(new) and self.chat_lock(st, chat):
             # inzwischen sind interne Daten in den Chat gekommen (z. B. aus einer Teilaufgabe): kein externes Modell
             _LOGGER.info("Run %s: chat %s holds internal data, stays on %s instead of %s", run.id, chat["id"], old, new)
+            new = old
+        if new != old and not MZ.zugelassen(self.config.data, new):
+            # Zulassungsliste (modellzulassung.py): jeder Wechsel im Lauf (von Hand, bei Last, Prüfpunkt) nur auf zugelassene
+            _LOGGER.info("Run %s: %s is not approved, stays on %s", run.id, new, old)
             new = old
         chat["model"] = new
         chat["model_auto"] = run.switch_auto and bool(chat.get("model_auto")) and not self.is_external(new)

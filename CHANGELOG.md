@@ -2,7 +2,18 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
-## Unveröffentlicht
+## 2.8.1 – Korrekturen
+
+### Modellzulassung: Wechsel im laufenden Lauf
+- Die Zulassungsliste gilt jetzt auch, wenn das Modell mitten im Lauf wechselt (von Hand, bei Last oder durch einen
+  Prüfpunkt): Ein nicht zugelassenes Modell wird abgelehnt, der Lauf bleibt beim bisherigen Modell.
+
+### Sprachen: Rechte-Rollen und Datenklasse auf Englisch
+- Die Hinweise „… brauchen die Rechte-Rolle „Erweitert““ und die Meldungen der Datenklasse haben eine englische Fassung;
+  der i18n-Test prüft jetzt auch `modellzulassung.py`, `datenklasse.py` und `rechte.HINWEIS`.
+
+### Doku
+- Modellzulassung, Datenklasse und Rechte-Rollen stehen in `docs/FUNKTIONEN.md`.
 
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“
 - `web_fetch` meldete bei einer nicht vorhandenen Seite nur „Fehler: HTTP 404“; das Modell hatte die Adresse vorher
