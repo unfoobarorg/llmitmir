@@ -375,6 +375,12 @@
     Der nächste Schritt arbeitet schon mit den neuen Ordnern. Braucht das Modell unterwegs einen anderen Ordner, fragt es mit einer Karte: *Lesen erlauben*,
     *Lesen und schreiben* oder *Ablehnen* (immer, auch im Auto-Modus; geplante Aufgaben fragen nie). Nextcloud- und
     HTTP-Werkzeuge bleiben mit dem Zugang eines Ordners in den Ordnern der Session (bei GitLab in deren Projekten).
+  - **Diffs** (nur Expertenansicht): Unter jedem Werkzeugschritt, der Dateien geändert hat, steht je Datei eine Zeile
+    mit Pfad und Zeilen +/−, aufklappbar zum Diff mit Zeilennummern (kleine Änderungen sind gleich offen). An der Antwort
+    fasst eine Karte „n Dateien geändert +x −y“ alle Dateien der Antwort zusammen (erste gegen letzte Fassung), je Datei
+    aufklappbar. Erfasst werden die Code-Werkzeuge in GitLab und Nextcloud (auch Verschieben, Löschen, Konfliktkopien)
+    und Textdateien im Arbeitsbereich. Text bis 300 KB je Fassung, höchstens 400 Diff-Zeilen je Datei und 2000 je
+    Antwort; Binärdateien zeigen nur die Größen. Die Diffs liegen an der Nachricht im Chat und gehen nie an ein Modell.
   - **Konflikte**: Eine vorhandene Datei überschreibt das Modell nur, wenn es sie gelesen hat. Hat sie sich seitdem
     geändert, fragt eine Karte: *Neu lesen und Änderung neu anwenden*, *Als Kopie speichern* oder *Überschreiben*.
     Geplante Aufgaben speichern immer eine Kopie (`Name (Konflikt LLMitMir JJJJ-MM-TT HH-MM).ext`).
