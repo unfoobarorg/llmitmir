@@ -25,6 +25,7 @@ from . import toolargs as TA
 from . import policy as P
 from . import skillcheck as SK
 from . import skillsauto as SA
+from . import sttstats as STT
 from . import connectors as CN
 from . import datarules as DR
 from . import datalock as DL
@@ -189,6 +190,7 @@ class Manager:
         self.billing = BillingStore(hass)
         self.ews = EwsStore(hass)  # was über die EWS-Server gelernt wurde (Feld-Schreibweise)
         self.ctxstats = CtxStatsStore(hass)  # Monitoring der Kontextauslastung (ctxstats.py): nur Zähler je Modell
+        self.sttstats = STT.SttStats()  # Zeiten der Spracherkennung (sttstats.py): nur Zahlen, nur im Arbeitsspeicher
         self._ext: dict[str, ClaudeClient] = {}
         self._ext_refreshed: dict[str, float] = {}
         # Teilaufgaben: Plätze je Person und wer auf welches Ergebnis wartet (Unterchat-ID -> Future)
