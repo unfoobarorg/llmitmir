@@ -42,6 +42,20 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Getrennt nach „Sprache fest“ und „automatisch“: Seit „Sprache beim Sprechen“ (Standard „Automatisch“) bekommt die
   Spracherkennung keine Sprache mehr vorgegeben und muss sie selbst erkennen. Die Übersicht zeigt, ob das Zeit kostet.
 
+### Projekte: aufgeräumte Projektansicht
+- Rechts standen bisher alle Einstellungen eines Projekts untereinander (Ordner, Farbe, Dateien, Lebensdauer, Datenklasse,
+  Zugänge, externe Modelle, Skills, Modelle, Werkzeuge, Löschen). Jetzt zeigt die Seite rechts nur drei Karten:
+  *Anweisungen* mit Vorschau (bearbeitet wird in einem eigenen Dialog), *Dateien* mit den zuletzt geänderten und
+  *Einstellungen* mit dem, was vom Standard abweicht (z. B. „2 Zugänge, nur diese“, „Löscht nach 30 Tagen“).
+- Alle übrigen Einstellungen stehen im Dialog *Projekt-Einstellungen* (Zahnrad im Kopf oder in der Karte), gegliedert wie
+  die persönlichen Einstellungen: *Allgemein* (Farbe, Modelle, Standard-Ordner, Lebensdauer, Projekt löschen),
+  *Zugänge & Skills*, *Werkzeuge & Freigaben*, *Datenschutz* (Datenklasse, externe Modelle). Nichts ist weggefallen.
+- Links: Eingabefeld und die Chats des Projekts als ruhige Liste, angeheftete zuerst, dann die zuletzt benutzten; ab
+  zehn Einträgen gekürzt. Die Anweisungen stehen nicht mehr als großes Textfeld unter der Liste.
+- Name und Kurzbeschreibung sehen im Kopf aus wie Text und werden beim Anklicken zum Feld; die Projektfarbe erscheint
+  als schmaler Streifen am Namen.
+- Schmale Fenster (auch mit offener Seitenleiste): Eingabefeld, Karten, Chats untereinander.
+
 ### Konnektoren: neue Verbindung erscheint nur einmal, Namen zählen weiter
 - Nach „Verbinden und prüfen“ stand eine neue Verbindung bis „Fertig“ doppelt auf der Seite: als Karte in der Liste
   (der Server legt sie schon an und meldet die Änderung) und als offenes Formular darunter. Die Liste lässt sie jetzt

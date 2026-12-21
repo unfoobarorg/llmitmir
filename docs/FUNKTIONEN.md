@@ -148,7 +148,7 @@
   fällt heraus. Der Admin legt unter *Admin → Weitere Dienste → Chatsuche* die Höchstzahl für alle Personen zusammen fest
   (Standard 5000, 0 = kein Index: jede Suche liest dann die jüngsten 400 Chats) und sieht die Belegung; *Jetzt aufräumen*
   kürzt sofort auf die Einstellung.
-- **Farbmarken**: Chats (Menü → *Farbe*) und Projekte (Projektseite → *Farbe*) bekommen eine von zwölf Grundfarben. Sie
+- **Farbmarken**: Chats (Menü → *Farbe*) und Projekte (Projektseite → *Einstellungen* → *Allgemein*) bekommen eine von zwölf Grundfarben. Sie
   erscheint als Punkt in der Seitenleiste und in der Suche, die danach filtert (`/farbe`) und sortiert. Gespeichert wird nur
   der Name der Farbe; spätere Hintergründe hängen sich an diese Grundfarbe.
 - **Nachricht schreiben** (Expertenansicht): An jeder Antwort im Chat und an gelesenen Mails (*Antworten*) öffnet das
@@ -383,8 +383,8 @@
     Nextcloud ein oder aus – wer Code nicht nutzen darf, sieht den Schalter Chat | Code nicht.
   - **Projekte und Aufgaben**: Ein Projekt kann einen Standard-Ordner haben (`code_env`), eine geplante Aufgabe einen
     Ordner (`env`, nur die Eigentümerin bzw. der Eigentümer; Schreiben braucht die Freigabe `code_write`, bei GitLab ein
-    Commit je Lauf). Auf der Aufgabenseite heißt das Feld *Ordner (Code)*, auf der Projektseite *Standard-Ordner für
-    Code*; beide speichern automatisch. Im Chat legt `task_save` den Ordner mit `ordner` fest.
+    Commit je Lauf). Auf der Aufgabenseite heißt das Feld *Ordner (Code)*, in den Projekt-Einstellungen *Standard-Ordner
+    für Code*; beide speichern automatisch. Im Chat legt `task_save` den Ordner mit `ordner` fest.
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
   statt die Aufgabe abzulehnen. Ein **Zugang fragt einmal je Art der Nutzung** („Darf ich mit „Exchange“: Kontakte
@@ -493,10 +493,14 @@
     freigegeben sind. Modell-Kacheln laufen mit den Zugängen der Eigentümer*in – „für alle“ geht bei ihnen nur als
     *ansehen*, und ändert jemand anderes die Beschreibung, läuft die Kachel erst wieder, wenn die Eigentümer*in bestätigt.
 - **Projekte**: Anweisungen, Dateien, Zugänge (dem Projekt zugeordnete Zugänge sind darin vorab erlaubt), Skills, Modelle und Freigaben als Kontext für Chats, Code-Sessions und Aufgaben.
+  Die Projektseite zeigt links das Eingabefeld und die Chats des Projekts (angeheftete zuerst, dann die zuletzt benutzten), rechts drei
+  Karten: *Anweisungen* (Vorschau, Bearbeiten im Dialog), *Dateien* (die zuletzt geänderten, Hochladen) und *Einstellungen* (nur, was vom
+  Standard abweicht). Alles Weitere steht im Dialog *Projekt-Einstellungen* (Zahnrad) mit den Bereichen *Allgemein*, *Zugänge & Skills*,
+  *Werkzeuge & Freigaben* und *Datenschutz*; Änderungen speichern sofort.
   In Chats und Code-Sessions eines Projekts sind die **Werkzeuge seiner Zugänge gleich eingeschaltet** (z. B. „Nextcloud / WebDAV / CalDAV“ für
   einen Nextcloud-Zugang, „HTTP-Anfragen“ für einen Token, „E-Mail“ und „Exchange (EWS)“ je nach Dienst, „Konnektoren (MCP)“ für einen
   MCP-Konnektor) – kein neuer Chat fragt dafür erneut. **„Immer erlauben“** für eine Werkzeuggruppe gilt in einem Projekt-Chat für das
-  ganze Projekt (Teilaufgaben: nur für sich); die Projektseite zeigt diese Gruppen unter *Werkzeuge & Freigaben* und nimmt sie mit einem
+  ganze Projekt (Teilaufgaben: nur für sich); die Projekt-Einstellungen zeigen diese Gruppen unter *Werkzeuge & Freigaben* und nehmen sie mit einem
   Klick zurück. Was das Projekt dort ausgeschaltet hat, bleibt aus; schreibende Aktionen fragen weiter wie eingestellt.
 - **Auto-Modus** (Expertenansicht, ADR 0012): Unten neben dem Modell wählt man je Chat oder Code-Session *Fragen* oder *Auto*,
   wenn der Admin es der Person erlaubt hat (*Admin → Personen → Auto-Modus*, Standard: niemand; Erlauben fragt nach).

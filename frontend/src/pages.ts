@@ -1,25 +1,25 @@
 // Home (new chat/code session), chat list, projects and project detail.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { StoreElement, base, icon, fmtTime, daysText, confirmDialog, safeElement } from "./ui";
-import { switchCss, switchEl } from "./switch";
+import { StoreElement, base, icon, fmtTime, fmtNum, daysText, confirmDialog, safeElement } from "./ui";
 import { store, navigate, isSimple, codeVisible } from "./api";
 import "./envpick";
-import { t, tb } from "./i18n";
+import { t } from "./i18n";
 import { UploadTask } from "./uploadtask";
 import "./uploadui";
-import { defaultLabel } from "./modelpick";
 import { draftNew, draftProject, type SendDetail } from "./composer";
-import { explainer, explainerCss, more } from "./simple";
+import { explainer, explainerCss } from "./simple";
 import "./inbox";
 import { openFileViewer } from "./viewer";
 import { ObjectSaver } from "./objsave";
-import { COLORS, colorDot, colorLabel } from "./colors";
+import { colorDot, isColor } from "./colors";
 import { bgAttrs } from "./backgrounds";
 import { bgCss } from "./bgstyle";
 import { imageUrl } from "./bgimages";
-import { klasseSelect, klassenHinweis } from "./datenklasse";
-import { inModeItems, isCodeKind, sideMode } from "./codemode";
+import { klasseLabel } from "./datenklasse";
+import { envLabel, inModeItems, isCodeKind, sideMode } from "./codemode";
+import { cut, instructionsPreview, projectChats, recentFiles, settingsSummary, type ProjectTab } from "./projectview";
+import { FIXED_GROUPS, instructionsDialog, settingsDialog, type ProjectCtl } from "./projectsettings";
 
 export async function startChat(d: SendDetail) {
   const kind = d.mode === "code" ? "code" : "chat";
@@ -169,6 +169,9 @@ export class Projects extends StoreElement {
   }
 }
 
+/** Projektansicht nach dem Vorbild der Claude-Projektseite: links das Eingabefeld und die Chats des Projekts, rechts
+ *  drei kurze Karten – Anweisungen (Vorschau), Dateien (die letzten) und was an den Einstellungen besonders ist.
+ *  Alles Seltene steht im Dialog „Projekt-Einstellungen“ (projectsettings.ts). */
 @safeElement("lm-project")
 export class ProjectPage extends StoreElement {
   @property() projectId = "";
@@ -177,24 +180,79 @@ export class ProjectPage extends StoreElement {
   /** Upload von Projektdateien: Fortschritt, Abbrechen und Fehler stehen in der Karte „Dateien“. */
   @state() private upTask: UploadTask | null = null;
   @state() private dirty = false;
-  static styles = [base, explainerCss, switchCss, css`:host { display: block; height: 100%; overflow-y: auto; }
-    .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
-    .side { display: grid; gap: 14px; }
-    .side .card h3 { margin: 0 0 10px; font-size: 13.5px; display: flex; gap: 6px; align-items: center; }
-    .tw { position: relative; flex: 1; min-width: 0; }
-    .title { font-family: var(--lm-head); font-weight: 650; font-size: 24px; padding: 8px 44px 8px 12px; border: 1px solid var(--lm-line);
-      background: var(--lm-panel); border-radius: 12px; }
-    .title:hover { border-color: color-mix(in srgb, var(--lm-accent) 35%, var(--lm-line)); }
-    .tw .pen { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); color: var(--lm-faint); pointer-events: none; }
-    .lock { display: grid; place-items: center; text-align: center; gap: 8px; padding: 28px 16px; border: 1px dashed var(--lm-line); border-radius: 16px; color: var(--lm-muted); }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-    .chips button { border: 1px solid var(--lm-line); background: var(--lm-panel); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
-    .chips button.on { background: var(--lm-accent-soft); border-color: transparent; color: var(--lm-accent); }
-    .sw { display: flex; flex-wrap: wrap; gap: 6px; }
-    .sw button { width: 26px; height: 26px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; }
-    .sw button.on { border-color: var(--lm-text); box-shadow: inset 0 0 0 2px var(--lm-panel); }
-    .savebar { position: sticky; bottom: 12px; display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-    @media (max-width: 900px) { .cols { grid-template-columns: minmax(0, 1fr); } }`];
+  /** Offener Bereich des Dialogs „Projekt-Einstellungen“; null: zu. */
+  @state() private setTab: ProjectTab | null = null;
+  @state() private instrOpen = false;
+  @state() private allChats = false;
+  @state() private allFiles = false;
+  static styles = [base, css`:host { display: block; height: 100%; overflow-y: auto; container-type: inline-size; }
+    .page { max-width: 1120px; }
+    /* Kopf: Name und Kurzbeschreibung sehen aus wie Text und werden erst beim Zeigen und Bearbeiten zum Feld */
+    .ph { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 24px; }
+    .ph > .iconbtn { margin-top: 4px; }
+    .names { flex: 1; min-width: 0; display: grid; gap: 2px; padding-left: 12px; border-left: 4px solid var(--pc, var(--lm-line)); }
+    .names input { border-color: transparent; background: transparent; padding: 4px 8px; margin-left: -8px; width: calc(100% + 8px); }
+    .names input:hover { border-color: var(--lm-line); }
+    .names input:focus { border-color: var(--lm-accent); background: var(--lm-panel); }
+    .names .title { font-family: var(--lm-head); font-weight: 650; font-size: 28px; letter-spacing: -.02em; line-height: 1.2; }
+    .names .desc { font-size: 14px; color: var(--lm-muted); }
+    .names .desc::placeholder { color: var(--lm-faint); }
+    .note { display: flex; gap: 8px; align-items: flex-start; margin: -12px 0 24px; padding: 12px 16px; border-radius: 12px; background: var(--lm-hover);
+      font-size: 13px; color: var(--lm-muted); line-height: 1.45; }
+    .note .i { color: var(--lm-faint); margin-top: 1px; }
+    /* Breit: links Eingabe und Chats, rechts die Karten. Schmal: Eingabe, Karten, Chats untereinander */
+    .cols { display: grid; grid-template-columns: minmax(0, 1fr) 320px; grid-template-rows: auto 1fr;
+      grid-template-areas: "comp side" "chats side"; column-gap: 32px; row-gap: 28px; align-items: start; }
+    .comp { grid-area: comp; min-width: 0; } .chats { grid-area: chats; min-width: 0; } .side { grid-area: side; min-width: 0; display: grid; gap: 12px; }
+    @container (max-width: 820px) {
+      .cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "comp" "side" "chats"; row-gap: 24px; }
+      .side { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); align-items: start; }
+      .names .title { font-size: 24px; }
+    }
+    @container (max-width: 520px) { .page { padding: 16px 12px 64px; } .ph { margin-bottom: 16px; } }
+    .sh { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 8px; }
+    .sh h2 { margin: 0; font-size: 15px; font-weight: 600; }
+    .n { font-size: 12.5px; color: var(--lm-faint); font-variant-numeric: tabular-nums; }
+    .rows { display: grid; gap: 2px; }
+    .crow { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 10px; background: transparent;
+      text-align: left; cursor: pointer; transition: background .15s; min-width: 0; }
+    .crow:hover { background: var(--lm-hover); }
+    .crow:focus-visible, .lnk:focus-visible, .prev:focus-visible, .srow:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: -2px; }
+    .crow .i { color: var(--lm-muted); }
+    .crow .tm { flex: none; font-size: 12.5px; color: var(--lm-faint); font-variant-numeric: tabular-nums; }
+    .crow .pin { color: var(--lm-faint); }
+    .empty { padding: 24px 16px; border: 1px dashed var(--lm-line); border-radius: 12px; text-align: center; font-size: 13px; color: var(--lm-muted); }
+    .lnk { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 4px 8px; margin: 4px 4px 0; border-radius: 8px;
+      color: var(--lm-muted); font-size: 13px; cursor: pointer; transition: background .15s, color .15s; }
+    .lnk:hover { background: var(--lm-hover); color: var(--lm-text); }
+    /* Karten rechts */
+    .pc { padding: 16px; border-radius: 14px; }
+    .ch { display: flex; align-items: center; gap: 8px; margin: -4px -8px 8px 0; min-height: 32px; }
+    .ch h3 { margin: 0; font-size: 14px; font-weight: 600; }
+    .iconbtn.sm { width: 32px; height: 32px; border-radius: 8px; }
+    .prev { width: 100%; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; color: var(--lm-muted);
+      font-size: 13px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+    .prev:hover { color: var(--lm-text); }
+    .ph0 { font-size: 13px; color: var(--lm-muted); line-height: 1.45; margin: 0 0 12px; }
+    .frow { display: flex; align-items: center; gap: 8px; min-height: 36px; margin: 0 -8px; padding: 0 0 0 8px; border-radius: 8px; transition: background .15s; }
+    .frow:hover, .frow:focus-within { background: var(--lm-hover); }
+    .frow > .i { color: var(--lm-muted); }
+    .frow .nm { flex: 1; min-width: 0; border: 0; background: none; padding: 8px 0; text-align: left; font-size: 13px; cursor: pointer; }
+    .frow .sz { flex: none; font-size: 12px; color: var(--lm-faint); font-variant-numeric: tabular-nums; }
+    .frow .act { display: flex; opacity: 0; transition: opacity .15s; }
+    .frow:hover .act, .frow:focus-within .act { opacity: 1; }
+    @media (hover: none) { .frow .act { opacity: 1; } }
+    .frow .act .iconbtn { width: 32px; height: 32px; border-radius: 8px; }
+    .srow { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0 -8px; padding: 4px 8px; width: calc(100% + 16px);
+      border: 0; border-radius: 8px; background: none; text-align: left; font-size: 13px; cursor: pointer; transition: background .15s; }
+    .srow:hover { background: var(--lm-hover); }
+    .srow .i { color: var(--lm-muted); }
+    .srow.warn, .srow.warn .i { color: var(--lm-warn); }
+    .card .lnk { margin: 8px 0 0 -8px; }
+    /* Neues Projekt */
+    .newp { display: grid; gap: 16px; max-width: 760px; }
+    .newp .acts { display: flex; justify-content: flex-end; gap: 8px; }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }`];
   /** Auto-Save für ein vorhandenes Projekt (objsave.ts); ein neues legt erst „Projekt anlegen“ an. */
   private os = new ObjectSaver(this, {
     get: () => this.draft, put: (d) => { this.draft = d; },
@@ -203,7 +261,16 @@ export class ProjectPage extends StoreElement {
     label: () => this.draft?.name || t("Projekt"),
     validate: (d) => (String(d.name || "").trim() ? null : t("Bitte gib dem Projekt einen Namen.")),
   });
+  /** Steuerung für den Einstellungs-Dialog; ändert denselben Entwurf wie die Seite. */
+  private ctl: ProjectCtl = {
+    set: (k, v) => this.set(k, v), toggle: (k, id) => this.toggle(k, id),
+    remove: () => void this.deleteProject(), pick: (tab) => { this.setTab = tab; },
+  };
   disconnectedCallback() { super.disconnectedCallback(); this.os.dispose(); }
+  willUpdate(ch: Map<string, any>) {
+    // anderes Projekt: Dialoge zu, Listen wieder gekürzt
+    if (ch.has("projectId")) { this.setTab = null; this.instrOpen = false; this.allChats = false; this.allFiles = false; }
+  }
   updated(ch: Map<string, any>) {
     if (ch.has("projectId")) void this.os.switching().then(() => this.reload());
   }
@@ -233,6 +300,12 @@ export class ProjectPage extends StoreElement {
       if (this.projectId === "new") navigate(`/project/${r.id}`, true);
     } catch (e: any) { store.notify(e.message); }
   }
+  private async deleteProject() {
+    const p = this.draft;
+    if (!(await confirmDialog(t("Projekt „{name}“ löschen? Chats bleiben erhalten (ohne Projekt).", { name: p.name })))) return;
+    try { await store.api.ws("project/delete", { project_id: p.id }); this.setTab = null; await store.load(); navigate("/projects"); }
+    catch (e: any) { store.notify(e.message); }
+  }
   private async upload(e: any) {
     const files: File[] = Array.from(e.target.files || []); e.target.value = "";
     if (!files.length) return;
@@ -243,112 +316,112 @@ export class ProjectPage extends StoreElement {
       this.files = await store.api.ws("files", { scope: "project", owner: this.projectId });
     } catch (err: any) { task.finish(err); if (!task.shown) store.notify(err.message); }
   }
+  private async download(name: string) {
+    const a = document.createElement("a"); a.href = await store.api.fileUrl("project", this.draft.id, name);
+    a.download = name.split("/").pop() || "file"; document.body.appendChild(a); a.click(); a.remove();
+  }
+  private async delFile(name: string) {
+    if (!(await confirmDialog(t("Datei „{name}“ löschen?", { name })))) return;
+    try { this.files = await store.api.ws("file/delete", { scope: "project", owner: this.draft.id, name }); } catch (e: any) { store.notify(e.message); }
+  }
+
   render() {
     const p = this.draft;
     if (!p) return html`<div class="page hint">${t("Projekt nicht gefunden.")}</div>`;
-    const d = store.data;
-    const chats = (d.chats || []).filter((c: any) => c.project_id === p.id && !c.parent_id);
-    const models = d.models || [];
-    const groups = d.tool_groups || {};
-    const writeTools = Object.entries(d.tools || {}).filter(([, v]: any) => v.write && !v.confirm);  // confirm: always asks
     const simple = isSimple();
-    const pdays = Number(p.retention_days ?? d.retention?.default ?? 0) || 0;
-    const instrLabel = simple ? t("Was soll LLMitMir in diesem Projekt immer wissen?") : t("Anweisungen");
     const instrPh = simple ? t("Zum Beispiel: Worum es geht, wer beteiligt ist, was wichtig ist und wie Antworten aussehen sollen.")
       : t("Was soll das Modell in diesem Projekt immer wissen und beachten? (Rolle, Ziele, Regeln, Formate …)");
-    const adv = (c: unknown) => (simple ? more(c, t("Mehr Optionen: Zugänge, Skills, Freigaben")) : c);
-    return html`<div class="page">
-      <div class="row"><button class="iconbtn" @click=${() => navigate("/projects")}>${icon("left")}</button>
-        <label class="tw"><input class="title" placeholder=${t("Name des Projekts")} aria-label=${t("Name des Projekts")} .value=${p.name}
-          @input=${(e: any) => this.set("name", e.target.value)}><span class="pen">${icon("edit", 18)}</span></label></div>
-      <input style="margin:4px 0 18px" placeholder=${t("Kurzbeschreibung")} .value=${p.description || ""} @input=${(e: any) => this.set("description", e.target.value)}>
-      ${p.auto ? html`<div class="hint" style="margin:-10px 0 16px">${icon("sparkle", 14)} ${t("Dieses Projekt hat LLMitMir selbst angelegt: Jedes neue Gespräch mit dem Roboter landet hier, damit die Chatliste übersichtlich bleibt. Die Lebensdauer unten gilt ab der letzten Benutzung – du kannst sie ändern oder das Projekt löschen; beim nächsten Gespräch entsteht es neu.")}</div>` : nothing}
-      ${!p.id ? html`<div class="lock">${icon("project", 26)}<b>${t("Neues Projekt")}</b><span class="hint">${t("Gib einen Namen ein und speichere – danach kannst du Dateien hochladen und Chats und Code-Sessions in diesem Projekt starten.")}</span>
-        <div class="row" style="justify-content:center;margin-top:6px"><button class="btn" @click=${() => navigate("/projects")}>${t("Abbrechen")}</button>
-        <button class="btn primary" @click=${this.save} ?disabled=${!String(p.name || "").trim()}>${icon("check", 16)} ${t("Projekt anlegen")}</button></div></div>
-        <h2>${instrLabel}</h2><textarea rows="10" placeholder=${instrPh}
-          .value=${p.instructions || ""} @input=${(e: any) => this.set("instructions", e.target.value)}></textarea>` : html`
-      <div class="cols"><div>
-        <lm-composer .simple=${simple} .projectId=${p.id} .mode=${simple ? "chat" : sideMode(d.user?.id)} .env=${p.code_env || null}
-          .model=${!simple && sideMode(d.user?.id) === "code" ? p.model_agent || d.defaults.agent : p.model_chat || d.defaults.chat}
-          .draftKey=${draftProject(p.id)} placeholder=${!simple && sideMode(d.user?.id) === "code" ? t("Neue Code-Session in diesem Projekt …") : t("Neuer Chat in diesem Projekt …")}
-          @send=${async (e: CustomEvent) => { try { await startChat({ ...e.detail, project_id: p.id }); } catch (err: any) { store.notify(err.message); } }}></lm-composer>
-        <h2>${t("Chats & Code-Sessions")}</h2>
-        <div class="list">${chats.length ? chats.map((c: any) => html`<div class="item" @click=${() => navigate(`/chat/${c.id}`)}>
-          ${icon(c.kind === "chat" ? "chat" : isCodeKind(c.kind) ? "code" : "task")}<div class="grow ellipsis">${c.title}</div><span class="hint">${fmtTime(c.updated)}</span></div>`)
-          : html`<div class="hint">${t("Noch keine Chats in diesem Projekt.")}</div>`}</div>
-        <h2>${instrLabel}</h2>
-        <textarea rows="12" placeholder=${instrPh}
-          .value=${p.instructions || ""} @input=${(e: any) => this.set("instructions", e.target.value)}></textarea>
+    const spine = isColor(p.color) ? `--pc:var(--lm-c-${p.color})` : "";
+    const head = html`<div class="ph">
+      <button class="iconbtn" title=${t("Projekte")} aria-label=${t("Projekte")} @click=${() => navigate("/projects")}>${icon("left")}</button>
+      <div class="names" style=${spine}>
+        <input class="title" placeholder=${t("Name des Projekts")} aria-label=${t("Name des Projekts")} .value=${p.name}
+          @input=${(e: any) => this.set("name", e.target.value)}>
+        <input class="desc" placeholder=${t("Kurzbeschreibung")} aria-label=${t("Kurzbeschreibung")} .value=${p.description || ""}
+          @input=${(e: any) => this.set("description", e.target.value)}></div>
+      ${p.id ? html`<button class="iconbtn" title=${t("Projekt-Einstellungen")} aria-label=${t("Projekt-Einstellungen")}
+        @click=${() => { this.setTab = "allgemein"; }}>${icon("settings")}</button>` : nothing}</div>`;
+    if (!p.id) return html`<div class="page">${head}
+      <div class="newp">
+        <p class="hint" style="margin:0">${t("Gib einen Namen ein und speichere – danach kannst du Dateien hochladen und Chats und Code-Sessions in diesem Projekt starten.")}</p>
+        <label class="f"><span>${simple ? t("Was soll LLMitMir in diesem Projekt immer wissen?") : t("Anweisungen")}</span>
+          <textarea rows="10" placeholder=${instrPh} .value=${p.instructions || ""} @input=${(e: any) => this.set("instructions", e.target.value)}></textarea></label>
+        <div class="acts"><button class="btn ghost" @click=${() => navigate("/projects")}>${t("Abbrechen")}</button>
+          <button class="btn primary" @click=${this.save} ?disabled=${!String(p.name || "").trim()}>${icon("check", 16)} ${t("Projekt anlegen")}</button></div></div></div>`;
+    const d = store.data;
+    const code = !simple && sideMode(d.user?.id) === "code";
+    return html`<div class="page">${head}
+      ${p.auto ? html`<div class="note">${icon("sparkle", 16)}<span>${t("Dieses Projekt hat LLMitMir selbst angelegt: Jedes neue Gespräch mit dem Roboter landet hier, damit die Chatliste übersichtlich bleibt. Die Lebensdauer in den Projekt-Einstellungen gilt ab der letzten Benutzung – du kannst sie ändern oder das Projekt löschen; beim nächsten Gespräch entsteht es neu.")}</span></div>` : nothing}
+      <div class="cols">
+        <div class="comp"><lm-composer .simple=${simple} .projectId=${p.id} .mode=${simple ? "chat" : sideMode(d.user?.id)} .env=${p.code_env || null}
+          .model=${code ? p.model_agent || d.defaults.agent : p.model_chat || d.defaults.chat}
+          .draftKey=${draftProject(p.id)} placeholder=${code ? t("Neue Code-Session in diesem Projekt …") : t("Neuer Chat in diesem Projekt …")}
+          @send=${async (e: CustomEvent) => { try { await startChat({ ...e.detail, project_id: p.id }); } catch (err: any) { store.notify(err.message); } }}></lm-composer></div>
+        ${this.chatList(p)}
+        <aside class="side" aria-label=${t("Projekt")}>${this.instrCard(p)}${this.filesCard(p)}${this.setCard(p)}</aside>
       </div>
-      <div class="side">
-        ${!simple && codeVisible() ? html`<div class="card"><h3>${icon("code", 18)} ${t("Standard-Ordner für Code")}</h3>
-          <div class="hint" style="margin-bottom:8px">${t("Neue Code-Sessions in diesem Projekt starten in diesem Ordner; im Chat lässt er sich wechseln.")}</div>
-          <lm-env-pick .env=${p.code_env || null} @env=${(e: CustomEvent) => this.set("code_env", e.detail?.art && e.detail.art !== "arbeitsbereich" ? e.detail : null)}></lm-env-pick></div>` : nothing}
-        <div class="card"><h3>${icon("mdi:palette-outline", 18)} ${t("Farbe")}</h3>
-          <div class="sw">${COLORS.map(k => html`<button class=${p.color === k ? "on" : ""} style="background:var(--lm-c-${k})"
-            title=${colorLabel(k)} aria-label=${colorLabel(k)} aria-pressed=${p.color === k}
-            @click=${() => this.set("color", p.color === k ? "" : k)}></button>`)}</div>
-          <div class="hint" style="margin-top:6px">${t("Zum Wiederfinden: Die Suche filtert und sortiert danach (/farbe).")}</div></div>
-        <div class="card"><h3>${icon("file", 18)} ${t("Dateien")}</h3>
-          ${this.files.map(f => html`<div class="row" style="padding:4px 0"><span class="grow ellipsis" style="font-size:13px">${f.name}</span>
-            <button class="iconbtn" title=${t("Ansehen")} @click=${() => openFileViewer("project", p.id, f.name)}>${icon("eye", 16)}</button>
-            <button class="iconbtn" title=${t("Herunterladen")} @click=${async () => { const a = document.createElement("a"); a.href = await store.api.fileUrl("project", p.id, f.name); a.download = f.name.split("/").pop() || "file"; document.body.appendChild(a); a.click(); a.remove(); }}>${icon("download", 16)}</button>
-            <button class="iconbtn" title=${t("Entfernen")} @click=${async () => { if (!(await confirmDialog(t("Datei „{name}“ löschen?", { name: f.name })))) return;
-              this.files = await store.api.ws("file/delete", { scope: "project", owner: p.id, name: f.name }); }}>${icon("trash", 16)}</button></div>`)}
-          <lm-upload-status style="margin-top:6px" .task=${this.upTask} @close=${() => (this.upTask = null)}></lm-upload-status>
-          ${this.upTask?.running ? nothing : html`<label class="btn" style="margin-top:6px">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${this.upload}></label>`}
-          <div class="hint" style="margin-top:6px">${simple ? t("LLMitMir schaut in diese Dateien, wenn sie für eine Frage wichtig sind.") : t("Das Modell liest sie bei Bedarf mit „Datei lesen“ (Bereich Projekt).")}</div></div>
-        <div class="card"><h3>${icon("hourglass", 18)} ${t("Lebensdauer")}</h3>
-          <label class="row hint" style="align-items:center;gap:10px">${switchEl(pdays > 0, (on) => this.set("retention_days", on ? (d.retention?.suggest || 30) : 0))}
-            ${t("Chats und Code-Sessions dieses Projekts automatisch löschen")}</label>
-          ${pdays > 0 ? html`<label class="f" style="margin-top:8px"><span>${t("… nach so vielen Tagen")}</span>
-            <input type="number" min="1" max=${d.retention?.max || 3650} .value=${String(pdays)}
-              @change=${(e: any) => this.set("retention_days", Math.max(1, Number(e.target.value) || 1))}></label>` : nothing}
-          <div class="hint" style="margin-top:6px">${pdays > 0
-            ? t("Derzeit: {d} ab der letzten Benutzung; danach wird der Chat samt Anhängen, Arbeitsbereich und Sandbox restlos gelöscht.", { d: daysText(pdays) })
-            : t("Aus – die Chats und Code-Sessions dieses Projekts bleiben, bis du sie selbst löschst.")}
-            ${t("Angeheftete Chats und die Läufe geplanter Aufgaben bleiben.")}</div></div>
-        <div class="card"><h3>${icon("shield", 18)} ${t("Datenklasse")}</h3>
-          <label class="f"><span>${t("Wie schützenswert sind die Inhalte dieses Projekts?")}</span>${klasseSelect(p.datenklasse, (v) => { if (v) this.set("datenklasse", v); })}</label>
-          <div class="hint" style="margin-top:6px">${t("Gilt auch für die geplanten Aufgaben des Projekts. Lässt sich ändern, aber nicht wieder entfernen.")} ${klassenHinweis()}</div></div>
-        ${adv(html`<div class="card"><h3>${icon("key", 18)} ${t("Zugänge")}</h3><div class="chips">
-          ${(d.credentials || []).map((c: any) => html`<button class=${(p.credentials || []).includes(c.id) ? "on" : ""} @click=${() => this.toggle("credentials", c.id)}>${c.name}</button>`)}
-          ${!(d.credentials || []).length ? html`<span class="hint">${t("Noch keine Zugänge angelegt.")}</span>` : nothing}</div>
-          <div class="hint" style="margin-top:8px">${t("Ausgewählte Zugänge sind in allen Chats, Code-Sessions und Aufgaben dieses Projekts vorab erlaubt; in Chats und Code-Sessions sind auch ihre Werkzeuge gleich eingeschaltet. Jeden anderen Zugang muss die Person beim ersten Gebrauch freigeben.")}</div>
-          <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.credentials_only, (on) => this.set("credentials_only", on))} ${t("Nur diese Zugänge erlauben")}</label></div>
-        ${d.external?.any_access || p.no_external ? html`<div class="card"><h3>${icon("external", 18)} ${t("Externe Modelle")}</h3>
-          <label class="row hint" style="gap:10px">${switchEl(!!p.no_external, (on) => this.set("no_external", on))} ${t("Nie an externe Modelle senden")}</label>
-          <div class="hint" style="margin-top:6px">${t("Für Projekte mit sensiblen Inhalten: Chats und Aufgaben dieses Projekts laufen dann nur im Rechenzentrum des Hauptanbieters – weder mit kostenpflichtigen externen Modellen (auch nicht im Notfall) noch mit Modellen, die der Hauptanbieter als extern kennzeichnet.")}</div></div>` : nothing}
-        <div class="card"><h3>${icon("skill", 18)} ${t("Skills")}</h3>
-          ${!(d.skills || []).length ? html`<span class="hint">${t("Noch keine Skills angelegt.")}</span>` : html`
-          <div class="hint" style="margin:0 0 6px"><b>${t("Verfügbar")}</b> – ${t("stehen im Skill-Verzeichnis oben; das Modell lädt sie, wenn sie passen.")}</div>
-          <div class="chips">${(d.skills || []).map((s: any) => html`<button class=${(p.skills || []).includes(s.id) ? "on" : ""} @click=${() => this.toggle("skills", s.id)}>${s.name}</button>`)}</div>
-          <label class="row hint" style="margin-top:8px;gap:10px">${switchEl(!!p.skills_only, (on) => this.set("skills_only", on))} ${t("Nur diese Skills anbieten")}</label>
-          <div class="hint" style="margin:14px 0 6px"><b>${t("Bei jedem neuen Chat geladen")}</b> – ${t("die ganze Anleitung steht von Anfang an im Kontext (kostet bei jeder Anfrage Tokens).")}</div>
-          <div class="chips">${(d.skills || []).map((s: any) => html`<button class=${(p.skills_auto || []).includes(s.id) ? "on" : ""} @click=${() => this.toggle("skills_auto", s.id)}>${s.name}</button>`)}</div>
-          <div class="hint" style="margin-top:8px">${t("Dazu kommen die Skills, die in den Einstellungen unter Plugins → Skills bei jedem Chat geladen sind. Im Chat lädst du weitere mit „/skill“.")}</div>`}</div>
-        ${simple ? nothing : html`<div class="card"><h3>${icon("sparkle", 18)} ${t("Modelle")}</h3>
-          <label class="f"><span>${t("Chat")}</span><select @change=${(e: any) => this.set("model_chat", e.target.value || null)}>
-            <option value="">${defaultLabel("chat")}</option>${models.filter((m: any) => !m.external).map((m: any) => html`<option value=${m.id} ?selected=${p.model_chat === m.id}>${m.name}</option>`)}</select></label>
-          <label class="f" style="margin-top:8px"><span>${t("Code / Aufgaben")}</span><select @change=${(e: any) => this.set("model_agent", e.target.value || null)}>
-            <option value="">${defaultLabel("agent")}</option>${models.filter((m: any) => !m.external).map((m: any) => html`<option value=${m.id} ?selected=${p.model_agent === m.id}>${m.name}</option>`)}</select></label></div>`}
-        <div class="card"><h3>${icon("tools", 18)} ${t("Werkzeuge & Freigaben")}</h3>
-          <div class="chips">${Object.entries(groups).filter(([g]) => !["files", "skills", "progress", "ha"].includes(g)).map(([g, info]: any) => {
-            const on = p.tool_groups == null || p.tool_groups.includes(g);
-            return html`<button class=${on ? "on" : ""} @click=${() => {
-              const all = Object.keys(groups); const cur = new Set(p.tool_groups ?? all); cur.has(g) ? cur.delete(g) : cur.add(g); this.set("tool_groups", [...cur]); }}>${tb(info.label)}</button>`; })}</div>
-          <div class="hint" style="margin:6px 0 0">${t("{ha} ist immer dabei; Schaltaktionen fragen wie unten eingestellt nach.", { ha: tb(groups.ha?.label) || "Home Assistant" })}</div>
-          ${(p.grant_groups || []).length ? html`<div class="hint" style="margin:10px 0 6px">${t("In Chats und Code-Sessions ohne Rückfrage eingeschaltet („Immer erlauben“):")}</div>
-            <div class="chips">${(p.grant_groups || []).map((g: string) => html`<button class="on" title=${t("Wieder nachfragen")}
-              @click=${() => this.set("grant_groups", (p.grant_groups || []).filter((x: string) => x !== g))}>${tb(groups[g]?.label) || g} ${icon("close", 13)}</button>`)}</div>` : nothing}
-          <div class="hint" style="margin:10px 0 6px">${t("Schreibende Aktionen:")}</div>
-          ${writeTools.map(([n, v]: any) => html`<div class="row" style="padding:3px 0;font-size:13px"><span class="grow">${tb(v.label)}</span>
-            <select style="width:auto;padding:4px 6px" @change=${(e: any) => this.set("permissions", { ...(p.permissions || {}), [n]: e.target.value })}>
-              ${[["ask", t("fragen")], ["allow", t("erlauben")], ["deny", t("verbieten")]].map(([k, l]) => html`<option value=${k} ?selected=${((p.permissions || {})[n] || "ask") === k}>${l}</option>`)}</select></div>`)}</div>`)}
-        <button class="btn danger" @click=${async () => { if (await confirmDialog(t("Projekt „{name}“ löschen? Chats bleiben erhalten (ohne Projekt).", { name: p.name }))) {
-          try { await store.api.ws("project/delete", { project_id: p.id }); await store.load(); navigate("/projects"); } catch (e: any) { store.notify(e.message); } } }}>${icon("trash", 16)} ${t("Projekt löschen")}</button>
-      </div></div>`}
+      ${this.instrOpen ? instructionsDialog(p, { placeholder: instrPh, set: (v) => this.set("instructions", v), close: () => { this.instrOpen = false; } }) : nothing}
+      ${this.setTab ? settingsDialog(p, this.setTab, this.ctl, () => { this.setTab = null; }) : nothing}
     </div>`;
   }
+
+  private chatList(p: any) {
+    const all = projectChats(store.data?.chats, p.id);
+    const { shown, hidden } = cut(all, 8, this.allChats);
+    return html`<section class="chats"><div class="sh"><h2>${t("Chats & Code-Sessions")}</h2>${all.length ? html`<span class="n">${all.length}</span>` : nothing}</div>
+      ${all.length ? html`<div class="rows">${shown.map((c: any) => html`<button class="crow" @click=${() => navigate(`/chat/${c.id}`)}>
+          ${icon(c.kind === "chat" ? "chat" : isCodeKind(c.kind) ? "code" : "task", 18)}<span class="grow ellipsis">${c.title || t("Neuer Chat")}</span>
+          ${c.pinned ? html`<span class="pin" title=${t("Angeheftet")}>${icon("pin", 16)}</span>` : nothing}<span class="tm">${fmtTime(c.updated)}</span></button>`)}</div>
+        ${hidden ? html`<button class="lnk" @click=${() => { this.allChats = true; }}>${icon("down", 16)} ${t("{n} weitere anzeigen", { n: hidden })}</button>`
+          : this.allChats && all.length > 9 ? html`<button class="lnk" @click=${() => { this.allChats = false; }}>${icon("up", 16)} ${t("Weniger anzeigen")}</button>` : nothing}`
+        : html`<div class="empty">${t("Noch keine Chats in diesem Projekt.")}</div>`}</section>`;
+  }
+
+  private instrCard(p: any) {
+    const prev = instructionsPreview(p.instructions);
+    return html`<section class="card pc"><div class="ch"><h3 class="grow">${t("Anweisungen")}</h3>
+        <button class="iconbtn sm" title=${t("Bearbeiten")} aria-label=${t("Anweisungen bearbeiten")} @click=${() => { this.instrOpen = true; }}>${icon("edit", 18)}</button></div>
+      ${prev ? html`<button class="prev" title=${t("Anweisungen bearbeiten")} @click=${() => { this.instrOpen = true; }}>${prev}</button>`
+        : html`<p class="ph0">${isSimple() ? t("Was soll LLMitMir in diesem Projekt immer wissen?") : t("Was das Modell in diesem Projekt immer wissen soll: Rolle, Ziele, Regeln, Formate.")}</p>
+          <button class="btn" @click=${() => { this.instrOpen = true; }}>${icon("plus", 16)} ${t("Anweisungen hinzufügen")}</button>`}</section>`;
+  }
+
+  private filesCard(p: any) {
+    const all = recentFiles(this.files);
+    const { shown, hidden } = cut(all, 5, this.allFiles);
+    const busy = !!this.upTask?.running;
+    return html`<section class="card pc"><div class="ch"><h3>${t("Dateien")}</h3>${all.length ? html`<span class="n">${all.length}</span>` : nothing}<span class="grow"></span>
+        ${busy ? nothing : html`<label class="iconbtn sm" title=${t("Hochladen")} aria-label=${t("Hochladen")}>${icon("upload", 18)}<input type="file" multiple hidden @change=${this.upload}></label>`}</div>
+      ${shown.map((f: any) => html`<div class="frow">${icon("file", 16)}
+        <button class="nm ellipsis" title=${t("Ansehen")} @click=${() => openFileViewer("project", p.id, f.name)}>${f.name}</button>
+        <span class="sz">${fmtSize(f.size)}</span>
+        <span class="act"><button class="iconbtn" title=${t("Herunterladen")} aria-label=${`${t("Herunterladen")}: ${f.name}`} @click=${() => this.download(f.name)}>${icon("download", 16)}</button>
+          <button class="iconbtn" title=${t("Entfernen")} aria-label=${`${t("Entfernen")}: ${f.name}`} @click=${() => this.delFile(f.name)}>${icon("trash", 16)}</button></span></div>`)}
+      ${hidden ? html`<button class="lnk" @click=${() => { this.allFiles = true; }}>${t("{n} weitere anzeigen", { n: hidden })}</button>`
+        : this.allFiles && all.length > 6 ? html`<button class="lnk" @click=${() => { this.allFiles = false; }}>${t("Weniger anzeigen")}</button>` : nothing}
+      ${all.length ? nothing : html`<p class="ph0">${isSimple() ? t("LLMitMir schaut in diese Dateien, wenn sie für eine Frage wichtig sind.") : t("Das Modell liest sie bei Bedarf mit „Datei lesen“ (Bereich Projekt).")}</p>
+        ${busy ? nothing : html`<label class="btn">${icon("upload", 16)} ${t("Hochladen")}<input type="file" multiple hidden @change=${this.upload}></label>`}`}
+      <lm-upload-status style="margin-top:8px" .task=${this.upTask} @close=${() => (this.upTask = null)}></lm-upload-status></section>`;
+  }
+
+  private setCard(p: any) {
+    const d = store.data;
+    const items = settingsSummary(p, {
+      simple: isSimple(), code: codeVisible(), t,
+      model: (id) => (d.models || []).find((m: any) => m.id === id)?.name || id,
+      days: (n) => daysText(n), klasse: klasseLabel, env: (e) => envLabel(e),
+      groups: Object.keys(d.tool_groups || {}).filter(g => !FIXED_GROUPS.includes(g)),
+    });
+    return html`<section class="card pc"><div class="ch"><h3 class="grow">${t("Einstellungen")}</h3>
+        <button class="iconbtn sm" title=${t("Projekt-Einstellungen")} aria-label=${t("Projekt-Einstellungen")} @click=${() => { this.setTab = "allgemein"; }}>${icon("settings", 18)}</button></div>
+      ${items.length ? items.map(it => html`<button class="srow ${it.warn ? "warn" : ""}" @click=${() => { this.setTab = it.tab; }}>${icon(it.icon, 16)}<span class="grow ellipsis">${it.text}</span></button>`)
+        : html`<p class="ph0" style="margin:0">${t("Alles wie in deinen Standard-Einstellungen.")}</p>`}
+      <button class="lnk" @click=${() => { this.setTab = "allgemein"; }}>${t("Zugänge, Skills, Werkzeuge, Datenschutz")} ${icon("right", 16)}</button></section>`;
+  }
+}
+
+function fmtSize(n: any): string {
+  const b = Number(n);
+  if (!Number.isFinite(b) || b <= 0) return "";
+  return b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${fmtNum(Math.round(b / 102.4) / 10)} KB` : `${fmtNum(Math.round(b / 104857.6) / 10)} MB`;
 }
