@@ -2,7 +2,7 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
-## Unveröffentlicht
+## 2.9.0 – Dateien im Chat, Code-Diffs und eigene Code-Optik, Projektansicht, bessere Chat-Titel
 
 ### Code: eigene Anmutung, Ort als erster Schritt, Einführung
 - Code hebt sich vom Chat ab: eigener ruhiger Farbton (`--lm-code`, hell und dunkel), die Seitenleiste nimmt ihn im
@@ -147,6 +147,12 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 ### Admin: Kontextauslastung leichter zu finden
 - Die Seite „Kontextauslastung“ ist weiter ein eigener Punkt in der Admin-Seitenleiste (unter „Monitoring“); auf der Monitoring-Seite steht jetzt ein Verweis dorthin.
 - Der Leerzustand erklärt, was zu tun ist: Zählung einschalten bzw. einen Chat mit einem lokalen Modell schreiben und aktualisieren.
+
+### Doku und CI: Zielbild, ADR-0028, schnellere und stabile HA-Tests
+- Neu `docs/ZIELBILD.md` (Vision, Prioritäten, Grundregeln) und ADR-0028 „Konnektor-Vorlagen statt fester Zugangsarten“
+  (Status `vorgeschlagen`).
+- CI: `habluetooth` ist für die HA-Tests unter Version 10 begrenzt; die HA-Tests bekommen je Test einen eigenen
+  Konfigurationsordner und laufen parallel (`-n auto`).
 
 ## 2.8.2 – Korrekturen
 
