@@ -68,11 +68,13 @@ export class EnvPick extends LitElement {
     return envLabel(e, this.credName(e.zugang));
   }
 
-  /** Öffnet die Ordnerwahl (Chip oder „+“-Menü im Eingabefeld). */
-  async show() {
+  /** Öffnet die Ordnerwahl (Chip oder „+“-Menü im Eingabefeld). Mit `art` gleich bei dieser Art (Einführung in Code). */
+  async show(art = "") {
     if (this.disabled) return;
     this.open = true; this.step = "art"; this.error = ""; this.draft = {}; this.filter = "";
     try { this.opts = await store.api.ws("code/options"); } catch (e: any) { this.error = String(e.message || e); }
+    const a = art && (this.opts?.arten || []).find((x: any) => x.art === art);
+    if (a) await this.pickArt(a);
   }
 
   private async pickArt(a: any) {

@@ -78,6 +78,8 @@ def test_env_options_show_all_arts():
     opts = CE.env_options({"b1": TOKEN}, {"nextcloud"})
     assert [(o["art"], o["ok"]) for o in opts] == [("arbeitsbereich", True), ("gitlab", False), ("nextcloud", False)]
     assert "GitLab" in opts[1]["grund"] and "Admin" in opts[2]["grund"]
+    # gesperrt (nicht nur fehlend) ist eigens markiert – die Einführung in Code lässt den GitLab-Schritt dann weg
+    assert opts[2].get("gesperrt") is True and "gesperrt" not in opts[1]
 
 
 def test_rules():

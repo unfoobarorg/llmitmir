@@ -24,6 +24,7 @@ import "./sessionrail";  // erster Reiter: Session Rail
 import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
 import { hasFolder, inModeItems, isCodeKind } from "./codemode";
+import { placeOf } from "./codeintro";
 import { credCardTexts, quoted, quotedList } from "./credcard";
 import { autoOpen, chatContext, mailContext, permissionContext, vorlageContext } from "./messagelogic";
 import { openSide } from "./splitview";
@@ -178,6 +179,10 @@ export class ChatView extends LitElement {
        Titel und Chips, damit nichts über die Fensterbreite hinausläuft. */
     header { display: flex; align-items: center; gap: 6px; padding: 8px 12px; min-height: 52px; }
     header > .chip { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+    /* Code-Session: Kopfzeile nennt den Ort wie eine Entwicklungsumgebung – Repo bzw. Zugang, Ordner, Branch */
+    .chip.code { background: var(--lm-code-soft); color: var(--lm-code); }
+    .chip.code .loc { font-family: var(--lm-mono); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .chip.code .sep { opacity: .45; }
     header .title { flex: 0 1 auto; min-width: 0; font-weight: 560; font-size: 15px; padding: 6px 8px; border-radius: 8px; cursor: pointer; max-width: 60vw; }
     header .title:hover { background: var(--lm-hover); }
     header input { flex: 0 1 auto; min-width: 0; max-width: 420px; padding: 6px 8px; }
@@ -545,6 +550,16 @@ export class ChatView extends LitElement {
   private subsOf(chat: any): any[] { return (store.data?.chats || []).filter((c: any) => c.parent_id === chat.id); }
 
   /** Kopfzeile des Hauptchats: wie viele Teilaufgaben, und was sie zusammen mit ihm verbraucht haben. */
+  /** Kopfzeile einer Code-Session: „Code“ und der Ort (Repo bzw. Zugang, Ordner, Branch); im Arbeitsbereich nur „Code“. */
+  private codeChip(chat: any) {
+    const cred = (store.data?.credentials || []).find((c: any) => c.id === chat.env?.zugang);
+    const p = placeOf(chat.env, cred?.name || "");
+    const loc = p.art === "arbeitsbereich" ? "" : `${p.name.split("/").pop()}${p.path === "/" ? "" : p.path}`;
+    return html`<span class="chip code" title=${loc ? `${p.name}${p.path}${p.branch ? ` · ${p.branch}` : ""}` : t("Code-Session im Arbeitsbereich")}>
+      ${icon("code", 14)} ${t("Code")}${loc && !this.narrow ? html`<span class="sep">·</span><span class="loc">${loc}</span>
+        ${p.branch ? html`${icon("branch", 12)}<span class="loc">${p.branch}</span>` : nothing}` : nothing}</span>`;
+  }
+
   private treeChip(chat: any) {
     const direct = this.subsOf(chat);
     if (!direct.length || chat.parent_id) return nothing;
@@ -1203,7 +1218,8 @@ export class ChatView extends LitElement {
           : html`<span class="title ellipsis" @click=${() => (this.editTitle = true)}>${chat.title || t("Neuer Chat")}</span>`}
         ${chat.parent_id ? html`<span class="chip accent">${icon("subtask", 14)} ${t("Teilaufgabe")}</span>` : nothing}
         ${!simple && this.autoOn(chat) ? html`<span class="chip accent" title=${chat.automode?.paused ? t("Auto-Modus pausiert – LLMitMir fragt wieder") : t("Auto-Modus: handelt ohne zu fragen")}>${icon(chat.automode?.paused ? "mdi:pause-circle-outline" : "mdi:lightning-bolt-outline", 14)} ${t("Auto")}</span>` : nothing}
-        ${isWork && !chat.parent_id && !(simple && isCodeKind(chat.kind)) ? html`<span class="chip accent">${icon(chat.kind === "task_run" ? "task" : "code", 14)} ${chat.kind === "task_run" ? t("Aufgabe") : t("Code")}</span>` : nothing}
+        ${isWork && !chat.parent_id && !simple && isCodeKind(chat.kind) ? this.codeChip(chat)
+          : isWork && !chat.parent_id && !(simple && isCodeKind(chat.kind)) ? html`<span class="chip accent">${icon(chat.kind === "task_run" ? "task" : "code", 14)} ${chat.kind === "task_run" ? t("Aufgabe") : t("Code")}</span>` : nothing}
         ${simple ? nothing : this.treeChip(chat)}
         ${proj && !this.narrow ? html`<span class="chip" style="cursor:pointer" @click=${() => navigate(`/project/${proj.id}`)}>${icon("project", 14)} ${proj.name}</span>` : nothing}
         ${isExternal(chat.model) ? html`<span class="chip ext" title=${runsAt(chat.model)}>${icon(isBilled(chat.model) ? "euro" : "external", 14)} ${simple && isBilled(chat.model) ? t("Ersatz-KI") : t("extern")}</span>` : nothing}
