@@ -145,8 +145,8 @@
   als Text gesucht. Die alte Adresse `/llmitmir/chats` öffnet das Popup über der Startseite.
   **Suchindex**: Damit die Suche im Inhalt schnell ist, hält LLMitMir die Chattexte (vereinfacht, nur zum Vergleichen) im
   Arbeitsspeicher, je Person; geänderte Chats werden beim nächsten Suchen neu gelesen, wer 30 Minuten nicht gesucht hat,
-  fällt heraus. Der Admin legt unter *Admin → Weitere Dienste → Chatsuche* die Höchstzahl für alle Personen zusammen fest
-  (Standard 5000, 0 = kein Index: jede Suche liest dann die jüngsten 400 Chats) und sieht die Belegung; *Jetzt aufräumen*
+  fällt heraus. Der Admin legt unter *Admin → Weitere Dienste → Chatsuche* die Höchstzahl der Chats im Arbeitsspeicher fest (für alle Personen
+  zusammen gezählt; ist sie zu klein, werden nur die jüngsten Chats der suchenden Person durchsucht; Standard 5000, 0 = kein Index: jede Suche liest dann die jüngsten 400 Chats) und sieht die Belegung; *Jetzt aufräumen*
   kürzt sofort auf die Einstellung.
 - **Farbmarken**: Chats (Menü → *Farbe*) und Projekte (Projektseite → *Einstellungen* → *Allgemein*) bekommen eine von zwölf Grundfarben. Sie
   erscheint als Punkt in der Seitenleiste und in der Suche, die danach filtert (`/farbe`) und sortiert. Gespeichert wird nur

@@ -84,6 +84,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Instanz, und schließt der Browser sie von sich aus, räumt sie sich auf.
 - Dasselbe gilt für das Prüf-Ergebnis eines Zugangs und für Rückfragen („… löschen?“, zählt als Abbrechen).
 
+### Admin: Chatsuche verständlicher beschriftet
+- Die Zahl unter *Weitere Dienste → Chatsuche* (Standard 5000) ist jetzt als Höchstzahl der **Chats** im Arbeitsspeicher
+  beschriftet (Einheit „Chats“) und erklärt, was bei zu kleinem Wert passiert und welcher Bereich sinnvoll ist.
+  Das Verhalten ist unverändert.
+
 ## 2.8.2 – Korrekturen
 
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“
