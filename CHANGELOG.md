@@ -2,6 +2,13 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Admin: Chatsuche verständlicher beschriftet
+- Die Zahl unter *Weitere Dienste → Chatsuche* (Standard 5000) ist jetzt als Höchstzahl der **Chats** im Arbeitsspeicher
+  beschriftet (Einheit „Chats“) und erklärt, was bei zu kleinem Wert passiert und welcher Bereich sinnvoll ist.
+  Das Verhalten ist unverändert.
+
 ## 2.8.2 – Korrekturen
 
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“
