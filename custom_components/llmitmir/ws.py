@@ -2795,6 +2795,20 @@ async def ws_provider_refresh(hass, conn, msg, m, user, st):
     return _admin_view(m, await _users(hass), await _devices(hass, m))
 
 
+@command(_t("admin/provider_remove") | {vol.Required("provider_id"): vol.In(list(PV.EXTERNAL))}, admin=True)
+async def ws_provider_remove(hass, conn, msg, m, user, st):
+    """„Anbieter löschen“: Zugang und Modelle leeren, Freigaben, Preise und Gruppenzuordnungen des Anbieters entfernen."""
+    new = PV.remove(m.config.data, msg["provider_id"])
+    for k in ("providers", "model_access", "billing", "model_groups", "governance"):
+        if k in new:
+            m.config.data[k] = new[k]
+    m._ext.pop(msg["provider_id"], None)
+    m.sync_groups(save=False)
+    await m.config.async_save()
+    m.emit_models()
+    return _admin_view(m, await _users(hass), await _devices(hass, m))
+
+
 @command(_t("admin/models_refresh") | {vol.Optional("key"): str}, admin=True)
 async def ws_models_refresh(hass, conn, msg, m, user, st):
     key = msg.get("key") if msg.get("key") and msg.get("key") != MASK else m.key_for(user.id, st) or m.config.data.get("shared_key")

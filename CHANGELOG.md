@@ -89,6 +89,13 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   beschriftet (Einheit „Chats“) und erklärt, was bei zu kleinem Wert passiert und welcher Bereich sinnvoll ist.
   Das Verhalten ist unverändert.
 
+### Admin: Anbieter löschen
+- Unter „Anbieter & Schlüssel“ hat jeder externe Anbieter (Foundry, Claude API) einen Löschen-Knopf mit Rückfrage. Er leert Endpunkt, Schlüssel und Modellliste, schaltet den Anbieter aus und entfernt, was an seinen Modellen hängt: Freigaben je Person, Preise, ein als Notfall gewähltes Modell, Modellgruppen-Zuordnungen und Einträge der Zulassungsliste. Der Anbieter selbst bleibt als leere Vorlage stehen und lässt sich neu einrichten; der Hauptanbieter ist nicht löschbar.
+
+### Admin: Kontextauslastung leichter zu finden
+- Die Seite „Kontextauslastung“ ist weiter ein eigener Punkt in der Admin-Seitenleiste (unter „Monitoring“); auf der Monitoring-Seite steht jetzt ein Verweis dorthin.
+- Der Leerzustand erklärt, was zu tun ist: Zählung einschalten bzw. einen Chat mit einem lokalen Modell schreiben und aktualisieren.
+
 ## 2.8.2 – Korrekturen
 
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“
