@@ -8,7 +8,8 @@ import * as mdi from "./icons";
 import { t, isDe, dateLocale } from "./i18n";
 import { store } from "./api";
 import { blockedImageLabel, linkable, loadsSafely } from "./safeurl";
-import { splitPcm, toPcm16k, wavBlob } from "./sttplan";
+import { encodeMs, splitPcm, toPcm16k, trimSilence, wavBlob } from "./sttplan";
+import { addOverlay, type OverlayHandle } from "./overlays";
 
 // ------------------------------------------------------------------ safe element registration
 /** Like Lit's @customElement, but skips names that are already defined (HA may load a newer panel module
@@ -641,13 +642,21 @@ export const menuItemStyles = css`
 // ------------------------------------------------------------------ voice recorder (16 kHz mono WAV)
 /** Aufnahme (Float-Blöcke in der Abtastrate des Geräts) als WAV mit 16 kHz mono – so erwartet es die Spracherkennung. */
 export function encodeWav(chunks: Float32Array[], rate: number): Blob {
-  return wavBlob(toPcm16k(chunks, rate));
+  const t0 = performance.now();
+  const wav = wavBlob(toPcm16k(chunks, rate));
+  encodeMs.set(wav, performance.now() - t0);
+  return wav;
 }
 
-/** Wie `encodeWav`, aber lange Aufnahmen in Stücken von höchstens 4 Minuten (Home Assistant nimmt höchstens 16 MB
- *  je Anfrage an – vorher endete ein Diktat ab etwa 8,5 Minuten mit „HTTP 413“). */
+/** Wie `encodeWav`, aber für ein Diktat: Stille am Anfang und Ende abgeschnitten und lange Aufnahmen in Stücken von
+ *  höchstens 4 Minuten (Home Assistant nimmt höchstens 16 MB je Anfrage an – vorher endete ein Diktat ab etwa
+ *  8,5 Minuten mit „HTTP 413“). */
 export function encodeWavParts(chunks: Float32Array[], rate: number): Blob[] {
-  return splitPcm(toPcm16k(chunks, rate)).map(wavBlob);
+  const t0 = performance.now();
+  const parts = splitPcm(trimSilence(toPcm16k(chunks, rate))).map(wavBlob);
+  const ms = performance.now() - t0;
+  for (const p of parts) encodeMs.set(p, ms);
+  return parts;
 }
 
 export class VoiceRecorder {
@@ -712,6 +721,9 @@ export function confirmDialog(text: string, okLabel = t("Löschen"), cancelLabel
 export class Confirm extends LitElement {
   @property() text = ""; @property() ok = "OK"; @property() cancel = ""; @property({ type: Boolean, reflect: true }) dark = false;
   private finished = false;
+  private reg: OverlayHandle | null = null;
+  connectedCallback() { super.connectedCallback(); this.reg = addOverlay(() => this.done(false)); }  // Adresswechsel = Abbrechen
+  disconnectedCallback() { super.disconnectedCallback(); this.reg?.remove(); this.reg = null; }
   static styles = [tokens, base, modalBoxCss, css`
     .box { max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(420px, calc(100vw - 32px));
       box-sizing: border-box; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
@@ -720,6 +732,7 @@ export class Confirm extends LitElement {
   private done(v: boolean) {
     if (this.finished) return;
     this.finished = true;
+    this.reg?.remove(); this.reg = null;
     this.renderRoot.querySelector("dialog")?.close();
     this.dispatchEvent(new CustomEvent("done", { detail: v }));
   }

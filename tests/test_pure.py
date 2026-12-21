@@ -1876,9 +1876,12 @@ def test_dav_request_speichern_als_writes_to_workspace():
     written = []
 
     class Store:
-        async def async_write_file(self, kind, chat_id, name, data):
+        async def async_list_files(self, kind, chat_id):
+            return []
+
+        async def async_write_file(self, kind, chat_id, name, data, unique=False):
             written.append((kind, chat_id, name, data))
-            return {"name": name, "bytes": len(data)}
+            return {"name": name, "size": len(data)}
 
     ctx = _dav_ctx(207, b"<multistatus/>" * 100)
     ctx.store = Store()
