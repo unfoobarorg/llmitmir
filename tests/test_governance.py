@@ -467,3 +467,55 @@ def test_agent_vor_modell_kein_pingpong():
         ctx.chat["model"] = nxt
     with pytest.raises(A.QuotaError):
         _run(ctx.gv_vor_modell([]))
+
+
+class _SwitchStore:
+    def __init__(self):
+        self.saved = []
+
+    async def async_save_chat(self, chat, **_):
+        self.saved.append(chat["model"])
+
+    def chat_summary(self, chat):
+        return {"id": chat["id"]}
+
+
+class _SwitchManager:
+    """Gerade genug Manager für ``_apply_switch`` und ``switch_model``: Zulassungsliste an, „lokal-neu“ ist vom Admin als
+    lokal eingestuft, aber nicht zugelassen."""
+
+    def __init__(self):
+        self.config = type("Cfg", (), {})()
+        self.config.data = {"governance": {"modellzulassung": {"aktiv": True, "modelle": {
+            "saia-model": {"klasse": "lokal", "zugelassen": True},
+            "lokal-frei": {"klasse": "lokal", "zugelassen": True},
+            "lokal-neu": {"klasse": "lokal", "zugelassen": False}}}}}
+        self.events = []
+
+    def is_external(self, model):
+        return False
+
+    def chat_lock(self, st, chat):
+        return []
+
+    def emit(self, uid, ev):
+        self.events.append(ev)
+
+    async def _status(self, run, status, detail):
+        pass
+
+
+def test_modellwechsel_im_lauf_nur_auf_zugelassene_modelle():
+    """Zulassungsliste (modellzulassung.py): Ein Wechsel mitten im Lauf – von Hand, bei Last oder durch einen Prüfpunkt –
+    landet nie auf einem Modell, das der Admin nicht zugelassen hat; ``switch_model`` lehnt es gleich ab."""
+    m, st = _SwitchManager(), _SwitchStore()
+    run = A.Run(id="r1", user_id="u1", chat_id="c1", kind="chat")
+    chat = {"id": "c1", "model": "saia-model", "model_auto": False}
+    run.switch_to = "lokal-neu"
+    _run(A.Manager._apply_switch(m, run, chat, st, None))
+    assert chat["model"] == "saia-model" and run.switch_to is None
+    run.switch_to = "lokal-frei"
+    _run(A.Manager._apply_switch(m, run, chat, st, None))
+    assert chat["model"] == "lokal-frei"
+    with pytest.raises(A.QuotaError, match="nicht zugelassen"):
+        _run(A.Manager.switch_model(m, "u1", "c1", "lokal-neu"))

@@ -108,6 +108,11 @@
   Notfall-Reihenfolge und Limits hängen nicht davon ab; das Monatslimit gilt weiter je Person über alle kostenpflichtigen
   Modelle. Zuordnungen von Modellen, die seit 90 Tagen nicht mehr angeboten werden, entfallen. Die einfache Ansicht zeigt keine
   Gruppen (sie wählt Modelle nie von Hand).
+- **Modellzulassung** (*Admin → Modellzulassung*, `modellzulassung.py`): Der Admin legt je Modell die Klasse fest
+  (lokal, extern oder unklar; „unklar“ gilt wie extern, ein vom Anbieter als extern gemeldetes Modell bleibt extern) und
+  hält Herkunft, Lizenz, Hosting-Ort und Modellkarte fest. Mit der eingeschalteten **Zulassungsliste** sind nur
+  zugelassene Modelle wählbar – von Hand, für die Automatik, als Notfall- oder Ersatzmodell und beim Wechsel mitten
+  im Lauf. Zum Einschalten muss mindestens ein angebotenes Modell zugelassen sein. Änderungen stehen im Zugriffsprotokoll.
 - **Dateien ansehen statt nur herunterladen**: Erzeugte Dateien und Anhänge öffnen sich in einem eigenen Betrachter im
   Panel – Bilder, PDFs (seitenweise, als Bild gerendert), Texte, Ton, Video sowie **Word- und Excel-Dateien** (Absätze
   und Tabellen als lesbarer Ausschnitt, ohne Makros und ohne Formeln). Das funktioniert im Browser und in den mobilen
@@ -676,6 +681,15 @@
   für ein externes Modell. Werkbank-Befehle und freie HTTP-Anfragen mit Zugängen eines Konnektors mit Datenregeln sind
   gesperrt. Ordnerlisten (`dav_list`, `mail_folders`) gelten als Metadaten und werden nicht geprüft. Das Modell kennt die
   Regeln aus der Anleitung des Konnektors (Labels setzt es nie selbst), verlassen wird sich darauf nicht.
+- **Datenklasse** (`datenklasse.py`): öffentlich, intern oder vertraulich+, dazu das Merkmal „personenbezogen“. Der
+  Admin setzt sie am Konnektor (*Admin → Konnektoren*); dessen Zugänge erben sie, die Personen können sie dort nicht
+  ändern. Eigene Zugänge und Projekte bekommen sie in ihrem Formular; ein neues Projekt beginnt mit „intern“, seine
+  geplanten Aufgaben erben die Klasse. Ohne Angabe gilt „intern“. Die Klasse ist die Grundlage für spätere
+  Regeln der Gruppen-Policy; sie sperrt selbst noch nichts.
+- **Rechte-Rollen** (`rechte.py`, Admin-Oberfläche folgt): Nutzung, Erweitert, Freigabe, Admin, Datenschutz/Audit – je
+  Person, Einheit oder als Standard. Sie wirken nur bei eingeschalteter Gruppen-Policy: Ohne „Erweitert“ sind dann
+  Code-Sessions, geplante Aufgaben und die Werkbank gesperrt (mit Hinweis). Die Rolle Datenschutz/Audit kann sich
+  niemand selbst geben; jede Änderung steht im Zugriffsprotokoll.
 - **Freigabe je Agent**: Ein Zugang ist in einem Chat oder einer Code-Session erst nutzbar, wenn die Person ihn freigibt. Beim
   ersten Gebrauch erscheint eine Karte „Zugang „X“ verwenden?“ (auch als Push und im Sprachgespräch): **Einmal
   erlauben** (nur dieser Aufruf), **Für diesen Chat/diese Code-Session erlauben** (gilt für alle weiteren Läufe darin) oder
