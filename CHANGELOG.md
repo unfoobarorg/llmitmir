@@ -4,6 +4,17 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Code: eigene Anmutung, Ort als erster Schritt, Einführung
+- Code hebt sich vom Chat ab: eigener ruhiger Farbton (`--lm-code`, hell und dunkel), die Seitenleiste nimmt ihn im
+  Modus Code leicht an, „Neue Code-Session“ und der Schalter tragen ihn, die Liste ist etwas dichter.
+- Startseite von Code: statt der Begrüßung „Woran arbeiten wir?“, darunter als Schritt 1 die Ortszeile (Art, Repo bzw.
+  Zugang, Ordner und Branch in Monospace; Klick öffnet die Ordnerwahl), Schritt 2 ist das Eingabefeld.
+- Kopfzeile einer Code-Session nennt den Ort wie eine Entwicklungsumgebung: „Code · notizen/llmm ⎇ main“.
+- Einführung beim ersten Öffnen von Code (nur, wer noch keine Code-Session hat): was Code ist → Ort wählen → optional
+  GitLab verbinden. Überspringbar, je Person und Gerät gemerkt, erneut über „Einführung in Code“ auf der Startseite.
+  Der GitLab-Schritt entfällt, wenn der Admin GitLab sperrt (`code/options` markiert gesperrte Arten mit `gesperrt`).
+  Nur in der Expertenansicht (die einfache Ansicht hat kein Code).
+
 ### Chat: bessere automatische Titel
 - Das Titelmodell bekommt eine neue Anleitung mit guten und schlechten Beispielen, auch für diktierte, klein
   geschriebene Nachrichten mit Füllwörtern: konkreter Gegenstand statt Gattung, Überschrift statt Satz, das Anliegen

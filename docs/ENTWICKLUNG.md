@@ -28,7 +28,7 @@ ruff check .
 
 # eigene Umgebung (Python 3.14; installiert Home Assistant mit)
 pip install -c constraints_test_ha.txt -r requirements_test_ha.txt
-PYTHONPATH=. pytest tests_ha        # gegen ein echtes Home Assistant – Einrichtung, Rechte, Trennung der Personen
+PYTHONPATH=. pytest tests_ha -n auto # gegen ein echtes Home Assistant – Einrichtung, Rechte, Trennung der Personen (parallel)
 ```
 
 - `tests/` lädt die Module ohne Home Assistant; was HA importiert, bekommt Attrappen nur während des Ladens

@@ -18,6 +18,8 @@ import { bgCss } from "./bgstyle";
 import { imageUrl } from "./bgimages";
 import { klasseLabel } from "./datenklasse";
 import { envLabel, inModeItems, isCodeKind, sideMode } from "./codemode";
+import { introSeen, needsIntro, placeOf } from "./codeintro";
+import "./codeintroview";
 import { cut, instructionsPreview, projectChats, recentFiles, settingsSummary, type ProjectTab } from "./projectview";
 import { FIXED_GROUPS, instructionsDialog, settingsDialog, type ProjectCtl } from "./projectsettings";
 
@@ -64,6 +66,8 @@ export class Home extends StoreElement {
   @state() private model = "";
   @state() private busy = false;
   @state() private auto = false;  // Auto-Modus für den neuen Chat (Moduswahl in der Eingabeleiste)
+  @state() private intro = false;  // Einführung in Code offen (codeintroview.ts)
+  private introAsked = false;      // je Startseite nur einmal von selbst
   private manual = false;  // the person picked a model here; until then the default follows load and new releases
   static styles = [base, css`
     :host { display: block; height: 100%; overflow-y: auto; }
@@ -76,11 +80,55 @@ export class Home extends StoreElement {
     .sugg button:hover { background: var(--lm-panel); color: var(--lm-text); border-color: color-mix(in srgb, var(--lm-accent) 40%, var(--lm-line)); }
     .sugg button.talk { color: var(--lm-accent); border-color: color-mix(in srgb, var(--lm-accent) 45%, var(--lm-line)); font-weight: 560; }
     .info { margin-top: 26px; font-size: 12.5px; color: var(--lm-faint); text-align: center; }
+    .info .again { border: 0; background: none; padding: 0; font: inherit; color: var(--lm-muted); text-decoration: underline;
+      text-underline-offset: 2px; cursor: pointer; }
+    .info .again:hover { color: var(--lm-code); }
+    /* Code: erst der Ort, dann die Aufgabe – die Ortszeile sitzt als Kopf direkt auf dem Eingabefeld */
+    h1.code { font-size: clamp(24px, 3.4vw, 32px); }
+    h1.code .ic { color: var(--lm-code); display: inline-flex; }
+    .step { display: flex; align-items: center; gap: 8px; margin: 0 4px 8px; font-size: 13px; color: var(--lm-muted); }
+    .step b { font-family: var(--lm-mono); font-weight: 500; font-size: 12px; color: var(--lm-code); }
+    .place { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; margin: 0 0 20px; padding: 12px 16px;
+      border: 1px solid var(--lm-line); border-radius: 12px; background: var(--lm-panel);
+      color: var(--lm-text); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, background-color .15s; }
+    .place:hover { border-color: color-mix(in srgb, var(--lm-code) 50%, var(--lm-line)); }
+    .place:focus-visible { outline: 2px solid var(--lm-code); outline-offset: 2px; }
+    .place .ic { color: var(--lm-muted); display: inline-flex; flex: none; }
+    .place .where { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .place .nm { font-weight: 500; }
+    .place .mono { font-family: var(--lm-mono); font-size: 13px; color: var(--lm-muted); overflow-wrap: anywhere; }
+    .place .br { display: inline-flex; align-items: center; gap: 3px; font-family: var(--lm-mono); font-size: 12.5px; color: var(--lm-muted); }
+    .place .chg { flex: none; font-size: 13px; color: var(--lm-muted); }
+    .place:hover .chg { color: var(--lm-code); }
     .nokey { margin-bottom: 16px; }
   `];
   connectedCallback() { super.connectedCallback(); this.mode = this.initialMode; this.pickModel(); }
   updated(ch: Map<string, any>) { if (ch.has("initialMode")) { this.mode = this.initialMode; this.manual = false; this.pickModel(); } }
-  willUpdate() { if (!this.manual) this.pickModel(); }
+  willUpdate() {
+    if (!this.manual) this.pickModel();
+    // Einführung beim ersten Öffnen von Code – nur für Neue (codeintro.ts)
+    if (!this.introAsked && store.data && this.mode === "code" && !isSimple()) {
+      this.introAsked = true;
+      const codeSessions = (store.data.chats || []).filter((c: any) => isCodeKind(c.kind)).length;
+      if (needsIntro(introSeen(store.data.user?.id || ""), codeSessions)) this.intro = true;
+    }
+  }
+  private composer(): any { return this.renderRoot.querySelector("lm-composer"); }
+  /** Ortszeile über dem Eingabefeld (Code): Art, Ort und Branch der neuen Session; Klick öffnet die Ordnerwahl. */
+  private placeRow(env: any) {
+    const cred = (store.data?.credentials || []).find((c: any) => c.id === env?.zugang);
+    const p = placeOf(env, cred?.name || "");
+    const ic = p.art === "gitlab" ? "gitlab" : p.art === "nextcloud" ? "cloud" : "folder";
+    return html`<div class="step"><b>1</b>${t("Ort")}</div>
+      <button class="place" title=${t("Ort wählen")} @click=${() => this.composer()?.pickEnv()}>
+        <span class="ic">${icon(ic, 20)}</span>
+        <span class="where">${p.art === "arbeitsbereich"
+          ? html`<span class="nm">${t("Arbeitsbereich")}</span><span class="mono">${t("Dateien bleiben in der Session")}</span>`
+          : html`<span class="nm">${p.name}</span><span class="mono">${p.path}</span>
+            ${p.branch ? html`<span class="br">${icon("branch", 14)}${p.branch}</span>` : nothing}`}</span>
+        <span class="chg">${t("Ändern")}</span></button>
+      <div class="step"><b>2</b>${t("Aufgabe")}</div>`;
+  }
   private pickModel() {
     const d = store.data?.defaults || {};
     const p = (store.data?.projects || []).find((x: any) => x.id === this.projectId);
@@ -103,15 +151,17 @@ export class Home extends StoreElement {
     const u = d?.usage;
     const simple = isSimple();
     const mode = simple ? "chat" : this.mode;
+    const env = this.env || (store.data?.projects || []).find((x: any) => x.id === this.projectId)?.code_env || null;
     return html`<div class="wrap">
       ${u && !u.has_key ? html`<div class="card nokey row">${icon("key")}<div class="grow">${d.key_mode === "per_user_own"
         ? t("Trag zuerst deinen API-Schlüssel ein.") : `${t("Es ist noch kein API-Schlüssel hinterlegt.")} ${d.user.is_admin ? t("Lege ihn unter Admin fest.") : t("Bitte den Admin, einen einzutragen.")}`}</div>
         <button class="btn" @click=${() => navigate(d.key_mode === "per_user_own" ? "/settings/keys" : "/admin/providers")}>${t("Öffnen")}</button></div>` : nothing}
       <lm-inbox></lm-inbox>
-      <h1><lm-spark size="34" .active=${false}></lm-spark>${greeting()}${name ? `, ${name}` : ""}</h1>
+      ${mode === "code" ? html`<h1 class="code"><span class="ic">${icon("code", 30)}</span>${t("Woran arbeiten wir?")}</h1>${this.placeRow(env)}`
+        : html`<h1><lm-spark size="34" .active=${false}></lm-spark>${greeting()}${name ? `, ${name}` : ""}</h1>`}
       <lm-composer big ?showProject=${!simple} .simple=${simple} .mode=${mode} .model=${this.model} .projectId=${this.projectId} .busy=${this.busy}
         .automode=${!simple && store.data?.automode_allowed ? (this.auto ? "auto" : "ask") : ""} @automode=${(e: CustomEvent) => (this.auto = e.detail)}
-        .env=${this.env || (store.data?.projects || []).find((x: any) => x.id === this.projectId)?.code_env || null}
+        .env=${env}
         .draftKey=${this.projectId ? draftProject(this.projectId) : draftNew}
         placeholder=${mode === "code" ? t("Was soll ich erledigen?") : t("Wie kann ich helfen?")}
         @env=${(e: CustomEvent) => { this.env = e.detail; }} @model=${(e: CustomEvent) => { this.model = e.detail; this.manual = true; }}
@@ -135,7 +185,10 @@ export class Home extends StoreElement {
           <button @click=${() => this.fill(t("Recherchiere zu … und schreibe eine kurze Zusammenfassung mit Quellen in eine Datei."), "code")}>${icon("search", 16)} ${t("Recherche")}</button>`}
       </div>
       <div class="info">${simple ? t("KI kann Fehler machen – Wichtiges bitte prüfen. Antworten können je nach Auslastung etwas dauern.")
-        : `${d?.provider?.name || ""} · ${t("Open-Weight-Modelle – Antworten können je nach Auslastung dauern.")}`}</div>
+        : `${d?.provider?.name || ""} · ${t("Open-Weight-Modelle – Antworten können je nach Auslastung dauern.")}`}
+        ${mode === "code" ? html` · <button class="again" @click=${() => { this.intro = true; }}>${t("Einführung in Code")}</button>` : nothing}</div>
+      ${mode === "code" ? html`<lm-code-intro .open=${this.intro} @close=${() => { this.intro = false; }}
+        @place=${(e: CustomEvent) => this.updateComplete.then(() => this.composer()?.pickEnv(e.detail))}></lm-code-intro>` : nothing}
     </div>`;
   }
 }

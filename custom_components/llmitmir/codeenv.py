@@ -236,7 +236,7 @@ def env_options(creds: dict, disabled: set[str] | None = None, read_only=None) -
             zs.append(z)
         item = {"art": art, "label": LABELS[art], "ok": bool(lst) and art not in disabled, "zugaenge": zs}
         if art in disabled:
-            item["grund"] = "Vom Admin für dich gesperrt."
+            item["grund"], item["gesperrt"] = "Vom Admin für dich gesperrt.", True
         elif not lst:
             item["grund"] = hint
         out.append(item)
