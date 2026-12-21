@@ -3862,5 +3862,18 @@
   "{was}unbekannte Datenklasse „{wert}“ (möglich: {liste}).": "{was}unknown data class \"{wert}\" (possible: {liste}).",
   "Code-Sessions brauchen die Rechte-Rolle „Erweitert“. Ein Admin kann sie dir zuordnen.": "Code sessions need the \"Advanced\" role. An admin can assign it to you.",
   "Geplante Aufgaben brauchen die Rechte-Rolle „Erweitert“. Ein Admin kann sie der Person zuordnen, der die Aufgabe gehört.": "Scheduled tasks need the \"Advanced\" role. An admin can assign it to the person who owns the task.",
-  "Die Werkbank braucht die Rechte-Rolle „Erweitert“. Ein Admin kann sie dir zuordnen.": "The workbench needs the \"Advanced\" role. An admin can assign it to you."
+  "Die Werkbank braucht die Rechte-Rolle „Erweitert“. Ein Admin kann sie dir zuordnen.": "The workbench needs the \"Advanced\" role. An admin can assign it to you.",
+  "GitLab-Zugang nicht gefunden.": "GitLab credential not found.",
+  "Die Auswahl muss eine Liste sein.": "The selection must be a list.",
+  "Ungültiger Eintrag in der Auswahl.": "Invalid entry in the selection.",
+  "Ungültiger Projektpfad in der Auswahl.": "Invalid project path in the selection.",
+  "Ungültige Projektnummer in der Auswahl.": "Invalid project number in the selection.",
+  "GitLab hat keine lesbare Projektliste geschickt.": "GitLab did not send a readable project list.",
+  "GitLab hat keine Projektliste geschickt – ist die Adresse die einer GitLab-Instanz?": "GitLab did not send a project list – is the address that of a GitLab instance?",
+  "GitLab hat den Token abgelehnt (abgelaufen, zurückgezogen oder falsch kopiert?).": "GitLab rejected the token (expired, revoked or copied wrongly?).",
+  "Der Token darf die Projektliste nicht lesen (er braucht mindestens „read_api“).": "The token may not read the project list (it needs at least \"read_api\").",
+  "Die Adresse antwortet nicht wie ein GitLab – bitte die Adresse des Zugangs prüfen.": "The address does not answer like a GitLab – please check the address of the credential.",
+  "Im Zugang fehlt das Token.": "The credential has no token.",
+  "GitLab antwortet zu langsam (Zeitlimit 20 Sekunden).": "GitLab answers too slowly (time limit 20 seconds).",
+  "Die Antwort von GitLab ist zu groß.": "The answer from GitLab is too large."
 }
