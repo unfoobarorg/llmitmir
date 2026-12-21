@@ -3850,5 +3850,10 @@
   "Länge der Aufnahme": "Length of the recording",
   "Größe der Aufnahme": "Size of the recording",
   "Je Minute Audio: Sprache fest / automatisch": "Per minute of audio: language fixed / automatic",
-  "„Sprache fest / automatisch“ vergleicht die Anbieterzeit, wenn die Sprache beim Sprechen fest eingestellt ist bzw. die Spracherkennung sie selbst erkennt (Einstellungen → Sprache beim Sprechen).": "“Language fixed / automatic” compares the provider time when the speaking language is set to a fixed value or detected by the speech recognition itself (Settings → Spoken language)."
+  "„Sprache fest / automatisch“ vergleicht die Anbieterzeit, wenn die Sprache beim Sprechen fest eingestellt ist bzw. die Spracherkennung sie selbst erkennt (Einstellungen → Sprache beim Sprechen).": "“Language fixed / automatic” compares the provider time when the speaking language is set to a fixed value or detected by the speech recognition itself (Settings → Spoken language).",
+  "{was}Bitte eine Datenklasse wählen ({liste}).": "{was}Please choose a data class ({liste}).",
+  "{was}unbekannte Datenklasse „{wert}“ (möglich: {liste}).": "{was}unknown data class \"{wert}\" (possible: {liste}).",
+  "Code-Sessions brauchen die Rechte-Rolle „Erweitert“. Ein Admin kann sie dir zuordnen.": "Code sessions need the \"Advanced\" role. An admin can assign it to you.",
+  "Geplante Aufgaben brauchen die Rechte-Rolle „Erweitert“. Ein Admin kann sie der Person zuordnen, der die Aufgabe gehört.": "Scheduled tasks need the \"Advanced\" role. An admin can assign it to the person who owns the task.",
+  "Die Werkbank braucht die Rechte-Rolle „Erweitert“. Ein Admin kann sie dir zuordnen.": "The workbench needs the \"Advanced\" role. An admin can assign it to you."
 }
