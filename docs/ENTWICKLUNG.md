@@ -27,7 +27,7 @@ PYTHONPATH=. pytest                 # tests/: ohne Home Assistant – Logik, Sic
 ruff check .
 
 # eigene Umgebung (Python 3.14; installiert Home Assistant mit)
-pip install -r requirements_test_ha.txt
+pip install -c constraints_test_ha.txt -r requirements_test_ha.txt
 PYTHONPATH=. pytest tests_ha        # gegen ein echtes Home Assistant – Einrichtung, Rechte, Trennung der Personen
 ```
 

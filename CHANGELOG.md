@@ -4,6 +4,91 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Session Rail: Abschnitt „Dateien“ im Chat
+- Im normalen Chat zeigt die Session Rail (rechts) jetzt alle Dateien des Chats: hochgeladene, vom Modell erstellte und
+  geänderte, neueste oben, je Eintrag Name, Art, Zeit und Größe. Ein Klick öffnet die Datei im Betrachter (mit
+  Herunterladen). Die Liste entsteht aus den Anhängen und den Dateischritten im Verlauf und der Dateiliste des
+  Arbeitsbereichs; was dort inzwischen fehlt, steht nicht mehr da. Der Code-Modus behält seinen bisherigen Abschnitt.
+
+### Chat: vom Modell erstellte Dateien sind im Verlauf anklickbar
+- Legt das Modell eine Datei an (`file_write`, `werkbank_fetch`, Download per `speichern_als` bei Nextcloud, HTTP und
+  Code-Ordner, Mail-Anhänge), zeigt der Werkzeugschritt jetzt eine Dateikarte mit Name und „erstellt“ oder „geändert“.
+  Ein Klick öffnet die Datei im Betrachter (wie bei hochgeladenen Dateien), mit Herunterladen. In der einfachen Ansicht
+  stehen die Karten unter der Antwort.
+- Bisher stand im Verlauf nur ein JSON-Text im aufklappbaren Schritt; der Name war weder Link noch Karte.
+- Nennt die Antwort eine Datei dieses Chats im Text (`bericht.md`, `/workspace/daten/zahlen.csv`), wird der Name zum Link.
+  Code, Codeblöcke und vorhandene Links bleiben unverändert; verlinkt werden nur Dateien, die im Arbeitsbereich dieses
+  Chats liegen.
+- Neu im Werkzeugschritt: Feld `files` (Name, Art, Größe; nur im Chat des Nutzers, geht nie an ein Modell) und `aktion`
+  im Ergebnis von `file_write`/`werkbank_fetch`. Ältere Chats zeigen die Karten ebenfalls (Name aus dem Ergebnis).
+
+### Spracherkennung: schneller fertig im Gespräch und beim Diktat
+- Sprachgespräch: Seit dem Sparen von Zwischenabschriften (2.4.0, Limits des Anbieters) fiel oft gerade die an der letzten
+  Sprechpause weg. Dann wartete LLMitMir die volle Pause ab und schickte erst danach die Aufnahme – und ein fertig
+  klingender Satz konnte die Pause nicht mehr abkürzen. Jetzt bietet das Mikrofon eine abgelehnte Zwischenabschrift
+  nach 0,7 s Stille noch einmal an. Sie ersetzt die Abschrift am Ende (keine zusätzliche Anfrage, wenn danach nichts
+  mehr gesagt wird) und liegt meist schon vor, wenn die Pause vorbei ist.
+- Diktat: Stille am Anfang und Ende der Aufnahme wird abgeschnitten (0,4 s Rand bleiben; nur wenn deutlich leiser
+  als die Sprache). Weniger Upload und weniger Audio für den Anbieter.
+- Lange Diktate (über 4 Minuten): zwei Teile gleichzeitig statt nacheinander.
+
+### Spracherkennung: Zeitmessung (Admin → Monitoring)
+- Je Abschrift misst LLMitMir, wo die Zeit bleibt: Empfang der Aufnahme, eigene Drossel, Warten auf ein Limit des
+  Anbieters, Zeit beim Anbieter (Übertragung, Erkennung, Antwort), Anzahl der Versuche und Gesamtzeit; der Browser
+  meldet dazu, wie lange er die Aufnahme aufbereitet hat. Im Log eine Zeile je Abschrift auf Stufe „debug“, ohne Text.
+- *Admin → Monitoring* zeigt „Tempo der Spracherkennung“: Median und 95-%-Wert der letzten 200 Abschriften, Anteil
+  des Anbieters, Anbieterzeit je Minute Audio und eine Einschätzung, ob der Anbieter oder LLMitMir bremst. Nur
+  Zahlen, nur im Arbeitsspeicher (nach einem Neustart leer), keine Texte, keine Personen.
+- Getrennt nach „Sprache fest“ und „automatisch“: Seit „Sprache beim Sprechen“ (Standard „Automatisch“) bekommt die
+  Spracherkennung keine Sprache mehr vorgegeben und muss sie selbst erkennen. Die Übersicht zeigt, ob das Zeit kostet.
+
+### Projekte: aufgeräumte Projektansicht
+- Rechts standen bisher alle Einstellungen eines Projekts untereinander (Ordner, Farbe, Dateien, Lebensdauer, Datenklasse,
+  Zugänge, externe Modelle, Skills, Modelle, Werkzeuge, Löschen). Jetzt zeigt die Seite rechts nur drei Karten:
+  *Anweisungen* mit Vorschau (bearbeitet wird in einem eigenen Dialog), *Dateien* mit den zuletzt geänderten und
+  *Einstellungen* mit dem, was vom Standard abweicht (z. B. „2 Zugänge, nur diese“, „Löscht nach 30 Tagen“).
+- Alle übrigen Einstellungen stehen im Dialog *Projekt-Einstellungen* (Zahnrad im Kopf oder in der Karte), gegliedert wie
+  die persönlichen Einstellungen: *Allgemein* (Farbe, Modelle, Standard-Ordner, Lebensdauer, Projekt löschen),
+  *Zugänge & Skills*, *Werkzeuge & Freigaben*, *Datenschutz* (Datenklasse, externe Modelle). Nichts ist weggefallen.
+- Links: Eingabefeld und die Chats des Projekts als ruhige Liste, angeheftete zuerst, dann die zuletzt benutzten; ab
+  zehn Einträgen gekürzt. Die Anweisungen stehen nicht mehr als großes Textfeld unter der Liste.
+- Name und Kurzbeschreibung sehen im Kopf aus wie Text und werden beim Anklicken zum Feld; die Projektfarbe erscheint
+  als schmaler Streifen am Namen.
+- Schmale Fenster (auch mit offener Seitenleiste): Eingabefeld, Karten, Chats untereinander.
+
+### Konnektoren: neue Verbindung erscheint nur einmal, Namen zählen weiter
+- Nach „Verbinden und prüfen“ stand eine neue Verbindung bis „Fertig“ doppelt auf der Seite: als Karte in der Liste
+  (der Server legt sie schon an und meldet die Änderung) und als offenes Formular darunter. Die Liste lässt sie jetzt
+  weg, solange das Formular offen ist.
+- Der vorgeschlagene Name war „Name (Anzahl + 1)“ und konnte schon vergeben sein; der Server machte dann
+  „GitLab (2) (2)“ daraus, und „Fertig“ schickte den alten Namen zurück. Jetzt schlägt die Seite den ersten freien
+  Namen vor, der Server zählt eine vorhandene Nummer weiter („GitLab (3)“), und das Formular übernimmt den Namen des
+  Servers. Die Grenze bei „(99)“ ist weg.
+
+### Konnektoren: Verbindungen gruppiert, „Alle N anzeigen“
+- Hat ein Konnektor mehr als vier Verbindungen, zeigt seine Karte unter *Plugins → Konnektoren* die ersten drei
+  (nach Name, „GitLab (2)“ vor „GitLab (10)“) und darunter *Alle N anzeigen*. Verbindungen mit Warnung und solche mit
+  offenem Formular bleiben immer sichtbar. Der Browser merkt sich, welche Gruppen ganz aufgeklappt sind.
+- *Plugins → Zugänge → Zugänge von Konnektoren* zeigt die Zugänge nicht mehr als lange Liste, sondern je Konnektor als
+  Gruppe: Kopf mit Name, Anzahl und *Zum Konnektor*, darunter dieselbe Kürzung.
+
+### Konnektoren: beliebig viele Verbindungen je Konnektor
+- Eine Person konnte einen Konnektor höchstens zehnmal verbinden. Die Grenze ist weg: Eigene Zugänge hatten nie eine,
+  und weder Speicher noch Werkzeugliste des Modells wachsen davon nennenswert (die Werkzeuge gehören zum Konnektor, nicht
+  zur Verbindung).
+
+### Oberfläche: Unterfenster bleiben nicht mehr offen stehen
+- Die Raumauswahl der Matrix-Verbindung (Plugins → Matrix → „Wählen“) hängt an `document.body` und gehörte zu keinem
+  Popup: Verschwand die Karte oder das Einstellungs-Popup (Seitenwechsel, Zurück-Taste, Schließen), blieb sie über dem
+  Chat stehen. Jetzt schließt sie mit ihrer Karte und bei jedem Adresswechsel, ein zweiter Klick öffnet keine zweite
+  Instanz, und schließt der Browser sie von sich aus, räumt sie sich auf.
+- Dasselbe gilt für das Prüf-Ergebnis eines Zugangs und für Rückfragen („… löschen?“, zählt als Abbrechen).
+
+### Admin: Chatsuche verständlicher beschriftet
+- Die Zahl unter *Weitere Dienste → Chatsuche* (Standard 5000) ist jetzt als Höchstzahl der **Chats** im Arbeitsspeicher
+  beschriftet (Einheit „Chats“) und erklärt, was bei zu kleinem Wert passiert und welcher Bereich sinnvoll ist.
+  Das Verhalten ist unverändert.
+
 ### Admin: Anbieter löschen
 - Unter „Anbieter & Schlüssel“ hat jeder externe Anbieter (Foundry, Claude API) einen Löschen-Knopf mit Rückfrage. Er leert Endpunkt, Schlüssel und Modellliste, schaltet den Anbieter aus und entfernt, was an seinen Modellen hängt: Freigaben je Person, Preise, ein als Notfall gewähltes Modell, Modellgruppen-Zuordnungen und Einträge der Zulassungsliste. Der Anbieter selbst bleibt als leere Vorlage stehen und lässt sich neu einrichten; der Hauptanbieter ist nicht löschbar.
 

@@ -276,7 +276,7 @@ export class Voice extends StoreElement {
         const mic = this.mic = new Mic();
         mic.silenceMs = this.cfg.pause;
         mic.onStart = () => this.onSpeechStart();
-        mic.onPause = (wav, id) => this.onSpeechPause(wav, id);
+        mic.onPause = (wav, id, late) => this.onSpeechPause(wav, id, late);
         mic.onEnd = (wav, id) => this.onSpeechEnd(wav, id);
         await mic.start(this.ctx!);
       } else if (BrowserListener.supported()) {
@@ -408,18 +408,23 @@ export class Voice extends StoreElement {
     this.requestUpdate();
   }
 
-  /** Kurze Pause mitten im Sprechen: schon abschreiben. Klingt der Satz fertig, endet die Äußerung früher. */
-  private onSpeechPause(wav: Blob, id: number) {
+  /** Kurze Pause mitten im Sprechen: schon abschreiben. Klingt der Satz fertig, endet die Äußerung früher.
+   *  Gibt `false` zurück, wenn nur der Abstand zur letzten Zwischenabschrift dagegen sprach – dann bietet das Mikrofon
+   *  dieselbe Pause nach `latePeekMs` noch einmal an (`late`). Das ist meist die letzte Pause: Ihre Abschrift ersetzt
+   *  die am Ende (kostet also keine Anfrage mehr) und ist schon da, wenn die Pause vorbei ist. */
+  private onSpeechPause(wav: Blob, id: number, late = false): boolean {
     const now = performance.now();
-    // Höchstens eine Zwischenabschrift unterwegs, bei langen Äußerungen seltener (jede schickt alles noch einmal),
-    // und keine, solange der Anbieter ein Limit gemeldet hat.
-    const spokenMs = Math.max(0, wav.size - 44) / (STT_RATE * 2) * 1000;
-    if (!this.active || this.peeking > 0 || now < this.sttWait || now - this.peekAt < peekGap(spokenMs, PEEK_EVERY)) return;
+    if (!this.active || now < this.sttWait) return true;      // am Limit: keine Zwischenabschriften
     // mitschreiben lohnt nur im Gespräch selbst – nicht beim Lauschen auf Stopp, Rufname oder Ja/Nein
     const h = this.heardIn;
-    if (this.naming || h.standby || !(h.phase === "listening" || h.phase === "waiting")) return;
+    if (this.naming || h.standby || !(h.phase === "listening" || h.phase === "waiting")) return true;
+    // Höchstens eine Zwischenabschrift unterwegs, bei langen Äußerungen seltener (jede schickt alles noch einmal).
+    // Der späte Anlauf darf den Abstand unterschreiten (siehe oben), aber nicht neben einer laufenden.
+    const spokenMs = Math.max(0, wav.size - 44) / (STT_RATE * 2) * 1000;
+    if (this.peeking > 0) return late;
+    if (!late && now - this.peekAt < peekGap(spokenMs, PEEK_EVERY)) return false;
     this.peekAt = now; this.peeking++;
-    const p = store.api.transcribe(wav, true).then(x => x.trim()).catch(e => { this.sttLimited(e); return ""; });
+    const p = store.api.transcribe(wav, "interim").then(x => x.trim()).catch(e => { this.sttLimited(e); return ""; });
     this.interim.set(id, p);
     p.then(txt => {
       this.peeking = Math.max(0, this.peeking - 1);
@@ -431,6 +436,7 @@ export class Voice extends StoreElement {
       this.requestUpdate();
     });
     this.requestUpdate();
+    return true;
   }
 
   private async onSpeechEnd(wav: Blob | null, id = 0) {
@@ -450,7 +456,7 @@ export class Voice extends StoreElement {
     let txt = "";
     try {
       txt = pre ? await pre : "";                                   // die Abschrift aus der Pause gilt noch
-      if (!txt) txt = (await store.api.transcribe(wav, checking)).trim();
+      if (!txt) txt = (await store.api.transcribe(wav, checking ? "check" : "final")).trim();
     } catch (e: any) {
       this.sttLimited(e);
       if (!checking) this.fail(e instanceof SttLimit ? t("Die Spracherkennung ist gerade ausgelastet – bitte in {s} s noch einmal sagen.", { s: Math.ceil(e.retryAfter) }) : String(e?.message || e));

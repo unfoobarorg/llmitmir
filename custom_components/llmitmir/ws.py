@@ -36,6 +36,7 @@ from . import credcheck as CK
 from . import credentials as C
 from . import ctxlimit as CL
 from . import ctxstats as CS
+from . import sttstats as STT
 from . import inbox as IB
 from . import manage as M
 from . import models as MS
@@ -1437,8 +1438,6 @@ async def _connect(hass, m, user_id: str, st, k: dict, fields: dict, credential_
     """Verbindung anlegen (neu, auch mehrfach je Konnektor) oder ihre Anmeldedaten erneuern."""
     creds = st.meta["credentials"]
     existing = _connection(st, k, credential_id)
-    if existing is None and len(CN.connections_of(creds, k["id"])) >= CN.MAX_CONNECTIONS:
-        raise ValueError(f"Höchstens {CN.MAX_CONNECTIONS} Verbindungen je Konnektor.")
     base = str(name or "").strip()[:80] or (existing or {}).get("name") or k["name"]
     name = CN.unique_name(creds, base, (existing or {}).get("id"))
     cred = await M.save_credential(m, user_id, st, CN.connection_raw(k, fields, existing, name), connector=k)
@@ -1612,8 +1611,6 @@ async def ws_matrix_login_start(hass, conn, msg, m, user, st):
     # Sicherheitsschlüssel eingeben, um dann „Unknown error“ zu sehen (Befund 02.12.2026)
     await asyncio.to_thread(MX.require_encryption)
     existing = _connection(st, k, msg.get("credential_id"))
-    if existing is None and len(CN.connections_of(st.meta["credentials"], k["id"])) >= CN.MAX_CONNECTIONS:
-        raise ValueError(f"Höchstens {CN.MAX_CONNECTIONS} Verbindungen je Konnektor.")
     for fid in [f for f, x in m.matrix.flows.items() if now() - x["started"] > MATRIX_FLOW_MAX and x["status"] != "done"]:
         await m.matrix.drop_flow(fid, m.session)  # liegen gebliebene Anmeldung: Gerät wieder abmelden
     base = MA.homeserver_base(k["fixed"]["url"])
@@ -2871,6 +2868,21 @@ async def ws_admin_ctx_stats_reset(hass, conn, msg, m, user, st):
     await m.ctxstats.async_save()
     m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="ctx_stats_reset", target={"object": "Kontextauslastung"},
                    outcome="ok", decision="rule")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- Tempo der Spracherkennung (nur Admins, sttstats.py)
+@command(_t("admin/stt_stats") | {vol.Optional("kind"): str}, admin=True)
+async def ws_admin_stt_stats(hass, conn, msg, m, user, st):
+    """Zeiten der letzten Abschriften (nur Zahlen, nur im Arbeitsspeicher): Median und 95-%-Wert je Abschnitt."""
+    kind = msg.get("kind")
+    return m.sttstats.report(kind if kind in STT.KINDS else None)
+
+
+@command(_t("admin/stt_stats_reset"), admin=True)
+async def ws_admin_stt_stats_reset(hass, conn, msg, m, user, st):
+    """Die gemessenen Zeiten der Spracherkennung verwerfen (z. B. nach einem Wechsel des Anbieters)."""
+    m.sttstats.clear()
     return {"ok": True}
 
 
