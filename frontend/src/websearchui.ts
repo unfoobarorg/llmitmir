@@ -66,6 +66,8 @@ export function websuche(h: WebsearchHost) {
       html`<select @change=${(e: any) => set({ ...s, provider: e.target.value })}>
         <option value="duckduckgo" ?selected=${!searx}>${t("DuckDuckGo (ohne Schlüssel)")}</option>
         <option value="searxng" ?selected=${searx}>${t("SearXNG (eigene Instanz)")}</option></select>`)}
+    ${s.ddg_block ? row(t("DuckDuckGo hat blockiert"), t("In den letzten {h} Stunden {n}-mal, zuletzt vor {m} Minuten (Bot-Schutz, HTTP 202). Die Suche meldet dann einen Fehler. Empfehlung: SearXNG einrichten und hier eintragen.",
+      { h: s.ddg_block.stunden, n: s.ddg_block.anzahl, m: s.ddg_block.minuten }), nothing) : nothing}
     ${searx ? html`
       ${row(t("SearXNG-URL"), null, html`<input class="code" .value=${s.searxng_url || ""} @input=${(e: any) => set({ ...s, searxng_url: e.target.value }, false)}>`)}
       ${row(t("Standard-Recherche"), t("Mit dieser Tiefe sucht LLMitMir, wenn das Modell keine wählt."),

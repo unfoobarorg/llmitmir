@@ -1642,6 +1642,8 @@
   "Ein Handy gehört der Person, die die Home-Assistant-App darauf eingerichtet hat. Stimmt eine Zuordnung nicht, korrigierst du sie hier – die Korrektur überlebt neue Anmeldungen des Geräts.": "A phone belongs to the person who set up the Home Assistant app on it. If an assignment is wrong, correct it here – the correction survives new sign-ins of the device.",
   "Hat eine Person mehrere Geräte, wählt sie selbst; hat sie nur eines, gilt das automatisch.": "If a person has several devices, they choose; if they have only one, it applies automatically.",
   "Eigene SearXNG-Instanz.": "Your own SearXNG instance.",
+  "DuckDuckGo hat blockiert": "DuckDuckGo has blocked requests",
+  "In den letzten {h} Stunden {n}-mal, zuletzt vor {m} Minuten (Bot-Schutz, HTTP 202). Die Suche meldet dann einen Fehler. Empfehlung: SearXNG einrichten und hier eintragen.": "{n} times in the last {h} hours, most recently {m} minutes ago (bot protection, HTTP 202). Searches then return an error. Recommendation: set up SearXNG and enter it here.",
   "DuckDuckGo funktioniert ohne Schlüssel über die einfache HTML-Seite und kann bei vielen Anfragen kurz sperren.": "DuckDuckGo works without a key via the simple HTML page and may block briefly after many requests.",
   "DuckDuckGo (ohne Schlüssel)": "DuckDuckGo (no key)",
   "SearXNG (eigene Instanz)": "SearXNG (own instance)",

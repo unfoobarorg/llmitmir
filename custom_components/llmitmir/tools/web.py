@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import random
 import re
 import time
 import urllib.parse
@@ -242,21 +243,54 @@ async def _searxng(session, base: str, params: dict) -> tuple[dict | None, str]:
     return data, ""
 
 
-async def _ddg(session, q: str) -> tuple[list | None, str]:
-    """DuckDuckGo-HTML: (Treffer, Fehlertext)."""
+async def _ddg_post(session, url: str, q: str) -> tuple[str | None, int, str]:
+    """Eine Anfrage an DuckDuckGo: (HTML, Status, Fehlertext)."""
     try:
-        async with session.post("https://html.duckduckgo.com/html/", data={"q": q, "kl": "de-de"},
-                                headers={"User-Agent": UA, "Referer": "https://html.duckduckgo.com/"},
+        async with session.post(url, data={"q": q, "kl": "de-de"}, headers={"User-Agent": UA, "Referer": url},
                                 timeout=aiohttp.ClientTimeout(total=30)) as r:
             if r.status != 200:
-                return None, f"HTTP {r.status}. DuckDuckGo begrenzt automatische Anfragen – später erneut versuchen."
-            html = await r.text()
+                return None, r.status, ""
+            return await r.text(), 200, ""
     except (aiohttp.ClientError, asyncio.TimeoutError):
-        return None, "nicht erreichbar"
-    res = parse_ddg(html)
-    if not res and "anomaly" in html.lower():
-        return None, "DuckDuckGo verlangt gerade eine Bestätigung (zu viele Anfragen). Später erneut versuchen."
-    return res, ""
+        return None, 0, "nicht erreichbar"
+
+
+DDG_HTML = "https://html.duckduckgo.com/html/"
+DDG_LITE = "https://lite.duckduckgo.com/lite/"
+
+
+async def _pause(sec: float) -> None:
+    await asyncio.sleep(sec)
+
+
+async def _ddg(session, q: str, *, pause=None) -> tuple[list | None, str]:
+    """DuckDuckGo: (Treffer, Fehlertext). Blockt der Bot-Schutz (202 …), kommt nach 1–3 s die schlichte Lite-Seite;
+    hilft das nicht, merkt sich WS.DDG eine Sperrzeit, in der gar nicht erst angefragt wird."""
+    pause = pause or _pause
+    if (left := WS.DDG.cooling()) > 0:
+        return None, WS.DDG_BLOCKED_TEXT + f" (Sperrzeit: noch etwa {int(left) + 1} s.)"
+    blocked = False
+    for n, (url, parse) in enumerate(((DDG_HTML, parse_ddg), (DDG_LITE, WS.parse_ddg_lite))):
+        if n:
+            await pause(1 + random.random() * 2)
+        html, status, err = await _ddg_post(session, url, q)
+        if html is None:
+            if err:
+                return None, err
+            blocked = blocked or WS.is_ddg_block(status)
+            if not WS.is_ddg_block(status):
+                return None, f"HTTP {status}"
+            continue
+        res = parse(html)
+        if res:
+            return res, ""
+        if WS.is_ddg_block(200, html):
+            blocked = True
+            continue
+        return res, ""
+    if blocked:
+        WS.DDG.mark()
+    return None, WS.DDG_BLOCKED_TEXT
 
 
 def _deep_used(ctx) -> int:
@@ -368,6 +402,31 @@ async def search_probe(session, cfg) -> dict:
     return {"ok": any(r["status"] == "ok" for r in rows), "error": "", "engines": rows, "hits": len(parsed["results"])}
 
 
+async def _suggest_pages(ctx, url: str, final: str, frage: str) -> list[tuple[str, str]]:
+    """Nach 404/410: höchstens zwei Zusatzabrufe (nächsthöherer Pfad, dann Startseite) derselben Website, kurze Zeitgrenze,
+    kleines Größenlimit. Sie laufen über `fetch` – gleiche Sperre für die eigene HA-Instanz, jedes Ziel geprüft –
+    und nur auf dem Host, den die Person/das Modell schon angefragt hat (Freigabe und Prüfpunkt vor_ausgang des
+    ursprünglichen Aufrufs gelten damit auch hier). Fehler bleiben still: dann gibt es eben keine Vorschläge."""
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    if (urllib.parse.urlparse(final).hostname or "").lower() != host:
+        return []  # Weiterleitung auf einen anderen Server: dafür gibt es keine Freigabe
+    words = WS.question_words(frage, urllib.parse.unquote(urllib.parse.urlparse(final).path))
+    for cand in WS.parent_urls(final)[:2]:
+        try:
+            res = await fetch(ctx, "GET", cand, limit=1_000_000, headers={"User-Agent": UA, "Accept-Language": "de,en;q=0.8"},
+                              timeout=aiohttp.ClientTimeout(total=8))
+        except (aiohttp.ClientError, asyncio.TimeoutError, UnicodeError):
+            continue
+        if res.get("error") or res.get("status", 0) >= 400 or "html" not in res.get("ctype", ""):
+            continue
+        if (urllib.parse.urlparse(res["url"]).hostname or "").lower() != host:
+            continue
+        _t, _x, links = html_to_text(res["data"].decode(res.get("charset") or "utf-8", "ignore"))
+        if found := WS.suggest_links(links, res["url"], words, skip=final):
+            return found
+    return []
+
+
 async def web_fetch(ctx, a: dict):
     url = str(a.get("url") or "").strip()
     if not re.match(r"^https?://", url):
@@ -380,6 +439,8 @@ async def web_fetch(ctx, a: dict):
         return res["error"]
     ctype, data, status, url = res["ctype"], res["data"], res["status"], res["url"]
     if status >= 400:
+        if status in (404, 410):
+            return WS.not_found_text(status, url, await _suggest_pages(ctx, str(a.get("url") or "").strip(), url, str(a.get("frage") or "")))
         return f"Fehler: HTTP {status}"
     from .files import extract_document
 
@@ -405,7 +466,8 @@ register(Tool("web_search", "web",
                    "zeitraum": {"type": "string", "enum": ["tag", "woche", "monat", "jahr"],
                                 "description": "nur Neueres; nicht jede Suchmaschine kann das"}}, ["anfrage"]),
               web_search, label="Websuche", icon="mdi:magnify"))
-register(Tool("web_fetch", "web", "Ruft eine Webseite oder Datei (PDF, Bild, Text) ab und liefert den lesbaren Inhalt.",
+register(Tool("web_fetch", "web", "Ruft eine Webseite oder Datei (PDF, Bild, Text) ab und liefert den lesbaren Inhalt. Nur Adressen nehmen, die die Person "
+              "genannt hat oder die in einem Suchtreffer stehen – nie raten.",
               obj({"url": {"type": "string"}, "links": {"type": "boolean", "description": "Links mit ausgeben"},
                    "frage": {"type": "string", "description": "Bei Bildern/Scans: worauf achten"}}, ["url"]),
               web_fetch, label="Seite abrufen", icon="mdi:web"))

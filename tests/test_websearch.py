@@ -37,9 +37,15 @@ INFOBOX = {"results": [], "answers": ["42", {"answer": "3 km = 3000 m"}],
            "unresponsive_engines": []}
 
 
+async def _nop(_s):
+    return None
+
+
 @pytest.fixture(autouse=True)
-def _frisch():
+def _frisch(monkeypatch):
     W.PAUSES.clear()
+    WS.DDG.clear()
+    monkeypatch.setattr(W, "_pause", _nop)
     W.CACHE._d.clear()
     W._SEM = None
     yield
@@ -422,9 +428,9 @@ def test_timeout_is_a_clear_error():
 
 
 def test_fallback_that_fails_too_names_both():
-    s = _Session(_Resp(status=500), _Resp(status=202))
+    s = _Session(_Resp(status=500), _Resp(status=202), _Resp(status=202))
     res = _go(_ctx(s))
-    assert res.startswith("Fehler:") and "SearXNG: HTTP 500" in res and "DuckDuckGo: HTTP 202" in res
+    assert res.startswith("Fehler:") and "SearXNG: HTTP 500" in res and "DuckDuckGo: DuckDuckGo hat die automatische Suche gerade gesperrt" in res
 
 
 def test_everything_paused_means_fallback_without_asking_searxng():
