@@ -42,6 +42,27 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Getrennt nach „Sprache fest“ und „automatisch“: Seit „Sprache beim Sprechen“ (Standard „Automatisch“) bekommt die
   Spracherkennung keine Sprache mehr vorgegeben und muss sie selbst erkennen. Die Übersicht zeigt, ob das Zeit kostet.
 
+### Konnektoren: neue Verbindung erscheint nur einmal, Namen zählen weiter
+- Nach „Verbinden und prüfen“ stand eine neue Verbindung bis „Fertig“ doppelt auf der Seite: als Karte in der Liste
+  (der Server legt sie schon an und meldet die Änderung) und als offenes Formular darunter. Die Liste lässt sie jetzt
+  weg, solange das Formular offen ist.
+- Der vorgeschlagene Name war „Name (Anzahl + 1)“ und konnte schon vergeben sein; der Server machte dann
+  „GitLab (2) (2)“ daraus, und „Fertig“ schickte den alten Namen zurück. Jetzt schlägt die Seite den ersten freien
+  Namen vor, der Server zählt eine vorhandene Nummer weiter („GitLab (3)“), und das Formular übernimmt den Namen des
+  Servers. Die Grenze bei „(99)“ ist weg.
+
+### Konnektoren: Verbindungen gruppiert, „Alle N anzeigen“
+- Hat ein Konnektor mehr als vier Verbindungen, zeigt seine Karte unter *Plugins → Konnektoren* die ersten drei
+  (nach Name, „GitLab (2)“ vor „GitLab (10)“) und darunter *Alle N anzeigen*. Verbindungen mit Warnung und solche mit
+  offenem Formular bleiben immer sichtbar. Der Browser merkt sich, welche Gruppen ganz aufgeklappt sind.
+- *Plugins → Zugänge → Zugänge von Konnektoren* zeigt die Zugänge nicht mehr als lange Liste, sondern je Konnektor als
+  Gruppe: Kopf mit Name, Anzahl und *Zum Konnektor*, darunter dieselbe Kürzung.
+
+### Konnektoren: beliebig viele Verbindungen je Konnektor
+- Eine Person konnte einen Konnektor höchstens zehnmal verbinden. Die Grenze ist weg: Eigene Zugänge hatten nie eine,
+  und weder Speicher noch Werkzeugliste des Modells wachsen davon nennenswert (die Werkzeuge gehören zum Konnektor, nicht
+  zur Verbindung).
+
 ### Oberfläche: Unterfenster bleiben nicht mehr offen stehen
 - Die Raumauswahl der Matrix-Verbindung (Plugins → Matrix → „Wählen“) hängt an `document.body` und gehörte zu keinem
   Popup: Verschwand die Karte oder das Einstellungs-Popup (Seitenwechsel, Zurück-Taste, Schließen), blieb sie über dem
