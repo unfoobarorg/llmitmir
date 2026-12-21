@@ -21,6 +21,7 @@ from . import audit as AU
 from . import automode as AM
 from . import chattitle as CT
 from . import ews as EWS
+from . import toolargs as TA
 from . import policy as P
 from . import skillcheck as SK
 from . import skillsauto as SA
@@ -45,6 +46,7 @@ from . import ctxstats as CS
 from . import models as MS
 from . import modelswitch as MW
 from . import modelgroups as MG
+from . import modellzulassung as MZ
 from . import modeluse as MU
 from . import effort as EF
 from . import params as PM
@@ -66,6 +68,8 @@ from . import i18n as I18N
 from . import loopguard as LG
 from . import voice as VO
 from . import codeenv as CE
+from . import governance as GV
+from . import rechte as RE
 from .tools import code as CODE
 from .claude_client import ClaudeClient
 from .claude_client import available as claude_available
@@ -376,7 +380,13 @@ class Manager:
         (``PV.is_external``): how SAIA buys its external models and at what price is not known."""
         if PV.is_external(key):
             return True
-        return bool(key) and bool(self.model_info(key).get("external"))
+        # Modellklasse von Hand (modellzulassung.py): „extern“ und „unklar“ zählen als extern
+        return bool(key) and MZ.gilt_extern(self.modellklasse(key))
+
+    def modellklasse(self, key: str) -> str:
+        """Modellklasse lokal/extern/unklar (modellzulassung.py): vom Admin festgelegt; meldet der Anbieter das Modell
+        als extern, bleibt es extern."""
+        return MZ.klasse(self.config.data, key or "", PV.is_external(key or "") or bool(self.model_info(key).get("external")))
 
     def model_class(self, key: str) -> str:
         """Modellklasse fürs Zugriffsprotokoll: Hauptanbieter, extern beim Hauptanbieter, kostenpflichtig extern."""
@@ -422,6 +432,8 @@ class Manager:
 
     def may_use_model(self, user_id: str, key: str) -> bool:
         """Admin's per-person model choice: external models only for listed people, main models for all unless listed."""
+        if not MZ.zugelassen(self.config.data, key):  # Zulassungsliste (modellzulassung.py)
+            return False
         acc = (self.config.data.get("model_access") or {}).get(key)
         if self.is_external(key):
             return bool(acc) and user_id in acc
@@ -474,6 +486,8 @@ class Manager:
     def model_selectable(self, user_id: str, key: str, task: bool = False, ps: dict | None = None) -> tuple[bool, str]:
         """Can this person run this (external) model right now? Main models: always (their own checks apply); those
         the main provider marks external only if the admin released them for this person."""
+        if not MZ.zugelassen(self.config.data, key):
+            return False, MZ.grund(key)
         if not PV.is_external(key):
             if self.is_external(key) and not self.may_use_model(user_id, key):
                 return False, "Dieses externe Modell ist für dich nicht freigegeben."
@@ -575,7 +589,7 @@ class Manager:
         t = time.time()
         out = []
         for m in known:
-            if enabled_only and m["id"] not in enabled:
+            if enabled_only and (m["id"] not in enabled or not MZ.zugelassen(self.config.data, m["id"])):
                 continue
             x = dict(m)
             when, how = self.observed.get(m["id"], (0, None))
@@ -955,6 +969,8 @@ class Manager:
 
     async def switch_model(self, user_id: str, chat_id: str, model: str) -> dict:
         """Change the model of a chat; a running answer is restarted on the new model at the current step."""
+        if not MZ.zugelassen(self.config.data, model):  # Zulassungsliste (modellzulassung.py), auch im laufenden Lauf
+            raise QuotaError(MZ.grund(model))
         st0 = await self.user_store(user_id)
         chat0 = await st0.async_get_chat(chat_id)
         if chat0:
@@ -1298,7 +1314,10 @@ class Manager:
         return fallback, False
 
     def model_usable(self, model: str) -> bool:
-        """False only if the model list says the model is gone or not ready (unknown list: assume it works)."""
+        """False only if the model list says the model is gone or not ready (unknown list: assume it works), or the
+        admin has not released it (Zulassungsliste, modellzulassung.py)."""
+        if not MZ.zugelassen(self.config.data, model):
+            return False
         if PV.is_external(model):
             m = self.ext_model(model)
             return bool(m and m["price"])
@@ -1969,6 +1988,8 @@ class Manager:
             later_note = ""  # Erinnerung an zurückgestellte Einträge (einmal je Lauf, wenn das Modell fertig wäre)
             proj = st.meta["projects"].get(chat.get("project_id") or "") or {}
             await self.ensure_lock(st, chat)
+            if why := RE.sperre(self.config.data, user.id, ctx.agent.get("kind") or ""):
+                raise QuotaError(why)  # Rechte-Rolle „Erweitert“ fehlt (Code-Session, geplante Aufgabe; P0.23)
             if self.is_external(chat.get("model") or ""):
                 ok, why = self.model_selectable(user.id, chat["model"], task is not None)
                 if not self.has_consent(user.id):
@@ -2003,6 +2024,8 @@ class Manager:
                 chat["model"], chat["model_auto"] = self.default_model(user.id, role), True
                 _LOGGER.info("Model %s is not available, run %s uses %s", old, run.id, chat["model"])
                 self.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+            if not MZ.zugelassen(self.config.data, chat.get("model") or ""):  # auch der Ersatz ist nicht zugelassen
+                raise QuotaError(MZ.grund(chat.get("model") or ""))
             spoken = task is None and VO.is_voice_turn(chat.get("messages"))
             if chat.get("model_auto") and not PV.is_external(chat.get("model") or "") and task is None:
                 # Gespräch: das schnellste taugliche Modell (Tempo vor Tiefe). Wird im selben Chat wieder getippt,
@@ -2191,6 +2214,8 @@ class Manager:
                         await self._apply_switch(run, chat, st, amsg)
                         tools = ctx.tool_specs()  # e.g. Nextcloud tools disappear when no Zugang is open to external models
                         final = bool(tools) and left == 1
+                    if GV.aktiv(GV.VOR_MODELL) and await ctx.gv_vor_modell(extra):
+                        continue  # Prüfpunkt vor_modell (governance.py) hat umgeleitet: mit dem neuen Modell
                     ext = PV.is_external(chat["model"])
                     if ext:
                         if extra:
@@ -2940,6 +2965,10 @@ class Manager:
             # inzwischen sind interne Daten in den Chat gekommen (z. B. aus einer Teilaufgabe): kein externes Modell
             _LOGGER.info("Run %s: chat %s holds internal data, stays on %s instead of %s", run.id, chat["id"], old, new)
             new = old
+        if new != old and not MZ.zugelassen(self.config.data, new):
+            # Zulassungsliste (modellzulassung.py): jeder Wechsel im Lauf (von Hand, bei Last, Prüfpunkt) nur auf zugelassene
+            _LOGGER.info("Run %s: %s is not approved, stays on %s", run.id, new, old)
+            new = old
         chat["model"] = new
         chat["model_auto"] = run.switch_auto and bool(chat.get("model_auto")) and not self.is_external(new)
         auto, run.switch_auto = run.switch_auto, False
@@ -3260,6 +3289,7 @@ class ToolContext:
         self._auto_cache: dict[str, tuple[bool, str]] = {}
         self._auto_info: dict = {}
         self._auto_ask: dict = {}
+        self._gv_umleitungen = 0  # vor_modell: Umleitungen in Folge (gegen Pingpong zwischen zwei Prüfungen)
         # LLMitMir Code: CLAUDE.md des Ordners (tools/code.prepare, vor dem ersten Schritt geladen)
         self.code_index = ""
 
@@ -4053,6 +4083,102 @@ class ToolContext:
         """Wer den laufenden Aufruf erlaubt oder abgelehnt hat (Antwort auf eine Freigabe oder dauerhafte Freigabe)."""
         self._decision = {"deny": "denied", "skip": "skipped"}.get(decision, decision)
 
+    # ------------------------------------------------------------- Prüfpunkte (governance.py, KI-Strategie P0.1)
+    def gv_lauf(self) -> GV.Lauf:
+        """Was eine Prüfung über diesen Lauf erfährt (frisch je Aufruf: das Modell kann wechseln)."""
+        model = self.chat.get("model") or ""
+        return GV.Lauf(art=self.agent.get("kind") or "", user_id=self.user_id, chat_id=self.chat_id, run_id=self.run.id,
+                       agent_id=self.agent.get("id") or "", projekt_id=self.project_id or "", modell=model,
+                       extern=self.manager.is_external(model), unbeaufsichtigt=self.task is not None,
+                       teilaufgabe=SC.is_sub(self.chat), kontext=self)
+
+    def _gv_log(self, punkt: str, e: GV.Entscheidung, tool=None, **fields: Any) -> None:
+        """Jede Entscheidung außer „erlaubt“ ins Zugriffsprotokoll (wie die Datenregeln: Ereignis ``data_rule``)."""
+        model = self.chat.get("model") or ""
+        try:
+            self.manager.audit.record(AU.EV_RULE, self.agent, self.run.id, tool=tool.name if tool else None,
+                                      group=tool.group if tool else None, model=model,
+                                      model_class=self.manager.model_class(model), **{**GV.protokoll(punkt, e), **fields})
+        except Exception:  # noqa: BLE001 - das Protokoll darf keinen Lauf aufhalten
+            _LOGGER.exception("Zugriffsprotokoll: Entscheidung an %s nicht erfasst", punkt)
+
+    async def gv_vor_modell(self, extra: list[dict]) -> bool:
+        """Prüfpunkt ``vor_modell``: True = umgeleitet (``run.switch_to`` gesetzt). Gesperrt beendet den Lauf mit Grund."""
+        model = self.chat.get("model") or ""
+        e = await GV.vor_modell(self.gv_lauf(), model, self.api_messages() + extra)
+        if e.erlaubt:
+            self._gv_umleitungen = 0
+            return False
+        self._gv_log(GV.VOR_MODELL, e)
+        if e.art == GV.UMLEITEN and e.ziel and e.ziel != model and self._gv_umleitungen < 2:
+            self._gv_umleitungen += 1
+            _LOGGER.info("Run %s: Prüfung %s leitet von %s auf %s um", self.run.id, e.pruefung, model, e.ziel)
+            self.run.switch_to, self.run.switch_auto = e.ziel, True
+            return True
+        self._gv_umleitungen = 0
+        raise QuotaError(e.grund or f"Gesperrt durch die Prüfung „{e.pruefung}“.")
+
+    async def _gv_entscheiden(self, punkt: str, e: GV.Entscheidung, msg: dict, tool) -> dict | None:
+        """„fragen“ und „gesperrt“ eines Prüfpunkts vor dem Werkzeug umsetzen: wie die vorhandenen Freigaben
+        (Karte, im unbeaufsichtigten Lauf abgelehnt, ``status="denied"``, Protokoll). Gibt die Ablehnung zurück oder None."""
+        if e.erlaubt:
+            return None
+        if e.art == GV.FRAGEN and self.task is None:
+            decision = await self.manager.ask_permission(self.run, {
+                "tool": tool.name, "label": msg["label"], "icon": tool.icon, "args": msg["args"],
+                "governance": {"pruefung": e.pruefung, "grund": e.grund}})
+            self._decided("once" if decision == "always" else decision)  # keine Dauerfreigabe über eine Prüfung
+            ok = decision not in ("deny", "skip")
+            self._gv_log(punkt, e, tool, outcome="ok" if ok else "denied", decision=self._decision)
+            if ok:
+                return None
+            msg.update(content=SKIP_TEXT if decision == "skip" else "Abgelehnt: Die Person hat diese Aktion nicht erlaubt.",
+                       status="denied")
+            return msg
+        self._decided("rule")
+        self._gv_log(punkt, e, tool, outcome="denied")
+        why = e.grund or "nicht erlaubt"
+        if e.art == GV.FRAGEN:  # unbeaufsichtigt: niemand, den man fragen kann
+            text = (f"Abgelehnt: „{msg['label']}“ braucht eine Bestätigung ({why}). Ein unbeaufsichtigter Lauf fragt "
+                    "nicht nach – ohne diese Aktion weiterarbeiten und sie im Bericht nennen.")
+        else:
+            text = (f"Gesperrt durch die Prüfung „{e.pruefung}“: {why}. Ohne diese Aktion weiterarbeiten und der Person "
+                    "den Grund nennen.")
+        msg.update(content=text, status="denied")
+        return msg
+
+    async def _gv_vor_werkzeug(self, msg: dict, tool, args: dict) -> dict | None:
+        """Prüfpunkt ``vor_werkzeug`` – nach den vorhandenen Freigaben, vor Host-Freigabe und Datenregeln."""
+        if not GV.aktiv(GV.VOR_WERKZEUG):
+            return None
+        e = await GV.vor_werkzeug(self.gv_lauf(), tool.name, dict(args))
+        return await self._gv_entscheiden(GV.VOR_WERKZEUG, e, msg, tool)
+
+    async def _gv_vor_ausgang(self, msg: dict, tool, args: dict) -> dict | None:
+        """Prüfpunkt ``vor_ausgang`` – nur für Aufrufe mit einem Ziel im Netz (Adresse oder Server eines Zugangs)."""
+        if not GV.aktiv(GV.VOR_AUSGANG):
+            return None
+        target = AU.describe_call(tool.name, tool.group, args, lambda n: C.find(self.creds, n))["target"]
+        if not target.get("host"):
+            return None
+        e = await GV.vor_ausgang(self.gv_lauf(), dict(target, werkzeug=tool.name, gruppe=tool.group), dict(args))
+        return await self._gv_entscheiden(GV.VOR_AUSGANG, e, msg, tool)
+
+    async def _gv_nach_werkzeug(self, msg: dict, tool, text: str) -> tuple[str, str]:
+        """Prüfpunkt ``nach_werkzeug``: Ergebnis ggf. ersetzt (z. B. geschwärzt) oder zurückgehalten (``denied``)."""
+        e = await GV.nach_werkzeug(self.gv_lauf(), tool.name, text)
+        if e.felder:
+            msg["governance"] = e.felder  # Merkmale am Ergebnis (z. B. Herkunft); geht nicht an das Modell
+        if e.gesperrt:
+            self._decided("rule")
+            self._gv_log(GV.NACH_WERKZEUG, e, tool, outcome="denied")
+            return (f"Gesperrt durch die Prüfung „{e.pruefung}“: {e.grund or 'Ergebnis zurückgehalten'}. Das Ergebnis ist "
+                    "hier nicht verfügbar – ohne es weiterarbeiten und der Person den Grund nennen."), "denied"
+        if e.inhalt is not None:
+            self._gv_log(GV.NACH_WERKZEUG, e, tool, outcome="ok")  # Inhalt ersetzt (z. B. geschwärzt)
+            return C.scrub(e.inhalt, self._secrets), "ok"
+        return text, "ok"
+
     async def _execute(self, call: dict) -> dict:
         fn = call.get("function") or {}
         name = fn.get("name") or ""
@@ -4076,6 +4202,13 @@ class ToolContext:
         if not tool or tool.group not in self.groups() | self.askable_groups():
             msg.update(content=f"Fehler: Werkzeug „{name}“ ist hier nicht verfügbar.", status="error")
             return msg
+        args, missing = TA.normalize(tool.parameters, args)  # Pflichtfelder laut Schema, vor jeder Freigabe (toolargs.py)
+        if missing:
+            msg.update(content=missing, status="error")
+            return msg
+        msg["args"] = json.loads(C.scrub(json.dumps(args, ensure_ascii=False), self._secrets))
+        if tool.redact:
+            msg["args"] = tool.redact(self, msg["args"])
         if (why := self._folder_guard(name, args)):
             msg.update(content=f"Abgelehnt: {why}", status="denied")
             return msg
@@ -4178,6 +4311,10 @@ class ToolContext:
                     self._remember_allow("code_write" if name in CE.WRITE_TOOLS else name)
                 # im Sprachgespraech gilt die Erlaubnis fuer den Rest des Gespraechs (auch bei „einmal“)
                 VO.remember(self.chat, name)
+        if denied := await self._gv_vor_werkzeug(msg, tool, args):
+            return denied  # Prüfpunkt vor_werkzeug (governance.py)
+        if denied := await self._gv_vor_ausgang(msg, tool, args):
+            return denied  # Prüfpunkt vor_ausgang (governance.py)
         if tool.gate is not None and (need := tool.gate(self, args)):
             denied = await self._approve_host(msg, tool, need)
             if denied:
@@ -4217,6 +4354,8 @@ class ToolContext:
         if ews_stats.get("aufrufe"):  # Expertenansicht: wie viele Exchange-Aufrufe, wie lange gewartet
             msg["ews"] = {"aufrufe": int(ews_stats["aufrufe"]), "wartezeit": round(float(ews_stats.get("wartezeit") or 0))}
         text = C.scrub(text, self._secrets)
+        if status == "ok" and GV.aktiv(GV.NACH_WERKZEUG):
+            text, status = await self._gv_nach_werkzeug(msg, tool, text)  # Prüfpunkt nach_werkzeug (governance.py)
         limit = TOOL_RESULT_MAX_CHARS if tool.max_chars is None else tool.max_chars
         if limit and len(text) > limit:
             text = text[:limit] + f"\n… (gekürzt, {len(text)} Zeichen insgesamt)"

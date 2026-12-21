@@ -22,6 +22,7 @@ from . import datalock as DL
 from . import skillcheck as SK
 from . import configrev as CR
 from . import connectors as CN
+from . import datenklasse as DK
 from . import mcp as MCP
 from . import auditexport as AX
 from . import idm as IDM
@@ -290,7 +291,8 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "sections": SEC.ordered(st.meta["sections"]),
         "backgrounds": {"images": BG.listing(st.meta["backgrounds"]), "limit": _bg_limit(m)},
         "skills": list(st.meta["skills"].values()),
-        "credentials": [mask_credential(c, C.secret_fields(c)) for c in st.meta["credentials"].values()],
+        "credentials": [dict(mask_credential(c, C.secret_fields(c)), **DK.zugang_ansicht(c, m.config.data))
+                        for c in st.meta["credentials"].values()],
         "credential_types": {k: {"label": v["label"], "fields": v["fields"], "secret": sorted(v["secret"]), "hint": v.get("hint", ""),
                                  "readonly": v.get("readonly", []), "labels": v.get("labels", {}),
                                  "obsolete": v.get("obsolete", []), "hidden": v.get("hidden", []),
@@ -1057,6 +1059,8 @@ async def ws_project_save(hass, conn, msg, m, user, st):
         if m.is_external(p.get(k) or ""):
             raise ValueError("Externe Modelle lassen sich nicht als Standard eines Projekts festlegen – nur im Chat auswählen.")
     proj = dict(old, **{k: p[k] for k in keep if k in p}, id=pid, updated=now())
+    # Datenklasse (KI-Strategie P0.3): neue Projekte beginnen mit „intern“, Aufgaben erben sie
+    proj.update(DK.projekt_felder(p, old))
     for k in ("skills", "skills_auto"):  # verfügbar / bei jedem neuen Chat geladen (ADR-0022)
         if k in p:
             proj[k] = SA.clean_ids(p[k], st.meta["skills"])
@@ -1385,7 +1389,7 @@ async def ws_cred_save(hass, conn, msg, m, user, st):
     # haben (build_credential verwirft dann die alte Pruefung) – und erst nach einer kurzen Ruhe (Auto-Save).
     if cred.get("type") != "other" and (old is None or "check" not in cred):
         _check_later(hass, m, st, user.id, cred["id"])
-    return mask_credential(cred, C.secret_fields(cred))
+    return dict(mask_credential(cred, C.secret_fields(cred)), **DK.zugang_ansicht(cred, m.config.data))
 
 
 def _check_later(hass, m, st, user_id: str, cid: str) -> None:
@@ -2646,7 +2650,7 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
                                      # Chats mit internen Daten für externe Modelle sperren (datalock.py), Standard: an
                                      "lock_chats": cp.get("lock_chats", True) is not False}
     if "connectors" in c:
-        cfg["connectors"] = CN.clean(c["connectors"])
+        cfg["connectors"] = CN.clean(c["connectors"], cfg.get("connectors"), pflicht=DK.policy_aktiv(cfg))
         for st_ in list(m.users.values()):  # verbundene Zugänge an geänderte feste Felder angleichen
             if CN.sync(st_.meta, cfg):
                 await st_.async_save_meta()
@@ -3023,3 +3027,5 @@ def async_register(hass: HomeAssistant) -> None:
 
 # Befehle für „Nachricht schreiben“ und das Stilprofil (registrieren sich über ``command`` in HANDLERS)
 from . import ws_messages as _ws_messages  # noqa: E402,F401
+# Befehle der Governance-Pakete (KI-Strategie, governance.py)
+from . import ws_governance as _ws_governance  # noqa: E402,F401

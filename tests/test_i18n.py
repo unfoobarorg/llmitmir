@@ -24,7 +24,7 @@ GERMAN = re.compile(r"[äöüÄÖÜß„“]|\b(und|oder|nicht|der|die|das|ist|m
 RAISE_MODULES = ["ws.py", "sections.py", "backgrounds.py", "boards.py", "access.py", "connectors.py", "credentials.py", "cron.py", "policy.py", "manage.py",
                  "skillcheck.py", "idm.py", "retention.py", "inbox.py", "views.py", "auditexport.py", "datarules.py", "agent.py",
                  "dashboards.py", "audit.py", "i18n.py", "mcp.py", "http.py", "speech.py", "claude_client.py", "provider.py",
-                 "org.py", "roletasks.py", "messages.py", "ws_messages.py"]
+                 "org.py", "roletasks.py", "messages.py", "ws_messages.py", "modellzulassung.py", "datenklasse.py"]
 RAISE_NAMES = {"ValueError", "PermissionError", "KeyError", "QuotaError", "QuotaExhausted", "ProviderError"}
 
 
@@ -183,3 +183,12 @@ def test_agent_puts_the_language_rule_right_after_the_introduction():
     # Teilaufgaben und ihre Zusammenfassung bleiben in der Sprache des Auftrags
     assert "Schreib in der Sprache des Auftrags" in src
     assert "in der Sprache des Auftrags" in (BASE / "subchats.py").read_text(encoding="utf-8")
+
+
+def test_rechte_rollen_hinweise_haben_eine_englische_fassung():
+    """Ohne Rolle „Erweitert“ endet eine Code-Session oder geplante Aufgabe mit diesem Hinweis (agent.py, QuotaError);
+    ``governance/rechte/meine`` zeigt ihn im Panel. Die Texte stehen in ``rechte.HINWEIS``, nicht in einer raise-Anweisung."""
+    from _lm import load
+
+    RE = load("rechte")
+    assert [t for t in RE.HINWEIS.values() if t not in EN] == []

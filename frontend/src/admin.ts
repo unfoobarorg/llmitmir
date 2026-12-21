@@ -13,6 +13,7 @@ import { fmtPct, showAbsolute } from "./limits";
 import { extraCss, werkbankInfo } from "./settings";
 import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, toggle, switchRow, choices, more, empty, itemCard, type NavItem } from "./setui";
 import "./monitoring";
+import "./modellzulassung";
 import { CTX_DEFAULT } from "./ctxmonitor";
 import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, same, type SaveOpts } from "./autosave";
@@ -24,6 +25,7 @@ import { searchSection } from "./websearch";
 import { automodeAdminGroup } from "./automodeui";
 import { orgSection, orgUiStart, rolePicker, type OrgHost, type OrgUi } from "./orgadmin";
 import { adminCode } from "./admincode";
+import { klasseChip, klasseLabel, klasseSelect, klassenHinweis, pbSwitch } from "./datenklasse";
 import "./popup";
 import { accessState, addGroup, adminView, allowed, catalog, groupAccess, moveGroup, moveModel, patchGroup, placeModel, removeGroup, setAccess,
   type Groups } from "./modelgroups";
@@ -752,6 +754,7 @@ export class AdminPage extends StoreElement {
             <span class="kchips">${x.enabled === false ? html`<span class="chip">${t("aus")}</span>` : html`<span class="chip ok">${t("aktiv")}</span>`}
               ${audienceOf(x) === "all" ? html`<span class="chip">${t("alle Personen")}</span>` : (x.users || []).length ? html`<span class="chip">${x.users.length === 1 ? t("1 Person") : t("{n} Personen", { n: x.users.length })}</span>`
                 : html`<span class="chip warn" title=${t("Noch niemand eingetragen – der Konnektor ist für keine Person nutzbar.")}>${t("für niemanden")}</span>`}
+              <span class="chip ${x.datenklasse ? klasseChip(x.datenklasse) : ""}" title=${t("Datenklasse")}>${icon("shield", 12)} ${x.datenklasse ? klasseLabel(x.datenklasse) : t("Klasse nicht festgelegt")}</span>
               ${x.setup ? html`<span class="chip accent" title=${t("Einrichtungsanleitung hinterlegt")}>${icon("chat", 12)} ${t("Anleitung")}</span>` : nothing}
               ${x.mcp ? html`<span class="chip">MCP · ${(x.mcp.tools || []).filter((tl: any) => tl.enabled !== false).length}</span>` : nothing}
               ${(x.rules || []).length ? html`<span class="chip">${icon("shield", 12)} ${x.rules.length}</span>` : nothing}</span></span>
@@ -786,6 +789,9 @@ export class AdminPage extends StoreElement {
             ${x.type === "webdav" ? html`<option value="nextcloud_flow" ?selected=${x.login === "nextcloud_flow"}>${t("Nextcloud Login Flow")}</option>` : nothing}</select></label>
           <label class="f"><span>${t("Weitere erlaubte Server")}</span><input placeholder=${t("Komma-getrennt, auch *.example.org")} .value=${(x.hosts || []).join(", ")}
             @change=${(e: any) => this.setList("connectors", i, { hosts: e.target.value.split(/[\s,;]+/).map((h: string) => h.trim()).filter(Boolean) })}></label></div>
+        <div class="two"><label class="f"><span>${icon("shield", 13)} ${t("Datenklasse")}</span>${klasseSelect(x.datenklasse, (v) => this.setList("connectors", i, { datenklasse: v || null }))}</label>
+          <div class="f"><span>${t("Personenbezogene Daten")}</span><label class="row hint" style="gap:8px">${pbSwitch(!!x.personenbezogen, (on) => this.setList("connectors", i, { personenbezogen: on }))} ${x.personenbezogen ? t("ja") : t("nein")}</label></div></div>
+        <span class="hint" style="margin-top:-6px">${t("Gilt für alle Zugänge dieses Konnektors; die Personen können sie nicht ändern.")} ${klassenHinweis()}</span>
         ${connectorUsers(x, this.users(), (patch) => this.setList("connectors", i, patch))}
         ${x.type === "other" ? this.customFieldsEditor(x, i) : this.typeFieldsEditor(x, i, ty)}
         ${Object.keys(ty.services || {}).length ? html`<div class="f"><span class="hint">${t("Wofür der Konnektor gilt (ob lesen oder auch schreiben, wählt jede Person beim Verbinden)")}</span>
@@ -1154,6 +1160,7 @@ export class AdminPage extends StoreElement {
       { id: "providers", label: t("Anbieter & Schlüssel"), icon: "cloud" },
       { id: "models", label: t("Modelle"), icon: "sparkle", badge: this.unassignedCount() ? "!" : null },
       { id: "costs", label: t("Externe Modelle & Kosten"), icon: "euro" },
+      { id: "zulassung", label: t("Modellzulassung"), icon: "mdi:shield-check-outline" },  // modellzulassung.ts (KI-Strategie P0.2)
       { id: "credentials", label: t("Zugänge & Konnektoren"), icon: "key", sep: true },
       { id: "skills", label: t("Skills"), icon: "skill" },
       { id: "org", label: t("Rollen & Teams"), icon: "mdi:sitemap-outline", badge: a.org?.enabled && a.org_info?.warnings?.length ? "!" : null },
@@ -1181,6 +1188,7 @@ export class AdminPage extends StoreElement {
       providers: [t("Anbieter & Schlüssel"), t("Woher die KI kommt und mit welchen Schlüsseln die Anfragen laufen."), () => this.providers()],
       models: [t("Modelle"), t("Welche Modelle freigegeben sind und welche LLMitMir standardmäßig nimmt."), () => this.models()],
       costs: [t("Externe Modelle & Kosten"), t("Kostenpflichtige Modelle: Preise, wer sie nutzen darf und wie viel."), () => this.costs()],
+      zulassung: [t("Modellzulassung"), t("Ob ein Modell lokal oder extern läuft und welche Modelle überhaupt genutzt werden dürfen."), () => html`<lm-modellzulassung></lm-modellzulassung>`],
       credentials: [t("Zugänge & Konnektoren"), t("Wie Personen andere Systeme anbinden und was mit ihren Daten passieren darf."), () => this.credentials()],
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
       org: [t("Rollen & Teams"), t("Wer in welchem Team arbeitet, wer leitet – und welche Vorgaben für welche Rolle gelten."), () => orgSection(this.orgHost())],

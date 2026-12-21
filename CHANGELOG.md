@@ -2,6 +2,150 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## 2.8.1 – Korrekturen
+
+### Modellzulassung: Wechsel im laufenden Lauf
+- Die Zulassungsliste gilt jetzt auch, wenn das Modell mitten im Lauf wechselt (von Hand, bei Last oder durch einen
+  Prüfpunkt): Ein nicht zugelassenes Modell wird abgelehnt, der Lauf bleibt beim bisherigen Modell.
+
+### Sprachen: Rechte-Rollen und Datenklasse auf Englisch
+- Die Hinweise „… brauchen die Rechte-Rolle „Erweitert““ und die Meldungen der Datenklasse haben eine englische Fassung;
+  der i18n-Test prüft jetzt auch `modellzulassung.py`, `datenklasse.py` und `rechte.HINWEIS`.
+
+### Doku
+- Modellzulassung, Datenklasse und Rechte-Rollen stehen in `docs/FUNKTIONEN.md`.
+
+### Exchange: unbekannte Mail-Kennung nach einem Neustart
+- Kennungen wie „mwpvfliu“ liegen nur im Arbeitsspeicher (ADR-0019). Nach einem Neustart oder Neuladen von LLMitMir
+  zwischen `mail_list` und `mail_read` kannte das Werkzeug sie nicht mehr und meldete nur „unbekannt“; das Modell
+  wich daraufhin auf ein eigenes Skript mit Zugangsdaten aus.
+- Jetzt lädt das Werkzeug die Ansicht selbst neu (zuletzt gelistete Ordner, Posteingang, Gesendete, übrige Mailordner,
+  höchstens sechs Ordner mit je 50 Mails, einmal je Minute und Konto) und löst die Kennung dann auf. Nichts kommt auf
+  die Platte. Gilt für `mail_read` (auch mit Anhängen), `mail_change` und Ordner-Kennungen.
+- Bleibt die Kennung unbekannt, sagt die Meldung warum (z. B. „seit der Liste vermutlich neu gestartet“) und dass das
+  Modell nicht auf eigene Skripte oder die Werkbank mit Zugangsdaten ausweichen soll.
+
+### Code-Ordner (GitLab): selbst angelegte Dateien lassen sich überschreiben
+- `code_write` auf eine Datei, die das Modell in einer früheren Antwort desselben Chats selbst angelegt hatte, endete mit
+  „gibt es schon. Erst mit code_read lesen …“: Nach dem eigenen Commit vergaß der Chat den Stand der Datei.
+- Jetzt gilt der Stand nach dem eigenen Commit (volle Commit-ID) als gelesen. Ändert jemand anders die Datei, stimmt er
+  nicht mehr und die Konfliktkarte greift wie bisher. Gelöschte, verschobene und als Konfliktkopie gesicherte Dateien
+  bleiben „unbekannt“. Die Fehlermeldung nennt jetzt auch, dass die Datei in diesem Chat noch nicht gelesen ist.
+- Nextcloud war nicht betroffen (der ETag wird direkt nach dem Schreiben gemerkt).
+
+### Werkzeugaufrufe: fehlende Pflichtfelder werden benannt
+- Neu `toolargs.py`: Vor jedem Werkzeug prüft der Agentenlauf die Pflichtfelder aus dem Schema. Fehlt eins, kommt
+  „Pflichtfeld „befehl“ fehlt. Gesendet: command, timeout_s. …“ statt einer irreführenden Meldung wie „leerer Befehl“
+  (Werkbank mit `command` statt `befehl`).
+- Ein kleiner fester Satz englischer Namen für deutsche Pflichtfelder (`command`/`cmd` → `befehl`, `path` → `pfad`,
+  `source` → `quelle`, `question` → `frage`) wird übernommen, aber nur eindeutig: Ziel ist ein fehlendes
+  Pflichtfeld, der englische Name steht nicht im Schema, und es wurde nur ein solcher Name gesendet.
+
+### Mail: Ordnernamen großzügiger auflösen
+- „Gesendete“ statt „Gesendete Elemente“ ließ `mail_search` scheitern, obwohl der Ordner eindeutig war. Ordnernamen werden jetzt
+  auch über bekannte Spezialordner (Gesendet/Sent, Posteingang/Inbox, Entwürfe/Drafts, Papierkorb/Gelöschte Elemente/Trash,
+  Junk/Spam, Archiv – Deutsch und Englisch, Einzahl und Mehrzahl; bei IMAP zuerst über das Flag) und über ein eindeutiges
+  Wortpräfix des letzten Segments gefunden. Bei mehreren Treffern bleibt es bei „mehrdeutig“, es wird nie geraten.
+- Die Antwort nennt bei Exchange jetzt den tatsächlich verwendeten Ordnerpfad. Die Fehlermeldung sortiert „Ähnliche Pfade“
+  (Präfix- und Teilwort-Treffer zuerst) und verweist auf `mail_folders`.
+- Die Alias-Listen stehen gebündelt in `mailbox.SPECIAL`.
+
+### Session Rail: Icons nicht mehr doppelt
+- Bei offener Session Rail standen ihre Reiter (Session, Umgebung, Dateien, Editor) zweimal da: in der Kopfzeile der Rail
+  und links daneben in der Kopfzeile des Chats. Links steht jetzt nur noch, was es in der Rail nicht gibt (⋯-Menü);
+  bei geschlossener Rail wie bisher der Knopf zum Öffnen.
+
+## 2.8.0 – Rechte-Rollen
+
+KI-Strategie P0.23 (#11). Für Nutzer ändert sich nichts, solange die Gruppen-Policy aus ist (Standard).
+
+### Governance: Rollen, die Funktionen freischalten
+- Neu `rechte.py`: Rechte-Rollen „Nutzung“, „Erweitert“, „Freigabe“, „Admin“ und „Datenschutz/Audit“. Sie sind getrennt
+  von den Rollen im Organisationsbaum, die weiterhin keine Rechte geben (ADR-0013, ADR-0025).
+- „Nutzung“ hat jede Person mit Zugriff, „Admin“ kommt aus Home Assistant. Admins vergeben „Erweitert“, „Freigabe“ und
+  „Datenschutz/Audit“ je Person, je Einheit oder für alle. Leitungen bekommen keine Rollen ihrer Einheit. Jede Änderung
+  steht im Zugriffsprotokoll; „Datenschutz/Audit“ kann man sich nicht selbst geben.
+- Ist die Gruppen-Policy eingeschaltet, sind ohne „Erweitert“ Code-Sessions, geplante Aufgaben und die Werkbank gesperrt,
+  mit einem Hinweis, wer helfen kann.
+- WS-Befehle `governance/rechte/get`, `governance/rechte/save` und `governance/rechte/meine`. Die Admin-Oberfläche folgt.
+- „Freigabe“ ist vorerst nur eine Rolle; der Vier-Augen-Weg kommt mit einem eigenen Paket.
+
+## 2.7.0 – Gruppen-Policy: Datenmodell und Berechnung
+
+KI-Strategie P0.21 (#9). Für Nutzer ändert sich nichts: Die Policy ist standardmäßig aus, und noch setzt kein Paket
+ihre Werte durch.
+
+### Governance: wirksame Policy je Person, Projekt und Aufgabe
+- Neu `gruppenpolicy.py`: eine Policy je Einheit des Organisationsbaums (Team, Gruppe) und eine Standard-Policy für
+  Personen ohne Einheit. Felder: erlaubte Modelle, erlaubte Werkzeuggruppen, Pflicht „nur lesen“ je Werkzeuggruppe,
+  erlaubte Ziel-Domains, maximale Freigabedauer, Standard-Lebensdauer und maximale Modellaufrufe je Chat.
+- `wirksam(cfg, person, projekt, aufgabe)` rechnet die geltende Policy. Gehört eine Person mehreren Einheiten an
+  (Team und Gruppe darüber, geleitete Einheiten), gilt je Feld die strengste Regel. Projekt und Aufgabe können nur
+  verschärfen; lockern geht nur über eine Ausnahme des Admins je Projekt, mit Grund und optional befristet.
+- Ohne eingeschaltete Policy gibt es keine Vorgaben (ADR-0023). Die Einstellungen liegen in der Admin-Konfiguration
+  unter `governance` → `gruppenpolicy`; die Admin-Ansicht folgt mit P0.22.
+
+## 2.6.0 – Datenklasse an Konnektor, Zugang und Projekt
+
+Teil der KI-Strategie (#5). Ohne Gruppen-Policy ändert sich am Verhalten nichts.
+
+### Datenklasse: Konnektoren, Zugänge und Projekte tragen eine Klasse
+- Neu `datenklasse.py` mit drei Klassen (öffentlich, intern, vertraulich+) und dem Merkmal „personenbezogen“.
+- Der Admin legt Klasse und Merkmal am Konnektor fest; Zugänge eines Konnektors erben sie. Eigene Zugänge wählen ihre
+  Klasse selbst. Neue Projekte beginnen mit „intern“, geplante Aufgaben erben die Klasse ihres Projekts.
+- Was noch keine Klasse hat, gilt vorerst als „intern“ (Annahme, noch nicht abgestimmt). Gespeicherte Daten werden
+  dafür nicht umgeschrieben.
+- Ist die Gruppen-Policy aktiv, braucht ein neuer Konnektor eine Klasse. Die Klasse wirkt noch nicht auf die
+  Modellwahl; das kommt mit P0.4.
+
+### Oberfläche: Feld „Datenklasse“
+- Admin → Zugänge & Konnektoren: Im Konnektor wählt der Admin Datenklasse und „personenbezogen“; die Kachel zeigt
+  die Klasse.
+- Zugang: Eigene Zugänge haben eine Karte „Datenklasse“ mit Auswahl und Schalter „personenbezogen“. Zugänge eines
+  Konnektors zeigen die geerbte Klasse ohne Auswahl.
+- Projekt: Karte „Datenklasse“ in den Projekteinstellungen; „nicht festgelegt“ gibt es nur, solange nichts gewählt ist.
+- Englische Texte für die Felder und die Meldungen der Datenklasse.
+
+## 2.5.0 – Modellklasse von Hand und Zulassungsliste
+
+KI-Strategie (#4). Solange der Admin nichts einträgt und die Liste aus ist, ändert sich nichts.
+
+### Modelle: Klasse lokal, extern oder unklar, vom Admin festgelegt
+- Neu `modellzulassung.py`: Für jedes Modell legt der Admin fest, ob es lokal läuft, extern oder ob das unklar ist.
+  Geraten wird nichts; `unklar` gilt wie `extern` (Freigabe je Person, Zustimmung, gesperrte Zugänge und Projekte).
+  Meldet der Anbieter ein Modell als extern, bleibt es extern, auch wenn der Admin „lokal“ eingetragen hat.
+- Zulassungsliste, abschaltbar und standardmäßig aus: Eingeschaltet sind nur zugelassene Modelle wählbar, auch für die
+  automatische Wahl, geplante Aufgaben und den Notfall-Wechsel. Neue Modelle sind bis zur Freigabe nicht zugelassen.
+  Ein Lauf mit einem nicht zugelassenen Modell bricht mit Grund ab. Zur Freigabe gehören Klasse, Herkunft und
+  Hosting-Ort, dazu optional Lizenz und Link zur Modellkarte. Einschalten geht erst, wenn mindestens ein angebotenes
+  Modell zugelassen ist, und nur mit Bestätigung.
+- Admin-Befehle `governance/modellzulassung/get`, `…/modell`, `…/entfernen` und `…/schalten`; jede Änderung steht
+  im Zugriffsprotokoll. `…/entfernen` setzt ein Modell wieder auf „nicht festgelegt“; bei eingeschalteter Liste
+  bleibt mindestens ein angebotenes Modell zugelassen.
+
+### Admin: Bereich „Modellzulassung“
+- Neu im Admin-Bereich: alle Modelle mit wirksamer Klasse (lokal, extern, unklar), Zulassung und Hinweis, wenn der
+  Anbieter ein als lokal eingetragenes Modell als extern meldet. Ein Klick öffnet Klasse, Herkunft, Hosting-Ort,
+  Lizenz, Modellkarte und Zulassung; gespeichert wird mit „Speichern“. „Eintrag entfernen“ setzt alles zurück.
+- Schalter „Nur zugelassene Modelle wählbar“ mit Rückfrage beim Ein- und Ausschalten; beim Einschalten nennt die
+  Rückfrage, wie viele Modelle danach gesperrt sind.
+- Englische Texte für den Bereich und die Meldungen der Modellzulassung.
+
+## 2.4.1 – Prüfpunkte im Agentenlauf
+
+Grundlage für die KI-Strategie (#3). Für Nutzer ändert sich nichts.
+
+### Governance: Prüfungen lassen sich einhängen, ohne den Agentenlauf zu ändern
+- Neu `governance.py` mit vier Prüfpunkten: `vor_modell` (vor jedem Modellaufruf), `vor_werkzeug`, `vor_ausgang`
+  (Werkzeuge mit Ziel im Netz) und `nach_werkzeug` (Ergebnis vor dem Kürzen). Prüfungen melden sich dort an und
+  entscheiden erlaubt, fragen, gesperrt oder umleiten, jeweils mit Grund. Die strengste Entscheidung gewinnt. Eine
+  fehlerhafte Prüfung sperrt (fail closed).
+- Chat, Code/Cowork, Gespräch, geplante Aufgaben, Kachel-Läufe und Teilaufgaben laufen über dieselben Punkte.
+  Ablehnungen erscheinen wie bisher als „abgelehnt“ mit Grund und stehen im Zugriffsprotokoll.
+- Noch ist keine Prüfung angemeldet. Das Verhalten bleibt gleich. Wie man eine Prüfung einhängt, steht in
+  `docs/ENTWICKLUNG.md` („Prüfung einhängen“). Admin-Einstellungen der Prüfungen kommen unter den Schlüssel
+  `governance`, ihre Websocket-Befehle in `ws_governance.py`.
+
 ## 2.4.0 – LLMitMir Code, Matrix, Nachricht schreiben, lange Chats verdichtet
 
 Aus Cowork wird **LLMitMir Code**: Code-Sessions arbeiten direkt in GitLab- oder Nextcloud-Ordnern, auch in mehreren

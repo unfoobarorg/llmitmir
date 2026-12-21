@@ -103,8 +103,8 @@ export function openSide(tab: string, target?: any, from: EventTarget = window) 
   from.dispatchEvent(new CustomEvent("lm-open-side", { detail: { tab, target }, bubbles: true, composed: true }));
 }
 
-/** Icons oben rechts in der Chat-Kopfzeile: je Reiter eines (bei geschlossenem Bereich nur der erste); ein zweiter
- *  Klick schließt. */
+/** Knopf oben rechts in der Chat-Kopfzeile, der den Seitenbereich öffnet (erster Reiter, Session). Ist der Bereich
+ *  offen, steht hier nichts: Reiter und Schließen zeigt die Kopfzeile des Bereichs selbst, nicht doppelt. */
 @safeElement("lm-side-buttons")
 export class SideButtons extends LitElement {
   @property({ attribute: false }) chat: any = null;
@@ -115,11 +115,11 @@ export class SideButtons extends LitElement {
   render() {
     const tabs = sideTabs(this.chat);
     if (!tabs.length) return nothing;
-    const open = side.isOpen(this.chat), cur = side.tab(this.chat)?.id;
-    // Zu: nur der erste Reiter (Session) öffnet den Bereich; Umgebung, Dateien, Editor erst bei offenem Bereich
-    return (open ? tabs : tabs.slice(0, 1)).map(x => html`<button class="iconbtn ${open && cur === x.id ? "on" : ""}" title=${`${x.label()} (${t("Strg+.")})`}
-      aria-label=${x.label()} aria-pressed=${open && cur === x.id ? "true" : "false"}
-      @click=${() => side.toggle(this.chat, x.id)}>${icon(x.icon)}</button>`);
+    // Offen: Reiter (Umgebung, Dateien, Editor) und Schließen stehen in der Kopfzeile des Bereichs – hier nichts doppelt
+    if (side.isOpen(this.chat)) return nothing;
+    const x = tabs[0];
+    return html`<button class="iconbtn" title=${`${x.label()} (${t("Strg+.")})`} aria-label=${x.label()}
+      aria-pressed="false" @click=${() => side.toggle(this.chat, x.id)}>${icon(x.icon)}</button>`;
   }
 }
 
