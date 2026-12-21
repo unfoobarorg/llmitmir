@@ -3822,5 +3822,8 @@
   "Die Werkbank braucht die Rechte-Rolle „Erweitert“. Ein Admin kann sie dir zuordnen.": "The workbench needs the \"Advanced\" role. An admin can assign it to you.",
   "„{n}“ wirklich löschen? Zugang, Schlüssel und {c} abgerufene Modelle werden entfernt, ebenso ihre Freigaben, Preise und Gruppenzuordnungen. Bestehende Chats mit diesen Modellen lassen sich danach nicht mehr mit ihnen fortsetzen. Das kann nicht rückgängig gemacht werden.": "Really delete \"{n}\"? Access, key and {c} fetched models will be removed, along with their releases, prices and group assignments. Existing chats with these models can no longer be continued with them. This cannot be undone.",
   "Anbieter gelöscht": "Provider deleted",
-  "Anbieter löschen": "Delete provider"
+  "Anbieter löschen": "Delete provider",
+  "Wie voll der Kontext der Modelle im Alltag ist und wie oft gekürzt wird, steht unter": "How full the models' context is in daily use and how often it is trimmed is shown under",
+  "Noch keine Daten in diesem Zeitraum. Gezählt wird ab dem nächsten Modellaufruf: Schreibe einen Chat mit einem lokalen Modell, dann „Aktualisieren“ antippen oder einen längeren Zeitraum wählen.": "No data in this period yet. Counting starts with the next model call: write a chat with a local model, then tap \"Refresh\" or choose a longer period.",
+  "Die Zählung ist ausgeschaltet. Schalte oben unter „Erfassen“ „Kontextauslastung zählen“ ein; danach füllt sich diese Tabelle mit den nächsten Modellaufrufen.": "Counting is switched off. Turn on \"Count context usage\" above under \"Recording\"; this table then fills with the next model calls."
 }
