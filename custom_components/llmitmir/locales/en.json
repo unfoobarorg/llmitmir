@@ -2271,7 +2271,6 @@
   "Diesen Konnektor gibt es nicht (mehr).": "This connector doesn't exist (any more).",
   "Diese Verbindung gibt es nicht (mehr).": "This connection doesn't exist (any more).",
   "Dieses Formular ist nicht mehr offen.": "This form is no longer open.",
-  "Höchstens {MAX_CONNECTIONS} Verbindungen je Konnektor.": "At most {MAX_CONNECTIONS} connections per connector.",
   "Dieser Konnektor wird mit einem Formular verbunden.": "This connector is connected with a form.",
   "Zugang nicht gefunden": "Credential not found",
   "Ein GWDG-Exchange-Zugang geht nur an die Server der GWDG – weitere lassen sich nicht erlauben.": "A GWDG Exchange credential only goes to GWDG's servers – no others can be allowed.",

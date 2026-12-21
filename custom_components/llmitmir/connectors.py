@@ -43,7 +43,6 @@ MAX_USERS = 200
 AUD_ALL, AUD_LIST = "all", "list"
 AUDIENCES = (AUD_ALL, AUD_LIST)
 MAX_CONNECTORS = 30
-MAX_CONNECTIONS = 10          # Verbindungen je Person und Konnektor
 FLOW_TIMEOUT = 20 * 60        # so lange wartet LLMitMir auf die Anmeldung im Login Flow
 FLOW_INTERVAL = 3             # Sekunden zwischen zwei Abfragen
 INSTRUCTIONS_MAX = 8000

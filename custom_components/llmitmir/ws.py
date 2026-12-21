@@ -1437,8 +1437,6 @@ async def _connect(hass, m, user_id: str, st, k: dict, fields: dict, credential_
     """Verbindung anlegen (neu, auch mehrfach je Konnektor) oder ihre Anmeldedaten erneuern."""
     creds = st.meta["credentials"]
     existing = _connection(st, k, credential_id)
-    if existing is None and len(CN.connections_of(creds, k["id"])) >= CN.MAX_CONNECTIONS:
-        raise ValueError(f"Höchstens {CN.MAX_CONNECTIONS} Verbindungen je Konnektor.")
     base = str(name or "").strip()[:80] or (existing or {}).get("name") or k["name"]
     name = CN.unique_name(creds, base, (existing or {}).get("id"))
     cred = await M.save_credential(m, user_id, st, CN.connection_raw(k, fields, existing, name), connector=k)
@@ -1612,8 +1610,6 @@ async def ws_matrix_login_start(hass, conn, msg, m, user, st):
     # Sicherheitsschlüssel eingeben, um dann „Unknown error“ zu sehen (Befund 02.12.2026)
     await asyncio.to_thread(MX.require_encryption)
     existing = _connection(st, k, msg.get("credential_id"))
-    if existing is None and len(CN.connections_of(st.meta["credentials"], k["id"])) >= CN.MAX_CONNECTIONS:
-        raise ValueError(f"Höchstens {CN.MAX_CONNECTIONS} Verbindungen je Konnektor.")
     for fid in [f for f, x in m.matrix.flows.items() if now() - x["started"] > MATRIX_FLOW_MAX and x["status"] != "done"]:
         await m.matrix.drop_flow(fid, m.session)  # liegen gebliebene Anmeldung: Gerät wieder abmelden
     base = MA.homeserver_base(k["fixed"]["url"])
