@@ -71,7 +71,8 @@ export class SttMonitor extends StoreElement {
             [t("95 % unter"), fmtValue(s.total_ms?.p95, "ms", loc)],
             [t("Anteil Anbieter"), share],
             [t("Anbieter je Minute Audio"), rtf],
-            [t("Am Limit / ausgelassen"), `${r.outcomes?.limit || 0} / ${r.outcomes?.skipped || 0}`]]
+            [t("Am Limit / ausgelassen"), `${r.outcomes?.limit || 0} / ${r.outcomes?.skipped || 0}`],
+            [t("Je Minute Audio: Sprache fest / automatisch"), `${perMin(r.by_lang?.fixed?.provider_per_audio_s)} / ${perMin(r.by_lang?.auto?.provider_per_audio_s)}`]]
             .map(([l, v]) => html`<div class="tile"><b>${v}</b><span>${l}</span></div>`)}</div>
         ${this.verdict(r)}
         <div class="tw"><table>
@@ -91,9 +92,12 @@ export class SttMonitor extends StoreElement {
       ${row(t("Messung zurücksetzen"), t("Zum Beispiel nach einem Wechsel des Anbieters oder Modells, um neu zu messen."),
         html`<button class="btn ghost" @click=${() => this.reset()}>${t("Zurücksetzen")}</button>`)}
       ${more(html`${t("Gemessen wird in Home Assistant, vom Eingang der Aufnahme bis zur fertigen Abschrift. „Beim Anbieter“ enthält die Übertragung von Home Assistant zum Anbieter, die Erkennung und die Antwort. „Eigene Drossel“ ist der Abstand, den LLMitMir zu anderen Anfragen mit demselben Schlüssel hält; „Warten auf Limit“ die Pausen, wenn der Anbieter ein Limit meldet.")}
+        ${t("„Sprache fest / automatisch“ vergleicht die Anbieterzeit, wenn die Sprache beim Sprechen fest eingestellt ist bzw. die Spracherkennung sie selbst erkennt (Einstellungen → Sprache beim Sprechen).")}
         ${t("Nur Zahlen der letzten {n} Abschriften, nur im Arbeitsspeicher – nach einem Neustart beginnt die Messung von vorn. Keine Texte, keine Personen.", { n: r0(this.res?.keep) })}`)}`,
       { desc: t("Wo bei einer Abschrift die Zeit bleibt: bei LLMitMir oder beim Anbieter.") });
   }
 }
 
+/** Anbieterzeit je Minute Audio, aus Sekunden je Sekunde. */
+const perMin = (v: any) => (typeof v === "number" ? `${(v * 60).toLocaleString(dateLocale(), { maximumFractionDigits: 1 })} s` : "–");
 const r0 = (n: any) => (Number.isFinite(n) ? String(n) : "200");

@@ -54,9 +54,19 @@ def test_report_median_p95_and_share_only_numbers():
     assert 0.7 < r["provider_share"] < 0.95
     assert r["provider_per_audio_s"] == pytest.approx(0.3)
     assert all("text" not in x for x in r["recent"])
+    assert r["by_lang"]["auto"]["n"] == 0 and r["by_lang"]["fixed"]["n"] == 0
     assert s.report("interim")["count"] == 1
     s.clear()
     assert s.report()["count"] == 0
+
+
+def test_by_lang_splits_auto_and_fixed():
+    s = STT.SttStats()
+    s.add({"kind": "final", "outcome": "ok", "total_ms": 2000, "provider_ms": 2000, "audio_s": 4.0, "lang": "auto"})
+    s.add({"kind": "final", "outcome": "ok", "total_ms": 1000, "provider_ms": 1000, "audio_s": 4.0, "lang": "fixed"})
+    r = s.report()["by_lang"]
+    assert r["auto"] == {"n": 1, "provider_per_audio_s": 0.5}
+    assert r["fixed"] == {"n": 1, "provider_per_audio_s": 0.25}
 
 
 def test_keeps_only_last_n():

@@ -247,10 +247,11 @@ class TranscribeView(_Base):
         if interim and m.provider.busy(key):
             self._timed(m, timer, "skipped")
             return self._limit("Die Spracherkennung ist gerade ausgelastet.", 2)
+        lang = m.speech_lang(user.id)  # Sprache beim Sprechen; None = die Spracherkennung erkennt sie selbst
+        timer.set(lang="fixed" if lang else "auto")
         try:
             m.check_quota(user.id)
-            text = await m.provider.transcribe(key, data, "aufnahme.wav", model, m.speech_lang(user.id),  # Sprache beim Sprechen
-                                               max_wait=0 if interim else 15, timer=timer)
+            text = await m.provider.transcribe(key, data, "aufnahme.wav", model, lang, max_wait=0 if interim else 15, timer=timer)
         except TranscribeLimit as e:
             self._timed(m, timer, "limit")
             return self._limit("Die Spracherkennung ist gerade ausgelastet.", e.retry_after)

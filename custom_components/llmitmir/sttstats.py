@@ -8,7 +8,8 @@ Je Abschrift (``/api/llmitmir/transcribe``) hält LLMitMir fest:
 - ``throttle_ms``: Wartezeit in der eigenen Drossel (Abstand zu anderen Anfragen mit demselben Schlüssel),
 - ``limit_ms``: Wartezeit, weil der Anbieter ein Limit gemeldet hat (429 „Retry after …“) oder neu versucht wurde,
 - ``provider_ms``: Zeit beim Anbieter (Upload Home Assistant → Anbieter, Erkennung, Antwort; alle Versuche),
-- ``attempts``, ``total_ms`` (Eingang bis Antwort in Home Assistant) und das Ergebnis.
+- ``attempts``, ``total_ms`` (Eingang bis Antwort in Home Assistant) und das Ergebnis,
+- ``lang``: ob der Spracherkennung eine Sprache vorgegeben wurde (``fixed``) oder sie selbst erkennt (``auto``).
 
 Gespeichert wird nur im Arbeitsspeicher (die letzten ``KEEP`` Abschriften) und nur Zahlen: keine Texte, keine Personen,
 keine Schlüssel. Nach einem Neustart beginnt die Statistik von vorn. Das Modul kennt Home Assistant nicht, damit
@@ -95,7 +96,8 @@ def log_line(rec: dict) -> str:
         return "-" if v is None else (f"{v:.0f} {unit}" if unit == "ms" else f"{v} {unit}")
     return (f"Spracherkennung {rec.get('kind')} {rec.get('outcome')}: gesamt {f('total_ms')}, Anbieter {f('provider_ms')}"
             f" ({rec.get('attempts', 0)} Versuch(e)), Drossel {f('throttle_ms')}, Limit {f('limit_ms')},"
-            f" Empfang {f('recv_ms')}, Browser {f('enc_ms')}, Audio {f('audio_s', 's')}, {rec.get('bytes', 0)} Byte")
+            f" Empfang {f('recv_ms')}, Browser {f('enc_ms')}, Audio {f('audio_s', 's')}, {rec.get('bytes', 0)} Byte,"
+            f" Sprache {rec.get('lang') or '-'}")
 
 
 class SttStats:
@@ -105,7 +107,7 @@ class SttStats:
         self.items: deque[dict] = deque(maxlen=keep)
 
     def add(self, rec: dict) -> None:
-        self.items.append({k: rec.get(k) for k in (*FIELDS, "kind", "outcome", "attempts", "at")})
+        self.items.append({k: rec.get(k) for k in (*FIELDS, "kind", "outcome", "attempts", "at", "lang")})
 
     def clear(self) -> None:
         self.items.clear()
@@ -131,6 +133,10 @@ class SttStats:
             "stats": stats,
             "provider_share": quantile(shares, 0.5),
             "provider_per_audio_s": quantile(rtf, 0.5),
+            # Sprache vorgegeben oder selbst erkannt: Anbieterzeit je Sekunde Audio getrennt (Median)
+            "by_lang": {g: {"n": len(v), "provider_per_audio_s": quantile(v, 0.5)} for g in ("auto", "fixed")
+                        for v in [[float(r["provider_ms"]) / 1000 / float(r["audio_s"]) for r in ok if r.get("lang") == g
+                                   and r.get("audio_s") and r.get("provider_ms") is not None]]},
             "recent": list(self.items)[-20:][::-1],
             "keep": self.items.maxlen,
         }

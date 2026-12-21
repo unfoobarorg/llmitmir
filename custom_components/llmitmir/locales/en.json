@@ -3848,5 +3848,7 @@
   "Empfang der Aufnahme": "Receiving the recording",
   "Aufbereiten im Browser": "Preparing in the browser",
   "Länge der Aufnahme": "Length of the recording",
-  "Größe der Aufnahme": "Size of the recording"
+  "Größe der Aufnahme": "Size of the recording",
+  "Je Minute Audio: Sprache fest / automatisch": "Per minute of audio: language fixed / automatic",
+  "„Sprache fest / automatisch“ vergleicht die Anbieterzeit, wenn die Sprache beim Sprechen fest eingestellt ist bzw. die Spracherkennung sie selbst erkennt (Einstellungen → Sprache beim Sprechen).": "“Language fixed / automatic” compares the provider time when the speaking language is set to a fixed value or detected by the speech recognition itself (Settings → Spoken language)."
 }
