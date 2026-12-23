@@ -3001,6 +3001,7 @@
   "Seit dem letzten Neustart: welche Suchmaschinen antworten, welche gerade gesperrt sind und wie oft sie in 24 Stunden ausfielen. Gesperrte lässt LLMitMir bis zum Ende der Pause aus.": "Since the last restart: which search engines answer, which are blocked right now and how often they failed in 24 hours. LLMitMir skips blocked ones until their pause ends.",
   "Websuche: Suchmaschinen": "Web search: search engines",
   "Seit dem letzten Neustart. Einstellungen und Test unter Weitere Dienste → Websuche.": "Since the last restart. Settings and test under Other services → Web search.",
+  "Einstellungen und Test unter Weitere Dienste → Websuche.": "Settings and test under Other services → Web search.",
   "Im Auto-Modus ohne Rückfrage (der Wächter prüft weiter)": "Without asking in auto mode (the guard still checks)",
   "Auto-Modus verfügbar": "Auto mode available",
   "Hauptschalter. Aus heißt: Niemand kann ihn nutzen, auch nicht mit Ausnahme.": "Master switch. Off means nobody can use it, not even with an exception.",

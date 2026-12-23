@@ -204,7 +204,7 @@ export class MonitoringPage extends StoreElement {
         <div class="hint">${t("Die Zugangs-ID steht im Reiter „Agenten“ und in den Zugriffen (Filter „Zugang“ nimmt auch den Namen).")}</div></section>
       ${c.search?.provider === "searxng" ? html`<section><h2>${icon("search", 18)} ${t("Websuche: Suchmaschinen")}</h2>
         ${engineHealth(c.search.engine_health)}
-        <div class="hint" style="margin-top:8px">${t("Seit dem letzten Neustart. Einstellungen und Test unter Weitere Dienste → Websuche.")}</div></section>` : nothing}
+        <div class="hint" style="margin-top:8px">${c.search.engine_health?.length ? t("Seit dem letzten Neustart. Einstellungen und Test unter Weitere Dienste → Websuche.") : t("Einstellungen und Test unter Weitere Dienste → Websuche.")}</div></section>` : nothing}
       <section><h2>${icon("upload", 18)} ${t("Export in Drittsysteme")}</h2>
         <div class="hint" style="margin-bottom:8px">${t("Jedes Ereignis geht zusätzlich an die gewählten Ziele – dieselben Metadaten wie hier, nie Inhalte.")}</div>
         <div class="card" style="display:grid;gap:8px">
