@@ -14,6 +14,20 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Ein anderes Werkzeug, ein anderer Zugang oder Konnektor und Text des Modells dazwischen beginnen eine neue Zeile.
   Schreibende Aufrufe und Aufrufe mit Freigabe bleiben immer einzeln. Gilt in der Expertenansicht.
 
+### Werkzeugkarten lesbar statt rohem JSON
+- Unter jeder Werkzeugzeile steht schon zugeklappt, was herauskam: „200 · 20 Einträge: 16 success, 2 failed …“,
+  „Exit 1 · 1 failed | 345 passed (346)“, „6 Treffer · Gründlich · 3 Engines, google ausgefallen (CAPTCHA)“ oder rot
+  die Fehlermeldung. Gilt für HTTP, Websuche, Seite abrufen, Befehl, Datei lesen/schreiben und Home Assistant; in einer
+  Werkzeuggruppe steht der Satz hinter jedem Aufruf. Die Zeile ersetzt den bisherigen Chip der Websuche.
+- Aufgeklappt stehen Eingabe und Ergebnis untereinander als Liste aus Schlüssel und Wert. Listen gleichartiger Objekte
+  werden eine Tabelle (5 Zeilen, dann „Alle n Einträge“), Listen mit Titel und Adresse eine Trefferliste, lange Texte
+  werden nach 8 Zeilen gekürzt. Datum, ja/nein, Hashes und Adressen sind lesbar, der volle Wert steht im Tooltip.
+- Eigene Ansichten nur für drei Fälle: Befehl als Terminal mit Exit-Code und getrenntem stderr, Fehler mit dem
+  fehlenden Pflichtfeld rot in der Eingabe, und beim Diff ist der lange Inhalt in der Eingabe eingeklappt.
+- Endet ein Befehl mit Exit-Code ≠ 0, ist der Haken gelb statt grün. Rot bleibt für echte Werkzeugfehler.
+- „Roh“ zeigt Eingabe und Ergebnis unverändert, „Kopieren“ kopiert sie. Nur Expertenansicht, die einfache Ansicht
+  bleibt, wie sie ist.
+
 ### Datenklasse lockern nur noch über einen Admin (nur bei aktiver Gruppen-Policy)
 - Strenger stellt jede Person ihre Projekte und eigenen Zugänge selbst. Eine niedrigere Datenklasse beantragt sie mit
   kurzer Begründung und sieht dort, ob der Antrag offen, genehmigt oder abgelehnt ist. Bis dahin gilt die bisherige
