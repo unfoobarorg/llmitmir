@@ -139,7 +139,7 @@ export class Composer extends LitElement {
     .send.mic { background: var(--lm-hover); color: var(--lm-text); }
     .envmain { flex: 0 1 auto; min-width: 44px; }   /* Ordner-Chip schrumpft zuerst, Modell und Mikrofon bleiben sichtbar */
     .xlist { display: contents; } .xmenu { display: none; } .xcount { cursor: pointer; padding: 2px 8px; background: transparent; }
-    .xchip { display: inline-flex; align-items: center; gap: 4px; max-width: 160px; border: 1px dashed var(--lm-line); border-radius: 999px;
+    .xchip { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; border: 1px dashed var(--lm-line); border-radius: 999px;
       padding: 2px 4px 2px 9px; font-size: 12.5px; color: var(--lm-muted); flex: none; }
     .xchip button { border: 0; background: none; color: inherit; cursor: pointer; display: grid; padding: 1px; border-radius: 50%; }
     .xchip button:hover { background: var(--lm-hover); color: var(--lm-text); }
