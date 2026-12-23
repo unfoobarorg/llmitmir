@@ -226,6 +226,7 @@ def folgen(cfg: dict | None, personen: Iterable[str], admin: str, bestand: dict[
                    "Daten bekommen dann keine Antwort mehr")
     out.append(f"Ab der Datenklasse „{DK.label(KG.GRENZE)}“ antworten nur noch lokale Modelle, externe werden abgelehnt")
     out.append(f"Projekte, Zugänge und Konnektoren ohne Datenklasse gelten als „{DK.label(DK.OHNE_KLASSE)}“")
+    out.append("Eine niedrigere Datenklasse legt dann nur noch ein Admin fest, auf Antrag der Person")
     if any(bestand.values()):
         out.append(f"Heute ohne Datenklasse: Projekte {bestand['projekte']}, eigene Zugänge {bestand['zugaenge']}, "
                    f"Konnektoren {bestand['konnektoren']}")
@@ -241,6 +242,7 @@ def folgen(cfg: dict | None, personen: Iterable[str], admin: str, bestand: dict[
 
 AUSSCHALTEN = ["Die Vorgaben gelten dann für niemanden mehr",
                "Die Datenklasse sperrt keine externen Modelle mehr",
+               "Die Datenklasse lockert dann jede Person selbst, ohne Antrag",
                "Code-Sessions, geplante Aufgaben und Werkbank stehen wieder allen offen",
                "Gespeicherte Vorgaben, Rechte-Rollen und Datenklassen bleiben erhalten"]
 

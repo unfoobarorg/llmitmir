@@ -25,8 +25,11 @@ import voluptuous as vol
 
 from . import audit as AU
 from . import configrev as CR
+from . import datenklasse as DK
 from . import governance as GV
 from . import gruppenpolicy as GP
+from . import klassenantrag as KA
+from . import manage as M
 from . import modellzulassung as MZ
 from . import models as MS
 from . import org as ORG
@@ -34,6 +37,7 @@ from . import policyadmin as PA
 from . import providers as PV
 from . import rechte as RE
 from .const import GOVERNANCE_KEY
+from .storage import new_id
 from .tools import GROUPS
 from .ws import _admin_agent, _t, command
 
@@ -256,3 +260,52 @@ async def ws_governance_gruppenpolicy_schalten(hass, conn, msg, m, user, st):
 async def ws_governance_gruppenpolicy_meine(hass, conn, msg, m, user, st):
     """Welche Vorgaben für die eigene Person gelten und woher sie kommen (nur lesend)."""
     return PA.meine(m.config.data, user.id, GROUPS)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Datenklasse lockern nur über einen Admin (klassenantrag.py): Die Person beantragt, der Admin entscheidet
+
+
+@command(_t("governance/klasse/beantragen") | {
+    vol.Required("art"): vol.In(KA.ARTEN), vol.Required("objekt"): str, vol.Required("klasse"): vol.In(DK.KLASSEN),
+    vol.Required("grund"): str})
+async def ws_governance_klasse_beantragen(hass, conn, msg, m, user, st):
+    """Niedrigere Datenklasse für ein eigenes Projekt oder einen eigenen Zugang beantragen."""
+    obj = st.meta[KA.SAMMLUNG[msg["art"]]].get(msg["objekt"])
+    if not obj:
+        raise ValueError("Projekt oder Zugang nicht gefunden")
+    a = KA.stellen(m.config.data, msg["art"], obj, msg["klasse"], msg["grund"], new_id("a"), time.time())
+    await st.async_save_meta()
+    M.klasse_protokoll(m, user.id, msg["art"], obj, a["von"], a["nach"], "klasse_beantragt")
+    m.emit(user.id, {"type": "meta", "section": KA.SAMMLUNG[msg["art"]]})
+    return a
+
+
+async def _ka_offene(hass, m) -> list[dict]:
+    namen = {u.id: u.name for u in await hass.auth.async_get_users()}
+    stores = await m.all_stores()
+    return [{**x, "person_name": namen.get(x["person"]) or x["person"]}
+            for x in KA.offene(m.config.data, [(uid, s.meta) for uid, s in stores.items()])]
+
+
+@command(_t("governance/klasse/antraege"), admin=True)
+async def ws_governance_klasse_antraege(hass, conn, msg, m, user, st):
+    """Offene Anträge aller Personen: Name, Person, Klassen und Begründung, keine Inhalte."""
+    return await _ka_offene(hass, m)
+
+
+@command(_t("governance/klasse/entscheiden") | {
+    vol.Required("person"): str, vol.Required("art"): vol.In(KA.ARTEN), vol.Required("objekt"): str,
+    vol.Required("antrag"): str, vol.Required("genehmigt"): bool}, admin=True)
+async def ws_governance_klasse_entscheiden(hass, conn, msg, m, user, st):
+    """Antrag genehmigen oder ablehnen. Gibt die übrigen offenen Anträge zurück."""
+    other = (await m.all_stores()).get(msg["person"])
+    obj = other.meta[KA.SAMMLUNG[msg["art"]]].get(msg["objekt"]) if other else None
+    a = KA.entscheiden(m.config.data, msg["art"], obj, msg["antrag"], msg["genehmigt"], user.id, time.time())
+    if msg["genehmigt"]:
+        CR.obj_bump(obj, obj, user.id)  # eine offene Seite der Person speichert sonst ihren alten Stand darüber
+    await other.async_save_meta()
+    M.klasse_protokoll(m, user.id, msg["art"], obj, a["von"], a["nach"],
+                       "klasse_genehmigt" if msg["genehmigt"] else "klasse_abgelehnt", admin=True)
+    m.emit(msg["person"], {"type": "meta", "section": KA.SAMMLUNG[msg["art"]]})
+    return await _ka_offene(hass, m)

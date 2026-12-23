@@ -11,6 +11,8 @@ import { settingsCss, group, row, pad, more, empty, switchRow } from "./setui";
 import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 import { rolleName } from "./policymeine";
+import { klasseLabel } from "./datenklasse";
+import type { OffenerAntrag } from "./klassenantrag";
 import { FELDER, baum, domainsAus, einheitText, feldName, gesetzt, leer, ohneVerwaiste, punkte, rolleUmschalten, umschalten, ungueltig,
   verwaisteRollen, zahlAus, type Einheit, type Feld, type Policy, type Zuordnung } from "./policylogic";
 
@@ -29,6 +31,7 @@ type ListenFeld = "modelle" | "werkzeuggruppen" | "domains";
 export class PolicyAdmin extends StoreElement {
   @state() private v: Ansicht | null = null;
   @state() private r: Rechte | null = null;
+  @state() private antraege: OffenerAntrag[] = [];
   @state() private offen = "";                         // geöffnetes Ziel: standard oder einheit:<id>
   @state() private listeOffen = new Set<string>();     // „Nur ausgewählte“ gewählt, aber noch nichts ausgewählt (nicht gespeichert)
   @state() private domain = "";
@@ -48,6 +51,7 @@ export class PolicyAdmin extends StoreElement {
     .feld { display: grid; gap: 10px; width: 100%; }
     .srow.stack .ctl > .feld select, .srow.stack .ctl > .feld input { width: auto; max-width: 100%; }
     .warnline { display: flex; gap: 6px; align-items: flex-start; color: var(--lm-warn); font-size: 13px; }
+    .grund { margin-top: 4px; color: var(--lm-text); overflow-wrap: anywhere; }
     .t1 { padding-left: 26px; } .t2 { padding-left: 42px; }`];
 
   private saver = new AutoSave({
@@ -74,6 +78,7 @@ export class PolicyAdmin extends StoreElement {
     try {
       const [v, r] = await Promise.all([store.api.ws("governance/gruppenpolicy/get"), store.api.ws("governance/rechte/get")]);
       this.uebernehmen(v, r, behalten);
+      this.antraegeSetzen(await store.api.ws("governance/klasse/antraege"));
     } catch (e: any) { store.notify(tb(e?.message || String(e))); }
   }
   /** Stand vom Server übernehmen; was gerade noch getippt wird, bleibt stehen. */
@@ -110,6 +115,27 @@ export class PolicyAdmin extends StoreElement {
   private einheit(ziel: string): Einheit | undefined { return this.v?.einheiten.find(e => `einheit:${e.id}` === ziel); }
   private name(ziel: string): string { return ziel === "standard" ? t("Standard-Policy") : this.einheit(ziel)?.name || t("Gelöschte Einheit"); }
 
+  /** Offene Anträge auf eine niedrigere Datenklasse (klassenantrag.py); die Zahl steht auch in der Navigation. */
+  private antraegeSetzen(l: OffenerAntrag[]) {
+    this.antraege = l;
+    this.dispatchEvent(new CustomEvent("antraege", { detail: l.length }));
+  }
+  private async entscheiden(a: OffenerAntrag, genehmigt: boolean) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      if (genehmigt && !(await confirmDialog(t("„{name}“ von {person} auf „{k}“ herunterstufen?", { name: a.name, person: a.person_name, k: klasseLabel(a.nach) })
+        + "\n" + (a.nach === "oeffentlich" ? t("Danach dürfen auch externe Modelle diese Daten verarbeiten.") : t("Es bleibt bei lokalen Modellen."))
+        + "\n" + t("Chats, die schon höher eingestuft sind, bleiben es."), t("Genehmigen")))) return;
+      this.antraegeSetzen(await store.api.ws("governance/klasse/entscheiden",
+        { person: a.person, art: a.art, objekt: a.objekt, antrag: a.id, genehmigt }));
+      store.notify(genehmigt ? t("Antrag genehmigt") : t("Antrag abgelehnt"));
+    } catch (e: any) {
+      store.notify(tb(e?.message || String(e)));
+      if (e?.code === "conflict") void this.laden(true);
+    } finally { this.busy = false; }
+  }
+
   /** Hauptschalter: Ein- und Ausschalten fragt immer nach; die Folgen (mit Zahlen) nennt der Server. */
   private async schalten(an: boolean) {
     if (this.busy) return;
@@ -125,6 +151,7 @@ export class PolicyAdmin extends StoreElement {
         this.v = await store.api.ws("governance/gruppenpolicy/schalten", { aktiv: an, base: this.v!.rev, confirmed: true });
       }
       this.saver.clear();
+      this.antraegeSetzen(await store.api.ws("governance/klasse/antraege"));
       store.notify(an ? t("Gruppen-Policy eingeschaltet") : t("Gruppen-Policy ausgeschaltet"));
     } catch (e: any) {
       store.notify(tb(e?.message || String(e)));
@@ -157,7 +184,7 @@ export class PolicyAdmin extends StoreElement {
     const v = this.v, r = this.r;
     if (!v || !r) return html`<div class="pad"><lm-spark></lm-spark></div>`;
     const ziel = this.offen === "standard" || this.einheit(this.offen) ? this.offen : "";
-    return html`${this.schalter(v)}${ziel ? this.editor(v, ziel) : this.uebersicht(v)}${this.rollen(v, r)}`;
+    return html`${this.schalter(v)}${v.aktiv ? this.antragsliste() : nothing}${ziel ? this.editor(v, ziel) : this.uebersicht(v)}${this.rollen(v, r)}`;
   }
 
   private schalter(v: Ansicht) {
@@ -176,6 +203,16 @@ export class PolicyAdmin extends StoreElement {
       ${v.ausnahmen ? row(t("Ausnahmen für Projekte"), t("{n} gespeichert. Sie lassen sich hier noch nicht bearbeiten.", { n: v.ausnahmen }), nothing) : nothing}
       ${pad(more(t("Bei mehreren Policies gilt je Feld die strengste. Eine Policy gilt auch in den Teams unter der Einheit und für deren Leitungen. Projekte und Aufgaben können nur verschärfen. Lockern und Entfernen fragt nach, und jede Änderung steht ohne Werte im Zugriffsprotokoll (Monitoring).")))}`,
       { desc: t("Zentrale Vorgaben je Team oder Gruppe. Vor dem Einschalten Datenschutz und Mitbestimmung klären.") });
+  }
+
+  private antragsliste() {
+    return group(t("Anträge: niedrigere Datenklasse"), this.antraege.length ? this.antraege.map(a => row(
+      html`${a.name} <span class="chip">${a.art === "projekt" ? t("Projekt") : t("Zugang")}</span>`,
+      html`${a.person_name}: ${klasseLabel(a.von)} → <b>${klasseLabel(a.nach)}</b><div class="grund">${a.grund}</div>`,
+      html`<button class="btn ghost" ?disabled=${this.busy} @click=${() => void this.entscheiden(a, false)}>${t("Ablehnen")}</button>
+        <button class="btn" ?disabled=${this.busy} @click=${() => void this.entscheiden(a, true)}>${icon("check", 16)} ${t("Genehmigen")}</button>`))
+      : pad(html`<span class="hint">${t("Keine offenen Anträge.")}</span>`),
+      { desc: t("Strenger stellt jede Person selbst, lockerer nur ein Admin. Du siehst Name und Begründung, keine Inhalte.") });
   }
 
   private uebersicht(v: Ansicht) {

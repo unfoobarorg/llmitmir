@@ -1,7 +1,7 @@
 // Datenklasse im Chat (frontend/src/klassenlogik.ts): dieselben Regeln wie modellgate.py.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ausloeser, chatStand, modellOrt, normal, nurLokal } from "../src/klassenlogik";
+import { antragGenehmigt, ausloeser, chatStand, lockert, modellOrt, normal, nurLokal } from "../src/klassenlogik";
 
 const d = {
   projects: [{ id: "offen", name: "Webseite", datenklasse: "oeffentlich" }, { id: "alt", name: "Altbestand" },
@@ -48,4 +48,18 @@ test("unlesbare Klasse gilt als höchste, unbekanntes Modell nie als lokal", () 
   assert.equal(modellOrt(undefined), "");
   assert.equal(modellOrt({ external: false }), "");
   assert.equal(modellOrt({ modellklasse: "unklar" }), "unklar");
+});
+
+test("Lockern: verglichen wird die wirksame Klasse, ohne Angabe intern", () => {
+  assert.ok(lockert("", "oeffentlich") && lockert("intern", "oeffentlich") && lockert("vertraulich", ""));
+  assert.ok(!lockert("", "intern") && !lockert("oeffentlich", "intern") && !lockert("intern", "vertraulich"));
+});
+
+test("Genehmigung ersetzt den Stand einer offenen Seite, eigene Änderungen nicht", () => {
+  const offen = { rev: 2, datenklasse: "intern" }, ja = { stand: "genehmigt" };
+  assert.ok(antragGenehmigt(offen, { rev: 3, datenklasse: "oeffentlich", klassenantrag: ja }));
+  assert.ok(!antragGenehmigt(offen, { rev: 2, datenklasse: "oeffentlich", klassenantrag: ja }));
+  assert.ok(!antragGenehmigt(offen, { rev: 3, datenklasse: "intern", klassenantrag: ja }));
+  assert.ok(!antragGenehmigt(offen, { rev: 3, datenklasse: "oeffentlich", klassenantrag: { stand: "offen" } }));
+  assert.ok(!antragGenehmigt(offen, undefined));
 });

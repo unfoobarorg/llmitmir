@@ -707,6 +707,11 @@
   ändern. Eigene Zugänge und Projekte bekommen sie in ihrem Formular; ein neues Projekt beginnt mit „intern“, seine
   geplanten Aufgaben erben die Klasse. Ohne Angabe gilt „intern“. Die Klasse ist die Grundlage für spätere
   Regeln der Gruppen-Policy; sie sperrt selbst noch nichts.
+- **Datenklasse lockern** (`klassenantrag.py`, nur bei aktiver Gruppen-Policy): Strenger stellt jede Person selbst, eine
+  niedrigere Klasse legt nur ein Admin fest. Die Person wählt sie am Projekt oder eigenen Zugang aus, begründet kurz und
+  sieht dort den Stand des Antrags. Der Admin entscheidet unter *Admin → Gruppen-Policy* und sieht dabei keine Inhalte.
+  Kopie, Import und ein neuer Server am Zugang beginnen wieder mindestens bei „intern“. Ein Chat behält die Klasse, die
+  er in einem Projekt hatte, auch nach Verschieben, Löschen des Projekts oder einer Genehmigung.
 - **Rechte-Rollen** (`rechte.py`, Admin-Oberfläche folgt): Nutzung, Erweitert, Freigabe, Admin, Datenschutz/Audit – je
   Person, Einheit oder als Standard. Sie wirken nur bei eingeschalteter Gruppen-Policy: Ohne „Erweitert“ sind dann
   Code-Sessions, geplante Aufgaben und die Werkbank gesperrt (mit Hinweis). Die Rolle Datenschutz/Audit kann sich
