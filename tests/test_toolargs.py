@@ -41,8 +41,9 @@ def test_alias_is_not_guessed_when_unclear():
     # der englische Name ist selbst ein Feld des Schemas: nichts umbenennen
     schema = {"required": ["pfad"], "properties": {"pfad": {}, "path": {}}}
     assert "fehlt" in TA.normalize(schema, {"path": "x"})[1]
-    # Alias nur auf ein fehlendes Pflichtfeld
-    assert TA.normalize({"required": [], "properties": {"befehl": {}}}, {"command": "x"}) == ({"command": "x"}, "")
+    # Alias nur auf ein fehlendes Pflichtfeld – sonst ist der englische Name unbekannt, mit Vorschlag
+    args, err = TA.normalize({"required": [], "properties": {"befehl": {}}}, {"command": "x"})
+    assert args == {"command": "x"} and "meintest du „befehl“?" in err
 
 
 def test_empty_string_counts_as_missing_but_zero_and_false_do_not():
@@ -61,3 +62,45 @@ def test_registered_tools_with_required_fields_work_with_normalize():
     """Die echte Werkbank-Definition: Schema verlangt befehl, command wird übernommen."""
     src = (BASE / "tools" / "werkbank.py").read_text(encoding="utf-8")
     assert '["befehl"]' in src
+
+
+# ------------------------------------------------------------------ unbekannte Parameter (Anlass 23.12.2026)
+def test_unknown_parameter_is_rejected_with_suggestion_on_the_real_http_tool():
+    import _lm
+
+    http = _lm.load_all_tools().REGISTRY["http_request"]
+    args = {"url": "https://example.org/log", "speicher_als": "ci.log"}
+    out, err = TA.normalize(http.parameters, args)
+    assert out == args
+    assert err == ("Fehler: Unbekannter Parameter „speicher_als“ (meintest du „speichern_als“?). "
+                   "Gültige Parameter: methode, url, header, inhalt, zugang, speichern_als. "
+                   "Nichts ausgeführt – bitte mit den richtigen Namen erneut aufrufen.")
+
+
+def test_unknown_parameters_without_suggestion_and_several_at_once():
+    _, err = TA.normalize(SHELL, {"befehl": "ls", "zzz": 1, "Ordnr": "x"})
+    assert "Unbekannte Parameter „zzz“, „Ordnr“ (meintest du „ordner“?)." in err
+    assert TA.normalize({"type": "object", "properties": {}}, {"x": 1})[1].startswith(
+        "Fehler: Unbekannter Parameter „x“. Dieses Werkzeug hat keine Parameter.")
+
+
+def test_typo_in_required_field_gets_the_suggestion_too():
+    _, err = TA.normalize(SHELL, {"befhl": "ls"})
+    assert "„befehl“ fehlt" in err and "meintest du „befehl“?" in err
+
+
+def test_empty_values_extra_names_and_open_schemas_pass():
+    args = {"befehl": "ls", "x": None, "y": ""}
+    assert TA.normalize(SHELL, args) == (args, "")
+    args = {"befehl": "ls", "zugang": "a"}
+    assert TA.normalize(SHELL, args, extra={"zugang"}) == (args, "")
+    for schema in ({"type": "object"}, {"properties": {}, "additionalProperties": True}):
+        assert TA.normalize(schema, {"a": 1}) == ({"a": 1}, "")
+
+
+def test_hidden_parameters_stay_allowed():
+    import _lm
+
+    ews = _lm.load_all_tools().REGISTRY["ews_save"]
+    args = {"zugang": "a", "aktion": "loeschen", "item_id": "1", "change_key": "k"}
+    assert TA.normalize(ews.parameters, args, extra=set(ews.hidden)) == (args, "")

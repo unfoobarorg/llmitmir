@@ -4388,6 +4388,7 @@ class ToolContext:
         except ValueError:
             msg.update(content="Fehler: Argumente sind kein gültiges JSON-Objekt.", status="error")
             return msg
+        sent = set(args)  # was das Modell geschickt hat – alles Weitere ergänzt LLMitMir selbst
         if dyn:
             args = dict(args, zugang=dyn[1]["name"])  # der Zugang des Konnektors: Freigabe, Datenregeln, Protokoll
         elif tool and tool.group == "code" and (cn := CODE.cred_name_for(self, tool.name, args)):
@@ -4398,9 +4399,12 @@ class ToolContext:
         if not tool or tool.group not in self.groups() | self.askable_groups():
             msg.update(content=f"Fehler: Werkzeug „{name}“ ist hier nicht verfügbar.", status="error")
             return msg
-        args, missing = TA.normalize(tool.parameters, args)  # Pflichtfelder laut Schema, vor jeder Freigabe (toolargs.py)
-        if missing:
-            msg.update(content=missing, status="error")
+        # Pflichtfelder und unbekannte Namen laut Schema, vor jeder Freigabe (toolargs.py). MCP-Werkzeuge prüft ihr Server
+        # selbst: Das Schema kommt von dort und zählt nicht immer alle Felder auf.
+        schema = {**tool.parameters, "additionalProperties": True} if dyn else tool.parameters
+        args, problem = TA.normalize(schema, args, extra=(set(args) - sent) | set(tool.hidden))
+        if problem:
+            msg.update(content=problem, status="error")
             return msg
         msg["args"] = json.loads(C.scrub(json.dumps(args, ensure_ascii=False), self._secrets))
         if tool.redact:
