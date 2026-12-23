@@ -739,8 +739,7 @@ export class ChatView extends LitElement {
     const dur = (ms: number) => ms ? (ms > 1000 ? fmtSec(ms / 1000) : ms + " ms") : "";
     const where = s.targets.length > 1 ? t("{n} Ziele: {list}", { n: s.targets.length, list: s.targets.slice(0, 3).join(", ") + (s.targets.length > 3 ? " …" : "") })
       : s.targets[0] || "";
-    const rep = s.distinct < s.count ? t("{k} verschiedene Anfragen", { k: s.distinct }) : "";
-    const parts = [s.ok ? t("{n} ok", { n: s.ok }) : "", s.errors ? t("{n} Fehler", { n: s.errors }) : ""].filter(Boolean);
+    const rep = s.distinct === 1 && s.count > 1 ? t("immer dieselbe Anfrage") : s.distinct < s.count ? t("{k} verschiedene Anfragen", { k: s.distinct }) : "";
     const stIcon = (st: string) => st === "running" ? html`<span class="spin"></span>` : st === "ok" ? html`<span class="ok">${icon("check", 14)}</span>`
       : st === "denied" ? html`<span class="den">${icon("lock", 14)}</span>` : html`<span class="err">${icon("alert", 14)}</span>`;
     return html`<div class="step tgroup" data-group=${key} role="button" aria-expanded=${open ? "true" : "false"} @click=${toggle}>
@@ -749,7 +748,8 @@ export class ChatView extends LitElement {
         ${s.via ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: s.via })}>${icon("share", 12)} ${s.via}</span>` : nothing}
         <span class="arg ellipsis">${s.running ? html`· <span class="spin"></span>${String(stepArg(s.running)).slice(0, 80)}`
           : `· ${[where, rep].filter(Boolean).join(" · ")}`}</span>
-        <span class="st sum">${parts.length ? html`<span class=${s.errors ? "err" : ""}>${parts.join(", ")}</span>` : nothing}
+        <span class="st sum">${s.ok ? html`<span>${t("{n} ok", { n: s.ok })}</span>` : nothing}${s.ok && s.errors ? "," : ""}
+          ${s.errors ? html`<span class="err">${t("{n} Fehler", { n: s.errors })}</span>` : nothing}
           ${s.ms ? html`<span>· ${dur(s.ms)}</span>` : nothing}${icon(open ? "down" : "right", 16)}</span></div></div>
       ${g.calls.map(c => this.stepFileCards(c))}
       ${open ? html`<div class="glist">${g.calls.map(c => this.openSteps.has(c.id) ? this.stepRow(c)

@@ -4189,5 +4189,6 @@
   "{n} ok": "{n} ok",
   "{n} Fehler": "{n} failed",
   "{n} Aufrufe hintereinander": "{n} calls in a row",
-  "{n} Aufrufe": "{n} calls"
+  "{n} Aufrufe": "{n} calls",
+  "immer dieselbe Anfrage": "always the same request"
 }
