@@ -118,9 +118,9 @@ class ClaudeClient:
                                 "context": getattr(m, "max_input_tokens", None) or _context(m.id),
                                 "input": ["text", "image"], "output": ["text", "thought"]})
             except anthropic.AuthenticationError as e:
-                raise ProviderError(f"Schlüssel abgelehnt: {_short(e)}") from e
+                raise ProviderError(f"Schlüssel abgelehnt: {_short(e)}", status=401) from e
             except anthropic.APIError as e:
-                raise ProviderError(_short(e)) from e
+                raise ProviderError(_short(e), status=getattr(e, "status_code", 0) or 0) from e
             return out
         names = list(dict.fromkeys([*(candidates or []), *PR.CLAUDE_CANDIDATES]))
         sem = asyncio.Semaphore(4)
@@ -149,7 +149,7 @@ class ClaudeClient:
         base, resource = PV.foundry_base(self.endpoint)
         where = base or f"Ressource {resource}"
         if auth_error and not found:
-            raise ProviderError(f"Schlüssel oder Endpunkt abgelehnt ({where}): {auth_error[0]}")
+            raise ProviderError(f"Schlüssel oder Endpunkt abgelehnt ({where}): {auth_error[0]}", status=401)
         if not found:
             hint = next((x for x in other_error if names[0] in x or "claude-sonnet" in x), other_error[0] if other_error else "")
             raise ProviderError(f"Kein Claude-Deployment unter {where} gefunden. Der Endpunkt muss die Claude-Adresse "

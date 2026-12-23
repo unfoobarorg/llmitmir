@@ -1,6 +1,7 @@
 // LLMitMir panel root: layout, sidebar, routing, event subscription.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
+import { meldeBadge } from "./meldelogik";
 import { Api, store, navigate, isSimple, codeVisible, hassBus, permHere } from "./api";
 import { tokens, base, icon, fmtTime, menuItemStyles, confirmDialog, safeElement } from "./ui";
 import { pageSkeleton, skeletonStyles } from "./skeleton";
@@ -124,6 +125,9 @@ export class LLMitMirPanel extends LitElement {
     .ni.new { color: var(--lm-accent); font-weight: 560; }
     .ni.new .plus { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--lm-accent); color: var(--lm-on-accent); margin: -2px; }
     .ni .kbd { margin-left: auto; font-size: 11px; color: var(--lm-faint); border: 1px solid var(--lm-line); border-radius: 6px; padding: 0 5px; }
+    .foot .iconbtn { position: relative; }
+    .abadge { position: absolute; top: 0; right: 0; min-width: 15px; box-sizing: border-box; padding: 0 4px; border-radius: 999px; font-size: 10px; line-height: 15px;
+      text-align: center; background: var(--lm-accent); color: var(--lm-on-accent); }
     .ni .badge { margin-left: auto; font-size: 11px; background: var(--lm-accent-soft); color: var(--lm-accent); border-radius: 999px; padding: 1px 7px; }
     .recents { flex: 1; overflow-y: auto; padding: 6px 8px; min-height: 0; }
     .rh { font-size: 11.5px; color: var(--lm-faint); padding: 12px 10px 4px; font-weight: 550; }
@@ -1124,6 +1128,7 @@ export class LLMitMirPanel extends LitElement {
     const ni = (route: string, ic: string, label: string, active: boolean, badge?: any) =>
       html`<button class="ni ${active ? "on" : ""}" title=${label} @click=${() => navigate(route)}>${icon(ic)}<span class="lbl">${label}</span>${badge ? html`<span class="badge">${badge}</span>` : nothing}</button>`;
     const waiting = modeWaiting(d?.chats || [], store.permissions);
+    const melde = meldeBadge(d?.meldungen);   // offene Meldungen für Admins (meldestelle.ts)
     const modeBtn = (m: SideMode, ic: string, label: string) => html`<button class=${mode === m ? "on" : ""} aria-pressed=${mode === m} title=${label} aria-label=${waiting[m] ? `${label} – ${t("Wartet auf deine Freigabe")}` : label}
           @click=${() => this.setMode(m)}>${icon(ic, 18)}${waiting[m] ? html`<span class="wdot"></span>` : nothing}</button>`;
     return html`<nav class="${mode === "code" ? "code" : ""} ${this.collapsed && !this.small ? "col" : ""} ${this.drawer ? "open" : ""} ${this.drag ? "dragging" : ""} ${this.sizing ? "sizing" : ""}" style="--nav-w:${this.navW}px">
@@ -1152,7 +1157,8 @@ export class LLMitMirPanel extends LitElement {
       <div class="recents">${this.selecting ? nothing : html`${this.pinnedBlock()}${this.sectionTree()}${this.projectTree()}`}${this.recents()}</div>
       <div class="foot"><span class="avatar">${(d?.user?.name || "?").slice(0, 1).toUpperCase()}</span>
         <span class="name grow ellipsis" style="font-size:13.5px">${d?.user?.name}</span>
-        ${d?.user?.is_admin ? html`<button class="iconbtn ${pop === "admin" ? "on" : ""}" title=${t("Admin")} @click=${() => navigate("/admin")}>${icon("admin")}</button>` : nothing}
+        ${d?.user?.is_admin ? html`<button class="iconbtn ${pop === "admin" ? "on" : ""}" title=${melde ? t("Admin – Meldungen: {n}", { n: melde }) : t("Admin")}
+          @click=${() => navigate("/admin")}>${icon("admin")}${melde ? html`<span class="abadge">${melde}</span>` : nothing}</button>` : nothing}
         <button class="iconbtn ${pop === "settings" ? "on" : ""}" title=${t("Einstellungen")} @click=${() => navigate("/settings")}>${icon("settings")}</button></div>
     </nav>`;
   }

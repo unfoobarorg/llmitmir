@@ -16,6 +16,8 @@ import "./monitoring";
 import "./sttmonitor";
 import "./modellzulassung";
 import "./policyadmin";
+import "./meldestelle";
+import { meldeBadge } from "./meldelogik";
 import { CTX_DEFAULT } from "./ctxmonitor";
 import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, same, type SaveOpts } from "./autosave";
@@ -1188,6 +1190,7 @@ export class AdminPage extends StoreElement {
       { id: "policy", label: t("Gruppen-Policy"), icon: "mdi:shield-account-outline", badge: this.antraege ? String(this.antraege) : null },  // policyadmin.ts (KI-Strategie P0.22)
       { id: "code", label: t("Code"), icon: "code" },
       { id: "werkbank", label: t("Werkbank"), icon: "mdi:console" },
+      { id: "meldungen", label: t("Meldungen"), icon: "mdi:bell-ring-outline", badge: meldeBadge(store.data?.meldungen) },  // meldestelle.ts (ADR-0029)
       { id: "notifications", label: t("Benachrichtigungen"), icon: "bell" },
       { id: "services", label: t("Weitere Dienste"), icon: "mdi:application-cog-outline" },
       { id: "monitoring", label: t("Monitoring"), icon: "shield", sep: true },
@@ -1218,6 +1221,7 @@ export class AdminPage extends StoreElement {
       code: [t("Code"), t("Arbeit in GitLab- und Nextcloud-Ordnern: wie groß eine Datei sein darf und wer Code nutzt."),
         () => adminCode(this.a.code, this.users(), (v) => this.set("code", v))],
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],
+      meldungen: [t("Meldungen"), t("Was Admins wissen müssen, und wie sie es außerhalb von LLMitMir erfahren."), () => html`<lm-meldestelle></lm-meldestelle>`],
       notifications: [t("Benachrichtigungen"), t("Welches Handy zu welcher Person gehört."), () => this.notifications()],
       services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe, Dashboards und Chatsuche."), () => this.services()],
       context: [t("Kontextauslastung"), t("Wie voll der Kontext der Modelle im Alltag ist, wie oft LLMitMir kürzen oder verdichten muss – je Modell, ohne Personen und ohne Inhalte."),

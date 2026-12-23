@@ -101,6 +101,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         async def _poll(_now=None) -> None:
             await manager.refresh_models(max_age=MODEL_POLL_SECONDS - 10)
+            await manager.ext_nachsehen()   # nur, wenn ein externer Anbieter gerade gestört ist
 
         entry.async_on_unload(async_track_time_interval(hass, _poll, timedelta(seconds=MODEL_POLL_SECONDS)))
 
@@ -110,6 +111,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
         hass.async_create_background_task(manager.refresh_all_ext(max_age=0), "llmitmir external models")
         entry.async_on_unload(async_track_time_interval(hass, _ext, timedelta(seconds=EXT_MODELS_REFRESH)))
+
+        # Meldestelle (meldestelle.py): jede Minute nachsehen, ob etwas zu verschicken ist – auch Nachgeholtes nach einem Neustart
+        async def _meldungen(_now=None) -> None:
+            await manager.meldestelle.versenden()
+
+        entry.async_on_unload(async_track_time_interval(hass, _meldungen, timedelta(minutes=1)))
 
         # Chats und Coworks nach ihrer Frist löschen (Projektfrist, sonst die der Person): beim Start und stündlich
         async def _purge(_now=None) -> None:
