@@ -20,5 +20,10 @@ async def test_unknown_parameter_stops_the_call_before_any_approval(hass, llmitm
         res = await ctx.execute(call)
 
     assert res["status"] == "error"
-    assert "„speicher_als“ (meintest du „speichern_als“?)" in res["content"]
+    assert "„speicher_als“ ist kein Feld von http_request – meintest du „speichern_als“" in res["content"]
     assert not ask.called
+
+    call["function"] = {"name": "http_request", "arguments": json.dumps({"adresse": "https://api.example.org/log"})}
+    res = await ctx.execute(call)
+    assert res["content"].startswith("Fehler: „adresse“ ist kein Feld von http_request – meintest du „url“")
+    assert res["content"].count("Fehler") == 1

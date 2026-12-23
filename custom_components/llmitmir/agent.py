@@ -4402,7 +4402,8 @@ class ToolContext:
         # Pflichtfelder und unbekannte Namen laut Schema, vor jeder Freigabe (toolargs.py). MCP-Werkzeuge prüft ihr Server
         # selbst: Das Schema kommt von dort und zählt nicht immer alle Felder auf.
         schema = {**tool.parameters, "additionalProperties": True} if dyn else tool.parameters
-        args, problem = TA.normalize(schema, args, extra=(set(args) - sent) | set(tool.hidden))
+        args, problem = TA.normalize(schema, args, extra=(set(args) - sent) | set(tool.hidden),
+                                    tool=tool.name)
         if problem:
             msg.update(content=problem, status="error")
             return msg
