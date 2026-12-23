@@ -10,7 +10,7 @@ import { store } from "./api";
 import { t, tb } from "./i18n";
 import { openFileViewer } from "./viewer";
 import { registerSideTab, openSide } from "./splitview";
-import { branchGone, folderLabel, hasFolder, isCodeKind, parentPath } from "./codemode";
+import { branchGone, folderDetails, folderLabel, hasFolder, isCodeKind, parentPath } from "./codemode";
 import "./envpick";
 
 /** Hat dieser Chat einen Code-Seitenbereich? Code-Sessions und Läufe von Aufgaben mit Ordner. */
@@ -81,7 +81,7 @@ export class CodeEnvTab extends LitElement {
           ${art === "gitlab" ? html`<span class="k">${t("Projekt")}</span><span class="v">${e.projekt}</span>
             <span class="k">${t("Branch")}</span><span class="v">${this.branch || e.branch || t("Standard-Branch")}${branchGone(e) ? html` <span class="gone" title=${t("Den Branch {branch} gibt es nicht mehr (gelöscht, z. B. nach dem Merge). Das Modell kann den Ordner mit code_branch umstellen; du kannst ihn entfernen oder neu wählen.", { branch: e.branch })}>${icon("alert", 13)} ${t("Branch gelöscht")}</span>` : nothing}</span>` : nothing}
           <span class="k">${t("Ordner")}</span><span class="v">/${e.ordner || ""}</span>` : nothing}
-        ${(chat.env_extra || []).map((x: any) => html`<span class="k">${t("Weiterer Ordner")}</span><span class="v">${folderLabel(x)}:
+        ${(chat.env_extra || []).map((x: any) => html`<span class="k">${t("Weiterer Ordner")}</span><span class="v" title=${folderDetails(x, credName(x.zugang), t)}>${folderLabel(x)}:
           ${x.art === "gitlab" ? `${x.projekt} ` : ""}/${x.ordner || ""} · ${credName(x.zugang) || "–"}${x.quelle === "freigabe" && x.recht === "lesen" ? ` · ${t("nur lesen")}` : ""}${branchGone(x) ? html` <span class="gone" title=${t("Den Branch {branch} gibt es nicht mehr (gelöscht, z. B. nach dem Merge). Das Modell kann den Ordner mit code_branch umstellen; du kannst ihn entfernen oder neu wählen.", { branch: x.branch })}>${icon("alert", 13)} ${t("Branch gelöscht")}</span>` : nothing}</span>`)}
       </div>
       ${this.web ? html`<p><a href=${this.web} target="_blank" rel="noopener noreferrer">${icon("external", 14)} ${t("In GitLab öffnen")}</a></p>` : nothing}

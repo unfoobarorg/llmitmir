@@ -103,3 +103,18 @@ export function folderLabel(x: any): string {
 
 /** Hat code_status festgestellt, dass es den Branch des Ordners nicht mehr gibt (z. B. nach dem Merge gelöscht)? */
 export const branchGone = (x: any) => !!x && x.art === "gitlab" && !!x.branch_fehlt;
+
+/** Angaben zu einem Ordner für Tooltip (Maus) und Hinweis beim Tippen (Touch): Kurzname@Branch, Projekt, Pfad, Branch,
+ *  Recht, Zugang, ggf. „Branch gelöscht“. `tr` übersetzt (t aus i18n), damit die Funktion ohne Browser testbar bleibt. */
+export function folderDetails(x: any, credName = "", tr: (s: string) => string = s => s): string {
+  if (!x || !hasFolder(x)) return "";
+  const git = x.art === "gitlab";
+  const right = x.quelle === "freigabe" && x.recht === "lesen" ? tr("nur lesen") : tr("lesen und schreiben");
+  const lines = [x.name ? folderLabel(x) : `${tr("Hauptordner")}${git && x.branch ? `@${x.branch}` : ""}`];
+  if (git) lines.push(`${tr("Projekt")}: ${x.projekt || ""}`);
+  lines.push(`${tr("Pfad")}: /${x.ordner || ""}`);
+  if (git) lines.push(`${tr("Branch")}: ${x.branch || tr("Standard-Branch")}${branchGone(x) ? ` – ${tr("Branch gelöscht")}` : ""}`);
+  lines.push(`${tr("Recht")}: ${right}`);
+  if (credName) lines.push(`${tr("Zugang")}: ${credName}`);
+  return lines.join("\n");
+}

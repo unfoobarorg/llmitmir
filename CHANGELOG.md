@@ -20,6 +20,9 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   danach kein Ordner der Session mehr dessen Zugang, entfällt auch die Freigabe des Zugangs für den Chat.
 - Werkzeugausgaben, Systemprompt und Oberfläche zeigen Ordner als `Kurzname@Branch` (z. B. `homeassistant@feature/searxng`);
   `ordner` nimmt beide Schreibweisen an, der Kurzname bleibt beim Wechsel derselbe.
+- Mit der Maus über einem Ordner (Chip im Eingabefeld, Hauptordner, Kopfzeile, Reiter *Umgebung*) stehen Projekt, Pfad,
+  Branch, Recht, Zugang und ggf. „Branch gelöscht“. Auf Touch-Geräten zeigt Tippen auf den Ordner-Chip dasselbe als
+  Hinweis; im Menü „+N“ der weiteren Ordner stehen die Angaben ausgeschrieben.
 
 ## 2.9.0 – Dateien im Chat, Code-Diffs und eigene Code-Optik, Projektansicht, bessere Chat-Titel
 
