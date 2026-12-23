@@ -1,5 +1,7 @@
 // Shared styles, icons, formatting, markdown and small reusable elements.
-import { LitElement, css, html, svg, nothing } from "lit";
+import { LitElement, css, html, svg, nothing, noChange } from "lit";
+import { Directive, directive, PartType, type ElementPart, type PartInfo } from "lit/directive.js";
+import { morphChildren } from "./mdmorph";
 import { property, state } from "lit/decorators.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { marked } from "marked";
@@ -147,7 +149,8 @@ function codeBlock(pre: HTMLElement) {
   const head = document.createElement("div");
   head.className = "md-code-h";
   head.innerHTML = `<span class="md-code-lang">${escapeHtml(lang || t("Code"))}</span>`
-    + (long ? `<span class="md-code-n">${escapeHtml(t("{n} Zeilen", { n: lines }))}</span>` : "")
+    // immer vorhanden (nur versteckt), damit beim Wachsen eines Blocks keine Knoten verschoben werden (mdmorph.ts)
+    + `<span class="md-code-n"${long ? "" : " hidden"}>${long ? escapeHtml(t("{n} Zeilen", { n: lines })) : ""}</span>`
     + `<button type="button" class="md-code-btn" data-lm-copy title="${escapeHtml(t("Kopieren"))}" aria-label="${escapeHtml(t("Code kopieren"))}">`
     + `${svgIcon("copy", "c")}${svgIcon("check", "k")}<span class="c">${escapeHtml(t("Kopieren"))}</span><span class="k">${escapeHtml(t("Kopiert"))}</span></button>`;
   pre.replaceWith(wrap);
@@ -193,10 +196,11 @@ function onCodeClick(e: Event) {
   if (!open) box.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 if (typeof document !== "undefined") document.addEventListener("click", onCodeClick);
-export function md(text: string, opts: { breaks?: boolean } = {}) {
+/** Markdown → gesäuberter HTML-Text (mit Zwischenspeicher). */
+function mdHtml(text: string, opts: { breaks?: boolean } = {}): string {
   const key = (opts.breaks === false ? "d" : "c") + "\u0000" + (text || "");
   const hit = mdCache.get(key);
-  if (hit !== undefined) return unsafeHTML(hit);
+  if (hit !== undefined) return hit;
   // chat messages keep single line breaks; documents (breaks: false) reflow wrapped lines
   let raw = marked.parse(text || "", { async: false, gfm: true, breaks: opts.breaks ?? true }) as string;
   // Tabellen in einen eigenen Scrollkasten setzen: sonst zieht eine breite Tabelle den
@@ -205,8 +209,45 @@ export function md(text: string, opts: { breaks?: boolean } = {}) {
   const out = sanitize(raw);
   if (mdCache.size > 300) mdCache.clear();
   mdCache.set(key, out);
-  return unsafeHTML(out);
+  return out;
 }
+export function md(text: string, opts: { breaks?: boolean } = {}) {
+  return unsafeHTML(mdHtml(text, opts));
+}
+
+/** Markdown in ein vorhandenes Element zeichnen, das während der Ausgabe wächst (Chatantworten). Statt den Inhalt bei
+ *  jedem Textstück zu ersetzen (wie unsafeHTML), wird der DOM-Baum abgeglichen (mdmorph.ts): fertige Teile und die
+ *  Knöpfe eines wachsenden Codeblocks bleiben dieselben Knoten. Der Text läuft durch dieselbe Säuberung wie bei md().
+ *  Als Element-Attribut: `<div class="md" ${mdLive(text, true)}></div>`; das Element bleibt sonst leer.
+ *  `caret`: Schreibmarke am Ende; sie gehört nicht zum Abgleich, sondern wird jedes Mal ans Ende gesetzt. */
+class MdLive extends Directive {
+  private el?: Element;
+  private last?: string;
+  private mark?: HTMLElement;
+  constructor(info: PartInfo) {
+    super(info);
+    if (info.type !== PartType.ELEMENT) throw new Error("mdLive: element binding only");
+  }
+  render(_text: string, _caret?: boolean) { return noChange; }
+  update(part: ElementPart, [text, caret]: [string, boolean?]) {
+    const el = part.element;
+    if (this.el !== el) { this.el = el; this.last = undefined; this.mark = undefined; el.replaceChildren(); }
+    const out = mdHtml(text);
+    if (out !== this.last) {
+      this.mark?.remove();
+      const tpl = document.createElement("template");
+      tpl.innerHTML = out;          // schon gesäubert (sanitize), genau wie bei unsafeHTML
+      morphChildren(el, tpl.content);
+      this.last = out;
+    }
+    if (caret) {
+      if (!this.mark) { this.mark = document.createElement("span"); this.mark.className = "caret"; }
+      if (this.mark.parentNode !== el || this.mark !== el.lastChild) el.appendChild(this.mark);
+    } else if (this.mark) { this.mark.remove(); this.mark = undefined; }
+    return noChange;
+  }
+}
+export const mdLive = directive(MdLive);
 
 export function copyText(text: string) {
   navigator.clipboard?.writeText(text).then(() => store.notify(t("Kopiert")), () => {
