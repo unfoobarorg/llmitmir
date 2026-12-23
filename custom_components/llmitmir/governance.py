@@ -86,6 +86,7 @@ STORE_KEY = GOVERNANCE_KEY
 # Module, die Prüfungen anmelden (relativ zu diesem Paket, z. B. "datenklasse"). Eine Zeile je Paket.
 PAKETE: tuple[str, ...] = (
     "rechte",        # Rechte-Rollen: Werkbank ohne „Erweitert“ gesperrt (P0.23)
+    "modellfreigabe",  # neue Modelle gesperrt, bis ein Admin sie freigibt (E3)
     "modellgate",    # Datenklasse: ab „intern“ nur lokale Modelle (P0.4)
 )
 

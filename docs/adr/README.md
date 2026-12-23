@@ -31,3 +31,4 @@ Diese Übersicht führt die ADRs, die in diesem Ordner liegen.
 | [0027](0027-vertrauensgrenze-und-vier-augen.md) | Vertrauensgrenze für fremde Inhalte und Vier-Augen-Freigabe | vorgeschlagen |
 | [0028](0028-konnektor-vorlagen.md) | Konnektor-Vorlagen statt vieler fest eingebauter Zugangsarten | vorgeschlagen |
 | [0029](0029-meldestelle-fuer-admins.md) | Meldestelle für Admins – fester Text und Link nach außen, eigener Absender | vorgeschlagen |
+| [0030](0030-neue-modelle-erst-nach-freigabe.md) | Neue Modelle erst nach Einstufung und Freigabe (bei aktiver Gruppen-Policy) | vorgeschlagen |

@@ -113,8 +113,16 @@
   hält Herkunft, Lizenz, Hosting-Ort und Modellkarte fest. Mit der eingeschalteten **Zulassungsliste** sind nur
   zugelassene Modelle wählbar – von Hand, für die Automatik, als Notfall- oder Ersatzmodell und beim Wechsel mitten
   im Lauf. Zum Einschalten muss mindestens ein angebotenes Modell zugelassen sein. Änderungen stehen im Zugriffsprotokoll.
+- **Neue Modelle erst nach Freigabe** (`modellfreigabe.py`, nur bei aktiver Gruppen-Policy,
+  [ADR-0030](adr/0030-neue-modelle-erst-nach-freigabe.md)): Die Zulassungsliste gilt dann immer, ihr eigener Schalter lässt
+  sich nicht ausschalten. Ein neues Modell ist für alle gesperrt, bis ein Admin es einstuft und freigibt; die Admins bekommen
+  eine Meldung. Ein fest gewähltes gesperrtes Modell wird mit Grund abgelehnt und protokolliert, nie still ersetzt; die
+  Automatik wählt nur unter freigegebenen. „Modelle einstufen“ zeigt die offenen Modelle mit Vorschlägen und Sammelauswahl.
+  Externe Modelle brauchen zusätzlich die Freigabe je Person unter *Modelle*. War die Policy beim Update schon an, laufen
+  vorhandene Modelle weiter (Kennzeichen „läuft übergangsweise“), bis ein Admin entscheidet.
 - **Gruppen-Policy** (*Admin → Gruppen-Policy*, `policyadmin.py`): Vorgaben für alle (Standard-Policy) und je Einheit aus
-  *Rollen & Teams*, dazu die Rechte-Rollen „Erweitert“, „Freigabe“ und „Datenschutz/Audit“. Standard: aus. Eingeschaltet
+  *Rollen & Teams*, dazu die Rechte-Rollen „Erweitert“, „Freigabe“ und „Datenschutz/Audit“. Standard: aus. Vor dem
+  Einschalten kommt die Liste zum Einstufen der Modelle, dann eine Rückfrage mit den Folgen. Eingeschaltet
   antworten ab der Datenklasse „intern“ nur noch lokale Modelle (ohne Angabe gilt „intern“). Bevor in einem Chat ohne
   Projekt eine hochgeladene Datei an ein externes Modell geht, fragt LLMitMir, ob sie interne Daten enthält. Außerdem brauchen
   Code-Sessions, geplante Aufgaben und die Werkbank die Rolle „Erweitert“, neue Konnektoren eine Datenklasse.
@@ -921,7 +929,8 @@
 - **Meldestelle für Admins** (*Admin → Meldungen*, `meldestelle.py`, [ADR-0029](adr/0029-meldestelle-fuer-admins.md)): Offene
   Meldungen sehen alle Admins, bis jemand sie abhakt; die Zahl steht an „Admin“ in der Seitenleiste. Gleiches wird
   zusammengefasst, Erledigtes bleibt 30 Tage sichtbar und lässt sich wieder öffnen.
-  - **Auslöser:** neues Modell beim Hauptanbieter (gesammelt); Anbieter lehnt den Schlüssel ab oder ist nicht erreichbar
+  - **Auslöser:** neues Modell beim Hauptanbieter (gesammelt), bei aktiver Gruppen-Policy auch bei externen Anbietern und mit
+    Link zur Modellzulassung; vorhandene Modelle sind nach einem Update noch einzustufen; Anbieter lehnt den Schlüssel ab oder ist nicht erreichbar
     (dringend, erst nach drei gleichen Befunden über mindestens zehn Minuten). Ist der Anbieter wieder da, steht das dabei.
   - **Versand per E-Mail**, Standard aus: Ein Admin trägt Mailserver, Port, Verschlüsselung, Absender (ein Funktionspostfach),
     Benutzer, Passwort, Basisadresse und je Admin einen Empfänger ein und prüft das mit „Testnachricht an mich“. Dringendes geht

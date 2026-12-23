@@ -162,7 +162,7 @@ def test_folgen_nennen_erweitert_datenklasse_und_bestand_ohne_namen():
     assert "nur noch mit Datenklasse" in text and "Heute ohne Datenklasse: Projekte 1, eigene Zugänge 1, Konnektoren 1" in text
     assert "Mitbestimmung" in text and "tm3" not in text
     ruhig = PA.folgen(_cfg(rechte={"standard": ["erweitert"]}), ["tm1"], "tm1", PA.ohne_klasse({}, []))
-    assert not any("gesperrt" in x or "Heute ohne" in x or "Achtung" in x or "auch für dich" in x for x in ruhig)
+    assert not any("sind danach" in x or "Rechte-Rolle" in x or "Heute ohne" in x or "Achtung" in x or "auch für dich" in x for x in ruhig)
 
 
 def test_folgen_nennen_die_modellsperre_und_warnen_ohne_lokales_modell():
@@ -172,8 +172,8 @@ def test_folgen_nennen_die_modellsperre_und_warnen_ohne_lokales_modell():
     assert "Ab der Datenklasse „intern“ antworten nur noch lokale Modelle" in text
     assert "Projekte, Zugänge und Konnektoren ohne Datenklasse gelten als „intern“" in text and "Achtung" not in text
     # Die Warnung steht oben
-    assert PA.folgen(_cfg(aktiv=False), ["a", "b"], "a", leer, 2)[0].startswith("Achtung: Es gibt kein lokales Modell")
-    assert PA.folgen(_cfg(aktiv=False), ["a", "b"], "a", leer, 1)[0].startswith("Achtung: 1 von 2 Personen haben kein lokales")
+    assert PA.folgen(_cfg(aktiv=False), ["a", "b"], "a", leer, 2)[0].startswith("Achtung: Es gibt kein freigegebenes lokales Modell")
+    assert PA.folgen(_cfg(aktiv=False), ["a", "b"], "a", leer, 1)[0].startswith("Achtung: 1 von 2 Personen haben kein nutzbares lokales")
 
 
 def test_kein_punkt_einer_rueckfrage_enthaelt_das_trennzeichen():
@@ -189,7 +189,7 @@ def test_jeder_punkt_beider_rueckfragen_hat_eine_englische_uebersetzung():
     assert PA.beschaedigt(kaputt)
     punkte = {*PA.AUSSCHALTEN, PA.ERSETZEN, *PA.folgen(kaputt, ["a"], "a", bestand)}
     for n in (0, 1, 3):   # niemand, einige, alle ohne lokales Modell
-        punkte.update(PA.folgen(cfg, ["a", "b", "c"], "a", bestand, n))
+        punkte.update(PA.folgen(cfg, ["a", "b", "c"], "a", bestand, n, n, 3))
     assert len(punkte) >= 15
     for text in punkte:
         en = i18n.tr(text, "en")

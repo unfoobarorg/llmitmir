@@ -12,6 +12,8 @@ import { AutoSave, confirmText, focusInfo, type SaveOpts } from "./autosave";
 import { showSaveState } from "./undobar";
 import { rolleName } from "./policymeine";
 import { klasseLabel } from "./datenklasse";
+import { zuEntscheiden, type Nutzlast, type Quelle } from "./einstufunglogik";
+import "./modelleinstufung";
 import type { OffenerAntrag } from "./klassenantrag";
 import { FELDER, baum, domainsAus, einheitText, feldName, gesetzt, leer, ohneVerwaiste, punkte, rolleUmschalten, umschalten, ungueltig,
   verwaisteRollen, zahlAus, type Einheit, type Feld, type Policy, type Zuordnung } from "./policylogic";
@@ -36,6 +38,7 @@ export class PolicyAdmin extends StoreElement {
   @state() private listeOffen = new Set<string>();     // „Nur ausgewählte“ gewählt, aber noch nichts ausgewählt (nicht gespeichert)
   @state() private domain = "";
   @state() private busy = false;
+  @state() private einstufen: Quelle[] = [];           // Modelle in der Liste vor dem Einschalten
   static styles = [base, settingsCss, css`
     :host { display: block; height: auto; overflow: visible; }
     .ml { display: grid; padding: 6px; }
@@ -136,20 +139,27 @@ export class PolicyAdmin extends StoreElement {
     } finally { this.busy = false; }
   }
 
-  /** Hauptschalter: Ein- und Ausschalten fragt immer nach; die Folgen (mit Zahlen) nennt der Server. */
-  private async schalten(an: boolean) {
+  /** Hauptschalter: Ein- und Ausschalten fragt immer nach; die Folgen (mit Zahlen) nennt der Server. Sind Modelle nicht
+   *  freigegeben, kommt vor dem Einschalten die gemeinsame Liste. Gespeichert wird sie erst zusammen mit dem Schalter. */
+  private async schalten(an: boolean, modelle?: Nutzlast[]) {
     if (this.busy) return;
     this.busy = true;
     try {
       await this.saver.flush();
       if (this.saver.dirtyKeys.length) { store.notify(t("Erst die markierte Eingabe berichtigen – sie ist noch nicht gespeichert.")); return; }
-      try { this.v = await store.api.ws("governance/gruppenpolicy/schalten", { aktiv: an, base: this.v!.rev }); }
+      if (an && !modelle) {
+        const z: Quelle[] = (await store.api.ws("governance/modellzulassung/get")).modelle;
+        if (zuEntscheiden(z).length) { this.einstufen = z; return; }
+      }
+      const daten = { aktiv: an, base: this.v!.rev, ...(modelle?.length ? { modelle } : {}) };
+      try { this.v = await store.api.ws("governance/gruppenpolicy/schalten", daten); }
       catch (e: any) {
         if (e?.code !== "confirm") throw e;
         const frage = [an ? t("Gruppen-Policy einschalten?") : t("Gruppen-Policy ausschalten?"), ...punkte(e.message).map(x => `• ${tb(x)}`)].join("\n");
         if (!(await confirmDialog(frage, an ? t("Einschalten") : t("Ausschalten")))) return;
-        this.v = await store.api.ws("governance/gruppenpolicy/schalten", { aktiv: an, base: this.v!.rev, confirmed: true });
+        this.v = await store.api.ws("governance/gruppenpolicy/schalten", { ...daten, confirmed: true });
       }
+      this.einstufen = [];
       this.saver.clear();
       this.antraegeSetzen(await store.api.ws("governance/klasse/antraege"));
       store.notify(an ? t("Gruppen-Policy eingeschaltet") : t("Gruppen-Policy ausgeschaltet"));
@@ -184,15 +194,18 @@ export class PolicyAdmin extends StoreElement {
     const v = this.v, r = this.r;
     if (!v || !r) return html`<div class="pad"><lm-spark></lm-spark></div>`;
     const ziel = this.offen === "standard" || this.einheit(this.offen) ? this.offen : "";
-    return html`${this.schalter(v)}${v.aktiv ? this.antragsliste() : nothing}${ziel ? this.editor(v, ziel) : this.uebersicht(v)}${this.rollen(v, r)}`;
+    return html`${this.schalter(v)}${v.aktiv ? this.antragsliste() : nothing}${ziel ? this.editor(v, ziel) : this.uebersicht(v)}${this.rollen(v, r)}
+      <lm-modelleinstufung .zeilen=${this.einstufen} .busy=${this.busy} knopf=${t("Weiter")} @zu=${() => { this.einstufen = []; }}
+        @fertig=${(e: CustomEvent<Nutzlast[]>) => void this.schalten(true, e.detail)}></lm-modelleinstufung>`;
   }
 
   private schalter(v: Ansicht) {
     return group(t("Gruppen-Policy"), html`
       ${switchRow(t("Gruppen-Policy verwenden"), v.aktiv
-        ? t("Eingeschaltet: Ab der Datenklasse „intern“ antworten nur lokale Modelle. Code-Sessions, geplante Aufgaben und Werkbank brauchen die Rechte-Rolle „Erweitert“, neue Konnektoren eine Datenklasse.")
+        ? t("Eingeschaltet: Ab der Datenklasse „intern“ antworten nur lokale Modelle. Code-Sessions, geplante Aufgaben und Werkbank brauchen die Rechte-Rolle „Erweitert“, neue Konnektoren eine Datenklasse. Neue Modelle sind gesperrt, bis ein Admin sie freigibt.")
         : t("Ausgeschaltet: Nichts ändert sich. Du kannst Vorgaben und Rollen schon vorbereiten; sie gelten erst nach dem Einschalten."),
         v.aktiv, (an) => void this.schalten(an), { disabled: this.busy })}
+      ${v.aktiv ? pad(this.link("/admin/zulassung", t("Modelle einstufen und freigeben"))) : nothing}
       ${v.beschaedigt ? pad(html`<div class="banner">${icon("alert")}<div>${v.aktiv
         ? t("Die gespeicherte Policy ist beschädigt. Bis sie ersetzt ist, gilt für alle „nichts erlaubt“. Die erste gespeicherte Änderung ersetzt sie.")
         : t("Die gespeicherte Policy ist beschädigt. Die erste gespeicherte Änderung ersetzt sie.")}</div></div>`) : nothing}
