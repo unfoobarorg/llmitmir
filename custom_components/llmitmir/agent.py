@@ -3339,7 +3339,8 @@ class ToolContext:
         name = CODE.cred_name(self)
         git = env.get("art") == CE.ART_GITLAB
         out = (f"## Ordner dieser Session\nDu arbeitest in **{CE.describe(env, name)}**. Pfade sind relativ zu diesem "
-               "Ordner; außerhalb liest und schreibst du nichts. Werkzeuge: `code_list`, `code_read`, `code_write`, "
+               f"Ordner (Wurzel /{env.get('ordner') or ''}); außerhalb liest und schreibst du nichts, „..“ ist gesperrt – "
+               "für Dateien darüber einen anderen Ordner der Session wählen oder ihn anfragen. Werkzeuge: `code_list`, `code_read`, `code_write`, "
                "`code_edit` (eine Textstelle ersetzen), `code_move`, `code_delete`, `code_status`. Eine vorhandene Datei "
                "vor dem Überschreiben lesen. Gib bei jeder Änderung `zweck` kurz an. ")
         out += ("Alle Änderungen einer Antwort werden am Ende **ein Commit** auf dem Branch – du committest nicht selbst; "
@@ -3359,7 +3360,8 @@ class ToolContext:
                              + (", selbst angefragt" if x.get("quelle") == CE.SOURCE_GRANT else "")
                              + (" – **Branch gelöscht**" if x.get(CE.BRANCH_GONE) else "") for x in extra)
             out += ("\n\n## Weitere Ordner\nDiese Session hat außerdem diese Ordner (Kurzname@Branch). Bei den "
-                    "code_*-Werkzeugen mit `ordner` (Kurzname) wählen; ohne `ordner` gilt der Hauptordner.\n" + rows)
+                    "code_*-Werkzeugen mit `ordner` (Kurzname) wählen; ohne `ordner` gilt der Hauptordner. `pfad` gilt "
+                    "dann relativ zu diesem Ordner (hinter › steht seine Wurzel ab dem Repo).\n" + rows)
         if git or any(x.get("art") == CE.ART_GITLAB for x in extra):
             out += ("\n\n## Branches\nFür einen anderen Branch eines vorhandenen Ordners keinen weiteren Ordner anfragen, "
                     "sondern ihn mit `code_branch` umstellen (mit `neu: true` einen eigenen Branch abzweigen, z. B. wenn der "

@@ -523,13 +523,22 @@ def _nc_files_path(rel: str | None) -> str | None:
     return None
 
 
+def _dotdot_dav(folders: list[dict]) -> str:
+    """„..“ in dav_*/http_request: gesperrt, mit den Wurzeln der Ordner dieser Session als Hinweis."""
+    roots = ", ".join(f"„{label(f)}“ = " + (f"{f.get('projekt')} " if f.get("art") == ART_GITLAB else "")
+                      + "/" + (f.get("ordner") or "") for f in folders) or "keine"
+    return ("Pfade mit „..“ sind nicht erlaubt – den Pfad ohne „..“ ab der Wurzel angeben. Ordner dieser Code-Session: "
+            f"{roots}. Für Dateien in einem Ordner besser die code_*-Werkzeuge mit ordner nutzen; liegt das Ziel "
+            "außerhalb, mit code_ordner_anfragen um Zugriff bitten.")
+
+
 def _nc_path_guard(path: str | None, nc: list[dict]) -> str | None:
     if path is None:
         return None
     try:
         path = clean_path(path)
     except ValueError:
-        return "Pfade mit „..“ sind nicht erlaubt."
+        return _dotdot_dav(nc)
     if any(_within(path, f.get("ordner") or "") for f in nc):
         return None
     where = ", ".join(f"/{f.get('ordner') or ''}" for f in nc)
@@ -554,7 +563,7 @@ def folder_guard(tool: str, args: dict, cred_id: str, folders: list[dict]) -> st
     if tool in ("dav_request", "http_request"):
         raw = str(args.get("pfad") or args.get("url") or "")
         if _dot_segments(urllib.parse.urlparse(raw).path if "://" in raw else raw):
-            return "Pfade mit „..“ sind nicht erlaubt."
+            return _dotdot_dav(mine)
     if tool in ("dav_list", "dav_read", "dav_write") and nc:
         path = urllib.parse.unquote(str(args.get("pfad") or ""))
     elif tool in ("dav_request", "http_request") and nc:
@@ -580,6 +589,75 @@ def folder_guard(tool: str, args: dict, cred_id: str, folders: list[dict]) -> st
         return (f"Mit diesem GitLab-Zugang sind in dieser Code-Session nur die Projekte der Ordner erlaubt ({names}). "
                 "Für ein anderes Projekt mit code_ordner_anfragen um Zugriff bitten.")
     return None
+
+
+# ------------------------------------------------------------------ Pfade mit „..“ (Meldung ans Modell, 23.12.2026)
+# „..“ bleibt gesperrt (clean_path). Das Modell bekommt aber eine Meldung, die beim ersten Mal den richtigen Weg zeigt:
+# Wurzel des Ordners, wohin der Pfad zeigen würde, und den passenden Ausweg. Aufgelöst oder zugelassen wird nichts.
+def dotdot_target(env: dict, rel: Any) -> dict | None:
+    """Enthält ``rel`` ein ``..``? Dann ``{"pfad": Pfad ab der Wurzel}``, auf den es vom Ordner aus zeigen würde, bzw.
+    ``{"ausserhalb": True}``, wenn es über die Wurzel hinausgeht. None = kein ``..`` (dann gilt clean_path)."""
+    raw = str(rel or "").replace("\\", "/").strip()
+    parts = [p for p in raw.split("/") if p not in ("", ".")]
+    if ".." not in parts:
+        return None
+    stack = [p for p in (env.get("ordner") or "").split("/") if p]
+    for p in parts:
+        if p == "..":
+            if not stack:
+                return {"ausserhalb": True}
+            stack.pop()
+        else:
+            stack.append(p)
+    return {"pfad": "/".join(stack)}
+
+
+def _same_store(a: dict, b: dict) -> bool:
+    """Gleiches Repo bzw. gleiche Nextcloud (Branch egal) – dort lässt sich ein Pfad ab der Wurzel vergleichen."""
+    return (a.get("art") == b.get("art") and a.get("zugang") == b.get("zugang")
+            and (a.get("projekt") or "") == (b.get("projekt") or ""))
+
+
+def folder_for_path(env: dict, full: str, folders: list[dict]) -> dict | None:
+    """Ordner der Session (gleicher Speicher wie ``env``), in dem ``full`` (ab der Wurzel) liegt – der tiefste zuerst."""
+    hits = [f for f in folders if active(f) and _same_store(f, env) and _within(full, f.get("ordner") or "")]
+    return max(hits, key=lambda f: len(f.get("ordner") or ""), default=None)
+
+
+def dotdot_message(env: dict, rel: Any, folders: list[dict], *, write: bool = False, protected: bool = False) -> str:
+    """Meldung für einen Pfad mit ``..``: Pfade gelten relativ zum Ordner, der Ordner mit Wurzel, das gemeinte Ziel und
+    der Ausweg – ein anderer Ordner der Session (mit ``code_branch``, wenn dessen Branch geschützt ist und geschrieben
+    werden soll) oder ``code_ordner_anfragen`` mit dem passenden Pfad. ``protected``: der passende Ordner steht auf einem
+    geschützten Branch (der Aufrufer fragt GitLab)."""
+    tgt = dotdot_target(env, rel) or {}
+    root = "/" + (env.get("ordner") or "")
+    where = "das Repo" if env.get("art") == ART_GITLAB else "die Nextcloud"
+    out = (f"„{rel}“ geht nicht: Pfade gelten relativ zum Ordner, „..“ ist gesperrt. "
+           f"„{label(env)}“ umfasst nur {root}.")
+    if tgt.get("ausserhalb"):
+        return out + f" Der Pfad zeigt über die Wurzel hinaus aus {where} heraus – das geht in keinem Ordner."
+    full = tgt.get("pfad") or ""
+    out += f" Gemeint ist wohl /{full} (ab der Wurzel)."
+    f = folder_for_path(env, full, folders)
+    if f is env:
+        return out + f" Das liegt in diesem Ordner: pfad=„{outer_to_rel(env, full)}“ (ohne „..“)."
+    if f is not None:
+        name = f.get("name") or MAIN_NAME
+        inner = outer_to_rel(f, full)
+        out += f" Das liegt im Ordner „{label(f)}“: ordner=„{name}“, pfad=„{inner}“."
+        if write and not can_write(f):
+            return out + (" Dort darfst du nur lesen – zum Schreiben mit code_ordner_anfragen (recht „schreiben“, "
+                          f"pfad „{f.get('ordner') or ''}“) fragen.")
+        if write and f.get(BRANCH_GONE):
+            return out + f" Sein Branch ist gelöscht: erst mit {BRANCH_TOOL} umstellen."
+        if write and protected:
+            return out + (f" Er steht auf einem geschützten Branch: vor dem Schreiben mit {BRANCH_TOOL} (ordner=„{name}“, "
+                          "neu=true) einen eigenen Branch abzweigen.")
+        return out
+    ask = posixpath.dirname(full) if full and posixpath.splitext(full)[1] else full
+    proj = f", projekt „{env.get('projekt')}“" if env.get("art") == ART_GITLAB else ""
+    return out + (f" Kein Ordner dieser Session umfasst das. Mit code_ordner_anfragen (pfad „{ask}“{proj}, recht "
+                  f"„{RIGHT_WRITE if write else RIGHT_READ}“, kurzer Grund) um Zugriff bitten.")
 
 
 # ------------------------------------------------------------------ Pfade

@@ -359,8 +359,8 @@ def test_gitlab_edit_move_delete_and_limits():
     assert pend["llmm/b.md"]["action"] == "move" and pend["llmm/b.md"]["data"] == b"eins drei"
     assert {a["file_path"] for a in CE.commit_actions({p: c for p, c in pend.items() if not c.get("intern")})} == {"llmm/b.md"}
     assert "Ordner selbst" in _run(CODE.code_delete(ctx, {"pfad": ""}))
-    with pytest.raises(ValueError):
-        _run(CODE.code_read(ctx, {"pfad": "../x.md"}))
+    # „..“ bleibt gesperrt – jetzt als Meldung mit Ausweg statt als ValueError
+    assert _run(CODE.code_read(ctx, {"pfad": "../x.md"})).startswith("Fehler: „../x.md“ geht nicht")
     ctx.manager.config.data = {"code": {"max_file_mb": 0.000001}}
     msg = _run(CODE.code_write(ctx, {"pfad": "neu.md", "inhalt": "zu groß"}))
     assert "MB je Datei erlaubt" in msg and "/workspace/" not in msg   # ohne Werkbank
@@ -929,3 +929,67 @@ def test_give_back_folder_only_own_and_drops_credential_grant():
     ctx.chat["env_extra"] = [dict(granted, zugang="g1", projekt="ich/notizen", ordner="anderes", name="x")]
     assert "zugang" not in _run(CODE.code_ordner_zurueckgeben(ctx, {"ordner": "x"}))
     assert "g1" in ctx.chat["cred_ok"]
+
+
+# ------------------------------------------------------------------ Pfade mit „..“: Meldung zeigt den Weg (23.12.2026)
+def test_dotdot_target_computes_where_it_would_point():
+    e = {"art": "gitlab", "ordner": "roles/homeassistant"}
+    assert CE.dotdot_target(e, "ci/x.py") is None
+    assert CE.dotdot_target(e, "../ci/x.py") == {"pfad": "roles/ci/x.py"}
+    assert CE.dotdot_target(e, "../../README.md") == {"pfad": "README.md"}
+    assert CE.dotdot_target(e, "..\\..\\..\\etc") == {"ausserhalb": True}
+    with pytest.raises(ValueError):   # die Sperre selbst bleibt
+        CE.inner_path(e, "../ci/x.py")
+
+
+def _ha3_ctx(main_branch_protected: bool, main=None):
+    rules = [("GET", "/repository/branches/master", _Resp(200, json.dumps({"protected": main_branch_protected}).encode()))]
+    main = main or dict(GENV, ordner="", branch="master")
+    ha3 = dict(GENV, ordner="roles/homeassistant", branch="feature/searxng", name="homeassistant-3", recht="schreiben",
+               quelle="freigabe")
+    ctx = _Ctx(main, _Session(rules))
+    ctx.code_extra = [ha3]
+    return ctx
+
+
+def test_dotdot_in_code_tools_names_root_target_and_main_folder_with_code_branch():
+    """Der Fall aus dem Arbeits-HA: homeassistant-3 = roles/homeassistant, das Modell schreibt „../ci/…“."""
+    ctx = _ha3_ctx(True)
+    res = _run(CODE.code_write(ctx, {"ordner": "homeassistant-3", "pfad": "../ci/searxng-engine-check.py", "inhalt": "x"}))
+    assert res.startswith("Fehler:") and "relativ zum Ordner" in res
+    assert "„homeassistant-3@feature/searxng“ umfasst nur /roles/homeassistant" in res
+    assert "/roles/ci/searxng-engine-check.py" in res
+    assert "ordner=„hauptordner“, pfad=„roles/ci/searxng-engine-check.py“" in res and "code_branch" in res
+    assert not ctx.store.files and not any(m == "POST" for m, _u, _k in ctx.session.calls)   # nichts geschrieben
+    # Lesen: derselbe Hinweis, ohne Branch-Rat und ohne Anfrage bei GitLab
+    ctx = _ha3_ctx(True)
+    res = _run(CODE.code_read(ctx, {"ordner": "homeassistant-3", "pfad": "../../README.md"}))
+    assert "Gemeint ist wohl /README.md" in res and "pfad=„README.md“" in res and "code_branch" not in res
+    assert ctx.session.calls == []
+    # ungeschützter Branch: kein Branch-Rat
+    res = _run(CODE.code_write(_ha3_ctx(False), {"ordner": "homeassistant-3", "pfad": "../x.md", "inhalt": "x"}))
+    assert "code_branch" not in res and "pfad=„roles/x.md“" in res
+
+
+def test_dotdot_without_covering_folder_suggests_request_and_outside_root():
+    other = {"art": "gitlab", "zugang": "g2", "projekt": "ich/anderes", "ordner": "", "branch": "main"}
+    ctx = _ha3_ctx(False, main=other)
+    res = _run(CODE.code_read(ctx, {"ordner": "homeassistant-3", "pfad": "../ci/x.py"}))
+    assert "Kein Ordner dieser Session" in res and "code_ordner_anfragen (pfad „roles/ci“, projekt „ich/notizen“, recht „lesen“" in res
+    res = _run(CODE.code_write(ctx, {"ordner": "homeassistant-3", "pfad": "../../ci", "inhalt": "x"}))
+    assert "pfad „ci“" in res and "recht „schreiben“" in res
+    assert "über die Wurzel hinaus" in _run(CODE.code_list(ctx, {"ordner": "homeassistant-3", "pfad": "../../../x"}))
+    # im eigenen Ordner geblieben (a/../b.md): ohne „..“ angeben
+    assert "pfad=„b.md“ (ohne „..“)" in _run(CODE.code_read(ctx, {"ordner": "homeassistant-3", "pfad": "a/../b.md"}))
+    # code_move prüft auch „nach“; code_ordner_anfragen erklärt, dass pfad dort ab der Wurzel gilt
+    assert "/roles/y.md" in _run(CODE.code_move(ctx, {"ordner": "homeassistant-3", "von": "x.md", "nach": "../y.md"}))
+    assert "ab der Wurzel" in _run(CODE.code_ordner_anfragen(ctx, {"pfad": "../ci", "grund": "x"}))
+
+
+def test_dotdot_in_dav_and_http_lists_folder_roots():
+    folders = [{"art": "nextcloud", "zugang": "n1", "ordner": "Projekte/Doku", "name": "Doku"},
+               {"art": "gitlab", "zugang": "g1", "projekt": "ich/notizen", "ordner": "llmm", "branch": "main"}]
+    why = CE.folder_guard("dav_read", {"pfad": "Projekte/Doku/../Privat/x"}, "n1", folders)
+    assert why.startswith("Pfade mit „..“ sind nicht erlaubt") and "„Doku“ = /Projekte/Doku" in why
+    why = CE.folder_guard("http_request", {"url": "https://git.example.org/api/v4/projects/ich%2Fnotizen/../x"}, "g1", folders)
+    assert "„hauptordner@main“ = ich/notizen /llmm" in why and "code_ordner_anfragen" in why

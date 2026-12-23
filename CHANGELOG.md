@@ -23,6 +23,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Mit der Maus über einem Ordner (Chip im Eingabefeld, Hauptordner, Kopfzeile, Reiter *Umgebung*) stehen Projekt, Pfad,
   Branch, Recht, Zugang und ggf. „Branch gelöscht“. Auf Touch-Geräten zeigt Tippen auf den Ordner-Chip dasselbe als
   Hinweis; im Menü „+N“ der weiteren Ordner stehen die Angaben ausgeschrieben.
+- Pfade mit „..“ bleiben gesperrt, die Meldung an das Modell zeigt aber den Weg: Wurzel des Ordners, wohin der Pfad
+  zeigen würde (ab der Wurzel des Repos), und der Ausweg – der Ordner der Session, der das umfasst (mit `code_branch`, wenn
+  er auf einem geschützten Branch steht und geschrieben werden soll), sonst `code_ordner_anfragen` mit passendem Pfad.
+  Bisher kam nur „Pfade mit „..“ sind nicht erlaubt“. Gleiche Linie bei Nextcloud- und HTTP-Werkzeugen (nennen die
+  Ordner der Session); `code_status` nennt je Ordner die Wurzel, der Systemprompt sagt, dass „..“ gesperrt ist.
 
 ## 2.9.0 – Dateien im Chat, Code-Diffs und eigene Code-Optik, Projektansicht, bessere Chat-Titel
 

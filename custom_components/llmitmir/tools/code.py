@@ -99,6 +99,31 @@ def _seen(ctx) -> dict:
     return ctx.chat.setdefault("code_seen_extra", {}).setdefault(CE.backend_key(e), {})
 
 
+async def _dotdot(ctx, e: dict, a: dict, write: bool) -> str | None:
+    """Pfad mit „..“ (pfad, von, nach): gesperrt wie bisher, aber mit einer Meldung, die den Weg zeigt
+    (CE.dotdot_message). Soll in einen Ordner auf geschütztem Branch geschrieben werden, fragt das GitLab einmal."""
+    for key in ("pfad", "von", "nach"):
+        rel = (a or {}).get(key)
+        tgt = CE.dotdot_target(e, rel)
+        if tgt is None:
+            continue
+        folders = [main_env(ctx), *extras(ctx)]
+        f = CE.folder_for_path(e, tgt.get("pfad") or "", folders) if not tgt.get("ausserhalb") else None
+        protected = False
+        if write and f is not None and f is not e and f.get("art") == CE.ART_GITLAB and CE.can_write(f):
+            token = _CUR.set(f)
+            try:
+                be = backend(ctx)
+                info = await be.branch_info(await be.branch())
+                protected = bool(info and info.get("protected"))
+            except (CodeError, PermissionError, ValueError):
+                pass  # nur für den Hinweis
+            finally:
+                _CUR.reset(token)
+        return CE.dotdot_message(e, rel, folders, write=write, protected=protected)
+    return None
+
+
 def in_folder(write: bool = False):
     """Werkzeug im Ordner aus ``ordner`` ausführen; schreibend nur, wenn der Ordner das erlaubt (CE.can_write)."""
     def deco(fn):
@@ -108,6 +133,8 @@ def in_folder(write: bool = False):
                 e = env_for(ctx, a)
             except ValueError as err:
                 return f"Fehler: {err}"
+            if (why := await _dotdot(ctx, e, a, write)):
+                return f"Fehler: {why}"
             if write and not CE.can_write(e):
                 return (f"Fehler: Im Ordner „{e.get('name')}“ darfst du nur lesen. Für Schreiben mit "
                         "code_ordner_anfragen (recht „schreiben“) fragen.")
@@ -712,7 +739,8 @@ async def _status_one(ctx) -> dict:
     """Stand eines Ordners. GitLab mit festem Branch: gleicht ab, ob es den Branch noch gibt (gelöscht nach dem Merge?),
     und merkt das Ergebnis am Ordner (``CE.BRANCH_GONE``, in der Oberfläche sichtbar)."""
     e = env(ctx)
-    out = {"ordner": CE.label(e), "umgebung": CE.describe(e, cred_name(ctx)), "versioniert": CE.versioned(e)}
+    out = {"ordner": CE.label(e), "wurzel": "/" + (e.get("ordner") or ""), "umgebung": CE.describe(e, cred_name(ctx)),
+           "versioniert": CE.versioned(e)}
     if e.get("art") == CE.ART_GITLAB:
         be = backend(ctx)
         if e.get("branch"):
@@ -869,6 +897,9 @@ async def code_ordner_anfragen(ctx, a: dict):
     art = CE.ART_GITLAB if CE.is_gitlab_cred(cred) else CE.ART_NEXTCLOUD if cred.get("type") == "webdav" else ""
     if not art:
         return f"Fehler: „{cred.get('name')}“ ist weder ein GitLab- noch ein Nextcloud-Zugang."
+    if CE.dotdot_target({}, a.get("pfad")) is not None:
+        return ("Fehler: pfad gilt hier ab der Wurzel des Repos bzw. der Nextcloud, nicht relativ zu einem Ordner – ohne "
+                "„..“ angeben (z. B. „ci“, leer für die Wurzel).")
     want = CE.RIGHT_WRITE if str(a.get("recht") or "").strip() == CE.RIGHT_WRITE else CE.RIGHT_READ
     projekt, branch = a.get("projekt"), a.get("branch")
     if art == CE.ART_GITLAB and not projekt and main.get("zugang") == cred["id"]:
