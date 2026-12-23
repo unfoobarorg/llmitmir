@@ -3,20 +3,8 @@
 import { html, nothing } from "lit";
 import { t } from "./i18n";
 import { switchEl } from "./switch";
-
-export type Datenklasse = "oeffentlich" | "intern" | "vertraulich";
-/** Aufsteigend, wie KLASSEN in datenklasse.py. */
-export const DATENKLASSEN: Datenklasse[] = ["oeffentlich", "intern", "vertraulich"];
-/** Was ohne Angabe gilt (OHNE_KLASSE in datenklasse.py; Annahme bis zur Abstimmung). */
-export const OHNE_KLASSE: Datenklasse = "intern";
-
-/** Gespeicherten Wert lesen wie datenklasse.normal: leer → OHNE_KLASSE, unbekannt → höchste Klasse. */
-export function normal(v: unknown): Datenklasse {
-  if (v === null || v === undefined || v === "") return OHNE_KLASSE;
-  const s = String(v).trim().toLowerCase();
-  const k = s === "öffentlich" ? "oeffentlich" : s === "vertraulich+" ? "vertraulich" : s;
-  return (DATENKLASSEN as string[]).includes(k) ? k as Datenklasse : "vertraulich";
-}
+import { DATENKLASSEN, OHNE_KLASSE, normal, type Datenklasse } from "./klassenlogik";
+export { DATENKLASSEN, OHNE_KLASSE, normal, type Datenklasse };
 
 export function klasseLabel(k: unknown): string {
   const n = normal(k);
@@ -40,4 +28,4 @@ export const pbSwitch = (on: boolean, change: (v: boolean) => void, disabled = f
 
 /** Kurze Erklärung der drei Klassen für die Hinweiszeile. */
 export const klassenHinweis = () =>
-  t("öffentlich: darf jeder sehen. intern: nur für die eigene Organisation. vertraulich+: besonders schützenswert. Wirkt sich später auf die Modellwahl aus.");
+  t("öffentlich: darf jeder sehen. intern: nur für die eigene Organisation. vertraulich+: besonders schützenswert. Ab „intern“ laufen bei aktiver Gruppen-Policy nur lokale Modelle.");

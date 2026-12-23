@@ -14,8 +14,7 @@ Was keine Klasse trägt (Bestand vor P0.3, Projekte aus anderen Wegen), bekommt 
 durch Umschreiben der gespeicherten Daten. So steht die Regel für den Bestand an genau einer Stelle und lässt sich
 ändern, ohne Daten umzustellen. Ein unbekannter Wert gilt als die höchste Klasse (fail closed).
 
-Die Klasse wirkt hier noch nicht auf die Modellwahl; das Gate kommt mit P0.4 (``datalock.py`` über
-``governance.vor_modell``).
+Auf die Modellwahl wirkt die Klasse in ``modellgate.py`` (P0.4), nur bei aktiver Gruppen-Policy.
 """
 from __future__ import annotations
 

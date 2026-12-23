@@ -29,6 +29,7 @@ from . import sttstats as STT
 from . import connectors as CN
 from . import datarules as DR
 from . import datalock as DL
+from . import datenklasse as DK
 from . import mcp as MCP
 from . import auditexport as AX
 from . import maintenance as MT
@@ -49,6 +50,7 @@ from . import ctxstats as CS
 from . import models as MS
 from . import modelswitch as MW
 from . import modelgroups as MG
+from . import modellgate as KG
 from . import modellzulassung as MZ
 from . import modeluse as MU
 from . import effort as EF
@@ -143,6 +145,7 @@ class Run:
     end_after_tools: bool = False  # nach den Werkzeugen dieses Schritts enden (Rückfrage einer Teilaufgabe)
     counted: bool = False         # schon als Nutzung des Modells gezählt (modeluse.py, einmal je Lauf)
     last_edit: dict | None = None  # Freigabe mit „Bearbeiten“: was die Person im Popup geändert hat (messages.apply_edit)
+    klasse_notiert: bool = False  # abgelehntes Notfallmodell (Datenklasse) schon im Zugriffsprotokoll
     superseded: bool = False      # letzte Freigabe übergangen: die Person hat stattdessen weitergeschrieben
 
 
@@ -556,6 +559,8 @@ class Manager:
                 "consent": self.has_consent(user_id),
                 # Chats mit internen Daten nehmen kein externes Modell an (datalock.py): das Modellmenü sperrt sie
                 "lock_chats": DL.enabled(self.config.data),
+                # Datenklasse, ab der nur lokale Modelle laufen (modellgate.py); fehlt ohne aktive Gruppen-Policy
+                **({"nur_lokal_ab": KG.GRENZE} if DK.policy_aktiv(self.config.data) else {}),
                 # an external provider is switched on: Zugänge show their lock for external models
                 "configured": any(p.get("enabled") for p in ps["order"] if p["id"] != PV.MAIN) or main_ext,
                 "month_eur": round(self.ext_month(user_id), 4), "limit_eur": self.ext_limit(user_id),
@@ -591,6 +596,7 @@ class Manager:
         known = mm.get("known") or []
         enabled = set(mm.get("enabled") or [m["id"] for m in known])
         t = time.time()
+        policy = DK.policy_aktiv(self.config.data)
         out = []
         for m in known:
             if enabled_only and (m["id"] not in enabled or not MZ.zugelassen(self.config.data, m["id"])):
@@ -599,6 +605,8 @@ class Manager:
             when, how = self.observed.get(m["id"], (0, None))
             if how and t - when < SLOW_MEMORY:
                 x[how] = True
+            if policy and not x.get("external") and self.is_external(m["id"]):
+                x["external"] = True  # vom Admin als extern/unklar eingestuft: nie automatisch wählen (modellgate.py)
             out.append(x)
         return out
 
@@ -643,6 +651,9 @@ class Manager:
                         "usable": bool(ps["usable"].get(pid)), "why": "" if ok else why})
         mg = self.config.data.get(MG.KEY)
         out = sorted(main + ext, key=lambda x: x["blended"])  # stable: free models keep their order
+        if DK.policy_aktiv(self.config.data):
+            for x in out:  # lokal/extern/unklar im Chatkopf und Modellmenü (P0.5)
+                x["modellklasse"] = self.modellklasse(x["id"])
         for x in out:  # Gruppe im Modellmenü (None = „Weitere“) und Platz in der Reihenfolge des Admins
             x["group"] = MG.group_of(mg, x["id"])
             x["rank"] = MG.rank(mg, x["id"])
@@ -915,21 +926,40 @@ class Manager:
         proj = st.meta["projects"].get(chat.get("project_id") or "") or {}
         if proj.get("no_external"):
             raise QuotaError(f"Das Projekt „{proj.get('name')}“ ist für externe Modelle gesperrt.")
+        if why := self.klassen_sperre(user_id, st, chat, model):
+            raise QuotaError(why)
         if rs := self.chat_lock(st, chat):
             raise QuotaError(DL.why(rs))
         self.check_external(user_id, model, task=chat.get("kind") == KIND_TASK_RUN)
 
     # ------------------------------------------------------------- interne Daten im Verlauf (datalock.py)
     def chat_lock(self, st: UserStore, chat: dict) -> list[dict]:
-        """Gründe, aus denen dieser Chat kein externes Modell annimmt: eigene Markierung oder die seines Hauptchats.
-        Leer, wenn er frei ist oder der Admin die Sperre abgeschaltet hat (dann gilt nur das Herausfiltern)."""
+        """Gründe, aus denen dieser Chat kein externes Modell annimmt: seine Datenklasse (modellgate.py, nur bei aktiver
+        Gruppen-Policy), eigene Markierung oder die seines Hauptchats. Leer, wenn er frei ist oder der Admin die Sperre
+        abgeschaltet hat (dann gilt nur das Herausfiltern)."""
+        klasse = KG.gruende(self.config.data, st, chat)
         if not DL.enabled(self.config.data):
-            return []
+            return klasse
         root = None
         if chat.get("parent_id"):
             rid = SC.root_id(chat)  # bei der zweiten Ebene der Hauptchat – Markierungen werden bis dorthin übernommen
             root = st.cached_chat(rid) or st.meta["chats"].get(rid)
-        return DL.effective(chat, root)
+        return klasse + DL.effective(chat, root)
+
+    def klassen_sperre(self, user_id: str, st: UserStore, chat: dict, model: str,
+                       zusatz: list[dict] | None = None) -> str | None:
+        """Datenklasse (modellgate.py): Grund, aus dem ``model`` in diesem Chat nicht laufen darf, sonst None. Für Wege
+        neben dem Prüfpunkt ``vor_modell``; der abgelehnte Versuch steht wie dort im Zugriffsprotokoll."""
+        if not self.is_external(model) or not (rs := KG.gruende(self.config.data, st, chat, zusatz)):
+            return None
+        run = self.active_run(chat["id"])
+        task = st.meta["tasks"].get(chat.get("task_id") or "")
+        proj = st.meta["projects"].get(chat.get("project_id") or "")
+        why = DL.why(rs)
+        self.audit.record(AU.EV_RULE, AU.agent_info(user_id, chat, task, proj), run.id if run else "", model=model,
+                          model_class=self.model_class(model),
+                          **GV.protokoll(GV.VOR_MODELL, GV.Entscheidung(GV.GESPERRT, why, pruefung=KG.NAME)))
+        return why
 
     async def mark_internal(self, st: UserStore, chat: dict, found: list[tuple[str, str]]) -> None:
         """Einen Chat als „enthält interne Daten“ markieren – und seinen Hauptchat mit, denn beide teilen Arbeitsbereich
@@ -1547,7 +1577,9 @@ class Manager:
             except QuotaError:
                 if kind != KIND_TASK_RUN:
                     raise
-                model = None  # a scheduled task whose external model cannot be used now runs on the main provider
+                if not KG.gruende(self.config.data, st, {"kind": kind, "project_id": project_id, "env": env}):
+                    model = None  # a scheduled task whose external model cannot be used now runs on the main provider
+                # sonst bleibt es stehen, und der Lauf lehnt ab (Datenklasse, P0.4): kein stiller Wechsel
         pm = proj.get(f"model_{role}") or ""
         fixed = model or (pm if self.model_usable(pm) and not self.is_external(pm) else None)
         chat = {"id": new_id("c"), "kind": kind, "title": title or "", "project_id": project_id, "task_id": task_id,
@@ -1994,6 +2026,8 @@ class Manager:
             await self.ensure_lock(st, chat)
             if why := RE.sperre(self.config.data, user.id, ctx.agent.get("kind") or ""):
                 raise QuotaError(why)  # Rechte-Rolle „Erweitert“ fehlt (Code-Session, geplante Aufgabe; P0.23)
+            if why := self.klassen_sperre(user.id, st, chat, chat.get("model") or ""):
+                raise QuotaError(why)  # Datenklasse: ablehnen, bevor unten still auf den Hauptanbieter gewechselt würde (P0.4)
             if self.is_external(chat.get("model") or ""):
                 ok, why = self.model_selectable(user.id, chat["model"], task is not None)
                 if not self.has_consent(user.id):
@@ -2416,9 +2450,11 @@ class Manager:
             limit_error = isinstance(e, (QuotaError, QuotaExhausted, ProviderError))
             if isinstance(e, (QuotaExhausted, ProviderError)):
                 self.emit_models()  # a blocked key may unlock emergency models
-            if interactive and not PV.is_external(chat.get("model") or ""):
+            if interactive:
                 try:
-                    offer = self._offer(user.id, st, chat)
+                    offer = self._lokales_angebot(user.id, st, chat)
+                    if offer is None and not PV.is_external(chat.get("model") or ""):
+                        offer = self._offer(user.id, st, chat)
                 except Exception:  # noqa: BLE001 - nur ein Angebot; die Fehlermeldung muss trotzdem ankommen
                     _LOGGER.debug("Run %s: Angebot externer Modelle nicht ermittelt", run.id, exc_info=True)
         except Exception as e:  # noqa: BLE001
@@ -2509,6 +2545,8 @@ class Manager:
         model, auto, note = SC.pick_model(choice, ctx.chat.get("model") or "", bool(ctx.chat.get("model_auto")),
                                           self.default_model(uid, "sub"), self.default_model(uid, "agent"),
                                           self.is_external, self.model_usable)
+        if why := self.klassen_sperre(uid, ctx.store, ctx.chat, model):
+            raise QuotaError(why)  # Datenklasse: ablehnen statt still sparsam laufen lassen (P0.4)
         if self.is_external(model):
             try:
                 self._check_chat_external(uid, ctx.store, ctx.chat, model)
@@ -2780,6 +2818,11 @@ class Manager:
         if len(answer) <= int(SC.RESULT_MAX_CHARS * 0.8):
             return answer
         model = chat["model"] if PV.is_external(chat.get("model") or "") else self.default_model(user_id, "sub")
+        st = self.users.get(user_id)
+        if st and self.is_external(model) and KG.gruende(self.config.data, st, chat):
+            model = self._lokales_modell(user_id, "sub")  # Datenklasse (P0.4): die Antwort geht nicht mehr nach außen
+            if not model:
+                return SC.clip(answer, SC.RESULT_MAX_CHARS)
         try:
             out = await asyncio.wait_for(self.complete(user_id, model, SC.summary_request(
                 (chat.get("sub") or {}).get("auftrag") or "", answer), temperature=0.2), 180)
@@ -2919,9 +2962,34 @@ class Manager:
                              "Der Admin kann es erhöhen; am Monatsersten beginnt es neu.")
 
     def _fallback_for(self, user_id: str, proj: dict, st: UserStore, chat: dict) -> str | None:
-        if proj.get("no_external") or not self.has_consent(user_id) or self.chat_lock(st, chat):
+        if proj.get("no_external") or not self.has_consent(user_id):
+            return None
+        if self.chat_lock(st, chat):
+            run = self.active_run(chat["id"])
+            if run and not run.klasse_notiert and (fb := self.fallback_model(user_id, task=True)):
+                # Datenklasse: kein Notfallmodell; der Versuch steht einmal je Lauf im Protokoll (P0.4)
+                run.klasse_notiert = bool(self.klassen_sperre(user_id, st, chat, fb))
             return None
         return self.fallback_model(user_id, task=True)
+
+    def _lokales_modell(self, user_id: str, role: str) -> str | None:
+        """Das Standardmodell der Person, wenn es lokal ist, sonst das beste lokale; None, wenn gerade keines nutzbar ist."""
+        std = self.default_model(user_id, role)
+        if std and not self.is_external(std) and self.model_usable(std):
+            return std
+        return MS.pick([m for m in self.live_models() if not self.is_external(m["id"])
+                        and self.may_use_model(user_id, m["id"])], role)
+
+    def _lokales_angebot(self, user_id: str, st: UserStore, chat: dict) -> dict | None:
+        """Nach einer Ablehnung wegen der Datenklasse (P0.4): das lokale Modell, auf das die Person wechseln kann."""
+        model = chat.get("model") or ""
+        if not self.is_external(model) or not (rs := KG.gruende(self.config.data, st, chat)):
+            return None
+        new = self._lokales_modell(user_id, "chat" if chat.get("kind") == KIND_CHAT else "agent")
+        if not new:
+            return None
+        return {"lokal": True, "klasse": rs[0]["klasse"], "recommended": new,
+                "models": [{"id": new, "name": self.model_info(new).get("name") or new}]}
 
     def _enter_fallback(self, run: Run, chat: dict, model: str) -> None:
         run.switch_to, run.switch_auto, run.hint = model, True, None
@@ -3429,6 +3497,8 @@ class ToolContext:
 
     def _guard_external(self) -> None:
         """Letzte Schranke vor einer Anfrage an ein externes Modell: ein Chat mit internen Daten geht nicht hinaus."""
+        if self.external and (why := self.manager.klassen_sperre(self.user_id, self.store, self.chat, self.chat["model"])):
+            raise QuotaError(why)
         if self.external and (rs := self.internal_locked()):
             raise QuotaError(DL.why(rs))
 
@@ -3995,6 +4065,8 @@ class ToolContext:
     async def complete(self, model: str, messages: list[dict], label: str = "", **kw) -> str:
         if self.billed:
             model = self.chat["model"]  # the person chose the external model; its data stays there (and it reads images)
+        if why := self.manager.klassen_sperre(self.user_id, self.store, self.chat, model, KG.laufender_aufruf(self)):
+            raise QuotaError(why)  # Datenklasse: auch das, was dieses Werkzeug gerade gelesen hat (P0.4)
         await self.manager._status(self.run, "tool", {"label": label or "Modell", "model": model})
         return await self.manager.complete(self.user_id, model, messages, interactive=self.task is None,
                                            cancel=self.run.cancel, task=self.task is not None, **kw)
@@ -4125,7 +4197,8 @@ class ToolContext:
     async def gv_vor_modell(self, extra: list[dict]) -> bool:
         """Prüfpunkt ``vor_modell``: True = umgeleitet (``run.switch_to`` gesetzt). Gesperrt beendet den Lauf mit Grund."""
         model = self.chat.get("model") or ""
-        e = await GV.vor_modell(self.gv_lauf(), model, self.api_messages() + extra)
+        e = await GV.vor_modell(self.gv_lauf(), model,
+                                self.api_messages() + extra if GV.liest_inhalt(GV.VOR_MODELL) else [])
         if e.erlaubt:
             self._gv_umleitungen = 0
             return False

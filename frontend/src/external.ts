@@ -6,6 +6,7 @@ import { property, state } from "lit/decorators.js";
 import { base, icon, tokens, safeElement, confirmDialog, modalBoxCss, showModal } from "./ui";
 import { store } from "./api";
 import { t, tb, dateLocale } from "./i18n";
+import { klassenSperre } from "./chatklasse";
 
 /** A usage-billed external model (own provider of LLMitMir, costs money per request). */
 export const isBilled = (id: string | null | undefined) => /^(foundry|anthropic):/.test(id || "");
@@ -17,6 +18,8 @@ export const ext = () => store.data?.external || {};
 /** Interne Daten im Verlauf (datalock.py): Warum dieser Chat kein externes Modell annimmt – leer, wenn er frei ist
  *  oder der Admin die Sperre abgeschaltet hat. Eine Teilaufgabe ist gesperrt, sobald ihr Hauptchat es ist. */
 export function chatLock(chat: any): string {
+  const klasse = klassenSperre(chat);   // Datenklasse (nur mit Gruppen-Policy) geht vor, auch bei abgeschalteter Sperre
+  if (klasse) return klasse;
   if (!chat || ext().lock_chats === false) return "";
   const chats: any[] = store.data?.chats || [];
   const own = chats.find(c => c.id === chat.id)?.internal_only || chat.internal_only;
