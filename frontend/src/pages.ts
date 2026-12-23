@@ -17,6 +17,8 @@ import { bgAttrs } from "./backgrounds";
 import { bgCss } from "./bgstyle";
 import { imageUrl } from "./bgimages";
 import { klasseLabel } from "./datenklasse";
+import { klassenKurz, klassenSperre } from "./chatklasse";
+import { genehmigtInzwischen } from "./klassenantrag";
 import { envLabel, inModeItems, isCodeKind, sideMode } from "./codemode";
 import { introSeen, needsIntro, placeOf } from "./codeintro";
 import "./codeintroview";
@@ -160,6 +162,7 @@ export class Home extends StoreElement {
       ${mode === "code" ? html`<h1 class="code"><span class="ic">${icon("code", 30)}</span>${t("Woran arbeiten wir?")}</h1>${this.placeRow(env)}`
         : html`<h1><lm-spark size="34" .active=${false}></lm-spark>${greeting()}${name ? `, ${name}` : ""}</h1>`}
       <lm-composer big ?showProject=${!simple} .simple=${simple} .mode=${mode} .model=${this.model} .projectId=${this.projectId} .busy=${this.busy}
+        .lockText=${klassenSperre({ project_id: this.projectId, env })} .lockShort=${klassenKurz({ project_id: this.projectId, env })}
         .automode=${!simple && store.data?.automode_allowed ? (this.auto ? "auto" : "ask") : ""} @automode=${(e: CustomEvent) => (this.auto = e.detail)}
         .env=${env}
         .draftKey=${this.projectId ? draftProject(this.projectId) : draftNew}
@@ -326,6 +329,7 @@ export class ProjectPage extends StoreElement {
   }
   updated(ch: Map<string, any>) {
     if (ch.has("projectId")) void this.os.switching().then(() => this.reload());
+    else if (!this.os.saver.dirtyKeys.length && genehmigtInzwischen("projekt", this.draft)) void this.reload();
   }
   private async reload() {
     if (this.projectId === "new") {
@@ -407,6 +411,7 @@ export class ProjectPage extends StoreElement {
       ${p.auto ? html`<div class="note">${icon("sparkle", 16)}<span>${t("Dieses Projekt hat LLMitMir selbst angelegt: Jedes neue Gespräch mit dem Roboter landet hier, damit die Chatliste übersichtlich bleibt. Die Lebensdauer in den Projekt-Einstellungen gilt ab der letzten Benutzung – du kannst sie ändern oder das Projekt löschen; beim nächsten Gespräch entsteht es neu.")}</span></div>` : nothing}
       <div class="cols">
         <div class="comp"><lm-composer .simple=${simple} .projectId=${p.id} .mode=${simple ? "chat" : sideMode(d.user?.id)} .env=${p.code_env || null}
+          .lockText=${klassenSperre({ project_id: p.id, env: p.code_env })} .lockShort=${klassenKurz({ project_id: p.id, env: p.code_env })}
           .model=${code ? p.model_agent || d.defaults.agent : p.model_chat || d.defaults.chat}
           .draftKey=${draftProject(p.id)} placeholder=${code ? t("Neue Code-Session in diesem Projekt …") : t("Neuer Chat in diesem Projekt …")}
           @send=${async (e: CustomEvent) => { try { await startChat({ ...e.detail, project_id: p.id }); } catch (err: any) { store.notify(err.message); } }}></lm-composer></div>

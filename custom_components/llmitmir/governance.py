@@ -86,6 +86,7 @@ STORE_KEY = GOVERNANCE_KEY
 # Module, die Prüfungen anmelden (relativ zu diesem Paket, z. B. "datenklasse"). Eine Zeile je Paket.
 PAKETE: tuple[str, ...] = (
     "rechte",        # Rechte-Rollen: Werkbank ohne „Erweitert“ gesperrt (P0.23)
+    "modellgate",    # Datenklasse: ab „intern“ nur lokale Modelle (P0.4)
 )
 
 
@@ -152,6 +153,7 @@ class _Eintrag:
     pruefung: Callable[..., Any]
     reihenfolge: int
     nr: int
+    liest_inhalt: bool = True
 
 
 _REGISTRY: dict[str, list[_Eintrag]] = {p: [] for p in PUNKTE}
@@ -160,8 +162,12 @@ _geladen = False
 _ladefehler: list[str] = []
 
 
-def anmelden(punkt: str, name: str, pruefung: Callable[..., Any], reihenfolge: int = 100) -> None:
-    """Eine Prüfung an einem Prüfpunkt anmelden. Kleinere ``reihenfolge`` läuft zuerst; Namen sind je Punkt eindeutig."""
+def anmelden(punkt: str, name: str, pruefung: Callable[..., Any], reihenfolge: int = 100, *,
+             liest_inhalt: bool = True) -> None:
+    """Eine Prüfung an einem Prüfpunkt anmelden. Kleinere ``reihenfolge`` läuft zuerst; Namen sind je Punkt eindeutig.
+
+    ``liest_inhalt=False``: Die Prüfung braucht an ``vor_modell`` die Nachrichten nicht. Gilt das für alle, baut
+    ``agent.py`` sie nicht extra und übergibt eine leere Liste."""
     global _zaehler
     if punkt not in _REGISTRY:
         raise ValueError(f"Unbekannter Prüfpunkt: {punkt}")
@@ -170,7 +176,7 @@ def anmelden(punkt: str, name: str, pruefung: Callable[..., Any], reihenfolge: i
     if not callable(pruefung):
         raise ValueError(f"Prüfung „{name}“ ist nicht aufrufbar")
     _zaehler += 1
-    _REGISTRY[punkt].append(_Eintrag(punkt, name, pruefung, int(reihenfolge), _zaehler))
+    _REGISTRY[punkt].append(_Eintrag(punkt, name, pruefung, int(reihenfolge), _zaehler, liest_inhalt))
     _REGISTRY[punkt].sort(key=lambda e: (e.reihenfolge, e.nr))
 
 
@@ -213,6 +219,12 @@ def aktiv(punkt: str) -> bool:
     """Gibt es an diesem Prüfpunkt etwas zu prüfen? Ohne Prüfung spart sich der Aufrufer jede Vorarbeit."""
     _laden()
     return bool(_REGISTRY.get(punkt)) or bool(_ladefehler)
+
+
+def liest_inhalt(punkt: str) -> bool:
+    """Braucht eine der angemeldeten Prüfungen den Inhalt (die Nachrichten vor dem Modell)?"""
+    _laden()
+    return any(e.liest_inhalt for e in _REGISTRY.get(punkt, []))
 
 
 def strenger(a: Entscheidung, b: Entscheidung) -> Entscheidung:

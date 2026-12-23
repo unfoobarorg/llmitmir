@@ -306,6 +306,16 @@ export function isStop(text: string): boolean {
 export type PermAnswer = "yes" | "no" | "always" | null;
 
 /** Antwort auf eine Freigabe-Frage: Ja, Nein, Immer – oder unverständlich (null). */
+/** Antwort auf „Enthält diese Datei interne Daten?“ (dateifrage.py). Nur ein klares Nein zählt als Nein: „weiß nicht“ ist
+ *  unsicher, „lass es“ oder „stopp“ ist keine Antwort, und bei Ja und Nein im selben Satz gilt Ja. */
+export function dateiAntwort(text: string): "datei_ja" | "datei_unsicher" | "datei_nein" | null {
+  const s = " " + words(text).join(" ") + " ";
+  if (/ (unsicher|vielleicht|eventuell|moeglicherweise|keine ahnung|maybe|unsure|not sure|(?:weiss|weis|know) (?:\w+ )?(?:nicht|not)|nicht (?:ganz )?sicher|don ?t know|no idea) /.test(s)) return "datei_unsicher";
+  if (/ (ja|jo|jep|jawohl|klar|yes|yep) /.test(s)) return "datei_ja";
+  if (/ (nein|nee|noe|no|nope) /.test(s)) return "datei_nein";
+  return null;
+}
+
 export function permAnswer(text: string): PermAnswer {
   const s = " " + words(text).join(" ") + " ";
   if (!s.trim()) return null;

@@ -24,7 +24,8 @@ import { groupConnections, loadShown, needsAttention, saveShown, visibleItems } 
 import { groupCss, groupHead, moreToggle } from "./conngroupview";
 import { connectorIcon } from "./connectors";
 import { toggled } from "./connfold";
-import { klasseChip, klasseLabel, klasseSelect, klassenHinweis, pbSwitch } from "./datenklasse";
+import { klasseChip, klasseLabel, klassenHinweis, pbSwitch } from "./datenklasse";
+import { antragStand, genehmigtInzwischen, klasseWahl } from "./klassenantrag";
 
 const LS_TILES = "llmitmir.tasks.tiles";
 const showTileTasks = () => { try { return localStorage.getItem(LS_TILES) === "1"; } catch { return false; } };
@@ -335,7 +336,7 @@ export class TaskPage extends StoreElement {
           this.set("external_fallback", on); })}
         <b>${simple ? t("Im Notfall mit einer kostenpflichtigen Ersatz-KI ausführen") : t("Im Notfall auf kostenpflichtige externe Modelle ausweichen")}</b></label>
       <div class="hint" style="margin:4px 0 0">${t("Ist der Hauptanbieter gerade nicht nutzbar (z. B. Limit erreicht), läuft diese Aufgabe dann über ein externes Modell ({ops}), statt auszufallen. Dabei gehen der Auftrag und die Ergebnisse der Werkzeuge dorthin – nie Passwörter, und nur Zugänge, die für externe Modelle freigegeben sind. Kosten zählen zu deinem Monatslimit ({used} von {limit} verbraucht). Bitte nur ankreuzen, wenn der Auftrag keine sensiblen Informationen enthält.",
-        { ops: (e.providers || []).filter((p: any) => p.id !== "main").map((p: any) => p.operator).join(t(" oder ")) || "Claude", used: fmtEur(e.month_eur || 0), limit: fmtEur(e.limit_eur || 0) })}</div></div>`;
+        { ops: (e.providers || []).filter((p: any) => p.id !== "main").map((p: any) => tb(p.operator)).join(t(" oder ")) || "Claude", used: fmtEur(e.month_eur || 0), limit: fmtEur(e.limit_eur || 0) })}</div></div>`;
   }
   /** Zugänge, die ein geplanter Lauf nutzen darf – er kann nicht nachfragen (Zugänge des Projekts sind ohnehin erlaubt). */
   private credCard(x: any) {
@@ -959,7 +960,10 @@ export class CredentialPage extends StoreElement {
   /** Getipptes Passwort oder Token ohne „Übernehmen“: das Popup fragt vor dem Schließen nach (secretfield.ts). */
   get unsavedChanges() { return Object.values(this.secretDraft).some(v => !!v); }
   disconnectedCallback() { super.disconnectedCallback(); this.os.dispose(); }
-  updated(ch: Map<string, any>) { if (ch.has("credId")) void this.os.switching().then(() => this.reload()); }
+  updated(ch: Map<string, any>) {
+    if (ch.has("credId")) void this.os.switching().then(() => this.reload());
+    else if (!this.unsavedChanges && !this.os.saver.dirtyKeys.length && genehmigtInzwischen("zugang", this.d)) this.reload();
+  }
   private reload() {
     const c = (store.data?.credentials || []).find((x: any) => x.id === this.credId);
     this.d = c ? JSON.parse(JSON.stringify(c)) : { name: "", type: "webdav", fields: {}, notes: "" };
@@ -1023,7 +1027,8 @@ export class CredentialPage extends StoreElement {
     }
     return html`<div class="card"><b>${icon("shield", 16)} ${t("Datenklasse")}</b>
       <div class="form" style="margin-top:8px;gap:8px">
-        <label class="f"><span>${t("Wie schützenswert sind die Daten hinter diesem Zugang?")}</span>${klasseSelect(c.datenklasse, (v) => this.set("datenklasse", v || null), { leer: "" })}</label>
+        <label class="f"><span>${t("Wie schützenswert sind die Daten hinter diesem Zugang?")}</span>${klasseWahl("zugang", c, (v) => this.set("datenklasse", v || null), "")}</label>
+        ${antragStand("zugang", c)}
         <label class="row hint" style="gap:10px">${pbSwitch(!!c.personenbezogen, (on) => this.set("personenbezogen", on))} ${t("Enthält personenbezogene Daten")}</label>
         <div class="hint">${klassenHinweis()}</div></div></div>`;
   }

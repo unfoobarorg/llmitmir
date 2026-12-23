@@ -95,11 +95,14 @@ export class ModellzulassungPage extends StoreElement {
         if (!(await confirmDialog(confirmText(e.message || ""), t("Einschalten")))) { this.requestUpdate(); return; }
         this.v = await store.api.ws("governance/modellzulassung/schalten", { aktiv: an, confirmed: true });
       }
+      this.melden();
       store.notify(an ? t("Zulassungsliste eingeschaltet") : t("Zulassungsliste ausgeschaltet"));
     } catch (e: any) { store.notify(tb(e?.message || String(e))); this.requestUpdate(); }
     finally { this.busy = false; }
   }
 
+  /** Klassen haben sich geändert: Der Admin lädt neu, damit „Modelle“ die Freigabe richtig zeigt. */
+  private melden() { this.dispatchEvent(new CustomEvent("klassen")); }
   private zeile(): Zeile | null { return this.v?.modelle.find(z => z.key === this.offen) || null; }
   private oeffnen(z: Zeile) { this.offen = z.key; this.d = entwurf(z); }
   private dirty(): boolean { const z = this.zeile(); return !!z && !!this.d && Object.keys(aenderungen(z, this.d)).length > 0; }
@@ -114,7 +117,7 @@ export class ModellzulassungPage extends StoreElement {
     this.busy = true;
     try {
       this.v = await store.api.ws("governance/modellzulassung/modell", { modell: z.key, ...werte });
-      this.offen = ""; this.d = null; store.notify(t("Gespeichert"));
+      this.offen = ""; this.d = null; this.melden(); store.notify(t("Gespeichert"));
     } catch (e: any) { store.notify(tb(e?.message || String(e))); }
     finally { this.busy = false; }
   }
@@ -124,7 +127,7 @@ export class ModellzulassungPage extends StoreElement {
     this.busy = true;
     try {
       this.v = await store.api.ws("governance/modellzulassung/entfernen", { modell: z.key });
-      this.offen = ""; this.d = null; store.notify(t("Eintrag entfernt"));
+      this.offen = ""; this.d = null; this.melden(); store.notify(t("Eintrag entfernt"));
     } catch (e: any) { store.notify(tb(e?.message || String(e))); }
     finally { this.busy = false; }
   }

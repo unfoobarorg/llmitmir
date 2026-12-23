@@ -9,6 +9,8 @@ import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limit
 import { t, tb, dateLocale, lang } from "./i18n";
 import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
+import { ortText } from "./chatklasse";
+import { modellOrt } from "./klassenlogik";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
 import { confirmSwitch } from "./switchdialog";
 import { tooSmall } from "./modelswitch";
@@ -86,6 +88,8 @@ export class Composer extends LitElement {
   @property() effort = "";
   /** Interne Daten im Verlauf: Grund, warum externe Modelle gesperrt sind (leer = frei, external.chatLock). */
   @property() lockText = "";
+  /** Kurzer Grund an gesperrten Modellen im Menü, wenn die Datenklasse sperrt (chatklasse.klassenKurz). */
+  @property() lockShort = "";
   /** Auto-Modus: "" = nicht verfügbar (keine Moduswahl), sonst "ask" oder "auto" (automode.py). */
   @property() automode: "" | "ask" | "auto" = "";
   @property({ type: Boolean }) autoPaused = false;
@@ -525,12 +529,14 @@ export class Composer extends LitElement {
     const groups = d?.model_groups || [];
     const { sections } = menuSections(this.models, groups, "", role, groups.length ? t("Weitere") : t("Modelle"));
     // interne Daten im Verlauf: kein externes Modell mehr (das aktuelle bleibt sichtbar, falls der Chat noch darauf steht)
+    // lokal/extern/unklar nennt nur die Expertenansicht (P0.5); „extern“ steht wie bisher überall
+    const ort = (m: any) => (this.simple ? "" : ortText(modellOrt(m))) || (m.external ? t("extern") : "");
     const sealed = (m: any) => !!this.lockText && m.external && m.id !== this.model;
     // Modellwechsel (modelswitch.ts, Q10): Modelle, in die der bisherige Verlauf nicht passt, nur markieren
     const used = this.history && !this.simple ? Number(this.chatUsage?.context) || 0 : 0;
     const small = (m: any) => m.id !== this.model && tooSmall(used, Number(m.context) || 0);
     const row = (m: any) => { const l = load(m); const off = sealed(m) || (m.billed && (m.locked || !m.usable));
-      const why = sealed(m) ? t("Gesperrt: interne Daten im Chat") : tb(m.why);
+      const why = sealed(m) ? this.lockShort || t("Gesperrt: interne Daten im Chat") : tb(m.why);
       return html`<button class="mi mm ${m.id === this.model ? "sel" : ""}" ?data-close=${!off} ?disabled=${off} style=${off ? "opacity:.55;cursor:default" : ""}
         title=${off ? why : ""} @click=${() => { if (!off) this.pickModel(m.id); }}>
         <div class="grow"><div class="row">${sealed(m) ? icon("lock", 14) : m.billed ? icon(off ? "lock" : "euro", 14) : m.external ? html`<span title=${t("Läuft bei einem kommerziellen Anbieter – keine sensiblen Daten eingeben")}>${icon("external", 14)}</span>` : html`<span title=${dotTip}>${loadDot(m)}</span>`}<span class="ellipsis">${m.name}</span>${m.id === def ? html`<span class="badge">${t("Standard")}</span>` : nothing}
@@ -540,7 +546,7 @@ export class Composer extends LitElement {
           ${m.status === "unavailable" ? html`<span class="badge" style="color:var(--lm-err)">${t("nicht verfügbar")}</span>` : nothing}
           ${small(m) ? html`<span class="badge" style="color:var(--lm-warn)" title=${t("Der bisherige Verlauf passt nicht ganz hinein – beim Wechsel schlägt LLMitMir passende Modelle vor oder fasst zusammen.")}>${t("zu klein für diesen Chat")}</span>` : nothing}</div>
           <div class="sub">${m.billed ? html`${m.provider_name} · ~${fmtEur(stepCost(m.price), 3)} ${t("je Modellaufruf")}${off && why ? html` · ${why}` : nothing}`
-            : html`${m.external ? `${t("extern")} · ` : ""}${l && l.level ? html`<span style="color:${l.color}">${l.text}</span> · ` : nothing}${(m.input || []).includes("image") ? `${t("Bilder")} · ` : ""}${(m.output || []).includes("thought") ? `${t("denkt nach")} · ` : ""}${fmtNum(m.context)} ${t("Kontext")}`}</div></div>
+            : html`${sealed(m) && this.lockShort ? `${this.lockShort} · ` : ""}${ort(m) ? `${ort(m)} · ` : ""}${l && l.level ? html`<span style="color:${l.color}">${l.text}</span> · ` : nothing}${(m.input || []).includes("image") ? `${t("Bilder")} · ` : ""}${(m.output || []).includes("thought") ? `${t("denkt nach")} · ` : ""}${fmtNum(m.context)} ${t("Kontext")}`}</div></div>
         ${m.id === this.model ? icon("check", 18) : nothing}</button>`; };
     const anyExt = this.models.some(m => m.external);
     const lockNote = this.lockText && anyExt

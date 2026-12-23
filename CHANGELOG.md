@@ -2,6 +2,71 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Datenklasse lockern nur noch über einen Admin (nur bei aktiver Gruppen-Policy)
+- Strenger stellt jede Person ihre Projekte und eigenen Zugänge selbst. Eine niedrigere Datenklasse beantragt sie mit
+  kurzer Begründung und sieht dort, ob der Antrag offen, genehmigt oder abgelehnt ist. Bis dahin gilt die bisherige
+  Klasse. Ohne Angabe gilt „intern“, auch bei neuen Projekten und Zugängen.
+- *Admin → Gruppen-Policy* zeigt die offenen Anträge mit Name, Person, Klassen und Begründung, keine Inhalte. Die Zahl
+  steht auch in der Navigation. Anträge, Entscheidungen und Änderungen stehen im Zugriffsprotokoll, ohne Begründung.
+- Kopien, Importe und ein neuer Server am Zugang heben die Klasse auf mindestens „intern“. Verlässt ein Chat sein
+  Projekt, behält er dessen Klasse. Eine Genehmigung hebt die Markierung bestehender Chats nicht auf.
+- Ohne Gruppen-Policy ändert sich nichts.
+
+### Behoben
+- *Admin → Modelle* zeigt die Freigabe je Person und Gruppe jetzt nach der wirksamen Einstufung. Ein Modell des
+  Hauptanbieters, das ein Admin als extern oder unklar eingestuft hat, war schon gesperrt, der Schalter stand aber
+  weiter auf „an“. Es steht jetzt auch unter „Externe Modelle des Hauptanbieters“. Gruppen und Rechte ändern sich nicht.
+- Englische Oberfläche: Rückfragen mit mehreren Punkten und der Hinweis auf den Betreiber eines externen Modells
+  mischen nicht mehr Deutsch und Englisch.
+- Fehlt für eine Code-Session oder geplante Aufgabe die Rolle „Erweitert“, steht die Ablehnung jetzt im
+  Zugriffsprotokoll, ohne Inhalte.
+
+### Datenklasse: ab „intern“ nur lokale Modelle (nur bei aktiver Gruppen-Policy)
+- Ein Chat merkt sich dauerhaft die höchste Datenklasse, die er berührt hat: durch sein Projekt, durch Zugänge, die ein
+  Werkzeug benutzt hat, und durch die Ordner einer Code-Session. Teilaufgaben und Hauptchat teilen sich die Klasse.
+- Ab der Klasse „intern“ lehnt LLMitMir externe Modelle ab, mit Grund („Datenklasse intern erfordert ein lokales
+  Modell“). Modelle mit der Klasse „unklar“ zählen wie externe. Das gilt für Chat, Code, geplante Aufgaben, Kacheln und
+  Teilaufgaben, auch beim Wechsel von Hand und beim Notfallmodell. LLMitMir wechselt dabei nie von selbst.
+- Jeder abgelehnte Versuch steht im Zugriffsprotokoll, ohne Inhalte.
+- Bei aktiver Policy wählt die Automatik keine Modelle mehr, die der Admin als extern oder unklar eingestuft hat.
+- Ohne Gruppen-Policy ändert sich nichts.
+
+### Datenklasse und Ort des Modells im Chat sichtbar (nur bei aktiver Gruppen-Policy)
+- Der Chatkopf zeigt in der Expertenansicht die Datenklasse mit Symbol und Text, der Tooltip nennt ihre Herkunft. Das
+  laufende Modell ist als lokal, extern oder unklar gekennzeichnet, ebenso die Modelle im Modellmenü.
+- Sind externe Modelle gesperrt, steht der Grund im Modellmenü, auch schon vor der ersten Nachricht in einem Projekt.
+- Nach einer Ablehnung bietet der Chat den Wechsel auf ein lokales Modell an. Gewechselt wird erst beim Klick.
+
+### Nachfrage, bevor eine Datei an ein externes Modell geht (nur bei aktiver Gruppen-Policy)
+- Soll in einem Chat ohne Projekt eine hochgeladene Datei an ein externes oder „unklar“ eingestuftes Modell gehen, fragt
+  LLMitMir: „Enthält diese Datei interne Daten?“ Mehrere Dateien ergeben eine Frage, später hochgeladene eine neue.
+- Bei „Ja“ oder „Unsicher“ gilt der Chat dauerhaft als „intern“, und LLMitMir bietet ein lokales Modell an. Bei „Nein“
+  geht es normal weiter. Ohne Antwort geht nichts an das externe Modell.
+- Das gilt auch, wenn die Datei zuerst mit einem lokalen Modell genutzt wurde, und für Teilaufgaben. Mit lokalem Modell
+  und in Projekten gibt es keine Frage.
+- Die Antwort steht im Zugriffsprotokoll, ohne Inhalt und ohne Dateinamen.
+
+### Admin: Gruppen-Policy pflegen
+- Neuer Bereich *Admin → Gruppen-Policy*: Hauptschalter, Standard-Policy und eine Policy je Team oder Gruppe (erlaubte
+  Modelle, Werkzeuggruppen und Ziel-Domains, „nur lesen“, längste Dauerfreigabe, Lebensdauer von Chats, Modellaufrufe
+  je Chat). Standard bleibt aus; ohne Einschalten ändert sich nichts.
+- Ein- und Ausschalten fragt nach und nennt die Folgen: nur noch lokale Modelle ab der Datenklasse „intern“ (mit
+  Warnung, wenn Personen kein lokales Modell haben), wie viele Personen ohne die Rechte-Rolle „Erweitert“ keine
+  Code-Sessions, geplanten Aufgaben und Werkbank mehr haben, die Datenklasse als Pflicht an neuen Konnektoren und wie
+  viele Konnektoren, Zugänge und Projekte noch keine Klasse haben. Auch Lockern und Entfernen einer Policy fragt nach.
+- Rechte-Rollen („Erweitert“, „Freigabe“, „Datenschutz/Audit“) lassen sich dort für alle, je Einheit und je Person
+  vergeben.
+- **Die einzelnen Vorgaben sind noch ohne Wirkung** und in der Oberfläche so gekennzeichnet; die Durchsetzung folgt je
+  Feld. Heute wirken bei eingeschalteter Policy die lokalen Modelle ab „intern“, die Sperre ohne „Erweitert“ und die
+  Pflicht zur Datenklasse an neuen Konnektoren.
+- Nach einer Änderung der Policy erscheinen oder verschwinden Modellsperre und Abzeichen in offenen Chats ohne Neuladen.
+- Gespeichert wird automatisch, mit Versionsprüfung und „Rückgängig“. Jede Änderung steht im Zugriffsprotokoll, ohne
+  Werte. Policies für gelöschte Einheiten werden gemeldet und lassen sich entfernen.
+- *Einstellungen → Datenschutz & Freigaben* zeigt jeder Person bei aktiver Policy, welche Vorgaben und Rechte-Rollen für
+  sie gelten und woher sie kommen.
+
 ## 2.9.0 – Dateien im Chat, Code-Diffs und eigene Code-Optik, Projektansicht, bessere Chat-Titel
 
 ### Chat: Kopierknopf schon während der Ausgabe

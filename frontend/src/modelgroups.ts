@@ -37,11 +37,15 @@ export function menuSections(models: any[], groups: Group[] | undefined, activeI
   return { active, sections };
 }
 
+/** Gilt ein Modell des Hauptanbieters als extern? Wie Manager.is_external: „unklar“ zählt wie „extern“. */
+export const isExternal = (m: any, klassen: Record<string, string> = {}): boolean => !!m.external || (klassen[m.id] || "lokal") !== "lokal";
+
 /** Alle gerade angebotenen Modelle für den Admin: die des Hauptanbieters (ohne „nicht mehr angeboten“) und die der
- *  eingeschalteten externen Anbieter – je Modell der Schlüssel aus model_access. */
-export function catalog(known: any[], ext: any[], live: Record<string, any> = {}): any[] {
+ *  eingeschalteten externen Anbieter – je Modell der Schlüssel aus model_access. `external` folgt der wirksamen Klasse
+ *  (`klassen`, admin/get model_klassen) und damit der Freigabe auf dem Server; `forwarded` ist die Angabe des Anbieters. */
+export function catalog(known: any[], ext: any[], live: Record<string, any> = {}, klassen: Record<string, string> = {}): any[] {
   const main = (known || []).filter(m => !m.gone).map(m => ({ ...m, ...(live[m.id] || {}), key: m.id, name: m.name || m.id,
-    external: !!m.external, billed: false, blended: 0 }));
+    external: isExternal(m, klassen), forwarded: !!m.external, klasse: klassen[m.id], billed: false, blended: 0 }));
   const paid = (ext || []).map(m => ({ ...m, key: m.key, name: m.name || m.key, external: true, billed: true }));
   return [...main, ...paid];
 }

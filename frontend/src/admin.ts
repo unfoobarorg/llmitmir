@@ -15,6 +15,7 @@ import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, toggle, 
 import "./monitoring";
 import "./sttmonitor";
 import "./modellzulassung";
+import "./policyadmin";
 import { CTX_DEFAULT } from "./ctxmonitor";
 import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, same, type SaveOpts } from "./autosave";
@@ -28,7 +29,7 @@ import { orgSection, orgUiStart, rolePicker, type OrgHost, type OrgUi } from "./
 import { adminCode } from "./admincode";
 import { klasseChip, klasseLabel, klasseSelect, klassenHinweis, pbSwitch } from "./datenklasse";
 import "./popup";
-import { accessState, addGroup, adminView, allowed, catalog, groupAccess, moveGroup, moveModel, patchGroup, placeModel, removeGroup, setAccess,
+import { accessState, addGroup, adminView, allowed, catalog, groupAccess, isExternal, moveGroup, moveModel, patchGroup, placeModel, removeGroup, setAccess,
   type Groups } from "./modelgroups";
 
 /** Geheimnisfeld: zeigt „•••“ für gespeicherte Werte; gespeichert wird erst mit „Übernehmen“ (mit Rückfrage). */
@@ -59,6 +60,7 @@ export function adminSection(k: string, v: any): [string, any] {
 export class AdminPage extends StoreElement {
   @property() tab = "";
   @state() private a: any = null;
+  @state() private antraege = 0;   // offene Anträge auf eine niedrigere Datenklasse (klassenantrag.py)
   @state() private loading = false;
   @state() private wbTest: any = null;
   @state() private guide = false;
@@ -159,6 +161,8 @@ export class AdminPage extends StoreElement {
   private async load(keepPending = false) {
     const keep = keepPending && this.a ? Object.fromEntries(this.saver.dirtyKeys.map(x => [x, this.a[x]])) : {};
     try { this.a = { ...(await store.api.ws("admin/get")), ...keep }; } catch (e: any) { store.notify(e.message); }
+    // nur für die Zahl an „Gruppen-Policy“ – ohne sie geht alles andere trotzdem
+    try { this.antraege = (await store.api.ws("governance/klasse/antraege")).length; } catch { this.antraege = 0; }
   }
   /** Ändern und automatisch speichern. `now`: ohne Tipp-Pause (z. B. „Übernehmen“), `later`: mit Pause (Ziehen),
    *  `confirmed`: schon nachgefragt (Löschen). */
@@ -416,7 +420,7 @@ export class AdminPage extends StoreElement {
       ${group(t("Standardmodelle"), html`
         ${roles.map(([r, l, h]) => row(l, h, html`<select @change=${(e: any) => this.set("models", { ...a.models, defaults: { ...defs, [r]: e.target.value } })}>
           <option value="" ?selected=${!defs[r] || defs[r] === "auto"}>${t("Automatisch (derzeit {m})", { m: live[a.auto_models?.[r]]?.name || a.auto_models?.[r] || "–" })}</option>
-          ${known.filter((m: any) => !m.external).map((m: any) => html`<option value=${m.id} ?selected=${defs[r] === m.id}>${m.name}</option>`)}</select>`))}
+          ${known.filter((m: any) => !isExternal(m, a.model_klassen)).map((m: any) => html`<option value=${m.id} ?selected=${defs[r] === m.id}>${m.name}</option>`)}</select>`))}
         ${switchRow(t("Neue Modelle automatisch freigeben"), t("Sobald der Anbieter ein neues Modell anbietet, steht es allen zur Verfügung."),
           a.models.auto_enable_new !== false, (on) => this.set("models", { ...a.models, auto_enable_new: on }))}
         ${pad(more(t("„Automatisch“ nimmt das am besten geeignete freigegebene Modell, das gerade nicht überlastet ist: Die Liste samt Auslastung wird alle drei Minuten neu geladen (zählt bei SAIA nicht zum Limit), neu erschienene Modelle werden anhand ihrer Vorgänger eingeschätzt. Hängt ein Modell im Chat, empfiehlt LLMitMir einen Wechsel; geplante Aufgaben mit automatischem Modell wechseln selbst.")))}`,
@@ -469,7 +473,12 @@ export class AdminPage extends StoreElement {
   private mg(): Groups { const g = this.a.model_groups || {}; return { groups: g.groups || [], assign: g.assign || {}, order: g.order || [] }; }
   private catalog() {
     const live: Record<string, any> = Object.fromEntries((this.a.models_live || []).map((m: any) => [m.id, m]));
-    return catalog(this.a.models?.known || [], this.a.ext_models || [], live);
+    return catalog(this.a.models?.known || [], this.a.ext_models || [], live, this.a.model_klassen);
+  }
+  /** Warum ein Modell des Hauptanbieters als extern gilt: Angabe des Anbieters oder Einstufung unter „Modellzulassung“. */
+  private externGrund(forwarded: boolean, klasse?: string) {
+    return forwarded ? t("leitet an einen kommerziellen Anbieter weiter")
+      : klasse === "unklar" ? t("Klasse „unklar“ laut Modellzulassung, gilt wie extern") : t("in der Modellzulassung als extern eingestuft");
   }
   private unassignedCount() { return this.a ? adminView(this.mg(), this.catalog()).unassigned.length : 0; }
   private setMg(next: Groups, o: { later?: boolean; confirmed?: boolean } = {}) { this.set("model_groups", next, o); }
@@ -507,7 +516,7 @@ export class AdminPage extends StoreElement {
       ${m.billed ? icon("euro", 14) : m.external ? icon("external", 14) : loadDot(m)}<span class="nm">${m.name}</span>
       ${m.new ? html`<span class="chip accent">${t("neu")}</span>` : nothing}
       ${m.billed ? html`<span class="chip">${m.provider_name}</span>` : html`<span class="chip" title=${a.provider?.base_url || ""}>${a.provider?.name || t("Hauptanbieter")}</span>`}
-      ${!m.billed && m.external ? html`<span class="chip warn" title=${t("leitet an einen kommerziellen Anbieter weiter")}>${t("extern")}</span>` : nothing}
+      ${!m.billed && m.external ? html`<span class="chip warn" title=${this.externGrund(m.forwarded, m.klasse)}>${m.klasse === "unklar" ? t("unklar") : t("extern")}</span>` : nothing}
       ${off ? html`<span class="chip">${t("aus")}</span>` : nothing}
       ${a.models?.defaults && Object.values(a.models.defaults).includes(m.key) ? html`<span class="chip">${t("Standard")}</span>` : nothing}</button>`;
   }
@@ -557,7 +566,7 @@ export class AdminPage extends StoreElement {
     const dirty = this.modelDirty();
     return html`<lm-popup open closable place="center" label=${m.name} width="620px" height="fit-content" @close=${() => this.closeModel()}><div class="mpop">
       <div class="mph"><h3>${m.name}</h3></div>
-      <div class="hint"><span class="chip">${origin}</span> ${m.key}${m.billed ? ` · ${t("extern, kostenpflichtig")}` : m.external ? ` · ${t("leitet an einen kommerziellen Anbieter weiter")}` : ""}</div>
+      <div class="hint"><span class="chip">${origin}</span> ${m.key}${m.billed ? ` · ${t("extern, kostenpflichtig")}` : m.external ? ` · ${this.externGrund(m.forwarded, m.klasse)}` : ""}</div>
       ${m.billed ? nothing : switchRow(t("Freigegeben"), t("Ausgeschaltet bietet LLMitMir das Modell niemandem an."), enabled.has(m.key),
         (on) => { const s2 = new Set(enabled); on ? s2.add(m.key) : s2.delete(m.key); set("models", { ...a.models, enabled: [...s2] }); })}
       ${row(t("Gruppe"), null, html`<select @change=${(e: any) => set("model_groups", { ...a.model_groups, ...moveModel(mg, m.key, e.target.value || null) })}>
@@ -648,7 +657,8 @@ export class AdminPage extends StoreElement {
   /** Models the main provider marks as external (SAIA forwards them to commercial vendors): released per person, like
    *  the billed external models – but without prices, LLMitMir cannot know them. */
   private mainExtGroup(users: any[], known: any[]) {
-    const models = known.filter((m: any) => m.external && !m.gone);
+    const klassen = this.a.model_klassen || {};
+    const models = known.filter((m: any) => isExternal(m, klassen) && !m.gone);
     if (!models.length) return nothing;
     const acc = this.a.model_access || {};
     const setAcc = (key: string, uid: string, on: boolean) => {
@@ -656,10 +666,10 @@ export class AdminPage extends StoreElement {
       this.set("model_access", { ...acc, [key]: [...cur] });
     };
     return group(t("Externe Modelle des Hauptanbieters"), html`<div class="tw"><table class="matrix"><tr><th>${t("Modell")}</th>${users.map((u: any) => html`<th>${u.name}</th>`)}</tr>
-        ${models.map((m: any) => html`<tr><td>${m.name}<div class="hint">${m.id}</div></td>
+        ${models.map((m: any) => html`<tr><td>${m.name}<div class="hint">${m.id}${m.external ? nothing : ` · ${this.externGrund(false, klassen[m.id])}`}</div></td>
           ${users.map((u: any) => html`<td>${toggle((acc[m.id] || []).includes(u.id), (on) => setAcc(m.id, u.id, on), { label: `${u.name}: ${m.name}` })}</td>`)}</tr>`)}</table></div>
       ${pad(more(t("LLMitMir behandelt sie wie die kostenpflichtigen externen Modelle: nie automatisch gewählt, nur für hier angehakte Personen, erst nach deren Zustimmung, Zugänge nur mit Freigabe für externe Modelle, Projekte lassen sich sperren. Kosten bucht LLMitMir für sie nicht – wie und zu welchem Preis der Anbieter sie einkauft, ist nicht bekannt; sie zählen zum normalen Kontingent.")))}`,
-      { desc: t("Laufen nicht im Rechenzentrum des Anbieters, sondern werden an kommerzielle Anbieter weitergeleitet. Wer darf sie nutzen?") });
+      { desc: t("Vom Anbieter weitergeleitet oder unter „Modellzulassung“ als extern oder unklar eingestuft. Nur angehakte Personen dürfen sie nutzen.") });
   }
 
   // ================================================================ Externe Modelle & Kosten
@@ -1175,6 +1185,7 @@ export class AdminPage extends StoreElement {
       { id: "credentials", label: t("Zugänge & Konnektoren"), icon: "key", sep: true },
       { id: "skills", label: t("Skills"), icon: "skill" },
       { id: "org", label: t("Rollen & Teams"), icon: "mdi:sitemap-outline", badge: a.org?.enabled && a.org_info?.warnings?.length ? "!" : null },
+      { id: "policy", label: t("Gruppen-Policy"), icon: "mdi:shield-account-outline", badge: this.antraege ? String(this.antraege) : null },  // policyadmin.ts (KI-Strategie P0.22)
       { id: "code", label: t("Code"), icon: "code" },
       { id: "werkbank", label: t("Werkbank"), icon: "mdi:console" },
       { id: "notifications", label: t("Benachrichtigungen"), icon: "bell" },
@@ -1199,10 +1210,11 @@ export class AdminPage extends StoreElement {
       providers: [t("Anbieter & Schlüssel"), t("Woher die KI kommt und mit welchen Schlüsseln die Anfragen laufen."), () => this.providers()],
       models: [t("Modelle"), t("Welche Modelle freigegeben sind und welche LLMitMir standardmäßig nimmt."), () => this.models()],
       costs: [t("Externe Modelle & Kosten"), t("Kostenpflichtige Modelle: Preise, wer sie nutzen darf und wie viel."), () => this.costs()],
-      zulassung: [t("Modellzulassung"), t("Ob ein Modell lokal oder extern läuft und welche Modelle überhaupt genutzt werden dürfen."), () => html`<lm-modellzulassung></lm-modellzulassung>`],
+      zulassung: [t("Modellzulassung"), t("Ob ein Modell lokal oder extern läuft und welche Modelle überhaupt genutzt werden dürfen."), () => html`<lm-modellzulassung @klassen=${() => void this.load(true)}></lm-modellzulassung>`],
       credentials: [t("Zugänge & Konnektoren"), t("Wie Personen andere Systeme anbinden und was mit ihren Daten passieren darf."), () => this.credentials()],
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
       org: [t("Rollen & Teams"), t("Wer in welchem Team arbeitet, wer leitet – und welche Vorgaben für welche Rolle gelten."), () => orgSection(this.orgHost())],
+      policy: [t("Gruppen-Policy"), t("Welche Grenzen für welches Team gelten und wer erweiterte Funktionen nutzen darf."), () => html`<lm-policyadmin @antraege=${(e: CustomEvent) => { this.antraege = e.detail; }}></lm-policyadmin>`],
       code: [t("Code"), t("Arbeit in GitLab- und Nextcloud-Ordnern: wie groß eine Datei sein darf und wer Code nutzt."),
         () => adminCode(this.a.code, this.users(), (v) => this.set("code", v))],
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],

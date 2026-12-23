@@ -3,20 +3,8 @@
 import { html, nothing } from "lit";
 import { t } from "./i18n";
 import { switchEl } from "./switch";
-
-export type Datenklasse = "oeffentlich" | "intern" | "vertraulich";
-/** Aufsteigend, wie KLASSEN in datenklasse.py. */
-export const DATENKLASSEN: Datenklasse[] = ["oeffentlich", "intern", "vertraulich"];
-/** Was ohne Angabe gilt (OHNE_KLASSE in datenklasse.py; Annahme bis zur Abstimmung). */
-export const OHNE_KLASSE: Datenklasse = "intern";
-
-/** Gespeicherten Wert lesen wie datenklasse.normal: leer → OHNE_KLASSE, unbekannt → höchste Klasse. */
-export function normal(v: unknown): Datenklasse {
-  if (v === null || v === undefined || v === "") return OHNE_KLASSE;
-  const s = String(v).trim().toLowerCase();
-  const k = s === "öffentlich" ? "oeffentlich" : s === "vertraulich+" ? "vertraulich" : s;
-  return (DATENKLASSEN as string[]).includes(k) ? k as Datenklasse : "vertraulich";
-}
+import { DATENKLASSEN, OHNE_KLASSE, normal, type Datenklasse } from "./klassenlogik";
+export { DATENKLASSEN, OHNE_KLASSE, normal, type Datenklasse };
 
 export function klasseLabel(k: unknown): string {
   const n = normal(k);
@@ -27,11 +15,13 @@ export function klasseLabel(k: unknown): string {
 export const klasseChip = (k: unknown): string => ({ oeffentlich: "ok", intern: "accent", vertraulich: "warn" } as Record<string, string>)[normal(k)];
 
 /** Auswahlfeld. `leer`: Beschriftung der Option „nicht festgelegt“ (weglassen, wenn sie nicht angeboten wird). */
-export function klasseSelect(value: unknown, change: (v: Datenklasse | "") => void, o: { leer?: string; disabled?: boolean; label?: string } = {}) {
+// `.selected` statt `?selected`: Nach einer Bedienung beachtet der Browser das Attribut nicht mehr – eine genehmigte Klasse
+// bliebe sonst unsichtbar.
+export function klasseSelect(value: unknown, change: (v: Datenklasse | "", el: HTMLSelectElement) => void, o: { leer?: string; disabled?: boolean; label?: string; gesperrt?: (k: Datenklasse) => boolean } = {}) {
   const cur = value ? normal(value) : "";
-  return html`<select ?disabled=${o.disabled} aria-label=${o.label || t("Datenklasse")} @change=${(e: any) => change(e.target.value)}>
-    ${o.leer !== undefined || !cur ? html`<option value="" ?selected=${!cur}>${o.leer || t("nicht festgelegt (gilt als {k})", { k: klasseLabel(OHNE_KLASSE) })}</option>` : nothing}
-    ${DATENKLASSEN.map(k => html`<option value=${k} ?selected=${cur === k}>${klasseLabel(k)}</option>`)}</select>`;
+  return html`<select ?disabled=${o.disabled} aria-label=${o.label || t("Datenklasse")} @change=${(e: any) => change(e.target.value, e.target)}>
+    ${o.leer !== undefined || !cur ? html`<option value="" .selected=${!cur}>${o.leer || t("nicht festgelegt (gilt als {k})", { k: klasseLabel(OHNE_KLASSE) })}</option>` : nothing}
+    ${DATENKLASSEN.map(k => html`<option value=${k} .selected=${cur === k} ?disabled=${cur !== k && !!o.gesperrt?.(k)}>${klasseLabel(k)}</option>`)}</select>`;
 }
 
 /** Schalter „personenbezogene Daten“. */
@@ -40,4 +30,4 @@ export const pbSwitch = (on: boolean, change: (v: boolean) => void, disabled = f
 
 /** Kurze Erklärung der drei Klassen für die Hinweiszeile. */
 export const klassenHinweis = () =>
-  t("öffentlich: darf jeder sehen. intern: nur für die eigene Organisation. vertraulich+: besonders schützenswert. Wirkt sich später auf die Modellwahl aus.");
+  t("öffentlich: darf jeder sehen. intern: nur für die eigene Organisation. vertraulich+: besonders schützenswert. Ab „intern“ laufen bei aktiver Gruppen-Policy nur lokale Modelle.");

@@ -5,6 +5,7 @@
 // (autosave.ts); heikle Änderungen fragt der Server ab, Konflikte laden neu.
 import { html, nothing } from "lit";
 import { icon, confirmDialog } from "./ui";
+import { navigate } from "./api";
 import { t, tb } from "./i18n";
 import { group, row, pad, toggle, more, empty } from "./setui";
 
@@ -97,7 +98,8 @@ function unitsGroup(h: OrgHost) {
     <div class="kntiles">
       <button class="kntile add" @click=${() => add("group")}><span class="kic">${icon("plus", 20)}</span><span class="ktx"><b>${t("Gruppe hinzufügen")}</b></span></button>
       <button class="kntile add" @click=${() => add("team")}><span class="kic">${icon("plus", 20)}</span><span class="ktx"><b>${t("Team hinzufügen")}</b></span></button>
-    </div>`, { desc: t("Jede Person ist höchstens in einer Einheit Mitglied. Berichtet wird an die Einheit: alle ihre Leitungen und Stellvertretungen lesen mit. Hat eine Einheit keine Leitung, geht es eine Ebene höher.") });
+    </div>`, { desc: html`${t("Jede Person ist höchstens in einer Einheit Mitglied. Berichtet wird an die Einheit: alle ihre Leitungen und Stellvertretungen lesen mit. Hat eine Einheit keine Leitung, geht es eine Ebene höher.")}
+    ${t("Grenzen und Rechte-Rollen je Einheit:")} <a href="#" @click=${(e: Event) => { e.preventDefault(); navigate("/admin/policy"); }}>${t("Gruppen-Policy")}</a>` });
 }
 
 function uniqueName(units: any[], level: string, base: string) {

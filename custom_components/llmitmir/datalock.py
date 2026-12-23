@@ -22,12 +22,17 @@ keine Anfrage an ein externes Modell. Für ein externes Modell beginnt die Perso
 nur das Herausfiltern wie bisher.
 
 Chats von vor dieser Version tragen keine Markierung; ``scan`` sucht in ihrem Verlauf nach denselben Spuren.
+
+**Datenklasse** (KI-Strategie P0.4, ADR-0024): Daneben merkt sich ein Chat dauerhaft die höchste berührte Datenklasse
+(``KLASSE_KEY``), ebenfalls für die ganze Familie. Ob und wie sie wirkt, entscheidet ``modellgate.py``; die Markierung
+oben und ihr Schalter bleiben davon unberührt. Die Klasse steigt nur, sie sinkt nie.
 """
 from __future__ import annotations
 
 from typing import Any, Iterable
 
 from . import credentials as C
+from . import datenklasse as DK
 
 KEY = "internal_only"
 KIND_CRED, KIND_RULE, KIND_SKILL, KIND_SUB = "cred", "rule", "skill", "sub"
@@ -37,6 +42,12 @@ MAX_REASONS = 20
 SKILL_TOOLS = {"skill_load", "skill_file"}
 # Version der Prüfung alter Verläufe: steigt sie, werden Chats ohne Markierung noch einmal durchsucht
 SCAN_VERSION = 1
+
+# Dauerhafte Datenklasse eines Chats: {"klasse", "personenbezogen", "seit", "quellen": [{"art", "name", "klasse"}]}
+KLASSE_KEY = "klassenmarke"
+KIND_KLASSE = "klasse"   # Grund aus modellgate.py; steht nie in den gespeicherten Gründen (KINDS)
+Q_PROJEKT, Q_ZUGANG, Q_AUFGABE, Q_DATEI = "projekt", "zugang", "aufgabe", "datei"  # datei: ohne Namen (dateifrage.py)
+_Q_LABELS = {Q_PROJEKT: "Projekt", Q_ZUGANG: "Zugang", Q_AUFGABE: "Aufgabe", Q_DATEI: "hochgeladene Datei"}
 
 _LABELS = {KIND_CRED: "Zugang", KIND_RULE: "Datenregel", KIND_SKILL: "Skill", KIND_SUB: "Teilaufgabe"}
 
@@ -104,7 +115,11 @@ def describe(rs: Iterable[dict], limit: int = 3) -> str:
 
 
 def why(rs: list[dict]) -> str:
-    """Satz für die Person, wenn ein externes Modell hier nicht geht."""
+    """Satz für die Person, wenn ein externes Modell hier nicht geht. Die Datenklasse geht vor: Sie gilt auch dann, wenn
+    die Sperre für interne Daten abgeschaltet ist."""
+    if k := next((r for r in rs if r.get("kind") == KIND_KLASSE), None):
+        return (f"Datenklasse {DK.label(k['klasse'])} erfordert ein lokales Modell"
+                + (f" ({k['name']})" if k.get("name") else "") + ".")
     src = describe(rs)
     return ("Dieser Chat enthält Daten, die nicht an externe Modelle dürfen"
             + (f" ({src})" if src else "") + ". Für ein externes Modell bitte einen neuen Chat beginnen.")
@@ -192,3 +207,73 @@ def fresh() -> dict:
 def summary(chat: dict) -> dict | None:
     """Was die Seitenleiste und das Modellmenü brauchen (in ``chat_summary``)."""
     return {"since": chat[KEY]["since"], "reasons": reasons(chat)} if locked(chat) else None
+
+
+# ------------------------------------------------------------------ Datenklasse des Chats (KI-Strategie P0.4)
+
+def _marke(chat: dict | None) -> dict:
+    m = (chat or {}).get(KLASSE_KEY)
+    return m if isinstance(m, dict) else {}
+
+
+def klasse_von(chat: dict | None) -> str | None:
+    """Höchste gemerkte Klasse. None: noch nichts berührt. Eine unlesbare Marke gilt als höchste Klasse (fail closed)."""
+    if not (chat or {}).get(KLASSE_KEY):
+        return None
+    return DK.normal(_marke(chat).get("klasse") or "unlesbar")
+
+
+def klasse_personenbezogen(chat: dict | None) -> bool:
+    return bool(_marke(chat).get("personenbezogen"))
+
+
+def klasse_quellen(chat: dict | None) -> list[dict]:
+    return [q for q in _marke(chat).get("quellen") or [] if isinstance(q, dict) and {"art", "name", "klasse"} <= q.keys()]
+
+
+def klasse_merken(chat: dict, klasse: str, art: str, name: str, ts: float, personenbezogen: bool = False) -> bool:
+    """Eine berührte Klasse am Chat festhalten. Sie steigt nur. True bei einer Änderung."""
+    if art not in _Q_LABELS:
+        raise ValueError(f"unbekannte Quelle {art!r}")
+    alt, neu = klasse_von(chat), DK.normal(klasse)
+    quellen = klasse_quellen(chat)
+    q = {"art": art, "name": " ".join(str(name or "").split())[:100], "klasse": neu}
+    dazu = q not in quellen and len(quellen) < MAX_REASONS
+    hoch = DK.hoechste([neu] if alt is None else [alt, neu])
+    pb = klasse_personenbezogen(chat) or bool(personenbezogen)
+    if not dazu and hoch == alt and pb == klasse_personenbezogen(chat):
+        return False
+    chat[KLASSE_KEY] = {"klasse": hoch, "personenbezogen": pb, "seit": _marke(chat).get("seit") or ts,
+                        "quellen": [*quellen, q] if dazu else quellen}
+    return True
+
+
+def klasse_uebernehmen(ziel: dict, quelle: dict | None, ts: float) -> bool:
+    """Klasse und Quellen einer Teilaufgabe in den Chat darüber übernehmen. True bei einer Änderung."""
+    if klasse_von(quelle) is None:
+        return False
+    geaendert = False
+    for q in klasse_quellen(quelle):
+        if q["art"] in _Q_LABELS:
+            geaendert = klasse_merken(ziel, q["klasse"], q["art"], q["name"], ts) or geaendert
+    # die Klasse selbst zählt auch, wenn ihre Quelle nicht (mehr) in der gekürzten Liste steht
+    hoch = DK.hoechste([k for k in (klasse_von(ziel), klasse_von(quelle)) if k])
+    pb = klasse_personenbezogen(ziel) or klasse_personenbezogen(quelle)
+    if hoch != klasse_von(ziel) or pb != klasse_personenbezogen(ziel):
+        ziel[KLASSE_KEY] = {"klasse": hoch, "personenbezogen": pb, "seit": _marke(ziel).get("seit") or ts,
+                            "quellen": klasse_quellen(ziel)}
+        geaendert = True
+    return geaendert
+
+
+def klasse_grund(klasse: str, quellen: Iterable[dict], limit: int = 3) -> dict:
+    """Grund für ``why``: die Klasse und bis zu ``limit`` Quellen, die sie verursacht haben."""
+    namen = list(dict.fromkeys(f"{_Q_LABELS[q['art']]} „{q['name']}“" if q.get("name") else _Q_LABELS[q["art"]]
+                               for q in quellen if q.get("art") in _Q_LABELS and DK.normal(q.get("klasse")) == klasse))
+    mehr = [f"{len(namen) - limit} weitere"] if len(namen) > limit else []
+    return {"kind": KIND_KLASSE, "klasse": klasse, "name": ", ".join(namen[:limit] + mehr)}
+
+
+def klasse_summary(chat: dict) -> dict:
+    """Feld für ``chat_summary``. Ohne Marke leer, damit sich ohne Gruppen-Policy nichts ändert."""
+    return {KLASSE_KEY: chat[KLASSE_KEY]} if chat.get(KLASSE_KEY) else {}

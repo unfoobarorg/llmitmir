@@ -39,11 +39,11 @@ def test_klassen_und_hoechste():
 
 
 def test_ohne_klasse_steht_an_einer_stelle():
-    """Frage 10 ist offen: die Regel für den Bestand ist eine Konstante, als Annahme gekennzeichnet."""
+    """Die Regel für den Bestand (ADR-0023 Punkt 3) ist eine Konstante mit Verweis auf die Entscheidung."""
     assert DK.OHNE_KLASSE == DK.INTERN
     assert DK.normal(None) == DK.normal("") == DK.OHNE_KLASSE
     src = (BASE / "datenklasse.py").read_text(encoding="utf-8")
-    assert "ANNAHME (Frage 10" in src
+    assert "Entschieden am 23.12.2026 (ADR-0023 Punkt 3)" in src
     # Nirgends sonst ein eigener Standard für „ohne Klasse“: alle Lesefunktionen gehen über normal()
     tree = ast.parse(src)
     zuweisungen = [n.targets[0].id for n in ast.walk(tree) if isinstance(n, ast.Assign)

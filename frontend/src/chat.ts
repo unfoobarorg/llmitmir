@@ -9,6 +9,9 @@ import { t, tb, lang, dateLocale } from "./i18n";
 import { modelById, modelName } from "./modelpick";
 import { subPath } from "./subpath";
 import { offerCard, isBilled, isExternal, externalCss, chatLock, ext } from "./external";
+import { klassenChips, klassenKurz, lokalCard, ortText } from "./chatklasse";
+import { modellOrt } from "./klassenlogik";
+import { dateiFrageCard, isDateiFrage } from "./dateifrage";
 import { openFileViewer } from "./viewer";
 import { fileFromHref, kindLabel, linkFileNames, stepFiles } from "./chatfiles";
 import { diffSet } from "./difflogic";
@@ -82,7 +85,7 @@ function dayLabel(ts: any): string {
   return d.toLocaleDateString(dateLocale(), { weekday: "long", day: "numeric", month: "long", year: d.getFullYear() !== today.getFullYear() ? "numeric" : undefined });
 }
 /** Errors people can act on are shown as they are; technical ones get a plain sentence (details stay available). */
-const plainError = (e: string) => /Schlüssel|Kontingent|Limit|Admin|Einstellungen|Zustimmung|extern|Projekt/.test(e) ? tb(e)
+const plainError = (e: string) => /Schlüssel|Kontingent|Limit|Admin|Einstellungen|Zustimmung|extern|Projekt|Datenklasse|interne Daten/.test(e) ? tb(e)
   : t("Die KI hat gerade nicht richtig geantwortet. Versuch es bitte gleich noch einmal.");
 
 /** Simple view: text of an external model is only shown once its step is over. Claude announces nearly every tool call
@@ -93,7 +96,7 @@ const isLong = (v: any) => typeof v === "string" && (v.includes("\n") || v.lengt
 const fmtSec = (s: number) => { const x = s.toFixed(1); return (lang() === "de" ? x.replace(".", ",") : x) + " s"; };
 /** „Läuft (kostenpflichtig) bei …“ – Hinweis für externe Modelle. */
 const runsAt = (model: string) => {
-  const op = modelById(model)?.operator;
+  const op = tb(modelById(model)?.operator);
   if (isBilled(model)) return op ? t("Läuft kostenpflichtig bei {op}", { op }) : t("Läuft kostenpflichtig bei einem externen Anbieter");
   return op ? t("Läuft bei {op}", { op }) : t("Läuft bei einem externen Anbieter");
 };
@@ -765,7 +768,7 @@ export class ChatView extends LitElement {
           <div class="txt">${m.reasoning}</div></details>` : nothing}
         ${m.content ? html`<div class="md" ${this.mdLiveText(m, !!streaming)}></div>` : nothing}
         ${m.error ? html`<div class="error">${icon("alert")}<div class="grow"><b>${t("Das hat nicht geklappt.")}</b><div>${tb(m.error)}</div>
-            ${offerCard(chat.id, m.offer, false, last && !run)}</div>
+            ${m.offer?.lokal ? lokalCard(chat.id, m.offer, false, last && !run) : offerCard(chat.id, m.offer, false, last && !run)}</div>
           <button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Erneut versuchen")}</button></div>` : nothing}
         ${m.code_commit && !streaming ? this.commitLine(m.code_commit) : nothing}
         ${diffSet(m.changes) && !streaming && !isSimple() ? html`<lm-diff class="changes" mode="answer" .set=${diffSet(m.changes)}></lm-diff>` : nothing}
@@ -970,6 +973,7 @@ export class ChatView extends LitElement {
   private permCards() {
     const answer = (p: any, decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision });
     return this.myPerms().map(p => p.connector_form ? this.connectorFormCard(p)
+    : isDateiFrage(p) ? dateiFrageCard(p, false, this.permFrom(p), d => answer(p, d))
     : p.popup ? this.sendCard(p, answer)
     : p.tool === "code_conflict" ? this.conflictCard(p, answer)
     : p.tool === "code_ordner" ? this.folderCard(p, answer)
@@ -1108,7 +1112,7 @@ export class ChatView extends LitElement {
     if (m.error) return html`<div class="bubble ai fail">
       <div><b>${t("Das hat leider nicht geklappt.")}</b> ${plainError(m.error)}</div>
       ${plainError(m.error) !== tb(m.error) ? html`<details class="why"><summary>${icon("info", 15)} ${t("Was genau ist passiert?")}</summary><pre>${tb(m.error)}</pre></details>` : nothing}
-      ${offerCard(this.chatId, m.offer, true, last)}
+      ${m.offer?.lokal ? lokalCard(this.chatId, m.offer, true, last) : offerCard(this.chatId, m.offer, true, last)}
       <div class="bfoot">${last ? html`<button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Noch einmal versuchen")}</button><span class="grow"></span>` : nothing}
         <span class="bt">${hm(m.created)}</span></div></div>`;
     return html`<div class="bubble ai">
@@ -1152,6 +1156,7 @@ export class ChatView extends LitElement {
     return this.myPerms().map(p => {
       const from = this.permFrom(p);   // aus welcher Teilaufgabe (Name mit Rücklink)
       if (p.connector_form) return html`<div class="bubble ai ask">${from}${this.connectorFormCard(p)}</div>`;
+      if (isDateiFrage(p)) return dateiFrageCard(p, true, from, d => answer(p, d));
       if (p.popup) {
         const ctx = permissionContext(p, this.chat?.title || "");
         return html`<div class="bubble ai ask">${from}
@@ -1223,7 +1228,8 @@ export class ChatView extends LitElement {
           : isWork && !chat.parent_id && !(simple && isCodeKind(chat.kind)) ? html`<span class="chip accent">${icon(chat.kind === "task_run" ? "task" : "code", 14)} ${chat.kind === "task_run" ? t("Aufgabe") : t("Code")}</span>` : nothing}
         ${simple ? nothing : this.treeChip(chat)}
         ${proj && !this.narrow ? html`<span class="chip" style="cursor:pointer" @click=${() => navigate(`/project/${proj.id}`)}>${icon("project", 14)} ${proj.name}</span>` : nothing}
-        ${isExternal(chat.model) ? html`<span class="chip ext" title=${runsAt(chat.model)}>${icon(isBilled(chat.model) ? "euro" : "external", 14)} ${simple && isBilled(chat.model) ? t("Ersatz-KI") : t("extern")}</span>` : nothing}
+        ${simple ? nothing : klassenChips(chat)}
+        ${isExternal(chat.model) ? html`<span class="chip ext" title=${runsAt(chat.model)}>${icon(isBilled(chat.model) ? "euro" : "external", 14)} ${simple && isBilled(chat.model) ? t("Ersatz-KI") : (!simple && ortText(modellOrt(modelById(chat.model)))) || t("extern")}</span>` : nothing}
         <span class="grow"></span>
         ${files.length ? html`<lm-menu direction="down" align="right"><button slot="trigger" class="btn ghost" title=${t("Dateien")}>${icon("file", 18)}${this.narrow ? "" : ` ${t("Dateien")}`} <span class="chip">${files.length}</span></button>
           <div class="mh">${t("Dateien in diesem Chat")}</div>
@@ -1257,12 +1263,13 @@ export class ChatView extends LitElement {
         <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .chatId=${chat.id} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "code"} .model=${chat.model}
           .env=${chat.env || null} .envExtra=${chat.env_extra || []} @envextra=${(e: CustomEvent) => { chat.env_extra = e.detail; }} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
           .draftKey=${chat.id}
-          .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .effort=${chat.effort || ""} .lockText=${chatLock(chat)}
+          .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .effort=${chat.effort || ""} .lockText=${chatLock(chat)} .lockShort=${klassenKurz(chat)}
           .automode=${this.autoChoice(chat, simple)} .autoPaused=${!!chat.automode?.paused} @automode=${(e: CustomEvent) => this.setAutomode(chat, e.detail)}
           placeholder=${run ? t("Antwort läuft – du kannst schon weiterschreiben …") : t("Antworten …")}
           @send=${this.send} @stop=${this.stop} @nothinking=${this.setNoThinking} @effort=${this.setEffort}></lm-composer>
         <div class="note">${isExternal(chat.model) ? `${runsAt(chat.model)} – ${t("bitte keine sensiblen Daten eingeben.")}`
           : chat.kind === "task_run" ? t("Antworten in diesem Lauf laufen als normale Code-Session weiter.")
+          : ext().any_access && klassenKurz(chat) ? `${klassenKurz(chat)}.`
           : ext().any_access && chatLock(chat) ? t("Interne Daten im Chat – externe Modelle sind hier gesperrt.") : t("KI kann Fehler machen. Wichtiges bitte prüfen.")}</div>
       </div>
     </div>

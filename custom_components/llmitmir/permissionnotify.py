@@ -75,6 +75,8 @@ def message(info: dict, chat_title: str = "", simple: bool = False, lang: str | 
         label = _("Mehr Modellaufrufe erlauben?")
     what = preview(info)
     title = _one_line(chat_title) or _(TITLE)
+    if info.get("tool") == "datei_frage":  # keine Erlaubnis, sondern eine Frage (dateifrage.py); ohne Dateinamen
+        return title[:100], f"{label}\n" + _("Antworten im Chat – ohne Antwort geht die Datei an kein externes Modell.")
     if info.get("root_chat_id"):
         # aus einer Teilaufgabe: Titel fest, der Text nennt Teilaufgabe und Hauptchat (Link führt in den Hauptchat)
         sub = _one_line(info.get("sub_title")) or _("Teilaufgabe")
