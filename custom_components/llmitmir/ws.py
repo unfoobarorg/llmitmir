@@ -24,6 +24,7 @@ from . import skillcheck as SK
 from . import configrev as CR
 from . import connectors as CN
 from . import datenklasse as DK
+from . import klassenantrag as KA
 from . import mcp as MCP
 from . import auditexport as AX
 from . import idm as IDM
@@ -814,6 +815,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     target = st.meta["projects"].get(msg.get("project_id") or "")
     if target and SEC.mode_of(target) != SEC.chat_mode(chat):
         raise ValueError("Das Projekt gehört zum anderen Modus – Chats stehen in Chat-Projekten, Code-Sessions in Code-Projekten")
+    if "project_id" in msg and msg["project_id"] != chat.get("project_id"):
+        await M.klasse_vor_umzug(m, st, chat)
     for k in ("title", "pinned", "project_id", "model", "tools", "no_thinking"):
         if k in msg:
             chat[k] = msg[k][:120] if k == "title" else msg[k]
@@ -1125,6 +1128,7 @@ async def ws_project_save(hass, conn, msg, m, user, st):
     proj["mode"] = SEC.mode_of(old) if "mode" in old else SEC.clean_mode(p.get("mode"))
     # Lebensdauer der Chats und Coworks dieses Projekts (0 = unbegrenzt, ohne Angabe 7 Tage)
     proj["retention_days"] = RT.clean_days(proj.get("retention_days"))
+    M.klasse_pruefen(m, user.id, KA.PROJEKT, old, proj, user.is_admin)  # Lockern nur über einen Admin (klassenantrag.py)
     CR.obj_bump(proj, old, user.id)
     st.meta["projects"][pid] = proj
     await st.async_save_meta()
@@ -1135,6 +1139,11 @@ async def ws_project_save(hass, conn, msg, m, user, st):
 @command(_t("project/delete") | {vol.Required("project_id"): str, vol.Optional("delete_chats", default=False): bool})
 async def ws_project_delete(hass, conn, msg, m, user, st):
     pid = msg["project_id"]
+    if not msg["delete_chats"]:  # die Chats bleiben ohne Projekt: vorher seine Datenklasse an ihnen festhalten
+        for cid in [i for i, c in st.meta["chats"].items() if c.get("project_id") == pid]:
+            chat = await st.async_get_chat(cid)
+            if chat and await M.klasse_vor_umzug(m, st, chat):
+                await st.async_save_chat(chat, keep_updated=True)
     st.meta["projects"].pop(pid, None)
     for cid, c in list(st.meta["chats"].items()):
         if cid not in st.meta["chats"]:
@@ -1424,7 +1433,7 @@ async def ws_cred_save(hass, conn, msg, m, user, st):
     _guard_connector_item(m, old, "Der Zugang", msg["via_connector"])
     await _autosave_guard(hass, user, old, msg, "credential", CR.credential_sensitive(
         old, msg["credential"], C.secret_fields(old) if old else set()))
-    cred = await M.save_credential(m, user.id, st, msg["credential"])
+    cred = await M.save_credential(m, user.id, st, msg["credential"], admin=user.is_admin)
     CR.obj_bump(cred, old, user.id)
     await st.async_save_meta()
     # Nach dem Speichern im Hintergrund pruefen: ein falsch eingetragenes Passwort faellt so sofort auf, ohne dass das
@@ -1871,7 +1880,7 @@ async def ws_cred_rename(hass, conn, msg, m, user, st):
 async def ws_cred_duplicate(hass, conn, msg, m, user, st):
     """Menü ⋯ der Zugangsliste: Kopie ohne Geheimnisse; die Oberfläche öffnet sie zum Eintragen des neuen Passworts."""
     _guard_connector_item(m, st.meta["credentials"].get(msg["credential_id"]), "Der Zugang", False)
-    cred = await M.duplicate_credential(m, user.id, st, msg["credential_id"])
+    cred = await M.duplicate_credential(m, user.id, st, msg["credential_id"], admin=user.is_admin)
     CR.obj_bump(cred, None, user.id)
     await st.async_save_meta()
     return mask_credential(cred, C.secret_fields(cred))

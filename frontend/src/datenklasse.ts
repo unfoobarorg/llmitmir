@@ -15,11 +15,13 @@ export function klasseLabel(k: unknown): string {
 export const klasseChip = (k: unknown): string => ({ oeffentlich: "ok", intern: "accent", vertraulich: "warn" } as Record<string, string>)[normal(k)];
 
 /** Auswahlfeld. `leer`: Beschriftung der Option „nicht festgelegt“ (weglassen, wenn sie nicht angeboten wird). */
-export function klasseSelect(value: unknown, change: (v: Datenklasse | "") => void, o: { leer?: string; disabled?: boolean; label?: string } = {}) {
+// `.selected` statt `?selected`: Nach einer Bedienung beachtet der Browser das Attribut nicht mehr – eine genehmigte Klasse
+// bliebe sonst unsichtbar.
+export function klasseSelect(value: unknown, change: (v: Datenklasse | "", el: HTMLSelectElement) => void, o: { leer?: string; disabled?: boolean; label?: string; gesperrt?: (k: Datenklasse) => boolean } = {}) {
   const cur = value ? normal(value) : "";
-  return html`<select ?disabled=${o.disabled} aria-label=${o.label || t("Datenklasse")} @change=${(e: any) => change(e.target.value)}>
-    ${o.leer !== undefined || !cur ? html`<option value="" ?selected=${!cur}>${o.leer || t("nicht festgelegt (gilt als {k})", { k: klasseLabel(OHNE_KLASSE) })}</option>` : nothing}
-    ${DATENKLASSEN.map(k => html`<option value=${k} ?selected=${cur === k}>${klasseLabel(k)}</option>`)}</select>`;
+  return html`<select ?disabled=${o.disabled} aria-label=${o.label || t("Datenklasse")} @change=${(e: any) => change(e.target.value, e.target)}>
+    ${o.leer !== undefined || !cur ? html`<option value="" .selected=${!cur}>${o.leer || t("nicht festgelegt (gilt als {k})", { k: klasseLabel(OHNE_KLASSE) })}</option>` : nothing}
+    ${DATENKLASSEN.map(k => html`<option value=${k} .selected=${cur === k} ?disabled=${cur !== k && !!o.gesperrt?.(k)}>${klasseLabel(k)}</option>`)}</select>`;
 }
 
 /** Schalter „personenbezogene Daten“. */

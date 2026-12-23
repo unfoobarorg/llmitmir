@@ -3,7 +3,7 @@ import { t, tb } from "./i18n";
 
 export const AGENT_KINDS: Record<string, { label: string; icon: string }> = {
   chat: { label: "Chat", icon: "chat" }, code: { label: "Code", icon: "code" }, cowork: { label: "Code", icon: "code" }, voice: { label: "Gespräch", icon: "voice" },
-  sub: { label: "Teilaufgabe", icon: "subtask" }, skill: { label: "Skill-Prüfung", icon: "skill" }, admin: { label: "Admin", icon: "admin" }, task: { label: "Geplante Aufgabe", icon: "task" }, tile: { label: "Kachel", icon: "dashboard" },
+  sub: { label: "Teilaufgabe", icon: "subtask" }, skill: { label: "Skill-Prüfung", icon: "skill" }, admin: { label: "Admin", icon: "admin" }, person: { label: "Person", icon: "user" }, task: { label: "Geplante Aufgabe", icon: "task" }, tile: { label: "Kachel", icon: "dashboard" },
 };
 export const MODEL_CLASSES: Record<string, string> = { main: "Hauptanbieter", external: "extern (Hauptanbieter)", billed: "extern, kostenpflichtig" };
 export const OUTCOMES: Record<string, string> = { ok: "ausgeführt", error: "Fehler", denied: "abgelehnt" };
@@ -49,6 +49,10 @@ export const credsText = (ev: any) => (ev?.creds || []).map((c: any) => c.name).
 /** Was mit dem Aufruf geschah, in Worten: Ergebnis und, wo es etwas sagt, wer entschieden hat. */
 export function outcomeText(ev: any): string {
   if (ev?.kind === "run") return t("Lauf gestartet");
+  // Datenklasse lockern (klassenantrag.py): Antrag der Person, Entscheidung des Admins, Änderung
+  const klasse = ({ klasse_beantragt: t("Lockerung beantragt"), klasse_genehmigt: t("Lockerung genehmigt"), klasse_abgelehnt: t("Lockerung abgelehnt"),
+    klasse_geaendert: ev?.outcome === "denied" ? t("Lockern nur mit Admin – abgelehnt") : t("Datenklasse geändert") } as Record<string, string>)[ev?.tool || ""];
+  if (klasse) return klasse;
   if (ev?.kind === "admin_action") return ({ revoke: t("Freigaben entzogen"), agent_stop: t("Agent angehalten"), export_test: t("Export-Test") } as any)[ev.tool] || t("Admin-Eingriff");
   if (ev?.tool === "datei_frage") return ev.outcome === "denied" ? t("nicht an ein externes Modell") : t("externes Modell erlaubt");  // dateifrage.py
   if (ev?.kind === "data_rule") return ev.outcome === "denied" ? t("durch Datenregel gesperrt") : t("Datenregel: erlaubt");
