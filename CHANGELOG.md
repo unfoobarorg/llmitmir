@@ -4,6 +4,16 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Meldestelle für Admins, mit Versand per E-Mail
+- Neuer Bereich *Admin → Meldungen*: Was Admins wissen müssen, steht dort für alle Admins, bis jemand es abhakt. Die Zahl
+  der offenen Meldungen steht an „Admin“ in der Seitenleiste und am Bereich.
+- Gemeldet wird ein neues Modell beim Hauptanbieter und ein Anbieter, der den Schlüssel dauerhaft ablehnt oder nicht erreichbar
+  ist (erst nach drei gleichen Befunden über mindestens zehn Minuten). Freigaben von Modellen ändern sich dadurch nicht.
+- Auf Wunsch verschickt LLMitMir die Meldungen per E-Mail über einen eigenen Absender: Dringendes sofort, den Rest einmal am
+  Tag gesammelt. Standard ist aus. Nach außen gehen nur ein fester Text und ein Link, keine Namen, Modelle oder Fehlertexte.
+- Klappt der Versand nicht, versucht LLMitMir es begrenzt weiter und zeigt die Störung im Admin-Bereich.
+- Zusätzlich möglich: Push über Home Assistant an das Gerät des Admins, mit demselben festen Text.
+
 ### Behoben
 - *Admin → Modelle* zeigt die Freigabe je Person und Gruppe jetzt nach der wirksamen Einstufung. Ein Modell des
   Hauptanbieters, das ein Admin als extern oder unklar eingestuft hat, war schon gesperrt, der Schalter stand aber

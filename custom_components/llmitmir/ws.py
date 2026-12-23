@@ -339,6 +339,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "werkbank": {"configured": m.werkbank is not None},
         "code_off": CE.rules(m.config.data, user.id)["off"],   # Admin → Code: für diese Person aus
         "maintenance": m.maintenance.view(),
+        "meldungen": m.meldestelle.kurz() if user.is_admin else None,  # Zahl in der Navigation (meldestelle.py)
         # Zugänge (policy.py): Arten, Tipps je Typ und ob der Admin zentrale Systemzugänge erlaubt
         "cred_policy": {"allow_central": M.allow_central(m), "scopes": P.SCOPE_LABELS, "tips": P.TYPE_TIPS,
                         "hint": P.GENERAL_HINT, "free_credentials": CN.free_allowed(m.config.data)},
@@ -3099,3 +3100,5 @@ def async_register(hass: HomeAssistant) -> None:
 from . import ws_messages as _ws_messages  # noqa: E402,F401
 # Befehle der Governance-Pakete (KI-Strategie, governance.py)
 from . import ws_governance as _ws_governance  # noqa: E402,F401
+# Meldestelle für Admins (meldestelle.py)
+from . import ws_meldestelle as _ws_meldestelle  # noqa: E402,F401

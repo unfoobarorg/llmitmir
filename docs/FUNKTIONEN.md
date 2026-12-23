@@ -28,7 +28,7 @@
   *Datenschutz & Freigaben* (Lebensdauer, Freigaben, erlaubte Server), *Nutzung*, *API-Schlüssel* (nur wenn der Admin
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
-  *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche), *Monitoring* und
+  *Meldungen* (Meldestelle für Admins), *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche), *Monitoring* und
   *Kontextauslastung* (auch lange Chats zusammenfassen).
   Jede Änderung speichert automatisch (siehe *Auto-Save*).
 - **Auto-Save mit „Rückgängig“** (`frontend/src/autosave.ts`, `configrev.py`): Im Admin-Portal, in den persönlichen
@@ -912,6 +912,21 @@
   Home Assistant weiß, welche Person die App auf einem Gerät eingerichtet hat; jede Person wählt in den Einstellungen nur
   noch unter **ihren eigenen Geräten** (mit ihren lesbaren Namen, nie mit Kennungen). Unter *Admin → Benachrichtigungsgeräte*
   sieht der Admin, welches Gerät mit welcher Person verknüpft ist, und kann es korrigieren.
+- **Meldestelle für Admins** (*Admin → Meldungen*, `meldestelle.py`, [ADR-0029](adr/0029-meldestelle-fuer-admins.md)): Offene
+  Meldungen sehen alle Admins, bis jemand sie abhakt; die Zahl steht an „Admin“ in der Seitenleiste. Gleiches wird
+  zusammengefasst, Erledigtes bleibt 30 Tage sichtbar und lässt sich wieder öffnen.
+  - **Auslöser:** neues Modell beim Hauptanbieter (gesammelt); Anbieter lehnt den Schlüssel ab oder ist nicht erreichbar
+    (dringend, erst nach drei gleichen Befunden über mindestens zehn Minuten). Ist der Anbieter wieder da, steht das dabei.
+  - **Versand per E-Mail**, Standard aus: Ein Admin trägt Mailserver, Port, Verschlüsselung, Absender (ein Funktionspostfach),
+    Benutzer, Passwort, Basisadresse und je Admin einen Empfänger ein und prüft das mit „Testnachricht an mich“. Dringendes geht
+    sofort hinaus (höchstens eine Nachricht je Person in 15 Minuten), alles andere einmal am Tag zur eingestellten Uhrzeit.
+    Wer kein Admin mehr ist, bekommt nichts mehr.
+  - **Nach außen gehen nur ein fester Text und der Link.** Welcher Anbieter oder welches Modell gemeint ist, steht nur im
+    Admin-Bereich. Kein KI-Modell schreibt den Text.
+  - **Störungen des Versands** stehen über der Liste. LLMitMir versucht es höchstens fünfmal und dann erst wieder zur nächsten
+    Sammelzeit; die Meldungen bleiben erhalten.
+  - **Push über Home Assistant** ist ein Zusatz mit demselben festen Text, an das Gerät, das dem Admin zugeordnet ist.
+  - Einstellungen, Testnachricht und Abhaken stehen ohne Werte im Zugriffsprotokoll. Passwort: nie in der Oberfläche oder im Log.
 - **Benachrichtigungen auf der Startseite** (für Umgebungen ohne Push): Ergebnisse geplanter Aufgaben erscheinen als
   Karten auf der Startseite – im Stil der Benachrichtigungen eines Smartphones, mit kurzem Ton, wenn die Startseite
   gerade offen ist. Kurz tippen öffnet den Quellchat, lange drücken schaltet dessen Benachrichtigungen stumm, „×“ oder

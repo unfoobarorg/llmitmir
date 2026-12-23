@@ -74,7 +74,11 @@ def context_limit(text: Any) -> int | None:
 
 
 class ProviderError(Exception):
-    """Non-retryable provider error."""
+    """Non-retryable provider error. ``status``: HTTP-Status, soweit bekannt (0 = keine Antwort), für anbieterwacht.py."""
+
+    def __init__(self, message: str = "", status: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class QuotaExhausted(Exception):
@@ -125,6 +129,7 @@ class KeyState:
     waiting_interactive: int = 0
     blocked_until: float = 0.0  # the key hit a limit or was refused: providers after this one may step in
     blocked_reason: str = ""
+    refused: int = 0  # so oft hintereinander als ungültig abgelehnt (401/402); eine gelungene Antwort setzt es zurück
 
     def block(self, seconds: float, reason: str) -> None:
         self.blocked_until = max(self.blocked_until, time.time() + seconds)
@@ -255,7 +260,9 @@ class Provider:
         async with self.session.get(f"{self.base_url}/models", headers={"Authorization": f"Bearer {key}"},
                                     timeout=aiohttp.ClientTimeout(total=30)) as r:
             if r.status != 200:
-                raise ProviderError(f"HTTP {r.status}: {(await r.text())[:200]}")
+                text = await r.text()
+                limit = limit_wait(r.status, r.headers, text) is not None  # manche Gateways melden ein Limit als 403
+                raise ProviderError(f"HTTP {r.status}: {text[:200]}", status=429 if limit else r.status)
             data = await r.json(content_type=None)
         return data.get("data") or []
 
@@ -379,8 +386,10 @@ class Provider:
                             raise _Retry(f"HTTP 429 (als {r.status} gemeldet): {text}", lw)
                         if r.status in (401, 402, 403):
                             st.block(BLOCK_AUTH, f"Schlüssel abgelehnt (HTTP {r.status})")
+                            if r.status != 403:  # 403 kann auch nur dieses eine Modell meinen
+                                st.refused += 1
                         raise ProviderError(f"HTTP {r.status}: {text}")
-                    st.blocked_until, st.blocked_reason = 0.0, ""
+                    st.blocked_until, st.blocked_reason, st.refused = 0.0, "", 0
                     got_any = False
                     buf = b""
                     async for raw in r.content.iter_any():
