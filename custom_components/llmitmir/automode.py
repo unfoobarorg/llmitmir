@@ -71,7 +71,7 @@ KNOWN_TOOLS = {
 # LLMitMir Code (ADR-0016): Rückholbarkeit je Umgebung (``code_art``). GitLab: jede Änderung wird ein Commit, auch
 # Gelöschtes bleibt in der Historie. Nextcloud: Überschreiben nur mit Versionen, Löschen nur mit Papierkorb (Fähigkeiten
 # wie bei dav_write); Verschieben überschreibt nie (Overwrite: F). Ohne bekannte Umgebung: fragen.
-CODE_TOOLS = {"code_write", "code_edit", "code_move", "code_delete"}
+CODE_TOOLS = {"code_write", "code_edit", "code_move", "code_delete", "code_branch"}  # Branch: über GitLab rückholbar
 KNOWN_TOOLS |= CODE_TOOLS
 # Diese brauchen die Fähigkeiten der Nextcloud (Papierkorb, Versionen), die der Aufrufer vorher holt.
 NEEDS_CAPS = {"dav_write", "dav_request"}

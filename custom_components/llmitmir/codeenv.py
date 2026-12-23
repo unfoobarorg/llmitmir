@@ -51,8 +51,9 @@ CONFLICT_TOOL = "code_conflict"
 REAPPLY, COPY, OVERWRITE = "reapply", "copy", "overwrite"
 CONFLICT_ANSWERS = (REAPPLY, COPY, OVERWRITE)
 
-# Schreibende Code-Werkzeuge: eine Freigabe „Im Ordner schreiben“ gilt für Schreiben, Ändern und Verschieben.
-WRITE_TOOLS = ("code_write", "code_edit", "code_move")
+# Schreibende Code-Werkzeuge: eine Freigabe „Im Ordner schreiben“ gilt für Schreiben, Ändern, Verschieben und das
+# Umstellen des Branches (``code_branch``, legt bei Bedarf einen Branch an).
+WRITE_TOOLS = ("code_write", "code_edit", "code_move", "code_branch")
 DELETE_TOOL = "code_delete"
 
 
@@ -369,8 +370,11 @@ def extras_of(chat: dict, parent: dict | None = None) -> list[dict]:
 
 
 def pick_folder(main: dict, extras: list[dict], name: Any) -> dict:
-    """Ordner für einen Werkzeugaufruf: ``ordner`` leer = Hauptordner, sonst der weitere Ordner mit diesem Namen."""
-    n = str(name or "").strip()
+    """Ordner für einen Werkzeugaufruf: ``ordner`` leer = Hauptordner, sonst der weitere Ordner mit diesem Namen.
+
+    Die Anzeige ``name@branch`` (``label``) gilt ebenfalls: Der Teil ab ``@`` wird ignoriert – der Kurzname bleibt
+    derselbe, wenn der Ordner den Branch wechselt."""
+    n = str(name or "").strip().split("@", 1)[0].strip()
     if not n or (active(main) and n in ("haupt", "hauptordner")):
         return main
     for x in extras:
@@ -383,6 +387,106 @@ def pick_folder(main: dict, extras: list[dict], name: Any) -> dict:
 def can_write(env: dict) -> bool:
     """Hauptordner und von der Person hinzugefügte Ordner: ja; per Rückfrage freigegebene nur mit Recht „schreiben“."""
     return env.get("quelle") != SOURCE_GRANT or env.get("recht") == RIGHT_WRITE
+
+
+# ------------------------------------------------------------------ Branch eines Ordners (Entscheidung 23.12.2026)
+# Ein Ordner darf seinen Branch wechseln, statt für jeden Feature-Branch einen weiteren Ordner anzufragen. Das Recht
+# bleibt dasselbe: Umstellen nur bei Ordnern mit Schreibrecht, nie auf einen geschützten Branch. Gelöschte Branches
+# (z. B. nach dem Merge) erkennt ``code_status`` und markiert den Ordner (``BRANCH_GONE``).
+BRANCH_TOOL = "code_branch"
+RETURN_TOOL = "code_ordner_zurueckgeben"
+BRANCH_GONE = "branch_fehlt"
+MAIN_NAME = "hauptordner"
+_BRANCH_RE = re.compile(r"[A-Za-z0-9_.\-/]{1,200}")
+
+
+def clean_branch(value: Any) -> str:
+    """Name eines Branches: die Zeichen wie in ``clean_env``, dazu die Regeln von Git, die hier leicht passieren
+    (kein ``..``, kein ``/`` am Anfang oder Ende, kein ``.lock``)."""
+    b = str(value or "").strip()
+    if not b:
+        raise ValueError("Branch fehlt")
+    if (not _BRANCH_RE.fullmatch(b) or ".." in b or "//" in b or b.startswith(("/", "-", ".")) or b.endswith(("/", "."))
+            or b.endswith(".lock")):
+        raise ValueError(f"Ungültiger Branch „{b}“ (Buchstaben, Ziffern, _ . - /)")
+    return b
+
+
+def label(env: dict, branch: str = "") -> str:
+    """Anzeige eines Ordners in Werkzeugausgaben und Oberfläche: ``homeassistant@feature/searxng``. Der Hauptordner
+    heißt „hauptordner“; ohne bekannten Branch (Standard-Branch) bleibt es beim Namen."""
+    name = str(env.get("name") or MAIN_NAME)
+    b = (branch or env.get("branch") or "") if env.get("art") == ART_GITLAB else ""
+    return f"{name}@{b}" if b else name
+
+
+def same_place(a: dict, b: dict) -> bool:
+    """Gleicher Ordner, Branch egal: gleiche Art, gleicher Zugang, gleiches Projekt, gleicher Pfad. So bleibt ein Pfad
+    im selben Projekt ein Eintrag (nicht ``name``, ``name-2`` je Feature-Branch)."""
+    return (a.get("art") == b.get("art") and a.get("zugang") == b.get("zugang")
+            and (a.get("projekt") or "") == (b.get("projekt") or "") and (a.get("ordner") or "") == (b.get("ordner") or ""))
+
+
+def with_branch(env: dict, branch: str) -> dict:
+    """Derselbe Ordner auf einem anderen Branch – eine neue Kopie (der alte Eintrag bleibt für den Commit am Ende der
+    Antwort unverändert). Recht, Quelle und Name bleiben; die Markierung „Branch gelöscht“ fällt weg."""
+    if env.get("art") != ART_GITLAB:
+        raise ValueError("Branches gibt es nur bei GitLab-Ordnern")
+    out = {k: v for k, v in env.items() if k != BRANCH_GONE}
+    out["branch"] = clean_branch(branch)
+    return out
+
+
+def branch_switch_check(target: dict, main: dict, extras: list[dict], current: dict) -> str | None:
+    """Darf ``current`` auf ``target`` (gleicher Ordner, neuer Branch) umgestellt werden? Liefert den Grund der
+    Ablehnung oder None. Abgelehnt wird, wenn ein anderer Ordner der Session genau das schon ist."""
+    for x in [main, *extras]:
+        if x is current or not active(x):
+            continue
+        if same_folder(x, target):
+            return (f"Diesen Ordner auf Branch „{target.get('branch')}“ hat die Session schon: "
+                    f"„{label(x)}“. Den nutzen (ordner=„{x.get('name') or MAIN_NAME}“).")
+    return None
+
+
+def mark_branch(env: dict, exists: bool) -> bool:
+    """Ergebnis des Abgleichs in ``code_status`` am Ordner merken. True, wenn sich etwas geändert hat."""
+    if exists and env.get(BRANCH_GONE):
+        env.pop(BRANCH_GONE, None)
+        return True
+    if not exists and not env.get(BRANCH_GONE):
+        env[BRANCH_GONE] = True
+        return True
+    return False
+
+
+def branch_gone_hint(env: dict) -> str:
+    who = env.get("name") or ""
+    give_back = (f" oder mit {RETURN_TOOL} (ordner=„{who}“) zurückgeben" if env.get("quelle") == SOURCE_GRANT else "")
+    return (f"Den Branch „{env.get('branch')}“ gibt es nicht mehr (gelöscht, z. B. nach dem Merge). Der Ordner ist so "
+            f"nicht nutzbar: mit {BRANCH_TOOL} auf einen bestehenden oder neuen Branch umstellen{give_back}.")
+
+
+def remove_extra(extras: list[dict], name: Any) -> dict:
+    """Einen weiteren Ordner zurückgeben (``code_ordner_zurueckgeben``): nur einen, den das Modell selbst angefragt hat
+    (Quelle ``freigabe``). Entfernt ihn aus ``extras`` und gibt ihn zurück; sonst ValueError mit Grund."""
+    n = str(name or "").strip().split("@", 1)[0].strip()
+    if not n or n in ("haupt", MAIN_NAME):
+        raise ValueError("Den Hauptordner gibt man nicht zurück – nur weitere Ordner, die du selbst angefragt hast.")
+    x = next((x for x in extras if x.get("name") == n), None)
+    if x is None:
+        names = ", ".join(f"„{x.get('name')}“" for x in extras) or "keine"
+        raise ValueError(f"Keinen weiteren Ordner „{n}“ – vorhanden: {names}.")
+    if x.get("quelle") != SOURCE_GRANT:
+        raise ValueError(f"„{n}“ hat die Person selbst hinzugefügt – nur sie kann ihn entfernen.")
+    extras.remove(x)
+    return x
+
+
+def cred_in_use(cred_id: str, folders: list[dict]) -> bool:
+    """Nutzt noch ein Ordner diesen Zugang? Sonst fällt beim Zurückgeben auch die Freigabe des Zugangs weg – sonst
+    wären Nextcloud/HTTP mit ihm danach nicht mehr auf Ordner begrenzt (``folder_guard``)."""
+    return any(active(f) and f.get("zugang") == cred_id for f in folders)
 
 
 def _within(path: str, base: str) -> bool:

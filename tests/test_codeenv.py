@@ -754,3 +754,178 @@ def test_gitlab_commit_without_id_asks_for_the_version_and_delete_forgets():
     ctx.chat["code_seen"] = {"llmm/b.md": "z"}
     assert _run(CODE.flush(ctx))["ok"]
     assert ctx.chat["code_seen"] == {"llmm/a.md": "v9"}, "angelegt = bekannt (per Nachfrage), gelöscht = vergessen"
+
+
+# ------------------------------------------------------------------ Branch eines Ordners (Entscheidung 23.12.2026)
+def _branch_session(existing: dict, created: list | None = None):
+    """GitLab-Attrappe: ``existing`` = Branch → Angaben (``protected`` …); POST legt an (ungeschützt)."""
+    created = created if created is not None else []
+
+    rules = []
+    for name, info in existing.items():
+        q = name.replace("/", "%2F")
+        rules.append(("GET", f"/repository/branches/{q}", _Resp(200, json.dumps({"name": name, **info}).encode())))
+
+    def post(kw):
+        created.append(kw["params"])
+        return _Resp(201, json.dumps({"name": kw["params"]["branch"], "protected": False, "can_push": True}).encode())
+
+    rules.append(("POST", "/repository/branches", post))
+    rules.append(("GET", "/repository/branches/", _Resp(404)))
+    rules.append(("GET", "/projects/ich%2Fnotizen", _Resp(200, json.dumps({"default_branch": "master"}).encode())))
+    return _Session(rules)
+
+
+def test_branch_helpers():
+    assert CE.clean_branch("feature/searxng") == "feature/searxng"
+    for bad in ("", "a..b", "/x", "x/", "-x", "x.lock", "a b", "a//b"):
+        with pytest.raises(ValueError):
+            CE.clean_branch(bad)
+    x = {"art": "gitlab", "name": "homeassistant", "branch": "feature/searxng"}
+    assert CE.label(x) == "homeassistant@feature/searxng"
+    assert CE.label({"art": "gitlab", "branch": "master"}) == "hauptordner@master"
+    assert CE.label({"art": "nextcloud", "name": "Doku"}) == "Doku"
+    assert CE.label({"art": "gitlab", "name": "a", "branch": ""}, "main") == "a@main"
+    # die Anzeige name@branch wählt denselben Ordner
+    assert CE.pick_folder({}, [x], "homeassistant@feature/searxng") is x
+    a = {"art": "gitlab", "zugang": "g1", "projekt": "p", "ordner": "roles/ha", "branch": "master"}
+    b = dict(a, branch="feature/x")
+    assert CE.same_place(a, b) and not CE.same_folder(a, b)
+    assert not CE.same_place(a, dict(a, ordner="roles"))
+    nb = CE.with_branch(dict(a, branch_fehlt=True, name="ha"), "feature/y")
+    assert nb["branch"] == "feature/y" and "branch_fehlt" not in nb and nb["name"] == "ha"
+    with pytest.raises(ValueError):
+        CE.with_branch({"art": "nextcloud"}, "x")
+    assert "code_branch" in CE.WRITE_TOOLS   # eine Freigabe „Im Ordner schreiben“ gilt auch hierfür
+
+
+def test_branch_switch_main_folder_new_branch_from_protected_master():
+    """Der Fall aus dem Arbeits-HA: Hauptordner auf geschütztem master → eigenen Branch abzweigen, kein weiterer Ordner."""
+    created = []
+    s = _branch_session({"master": {"protected": True, "can_push": False}}, created)
+    main = dict(GENV, branch="master", ordner="roles/homeassistant")
+    ctx = _Ctx(main, s)
+    ctx.chat["code_seen"] = {"roles/homeassistant/a.yml": "x"}
+    assert "schon auf diesem Branch" in _run(CODE.code_branch(ctx, {"branch": "master"}))["hinweis"]
+    res = _run(CODE.code_branch(ctx, {"branch": "feature/searxng"}))
+    assert isinstance(res, str) and "neu=true" in res and not created
+    res = _run(CODE.code_branch(ctx, {"branch": "feature/searxng", "neu": True}))
+    assert res["ok"] and res["ordner"] == "hauptordner@feature/searxng" and res["angelegt_von"] == "master"
+    assert created == [{"branch": "feature/searxng", "ref": "master"}]
+    assert ctx.chat["env"]["branch"] == "feature/searxng" and ctx.chat["env"]["ordner"] == "roles/homeassistant"
+    assert "code_seen" not in ctx.chat
+    assert main["branch"] == "master"   # der alte Eintrag bleibt für den Commit am Ende der Antwort unverändert
+
+
+def test_branch_switch_refuses_protected_and_readonly_and_nextcloud():
+    s = _branch_session({"main": {"protected": True}, "feature/a": {"protected": False, "can_push": True}})
+    ctx = _Ctx(dict(GENV, branch="feature/a"), s)
+    res = _run(CODE.code_branch(ctx, {"branch": "main"}))
+    assert res.startswith("Fehler") and "geschützt" in res
+    # ein neu angelegter Branch, den eine Regel des Projekts schützt, wird nicht genommen
+    s2 = _Session([("POST", "/repository/branches", _Resp(201, json.dumps({"name": "release-1", "protected": True}).encode())),
+                   ("GET", "/repository/branches/", _Resp(404))])
+    ctx2 = _Ctx(dict(GENV), s2)
+    assert "geschützt" in _run(CODE.code_branch(ctx2, {"branch": "release-1", "neu": True}))
+    assert ctx2.chat["env"]["branch"] == "main"
+    # nur lesen freigegeben: kein Umstellen
+    ro = {"art": "gitlab", "zugang": "g2", "projekt": "ich/anderes", "ordner": "doku", "branch": "main",
+          "name": "anderes", "recht": "lesen", "quelle": "freigabe"}
+    ctx3 = _Ctx(dict(GENV), s)
+    ctx3.code_extra = [ro]
+    assert "nur lesen" in _run(CODE.code_branch(ctx3, {"ordner": "anderes", "branch": "feature/a"}))
+    nc = _Ctx({"art": "nextcloud", "zugang": "n1", "ordner": "Projekte"}, _Session([]))
+    assert "nur bei GitLab" in _run(CODE.code_branch(nc, {"branch": "x"}))
+    assert "Ungültiger Branch" in _run(CODE.code_branch(ctx, {"branch": "a..b"}))
+
+
+def test_branch_switch_extra_keeps_name_and_pending_changes_go_to_old_branch():
+    commits = []
+
+    def commit(kw):
+        commits.append(kw["json"])
+        return _Resp(201, json.dumps({"short_id": "c1", "id": "abc"}).encode())
+
+    s = _Session([("GET", "/repository/branches/feature%2Fb", _Resp(200, b'{"protected": false, "can_push": true}')),
+                  ("POST", "/repository/commits", commit), ("HEAD", "/repository/files/", _Resp(404))])
+    other = {"art": "gitlab", "zugang": "g2", "projekt": "ich/anderes", "ordner": "doku", "branch": "feature/a",
+             "name": "anderes", "recht": "schreiben", "quelle": "freigabe"}
+    ctx = _Ctx(dict(GENV), s)
+    ctx.chat["env_extra"] = [other]
+    ctx.code_extra = ctx.chat["env_extra"]
+    assert _run(CODE.code_write(ctx, {"ordner": "anderes", "pfad": "a.md", "inhalt": "A"}))["ok"]
+    res = _run(CODE.code_branch(ctx, {"ordner": "anderes@feature/a", "branch": "feature/b"}))
+    assert res["ok"] and res["ordner"] == "anderes@feature/b" and "feature/a" in res["hinweis"]
+    assert len(ctx.chat["env_extra"]) == 1 and ctx.chat["env_extra"][0]["name"] == "anderes"
+    assert ctx.chat["env_extra"][0]["branch"] == "feature/b" and ctx.chat["env_extra"][0]["recht"] == "schreiben"
+    _run(CODE.flush(ctx))
+    assert commits and commits[0]["branch"] == "feature/a"   # Geschriebenes vor dem Umstellen: alter Branch
+    # ein anderer Ordner der Session ist genau das schon: ablehnen
+    main = dict(GENV, zugang="g2", projekt="ich/anderes", ordner="doku", branch="feature/c")
+    x = ctx.chat["env_extra"][0]
+    assert "hat die Session schon" in CE.branch_switch_check(CE.with_branch(x, "feature/c"), main, [x], x)
+    assert CE.branch_switch_check(CE.with_branch(x, "feature/d"), main, [x], x) is None
+
+
+def test_request_folder_same_path_other_branch_becomes_hint_not_new_folder():
+    s = _Session([])
+    ctx = _Ctx(dict(GENV, branch="master", ordner="roles/homeassistant"), s, answer="always")
+    ctx.chat["env_extra"] = []
+    res = _run(CODE.code_ordner_anfragen(ctx, {"pfad": "roles/homeassistant", "branch": "feature/searxng",
+                                               "recht": "schreiben", "grund": "auf einem Feature-Branch committen"}))
+    assert res["ok"] is False and "code_branch" in res["hinweis"] and "hauptordner" in res["hinweis"]
+    assert ctx.manager.asked == [] and ctx.chat["env_extra"] == []
+    # nur lesen freigegeben, dann anderer Branch mit Schreibrecht: derselbe Eintrag, kein name-2
+    ro = {"art": "gitlab", "zugang": "g2", "projekt": "ich/anderes", "ordner": "doku", "branch": "main",
+          "name": "doku", "recht": "lesen", "quelle": "freigabe"}
+    ctx.chat["env_extra"] = [ro]
+    ctx.code_extra = ctx.chat["env_extra"]
+    res = _run(CODE.code_ordner_anfragen(ctx, {"mit_zugang": "GL2", "projekt": "ich/anderes", "pfad": "doku",
+                                               "branch": "feature/x", "recht": "schreiben", "grund": "ändern"}))
+    assert res["ok"] and res["ordner"] == "doku@feature/x" and res["recht"] == "lesen und schreiben"
+    assert len(ctx.chat["env_extra"]) == 1 and ctx.chat["env_extra"][0]["branch"] == "feature/x"
+
+
+def test_status_marks_deleted_branch_and_clears_it_again():
+    emitted = []
+    s = _Session([("GET", "/repository/branches/main", _Resp(200, b'{"protected": true}')),
+                  ("GET", "/repository/branches/", _Resp(404))])
+    gone = {"art": "gitlab", "zugang": "g2", "projekt": "ich/anderes", "ordner": "roles/homeassistant",
+            "branch": "feature/searxng", "name": "homeassistant", "recht": "schreiben", "quelle": "freigabe"}
+    ctx = _Ctx(dict(GENV), s)
+    ctx.code_extra = [gone]
+    ctx.store.chat_summary = lambda chat: {"id": chat["id"]}
+    ctx.manager.emit = lambda uid, ev: emitted.append(ev)
+    out = _run(CODE.code_status(ctx, {}))
+    assert out["ordner"] == "hauptordner@main" and out["geschuetzt"] and "code_branch" in out["hinweis"]
+    w = out["weitere_ordner"][0]
+    assert w["ordner"] == "homeassistant@feature/searxng" and w["branch_geloescht"]
+    assert "code_branch" in w["hinweis"] and "code_ordner_zurueckgeben" in w["hinweis"]
+    assert gone["branch_fehlt"] is True and emitted
+    # Branch wieder da (z. B. neu gepusht): Markierung fällt weg
+    s.rules.insert(0, ("GET", "/repository/branches/feature%2Fsearxng", _Resp(200, b'{"protected": false}')))
+    emitted.clear()
+    _run(CODE.code_status(ctx, {}))
+    assert "branch_fehlt" not in gone and emitted
+
+
+def test_give_back_folder_only_own_and_drops_credential_grant():
+    s = _Session([])
+    granted = {"art": "gitlab", "zugang": "g2", "projekt": "ich/anderes", "ordner": "doku", "branch": "feature/a",
+               "name": "anderes", "recht": "schreiben", "quelle": "freigabe"}
+    person = {"art": "nextcloud", "zugang": "n1", "ordner": "Projekte", "name": "Projekte", "recht": "schreiben",
+              "quelle": "person"}
+    ctx = _Ctx(dict(GENV), s)
+    ctx.chat["env_extra"] = [granted, person]
+    ctx.chat["cred_ok"] = ["g1", "g2", "n1"]
+    assert "Person selbst hinzugefügt" in _run(CODE.code_ordner_zurueckgeben(ctx, {"ordner": "Projekte"}))
+    assert "Hauptordner" in _run(CODE.code_ordner_zurueckgeben(ctx, {"ordner": "hauptordner"}))
+    assert "Keinen weiteren Ordner" in _run(CODE.code_ordner_zurueckgeben(ctx, {"ordner": "x"}))
+    res = _run(CODE.code_ordner_zurueckgeben(ctx, {"ordner": "anderes@feature/a"}))
+    assert res["ok"] and res["zurueckgegeben"] == "anderes@feature/a" and "zugang" in res
+    assert [x["name"] for x in ctx.chat["env_extra"]] == ["Projekte"]
+    assert ctx.chat["cred_ok"] == ["g1", "n1"]   # g2 nutzt kein Ordner mehr: Freigabe weg, Hauptordner-Zugang bleibt
+    # Zugang, den noch ein Ordner nutzt, bleibt freigegeben
+    ctx.chat["env_extra"] = [dict(granted, zugang="g1", projekt="ich/notizen", ordner="anderes", name="x")]
+    assert "zugang" not in _run(CODE.code_ordner_zurueckgeben(ctx, {"ordner": "x"}))
+    assert "g1" in ctx.chat["cred_ok"]

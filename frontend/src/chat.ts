@@ -23,7 +23,7 @@ import "./splitview";    // Seitenbereich rechts (Split-Screen)
 import "./sessionrail";  // erster Reiter: Session Rail
 import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
-import { hasFolder, inModeItems, isCodeKind } from "./codemode";
+import { branchGone, hasFolder, inModeItems, isCodeKind } from "./codemode";
 import { placeOf } from "./codeintro";
 import { credCardTexts, quoted, quotedList } from "./credcard";
 import { autoOpen, chatContext, mailContext, permissionContext, vorlageContext } from "./messagelogic";
@@ -558,7 +558,7 @@ export class ChatView extends LitElement {
     const loc = p.art === "arbeitsbereich" ? "" : `${p.name.split("/").pop()}${p.path === "/" ? "" : p.path}`;
     return html`<span class="chip code" title=${loc ? `${p.name}${p.path}${p.branch ? ` · ${p.branch}` : ""}` : t("Code-Session im Arbeitsbereich")}>
       ${icon("code", 14)} ${t("Code")}${loc && !this.narrow ? html`<span class="sep">·</span><span class="loc">${loc}</span>
-        ${p.branch ? html`${icon("branch", 12)}<span class="loc">${p.branch}</span>` : nothing}` : nothing}</span>`;
+        ${p.branch ? html`${icon(branchGone(chat.env) ? "alert" : "branch", 12)}<span class="loc" title=${branchGone(chat.env) ? t("Branch gelöscht") : ""}>${p.branch}</span>` : nothing}` : nothing}</span>`;
   }
 
   private treeChip(chat: any) {

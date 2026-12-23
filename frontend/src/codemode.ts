@@ -93,3 +93,13 @@ export const itemInMode = (item: any, mode: SideMode): boolean => itemMode(item)
 
 /** Projekte und Sektionen eines Modus. */
 export const inModeItems = (items: any[] | undefined, mode: SideMode): any[] => (items || []).filter(x => itemInMode(x, mode));
+
+/** Ordner mit Branch wie im Backend (codeenv.label): „homeassistant@feature/searxng“. Ohne festen Branch (Standard-Branch)
+ *  oder bei Nextcloud nur der Kurzname. */
+export function folderLabel(x: any): string {
+  const name = String(x?.name || "");
+  return x?.art === "gitlab" && x?.branch ? `${name}@${x.branch}` : name;
+}
+
+/** Hat code_status festgestellt, dass es den Branch des Ordners nicht mehr gibt (z. B. nach dem Merge gelöscht)? */
+export const branchGone = (x: any) => !!x && x.art === "gitlab" && !!x.branch_fehlt;

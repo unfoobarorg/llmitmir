@@ -2,6 +2,25 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Code: Ordner wechseln den Branch, statt sich zu vervielfachen
+- Neues Werkzeug `code_branch`: Ein GitLab-Ordner mit Schreibrecht wechselt auf einen anderen Branch, mit `neu` auf einen
+  neu angelegten (abgezweigt vom aktuellen Branch oder von `von`). Der Weg, wenn der Ordner auf einem geschützten Branch
+  wie `master` steht – bisher fragte das Modell dafür je Feature-Branch einen weiteren Ordner an (`homeassistant`,
+  `homeassistant-2`). Das Recht bleibt dasselbe, es kommt keine Freigabe dazu: Eine Freigabe „Im Ordner schreiben“ gilt
+  auch hierfür. Geschützte Branches (laut GitLab, auch über Muster wie `release-*`) sind als Ziel gesperrt. Was vor dem
+  Wechsel geschrieben wurde, wird am Ende der Antwort noch auf den alten Branch committet.
+- `code_ordner_anfragen` für denselben Pfad im selben Projekt mit anderem Branch zeigt keine Karte mehr, sondern verweist
+  auf `code_branch`. War der Ordner nur zum Lesen freigegeben, bleibt es nach der Freigabe ein Eintrag (kein `name-2`).
+- `code_status` prüft, ob es den Branch jedes Ordners noch gibt. Ist er gelöscht (z. B. nach dem Merge), wird der Ordner
+  markiert – im Reiter *Umgebung*, an den Ordner-Chips im Eingabefeld und in der Kopfzeile – und das Modell bekommt den
+  Hinweis, ihn umzustellen oder zurückzugeben. Geschützte Branches meldet es ebenfalls.
+- Neues Werkzeug `code_ordner_zurueckgeben`: Das Modell gibt einen Ordner, den es selbst angefragt hat, wieder ab. Nutzt
+  danach kein Ordner der Session mehr dessen Zugang, entfällt auch die Freigabe des Zugangs für den Chat.
+- Werkzeugausgaben, Systemprompt und Oberfläche zeigen Ordner als `Kurzname@Branch` (z. B. `homeassistant@feature/searxng`);
+  `ordner` nimmt beide Schreibweisen an, der Kurzname bleibt beim Wechsel derselbe.
+
 ## 2.9.0 – Dateien im Chat, Code-Diffs und eigene Code-Optik, Projektansicht, bessere Chat-Titel
 
 ### Chat: Kopierknopf schon während der Ausgabe

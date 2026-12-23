@@ -3349,13 +3349,24 @@ class ToolContext:
                 "Kopie, überschreiben). Lege Struktur und Notizen so an, wie es die CLAUDE.md des Ordners beschreibt; "
                 "gibt es keine und baust du eine Struktur auf, lege eine `CLAUDE.md` mit einem kurzen Index an. "
                 "CLAUDE.md in Unterordnern bekommst du mitgeliefert, sobald du dort arbeitest.")
+        if env.get(CE.BRANCH_GONE):
+            out += "\n\n**Achtung, Hauptordner:** " + CE.branch_gone_hint(env)
         extra = self.code_extra
         if extra:
             creds = self.store.meta["credentials"]
-            rows = "\n".join(f"- `{x['name']}`: {CE.describe(x, (creds.get(x.get('zugang') or '') or {}).get('name') or '')} – "
-                             + ("lesen und schreiben" if CE.can_write(x) else "nur lesen") for x in extra)
-            out += ("\n\n## Weitere Ordner\nDiese Session hat außerdem diese Ordner. Bei den code_*-Werkzeugen mit "
-                    "`ordner` (Kurzname) wählen; ohne `ordner` gilt der Hauptordner.\n" + rows)
+            rows = "\n".join(f"- `{CE.label(x)}`: {CE.describe(x, (creds.get(x.get('zugang') or '') or {}).get('name') or '')} – "
+                             + ("lesen und schreiben" if CE.can_write(x) else "nur lesen")
+                             + (", selbst angefragt" if x.get("quelle") == CE.SOURCE_GRANT else "")
+                             + (" – **Branch gelöscht**" if x.get(CE.BRANCH_GONE) else "") for x in extra)
+            out += ("\n\n## Weitere Ordner\nDiese Session hat außerdem diese Ordner (Kurzname@Branch). Bei den "
+                    "code_*-Werkzeugen mit `ordner` (Kurzname) wählen; ohne `ordner` gilt der Hauptordner.\n" + rows)
+        if git or any(x.get("art") == CE.ART_GITLAB for x in extra):
+            out += ("\n\n## Branches\nFür einen anderen Branch eines vorhandenen Ordners keinen weiteren Ordner anfragen, "
+                    "sondern ihn mit `code_branch` umstellen (mit `neu: true` einen eigenen Branch abzweigen, z. B. wenn der "
+                    "Ordner auf einem geschützten Branch wie `main`/`master` steht). Das geht nur bei Ordnern mit "
+                    "Schreibrecht; geschützte Branches sind als Ziel gesperrt. `code_status` zeigt, ob ein Branch gelöscht "
+                    "wurde (z. B. nach dem Merge). Einen selbst angefragten Ordner, den du nicht mehr brauchst, gibst du mit "
+                    "`code_ordner_zurueckgeben` ab.")
         out += ("\n\nAußerhalb dieser Ordner liest und schreibst du nichts – auch nicht über Nextcloud- oder HTTP-Werkzeuge "
                 "mit demselben Zugang. Brauchst du wirklich einen anderen Ordner, frag mit `code_ordner_anfragen` (kurzer "
                 "Grund); die Person entscheidet.")

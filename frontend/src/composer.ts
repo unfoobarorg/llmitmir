@@ -14,7 +14,7 @@ import { confirmSwitch } from "./switchdialog";
 import { tooSmall } from "./modelswitch";
 import "./envpick";
 import { favorites, menuSections, type Section } from "./modelgroups";
-import { hasFolder } from "./codemode";
+import { branchGone, folderLabel, hasFolder } from "./codemode";
 import { MAX_FILE, UploadTask, tooLarge, tooLargeText } from "./uploadtask";
 import "./uploadui";
 import { isIncomplete, newChatSkills, parse as parseSlash, suggest as suggestSlash, type SlashCtx, type Suggestion } from "./slash";
@@ -143,6 +143,7 @@ export class Composer extends LitElement {
       padding: 2px 4px 2px 9px; font-size: 12.5px; color: var(--lm-muted); flex: none; }
     .xchip button { border: 0; background: none; color: inherit; cursor: pointer; display: grid; padding: 1px; border-radius: 50%; }
     .xchip button:hover { background: var(--lm-hover); color: var(--lm-text); }
+    .xchip.gone { border-style: solid; border-color: var(--lm-err); color: var(--lm-err); }   /* Branch gelöscht (code_status) */
     .send + .send { margin-left: 4px; }
     .seg { display: inline-flex; background: var(--lm-hover); border-radius: 10px; padding: 3px; gap: 2px; }
     .seg button { border: 0; background: none; padding: 5px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--lm-muted);
@@ -648,13 +649,13 @@ export class Composer extends LitElement {
         ${this.plusMenu()}
         ${this.mode === "code" && !this.simple ? html`<lm-env-pick class="envmain" .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed}
           @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>
-          <span class="xlist">${this.envExtra.map(x => html`<span class="xchip" title=${this.extraTitle(x)}>
-            ${icon(x.art === "gitlab" ? "gitlab" : "cloud", 13)}<span class="ellipsis">${x.name}</span>
+          <span class="xlist">${this.envExtra.map(x => html`<span class="xchip ${branchGone(x) ? "gone" : ""}" title=${this.extraTitle(x)}>
+            ${icon(branchGone(x) ? "alert" : x.art === "gitlab" ? "gitlab" : "cloud", 13)}<span class="ellipsis">${folderLabel(x)}</span>
             ${this.envFixed ? nothing : html`<button title=${t("Ordner entfernen")} @click=${() => this.removeExtra(x.name)}>${icon("close", 13)}</button>`}</span>`)}</span>
-          ${this.envExtra.length ? html`<lm-menu class="xmenu" direction="up"><button slot="trigger" class="xchip xcount" title=${this.envExtra.map(x => x.name).join(", ")}>
+          ${this.envExtra.length ? html`<lm-menu class="xmenu" direction="up"><button slot="trigger" class="xchip xcount" title=${this.envExtra.map(x => folderLabel(x)).join(", ")}>
               ${icon("folder", 13)}+${this.envExtra.length}</button>
             <div class="mh">${t("Weitere Ordner")}</div>
-            ${this.envExtra.map(x => html`<div class="mi">${icon(x.art === "gitlab" ? "gitlab" : "cloud", 18)}<span class="grow ellipsis">${x.name}
+            ${this.envExtra.map(x => html`<div class="mi">${icon(branchGone(x) ? "alert" : x.art === "gitlab" ? "gitlab" : "cloud", 18)}<span class="grow ellipsis">${folderLabel(x)}
                 <div class="hint">${this.extraTitle(x)}</div></span>
               ${this.envFixed ? nothing : html`<button class="iconbtn" title=${t("Ordner entfernen")} @click=${() => this.removeExtra(x.name)}>${icon("close", 16)}</button>`}</div>`)}
           </lm-menu>` : nothing}
@@ -829,7 +830,8 @@ export class Composer extends LitElement {
 
   private extraTitle(x: any): string {
     const where = `${x.art === "gitlab" ? `${x.projekt} ` : ""}/${x.ordner || ""}`;
-    return `${x.name}: ${where}${x.recht === "lesen" && x.quelle === "freigabe" ? ` · ${t("nur lesen")}` : ""}`;
+    return `${folderLabel(x)}: ${where}${x.recht === "lesen" && x.quelle === "freigabe" ? ` · ${t("nur lesen")}` : ""}`
+      + (branchGone(x) ? ` · ${t("Branch gelöscht")}` : "");
   }
 
   private setExtra(list: any[]) {
