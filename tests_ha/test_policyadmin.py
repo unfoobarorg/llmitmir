@@ -1,0 +1,74 @@
+"""Gruppen-Policy pflegen in einem echten Home Assistant (KI-Strategie P0.22): Schalter mit Rückfrage, Speichern mit
+Version, Protokoll, Sicht der Person."""
+from __future__ import annotations
+
+DOMAIN = "llmitmir"
+
+
+async def _ws(client, typ: str, **kw) -> dict:
+    await client.send_json_auto_id({"type": f"{DOMAIN}/governance/{typ}", **kw})
+    return await client.receive_json()
+
+
+async def _ok(client, typ: str, **kw):
+    msg = await _ws(client, typ, **kw)
+    assert msg["success"], msg
+    return msg["result"]
+
+
+def _protokoll(m) -> list[tuple[str, str]]:
+    return [(e.get("tool"), (e.get("target") or {}).get("object")) for e in m.audit._buffer if e.get("kind") == "admin_action"]
+
+
+async def test_policy_pflegen(hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user,
+                              hass_read_only_access_token):
+    m = llmitmir["manager"]
+    m.config.data["allowed_users"] = [hass_admin_user.id, hass_read_only_user.id]
+    admin = await hass_ws_client(hass)
+    person = await hass_ws_client(hass, hass_read_only_access_token)
+    v = await _ok(admin, "gruppenpolicy/get")
+    assert v["aktiv"] is False and v["rev"] == 0 and v["werkzeuggruppen"]
+
+    # Nur Admins pflegen; die Person sieht ohne aktive Policy nichts
+    for typ, kw in (("get", {}), ("save", {"ziel": "standard", "policy": {}}), ("schalten", {"aktiv": True})):
+        assert (await _ws(person, f"gruppenpolicy/{typ}", **kw))["error"]["code"] == "unauthorized"
+    assert (await _ok(person, "gruppenpolicy/meine"))["aktiv"] is False
+
+    # Speichern mit Version, veralteter Stand ist ein Konflikt
+    v = await _ok(admin, "gruppenpolicy/save", ziel="standard", policy={"lebensdauer_tage": 30}, base=0)
+    assert v["rev"] == 1 and v["standard"]["lebensdauer_tage"] == 30
+    alt = await _ws(admin, "gruppenpolicy/save", ziel="standard", policy={}, base=0)
+    assert alt["error"]["code"] == "conflict"
+    falsch = await _ws(admin, "gruppenpolicy/save", ziel="standard", policy={"lebensdauer_tage": 0}, base=1)
+    assert falsch["error"]["code"] == "invalid" and "Lebensdauer von Chats" in falsch["error"]["message"]
+
+    # Einschalten nur mit Rückfrage, die die Folgen nennt
+    frage = await _ws(admin, "gruppenpolicy/schalten", aktiv=True, base=1)
+    assert frage["error"]["code"] == "confirm" and "für 2 von 2 Personen" in frage["error"]["message"]
+    assert (await _ok(admin, "gruppenpolicy/get"))["aktiv"] is False
+    v = await _ok(admin, "gruppenpolicy/schalten", aktiv=True, base=1, confirmed=True)
+    assert v["aktiv"] is True and v["rev"] == 2
+    meine = await _ok(person, "gruppenpolicy/meine")
+    assert [(f["feld"], f["wert"], f["durchgesetzt"]) for f in meine["felder"]] == [("lebensdauer_tage", 30, False)]
+    assert (await _ok(person, "rechte/meine"))["gesperrt"]["code"]
+
+    # Lockern fragt nach
+    frage = await _ws(admin, "gruppenpolicy/save", ziel="standard", policy={}, base=2)
+    assert frage["error"]["code"] == "confirm" and "lockern" in frage["error"]["message"]
+
+    # Rechte-Rollen: Version und Protokoll
+    r = await _ok(admin, "rechte/get")
+    assert r["rev"] == 0 and r["wirksam"] == ["erweitert"]
+    r = await _ok(admin, "rechte/save", zuordnung={"standard": ["erweitert"]}, base=0)
+    assert r == {"geaendert": 1, "rev": 1}
+    assert (await _ws(admin, "rechte/save", zuordnung={}, base=0))["error"]["code"] == "conflict"
+    assert (await _ok(person, "rechte/meine"))["gesperrt"]["code"] is None
+
+    frage = await _ws(admin, "gruppenpolicy/schalten", aktiv=False)
+    assert frage["error"]["code"] == "confirm"
+    assert (await _ok(admin, "gruppenpolicy/schalten", aktiv=False, confirmed=True))["aktiv"] is False
+    eintraege = _protokoll(m)
+    assert ("gruppenpolicy_save", "Gruppen-Policy: Standard: lebensdauer_tage") in eintraege
+    assert ("gruppenpolicy_schalten", "Gruppen-Policy: ein") in eintraege
+    assert ("gruppenpolicy_schalten", "Gruppen-Policy: aus") in eintraege
+    assert ("rechte_save", "Rechte-Rollen: Standard: +erweitert") in eintraege

@@ -24,7 +24,8 @@ GERMAN = re.compile(r"[äöüÄÖÜß„“]|\b(und|oder|nicht|der|die|das|ist|m
 RAISE_MODULES = ["ws.py", "sections.py", "backgrounds.py", "boards.py", "access.py", "connectors.py", "credentials.py", "cron.py", "policy.py", "manage.py",
                  "skillcheck.py", "idm.py", "retention.py", "inbox.py", "views.py", "auditexport.py", "datarules.py", "agent.py",
                  "dashboards.py", "audit.py", "i18n.py", "mcp.py", "http.py", "speech.py", "claude_client.py", "provider.py",
-                 "org.py", "roletasks.py", "messages.py", "ws_messages.py", "modellzulassung.py", "datenklasse.py"]
+                 "org.py", "roletasks.py", "messages.py", "ws_messages.py", "modellzulassung.py", "datenklasse.py",
+                 "gruppenpolicy.py", "policyadmin.py", "rechte.py", "ws_governance.py"]
 RAISE_NAMES = {"ValueError", "PermissionError", "KeyError", "QuotaError", "QuotaExhausted", "ProviderError"}
 
 
@@ -192,3 +193,17 @@ def test_rechte_rollen_hinweise_haben_eine_englische_fassung():
 
     RE = load("rechte")
     assert [t for t in RE.HINWEIS.values() if t not in EN] == []
+
+
+def test_rueckfragen_der_gruppen_policy_haben_eine_englische_fassung():
+    """Die Punkte der Rückfragen (policyadmin.py) übersetzt das Panel einzeln; sie stehen nicht in raise-Anweisungen."""
+    from _lm import load
+
+    PA = load("policyadmin")
+    cfg = {"connectors": [{"id": "k"}], "governance": {"gruppenpolicy": {"aktiv": True, "gruppen": {"x": {"modelle": ["a"]}}}}}
+    texte = [*PA.AUSSCHALTEN, *PA.NAMEN.values(), PA.ERSETZEN]
+    texte += PA.folgen(cfg, ["p1"], "p1", PA.ohne_klasse(cfg, []))
+    texte += PA.rueckfragen(cfg, "einheit:x", PA.speichern(cfg, "einheit:x", None))
+    texte += ["die Policy von „Team Netz“ entfernen", "Vorgaben lockern (Nur lesen, Lebensdauer von Chats)",
+              "Die gespeicherte Gruppen-Policy ist beschädigt und wird durch eine leere ersetzt"]
+    assert [x for x in texte if I18N.tr(x, "en") == x] == []

@@ -15,6 +15,7 @@ import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, toggle, 
 import "./monitoring";
 import "./sttmonitor";
 import "./modellzulassung";
+import "./policyadmin";
 import { CTX_DEFAULT } from "./ctxmonitor";
 import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, same, type SaveOpts } from "./autosave";
@@ -1175,6 +1176,7 @@ export class AdminPage extends StoreElement {
       { id: "credentials", label: t("Zugänge & Konnektoren"), icon: "key", sep: true },
       { id: "skills", label: t("Skills"), icon: "skill" },
       { id: "org", label: t("Rollen & Teams"), icon: "mdi:sitemap-outline", badge: a.org?.enabled && a.org_info?.warnings?.length ? "!" : null },
+      { id: "policy", label: t("Gruppen-Policy"), icon: "mdi:shield-account-outline" },  // policyadmin.ts (KI-Strategie P0.22)
       { id: "code", label: t("Code"), icon: "code" },
       { id: "werkbank", label: t("Werkbank"), icon: "mdi:console" },
       { id: "notifications", label: t("Benachrichtigungen"), icon: "bell" },
@@ -1203,6 +1205,7 @@ export class AdminPage extends StoreElement {
       credentials: [t("Zugänge & Konnektoren"), t("Wie Personen andere Systeme anbinden und was mit ihren Daten passieren darf."), () => this.credentials()],
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
       org: [t("Rollen & Teams"), t("Wer in welchem Team arbeitet, wer leitet – und welche Vorgaben für welche Rolle gelten."), () => orgSection(this.orgHost())],
+      policy: [t("Gruppen-Policy"), t("Welche Grenzen für welches Team gelten und wer erweiterte Funktionen nutzen darf."), () => html`<lm-policyadmin></lm-policyadmin>`],
       code: [t("Code"), t("Arbeit in GitLab- und Nextcloud-Ordnern: wie groß eine Datei sein darf und wer Code nutzt."),
         () => adminCode(this.a.code, this.users(), (v) => this.set("code", v))],
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],
