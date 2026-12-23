@@ -490,7 +490,7 @@ export class ChatView extends LitElement {
   /** Namen der Dateien dieses Chats: Nennt eine Antwort eine davon, wird sie zum Link (chatfiles.ts). */
   private get fileNames(): string[] { return (store.chatFiles.get(this.fileOwner) || []).map((f: any) => f.name); }
   /** Antworttext für `<div class="md" ${…}>`: gleicht den DOM ab, statt ihn bei jedem Textstück zu ersetzen (Kopierknopf bleibt klickbar). */
-  private mdLiveText(text: string, caret: boolean) { return mdLive(linkFileNames(text, this.fileNames), caret); }
+  private mdLiveText(m: any, caret: boolean) { return mdLive(linkFileNames(m.content, this.fileNames), caret, `${this.chatId}:${m.id ?? ""}`); }
   /** Klick auf einen Dateilink im Antworttext: im Betrachter öffnen statt in einem neuen Tab. */
   private _onLink = (e: Event) => {
     const a = e.composedPath().find((n: any) => n instanceof HTMLAnchorElement) as HTMLAnchorElement | undefined;
@@ -763,7 +763,7 @@ export class ChatView extends LitElement {
         ${pics.length ? html`<lm-thumbs .items=${pics}></lm-thumbs>` : nothing}
         ${m.reasoning && showThink ? html`<details class="think" ?open=${streaming && !m.content}><summary>${icon("brain", 16)} ${streaming && !m.content ? html`<span class="shimmer">${t("Denkt nach …")}</span>` : t("Gedanken")}</summary>
           <div class="txt">${m.reasoning}</div></details>` : nothing}
-        ${m.content ? html`<div class="md" ${this.mdLiveText(m.content, !!streaming)}></div>` : nothing}
+        ${m.content ? html`<div class="md" ${this.mdLiveText(m, !!streaming)}></div>` : nothing}
         ${m.error ? html`<div class="error">${icon("alert")}<div class="grow"><b>${t("Das hat nicht geklappt.")}</b><div>${tb(m.error)}</div>
             ${offerCard(chat.id, m.offer, false, last && !run)}</div>
           <button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Erneut versuchen")}</button></div>` : nothing}
@@ -1112,7 +1112,7 @@ export class ChatView extends LitElement {
       <div class="bfoot">${last ? html`<button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Noch einmal versuchen")}</button><span class="grow"></span>` : nothing}
         <span class="bt">${hm(m.created)}</span></div></div>`;
     return html`<div class="bubble ai">
-      <div class="md" ${this.mdLiveText(m.content, !!streaming)}></div>
+      <div class="md" ${this.mdLiveText(m, !!streaming)}></div>
       ${streaming ? nothing : html`<div class="bfoot">
         <button class="mini" title=${t("Kopieren")} @click=${() => copyText(m.content)}>${icon("copy", 15)}</button>
         ${last ? html`<button class="mini" title=${t("Neue Antwort")} @click=${() => this.retry()}>${icon("retry", 15)}</button>` : nothing}

@@ -102,3 +102,36 @@ test("anderer Elementtyp an derselben Stelle wird ersetzt, ohne Reste", () => {
   morphChildren(live, root(el("ol", {}, el("li", {}, "a")), el("p", {}, "b")));
   assert.equal(ser(live), "<div><ol><li>a</li></ol><p>b</p></div>");
 });
+
+// ---- liveUpdate: Kennung der Nachricht
+// Ersatz für HTML-Parser: "<code>"-Marken im Test sind fertige Knoten, deshalb wird der Text direkt als Knotenbaum übergeben.
+import { liveUpdate, type LiveState } from "../src/mdmorph";
+const run = (st: LiveState, el: N, tree: N, caret: boolean, id?: string) =>
+  liveUpdate(st, el as any, ser(tree), caret, id, () => tree as any, () => el_("span", { class: "caret" }) as any);
+const el_ = el;
+
+test("gleiche Kennung: Knopf-Knoten bleibt, Zustand bleibt, Schreibmarke zieht mit", () => {
+  const st: LiveState = {}, box = root();
+  run(st, box, root(code("a")), true, "chat1:m1");
+  const block = box.childNodes[0], btn = block.childNodes[0].childNodes[2];
+  block.setAttribute("class", "md-code open");
+  run(st, box, root(code("a\nb")), true, "chat1:m1");
+  assert.equal(box.childNodes[0], block);
+  assert.equal(block.childNodes[0].childNodes[2], btn);
+  assert.match(block.getAttribute("class")!, /open/);
+  assert.equal(box.lastChild!.nodeName, "SPAN");
+  run(st, box, root(code("a\nb")), false, "chat1:m1");   // Ende der Ausgabe: nur die Marke verschwindet
+  assert.equal(box.childNodes.length, 1);
+  assert.equal(box.childNodes[0], block);
+});
+
+test("andere Kennung (anderer Chat oder andere Nachricht): Knoten und Zustand werden verworfen", () => {
+  const st: LiveState = {}, box = root();
+  run(st, box, root(code("a")), false, "chatA:m1");
+  const old = box.childNodes[0];
+  old.setAttribute("class", "md-code open");
+  run(st, box, root(code("a")), false, "chatB:m9");
+  assert.notEqual(box.childNodes[0], old);
+  assert.equal(box.childNodes[0].getAttribute("class"), "md-code");   // kein „open“ aus dem anderen Chat
+  assert.equal(box.childNodes.length, 1);
+});

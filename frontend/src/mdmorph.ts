@@ -52,3 +52,29 @@ export function morphChildren(from: Node, to: Node): void {
   }
   while (from.childNodes.length > target.length) from.removeChild(from.lastChild as Node);
 }
+
+/** Zustand einer laufenden Anzeige (eine pro Element-Direktive). */
+export interface LiveState { el?: Node; id?: string; last?: string; mark?: Node }
+
+/** Einen Stand der Antwort in `el` übernehmen. Bei anderem Element oder anderer Kennung (`id`: andere Nachricht, anderer
+ *  Chat) wird neu aufgebaut, sonst abgeglichen – so wandert Bedienzustand nie in eine fremde Nachricht. `html` ist
+ *  bereits gesäubert; `parse` macht daraus Knoten, `makeMark` die Schreibmarke (beides vom Browser, hier austauschbar). */
+export function liveUpdate(st: LiveState, el: Node, html: string, caret: boolean, id: string | undefined,
+  parse: (html: string) => Node, makeMark: () => Node): void {
+  if (st.el !== el || st.id !== id) {
+    st.el = el; st.id = id; st.last = undefined; st.mark = undefined;
+    while (el.lastChild) el.removeChild(el.lastChild);
+  }
+  if (html !== st.last) {
+    if (st.mark && st.mark.parentNode) st.mark.parentNode.removeChild(st.mark);
+    morphChildren(el, parse(html));
+    st.last = html;
+  }
+  if (caret) {
+    if (!st.mark) st.mark = makeMark();
+    if (st.mark.parentNode !== el || st.mark !== el.lastChild) el.appendChild(st.mark);
+  } else if (st.mark) {
+    if (st.mark.parentNode) st.mark.parentNode.removeChild(st.mark);
+    st.mark = undefined;
+  }
+}

@@ -1,7 +1,7 @@
 // Shared styles, icons, formatting, markdown and small reusable elements.
 import { LitElement, css, html, svg, nothing, noChange } from "lit";
 import { Directive, directive, PartType, type ElementPart, type PartInfo } from "lit/directive.js";
-import { morphChildren } from "./mdmorph";
+import { liveUpdate, type LiveState } from "./mdmorph";
 import { property, state } from "lit/decorators.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { marked } from "marked";
@@ -219,31 +219,22 @@ export function md(text: string, opts: { breaks?: boolean } = {}) {
  *  jedem Textstück zu ersetzen (wie unsafeHTML), wird der DOM-Baum abgeglichen (mdmorph.ts): fertige Teile und die
  *  Knöpfe eines wachsenden Codeblocks bleiben dieselben Knoten. Der Text läuft durch dieselbe Säuberung wie bei md().
  *  Als Element-Attribut: `<div class="md" ${mdLive(text, true)}></div>`; das Element bleibt sonst leer.
- *  `caret`: Schreibmarke am Ende; sie gehört nicht zum Abgleich, sondern wird jedes Mal ans Ende gesetzt. */
+ *  `caret`: Schreibmarke am Ende; sie gehört nicht zum Abgleich, sondern wird jedes Mal ans Ende gesetzt.
+ *  `id`: Kennung der Nachricht (Chat und Nachricht, bleibt bis zum Ende der Ausgabe gleich). Ändert sie sich, wird der Inhalt
+ *  neu aufgebaut, statt abgeglichen: lit verwendet das Element bei einem anderen Chat oder einer anderen Nachricht weiter. */
 class MdLive extends Directive {
-  private el?: Element;
-  private last?: string;
-  private mark?: HTMLElement;
+  private st: LiveState = {};
   constructor(info: PartInfo) {
     super(info);
     if (info.type !== PartType.ELEMENT) throw new Error("mdLive: element binding only");
   }
-  render(_text: string, _caret?: boolean) { return noChange; }
-  update(part: ElementPart, [text, caret]: [string, boolean?]) {
-    const el = part.element;
-    if (this.el !== el) { this.el = el; this.last = undefined; this.mark = undefined; el.replaceChildren(); }
-    const out = mdHtml(text);
-    if (out !== this.last) {
-      this.mark?.remove();
+  render(_text: string, _caret?: boolean, _id?: string) { return noChange; }
+  update(part: ElementPart, [text, caret, id]: [string, boolean?, string?]) {
+    liveUpdate(this.st, part.element, mdHtml(text), !!caret, id, out => {
       const tpl = document.createElement("template");
       tpl.innerHTML = out;          // schon gesäubert (sanitize), genau wie bei unsafeHTML
-      morphChildren(el, tpl.content);
-      this.last = out;
-    }
-    if (caret) {
-      if (!this.mark) { this.mark = document.createElement("span"); this.mark.className = "caret"; }
-      if (this.mark.parentNode !== el || this.mark !== el.lastChild) el.appendChild(this.mark);
-    } else if (this.mark) { this.mark.remove(); this.mark = undefined; }
+      return tpl.content;
+    }, () => { const m = document.createElement("span"); m.className = "caret"; return m; });
     return noChange;
   }
 }
