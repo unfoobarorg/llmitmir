@@ -11,6 +11,7 @@ import { subPath } from "./subpath";
 import { offerCard, isBilled, isExternal, externalCss, chatLock, ext } from "./external";
 import { klassenChips, klassenKurz, lokalCard, ortText } from "./chatklasse";
 import { modellOrt } from "./klassenlogik";
+import { dateiFrageCard, isDateiFrage } from "./dateifrage";
 import { openFileViewer } from "./viewer";
 import { fileFromHref, kindLabel, linkFileNames, stepFiles } from "./chatfiles";
 import { diffSet } from "./difflogic";
@@ -84,7 +85,7 @@ function dayLabel(ts: any): string {
   return d.toLocaleDateString(dateLocale(), { weekday: "long", day: "numeric", month: "long", year: d.getFullYear() !== today.getFullYear() ? "numeric" : undefined });
 }
 /** Errors people can act on are shown as they are; technical ones get a plain sentence (details stay available). */
-const plainError = (e: string) => /Schlüssel|Kontingent|Limit|Admin|Einstellungen|Zustimmung|extern|Projekt|Datenklasse/.test(e) ? tb(e)
+const plainError = (e: string) => /Schlüssel|Kontingent|Limit|Admin|Einstellungen|Zustimmung|extern|Projekt|Datenklasse|interne Daten/.test(e) ? tb(e)
   : t("Die KI hat gerade nicht richtig geantwortet. Versuch es bitte gleich noch einmal.");
 
 /** Simple view: text of an external model is only shown once its step is over. Claude announces nearly every tool call
@@ -972,6 +973,7 @@ export class ChatView extends LitElement {
   private permCards() {
     const answer = (p: any, decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision });
     return this.myPerms().map(p => p.connector_form ? this.connectorFormCard(p)
+    : isDateiFrage(p) ? dateiFrageCard(p, false, this.permFrom(p), d => answer(p, d))
     : p.popup ? this.sendCard(p, answer)
     : p.tool === "code_conflict" ? this.conflictCard(p, answer)
     : p.tool === "code_ordner" ? this.folderCard(p, answer)
@@ -1154,6 +1156,7 @@ export class ChatView extends LitElement {
     return this.myPerms().map(p => {
       const from = this.permFrom(p);   // aus welcher Teilaufgabe (Name mit Rücklink)
       if (p.connector_form) return html`<div class="bubble ai ask">${from}${this.connectorFormCard(p)}</div>`;
+      if (isDateiFrage(p)) return dateiFrageCard(p, true, from, d => answer(p, d));
       if (p.popup) {
         const ctx = permissionContext(p, this.chat?.title || "");
         return html`<div class="bubble ai ask">${from}

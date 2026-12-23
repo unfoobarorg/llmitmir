@@ -29,6 +29,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Sind externe Modelle gesperrt, steht der Grund im Modellmenü, auch schon vor der ersten Nachricht in einem Projekt.
 - Nach einer Ablehnung bietet der Chat den Wechsel auf ein lokales Modell an. Gewechselt wird erst beim Klick.
 
+### Nachfrage, bevor eine Datei an ein externes Modell geht (nur bei aktiver Gruppen-Policy)
+- Soll in einem Chat ohne Projekt eine hochgeladene Datei an ein externes oder „unklar“ eingestuftes Modell gehen, fragt
+  LLMitMir: „Enthält diese Datei interne Daten?“ Mehrere Dateien ergeben eine Frage, später hochgeladene eine neue.
+- Bei „Ja“ oder „Unsicher“ gilt der Chat dauerhaft als „intern“, und LLMitMir bietet ein lokales Modell an. Bei „Nein“
+  geht es normal weiter. Ohne Antwort geht nichts an das externe Modell.
+- Das gilt auch, wenn die Datei zuerst mit einem lokalen Modell genutzt wurde, und für Teilaufgaben. Mit lokalem Modell
+  und in Projekten gibt es keine Frage.
+- Die Antwort steht im Zugriffsprotokoll, ohne Inhalt und ohne Dateinamen.
+
 ### Admin: Gruppen-Policy pflegen
 - Neuer Bereich *Admin → Gruppen-Policy*: Hauptschalter, Standard-Policy und eine Policy je Team oder Gruppe (erlaubte
   Modelle, Werkzeuggruppen und Ziel-Domains, „nur lesen“, längste Dauerfreigabe, Lebensdauer von Chats, Modellaufrufe

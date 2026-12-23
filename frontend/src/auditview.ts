@@ -1,5 +1,5 @@
 // Zugriffsprotokoll (Admin → Monitoring): Beschriftungen und CSV – Logik ohne Browser, getestet in test/audit.test.ts.
-import { t } from "./i18n";
+import { t, tb } from "./i18n";
 
 export const AGENT_KINDS: Record<string, { label: string; icon: string }> = {
   chat: { label: "Chat", icon: "chat" }, code: { label: "Code", icon: "code" }, cowork: { label: "Code", icon: "code" }, voice: { label: "Gespräch", icon: "voice" },
@@ -38,7 +38,7 @@ export function targetText(ev: any): string {
   if (tg.container) parts.push(`[${tg.container}]`);
   if (tg.service) parts.push(tg.service);
   if (Array.isArray(tg.entities) && tg.entities.length) parts.push(tg.entities.slice(0, 3).join(", ") + (tg.entities.length > 3 ? ` +${tg.entities.length - 3}` : ""));
-  if (tg.object) parts.push(`„${tg.object}“`);
+  if (tg.object) parts.push(`„${ev.tool === "datei_frage" ? tb(tg.object) : tg.object}“`);
   if (tg.action) parts.push(tg.action);
   if (typeof tg.recipients === "number") parts.push(t("{n} Empfänger", { n: tg.recipients }));
   return parts.join(" ");
@@ -50,6 +50,7 @@ export const credsText = (ev: any) => (ev?.creds || []).map((c: any) => c.name).
 export function outcomeText(ev: any): string {
   if (ev?.kind === "run") return t("Lauf gestartet");
   if (ev?.kind === "admin_action") return ({ revoke: t("Freigaben entzogen"), agent_stop: t("Agent angehalten"), export_test: t("Export-Test") } as any)[ev.tool] || t("Admin-Eingriff");
+  if (ev?.tool === "datei_frage") return ev.outcome === "denied" ? t("nicht an ein externes Modell") : t("externes Modell erlaubt");  // dateifrage.py
   if (ev?.kind === "data_rule") return ev.outcome === "denied" ? t("durch Datenregel gesperrt") : t("Datenregel: erlaubt");
   if (ev?.kind === "skill_check") return ev.outcome === "denied" ? t("Skill gesperrt") : t("Befund");
   const o = OUTCOMES[ev?.outcome] ? t(OUTCOMES[ev.outcome]) : ev?.outcome || "";
