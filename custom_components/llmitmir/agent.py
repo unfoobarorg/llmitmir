@@ -2025,6 +2025,7 @@ class Manager:
             proj = st.meta["projects"].get(chat.get("project_id") or "") or {}
             await self.ensure_lock(st, chat)
             if why := RE.sperre(self.config.data, user.id, ctx.agent.get("kind") or ""):
+                ctx._gv_log(RE.PUNKT, GV.Entscheidung(GV.GESPERRT, why, pruefung=RE.PAKET))  # Name der Prüfung, kein Inhalt
                 raise QuotaError(why)  # Rechte-Rolle „Erweitert“ fehlt (Code-Session, geplante Aufgabe; P0.23)
             if why := self.klassen_sperre(user.id, st, chat, chat.get("model") or ""):
                 raise QuotaError(why)  # Datenklasse: ablehnen, bevor unten still auf den Hauptanbieter gewechselt würde (P0.4)

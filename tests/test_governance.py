@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import logging
+import types
 
 import pytest
 
@@ -400,6 +401,19 @@ def test_agent_gesperrt_wird_denied_mit_grund_und_protokoll():
     assert ev["kind"] == "data_rule" and ev["outcome"] == "denied" and ev["decision"] == "rule"
     assert ev["target"] == {"object": "vor_werkzeug: notaus"} and ev["tool"] == "http_request"
     assert "angehalten" not in str(ev)  # der Grund bleibt im Chat, nicht im Protokoll
+
+
+def test_agent_werkbank_ohne_rolle_steht_im_protokoll():
+    RE = load("rechte")
+    RE.governance_anmelden()
+    m = _Manager()
+    m.config = types.SimpleNamespace(data={"governance": {"gruppenpolicy": {"aktiv": True}}})
+    tool = types.SimpleNamespace(name="shell", group="werkbank", icon="")
+    out = _run(_ctx(manager=m)._gv_vor_werkzeug({"label": "Befehl", "args": {}}, tool, {"command": "cat GEHEIM"}))
+    assert out["status"] == "denied" and "Erweitert" in out["content"]
+    ev = m.audit.events[-1]
+    assert (ev["kind"], ev["outcome"], ev["tool"]) == ("data_rule", "denied", "shell")
+    assert ev["target"] == {"object": "vor_werkzeug: rechte"} and "GEHEIM" not in str(ev)
 
 
 def test_agent_fragen_nutzt_die_freigabekarte():

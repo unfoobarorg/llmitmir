@@ -18,9 +18,10 @@ export class SttLimit extends Error {
 export class Api {
   constructor(public hass: Hass) {}
   ws<T = any>(type: string, data: Record<string, any> = {}): Promise<T> {
-    // Fehlermeldungen des Servers sind deutsch – hier einmal zentral in die Sprache der Oberfläche
+    // Fehlermeldungen des Servers sind deutsch – hier einmal zentral in die Sprache der Oberfläche. Rückfragen („confirm“)
+    // bleiben deutsch: confirmText und punkte teilen sie erst auf und übersetzen dann jeden Punkt.
     return this.hass.connection.sendMessagePromise({ type: `llmitmir/${type}`, ...data }).catch((e: any) => {
-      if (e && typeof e.message === "string") e.message = tb(e.message);
+      if (e && typeof e.message === "string" && e.code !== "confirm") e.message = tb(e.message);
       throw e;
     });
   }

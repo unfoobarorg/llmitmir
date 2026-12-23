@@ -49,7 +49,7 @@ export const stepCost = (p: any) => p ? (20000 * p.in + 1000 * p.out) / 1e6 : 0;
 
 const operatorOf = (modelId?: string) => {
   const m = (store.data?.models || []).find((x: any) => x.id === modelId);
-  return m?.operator || t("einem externen Anbieter");
+  return tb(m?.operator) || t("einem externen Anbieter");
 };
 
 /** The full explanation – shown once before the first use and on the settings page. */
@@ -160,7 +160,7 @@ export function offerCard(chatId: string, offer: any, simple: boolean, last: boo
   };
   const rec = offer.models.find((m: any) => m.id === offer.recommended) || offer.models[0];
   if (simple) return html`<div class="offer">
-    <div>${icon("euro", 16)} ${t("Es gibt einen kostenpflichtigen Ersatz ({op}), mit dem es sofort weitergehen kann.", { op: rec.operator })}</div>
+    <div>${icon("euro", 16)} ${t("Es gibt einen kostenpflichtigen Ersatz ({op}), mit dem es sofort weitergehen kann.", { op: tb(rec.operator) })}</div>
     <div class="brow"><button class="btn primary" @click=${() => go(rec.id)}>${t("Mit dem Ersatz weitermachen")}</button></div></div>`;
   return html`<div class="offer">
     <div>${icon("euro", 16)} ${t("Der Hauptanbieter ist gerade nicht nutzbar")}${offer.reason ? ` (${tb(offer.reason)})` : ""}. ${t("Diese kostenpflichtigen Modelle sind freigeschaltet:")}</div>

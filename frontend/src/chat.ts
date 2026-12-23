@@ -95,7 +95,7 @@ const isLong = (v: any) => typeof v === "string" && (v.includes("\n") || v.lengt
 const fmtSec = (s: number) => { const x = s.toFixed(1); return (lang() === "de" ? x.replace(".", ",") : x) + " s"; };
 /** „Läuft (kostenpflichtig) bei …“ – Hinweis für externe Modelle. */
 const runsAt = (model: string) => {
-  const op = modelById(model)?.operator;
+  const op = tb(modelById(model)?.operator);
   if (isBilled(model)) return op ? t("Läuft kostenpflichtig bei {op}", { op }) : t("Läuft kostenpflichtig bei einem externen Anbieter");
   return op ? t("Läuft bei {op}", { op }) : t("Läuft bei einem externen Anbieter");
 };

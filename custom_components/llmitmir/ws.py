@@ -2472,6 +2472,9 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "effort_levels": {x["key"]: m.effort_levels(x["key"]) for x in m.group_catalog()},
         "list_prices": PR.KNOWN_USD,
         "model_access": cfg.get("model_access") or {},
+        # Wirksame Klasse lokal/extern/unklar (modellzulassung.py): danach richtet sich die Freigabe je Person (may_use_model).
+        # Eigenes Feld: ``external`` in ``models`` bleibt die Angabe des Anbieters
+        "model_klassen": {x["id"]: m.modellklasse(x["id"]) for x in (cfg.get("models") or {}).get("known") or [] if x.get("id")},
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
         "costs": {u.id: {"months": PR.months(m.billing.ledger, u.id, 12), "limit": m.ext_limit(u.id)} for u in users},
         "sdk": claude_available(),

@@ -4,6 +4,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Behoben
+- *Admin → Modelle* zeigt die Freigabe je Person und Gruppe jetzt nach der wirksamen Einstufung. Ein Modell des
+  Hauptanbieters, das ein Admin als extern oder unklar eingestuft hat, war schon gesperrt, der Schalter stand aber
+  weiter auf „an“. Es steht jetzt auch unter „Externe Modelle des Hauptanbieters“. Gruppen und Rechte ändern sich nicht.
+- Englische Oberfläche: Rückfragen mit mehreren Punkten und der Hinweis auf den Betreiber eines externen Modells
+  mischen nicht mehr Deutsch und Englisch.
+- Fehlt für eine Code-Session oder geplante Aufgabe die Rolle „Erweitert“, steht die Ablehnung jetzt im
+  Zugriffsprotokoll, ohne Inhalte.
+
 ### Datenklasse: ab „intern“ nur lokale Modelle (nur bei aktiver Gruppen-Policy)
 - Ein Chat merkt sich dauerhaft die höchste Datenklasse, die er berührt hat: durch sein Projekt, durch Zugänge, die ein
   Werkzeug benutzt hat, und durch die Ordner einer Code-Session. Teilaufgaben und Hauptchat teilen sich die Klasse.

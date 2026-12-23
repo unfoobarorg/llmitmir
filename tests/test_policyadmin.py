@@ -182,6 +182,21 @@ def test_kein_punkt_einer_rueckfrage_enthaelt_das_trennzeichen():
     assert not any("; " in x for n in (0, 1, 2) for x in [*PA.AUSSCHALTEN, PA.ERSETZEN, *PA.folgen(cfg, ["a", "b"], "a", {"konnektoren": 1, "zugaenge": 0, "projekte": 0}, n)])
 
 
+def test_jeder_punkt_beider_rueckfragen_hat_eine_englische_uebersetzung():
+    i18n = load("i18n")
+    cfg, bestand = _cfg(aktiv=False), {"konnektoren": 12, "zugaenge": 1, "projekte": 0}
+    kaputt = {"governance": {"gruppenpolicy": "kaputt"}}
+    assert PA.beschaedigt(kaputt)
+    punkte = {*PA.AUSSCHALTEN, PA.ERSETZEN, *PA.folgen(kaputt, ["a"], "a", bestand)}
+    for n in (0, 1, 3):   # niemand, einige, alle ohne lokales Modell
+        punkte.update(PA.folgen(cfg, ["a", "b", "c"], "a", bestand, n))
+    assert len(punkte) >= 15
+    for text in punkte:
+        en = i18n.tr(text, "en")
+        assert en != text and not re.search(r"[äöüß„]|\b(und|der|die|für|ohne|von|Personen|Konnektoren)\b", en), (text, en)
+        assert re.findall(r"\d+", en) == re.findall(r"\d+", text)
+
+
 # --- Protokoll ---------------------------------------------------------------------------------------------------------
 
 def test_protokoll_nennt_ziel_und_felder_ohne_werte():
