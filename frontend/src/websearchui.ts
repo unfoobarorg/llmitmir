@@ -36,7 +36,7 @@ function probeView(h: WebsearchHost) {
   if (probe.error) return html`<span class="chip err">${probe.error}</span>`;
   const r = probe.res;
   if (!r) return nothing;
-  if (r.error) return html`<span class="chip err">${r.error}</span>`;
+  if (r.error) return html`<span class="chip err" style="white-space:normal;height:auto;line-height:1.4">${r.error}</span>`;
   return html`<div class="row" style="gap:6px;flex-wrap:wrap">${(r.engines || []).map((e: any) => {
     const s = probeStatus(e.status);
     return html`<span class="chip ${s.kind}" title=${e.status}><b>${e.engine}</b> · ${s.text}</span>`;
