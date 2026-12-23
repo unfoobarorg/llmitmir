@@ -17,7 +17,7 @@ export function normal(v: unknown): Datenklasse {
 
 export const mindestens = (k: Datenklasse, grenze: Datenklasse) => DATENKLASSEN.indexOf(k) >= DATENKLASSEN.indexOf(grenze);
 
-export interface Quelle { art: "projekt" | "zugang" | "aufgabe"; name: string; klasse: Datenklasse }
+export interface Quelle { art: "projekt" | "zugang" | "aufgabe" | "datei"; name: string; klasse: Datenklasse }
 /** klasse null: Der Chat hat noch keine eingestuften Daten berührt. */
 export interface Stand { klasse: Datenklasse | null; personenbezogen: boolean; quellen: Quelle[] }
 
@@ -68,3 +68,11 @@ export function modellOrt(m: any): Ort {
   const k = m?.modellklasse;
   return k === "lokal" || k === "extern" || k === "unklar" ? k : "";
 }
+
+/** Ist `neu` eine niedrigere Klasse als `alt`? (klassenantrag.lockert) */
+export const lockert = (alt: unknown, neu: unknown): boolean => !mindestens(normal(neu), normal(alt));
+
+/** Hat ein Admin die Klasse genehmigt, seit die Seite `offen` geladen hat? Nur dann ersetzt der gespeicherte Stand den der
+ *  Seite – eigene Änderungen haben nach dem Speichern dieselbe Version. */
+export const antragGenehmigt = (offen: any, gespeichert: any): boolean =>
+  gespeichert?.klassenantrag?.stand === "genehmigt" && (gespeichert.rev || 0) > (offen?.rev || 0) && normal(gespeichert.datenklasse) !== normal(offen?.datenklasse);

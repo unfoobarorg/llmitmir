@@ -62,6 +62,7 @@ export function adminSection(k: string, v: any): [string, any] {
 export class AdminPage extends StoreElement {
   @property() tab = "";
   @state() private a: any = null;
+  @state() private antraege = 0;   // offene Anträge auf eine niedrigere Datenklasse (klassenantrag.py)
   @state() private loading = false;
   @state() private wbTest: any = null;
   @state() private guide = false;
@@ -162,6 +163,8 @@ export class AdminPage extends StoreElement {
   private async load(keepPending = false) {
     const keep = keepPending && this.a ? Object.fromEntries(this.saver.dirtyKeys.map(x => [x, this.a[x]])) : {};
     try { this.a = { ...(await store.api.ws("admin/get")), ...keep }; } catch (e: any) { store.notify(e.message); }
+    // nur für die Zahl an „Gruppen-Policy“ – ohne sie geht alles andere trotzdem
+    try { this.antraege = (await store.api.ws("governance/klasse/antraege")).length; } catch { this.antraege = 0; }
   }
   /** Ändern und automatisch speichern. `now`: ohne Tipp-Pause (z. B. „Übernehmen“), `later`: mit Pause (Ziehen),
    *  `confirmed`: schon nachgefragt (Löschen). */
@@ -1184,7 +1187,7 @@ export class AdminPage extends StoreElement {
       { id: "credentials", label: t("Zugänge & Konnektoren"), icon: "key", sep: true },
       { id: "skills", label: t("Skills"), icon: "skill" },
       { id: "org", label: t("Rollen & Teams"), icon: "mdi:sitemap-outline", badge: a.org?.enabled && a.org_info?.warnings?.length ? "!" : null },
-      { id: "policy", label: t("Gruppen-Policy"), icon: "mdi:shield-account-outline" },  // policyadmin.ts (KI-Strategie P0.22)
+      { id: "policy", label: t("Gruppen-Policy"), icon: "mdi:shield-account-outline", badge: this.antraege ? String(this.antraege) : null },  // policyadmin.ts (KI-Strategie P0.22)
       { id: "code", label: t("Code"), icon: "code" },
       { id: "werkbank", label: t("Werkbank"), icon: "mdi:console" },
       { id: "meldungen", label: t("Meldungen"), icon: "mdi:bell-ring-outline", badge: meldeBadge(store.data?.meldungen) },  // meldestelle.ts (ADR-0029)
@@ -1214,7 +1217,7 @@ export class AdminPage extends StoreElement {
       credentials: [t("Zugänge & Konnektoren"), t("Wie Personen andere Systeme anbinden und was mit ihren Daten passieren darf."), () => this.credentials()],
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
       org: [t("Rollen & Teams"), t("Wer in welchem Team arbeitet, wer leitet – und welche Vorgaben für welche Rolle gelten."), () => orgSection(this.orgHost())],
-      policy: [t("Gruppen-Policy"), t("Welche Grenzen für welches Team gelten und wer erweiterte Funktionen nutzen darf."), () => html`<lm-policyadmin></lm-policyadmin>`],
+      policy: [t("Gruppen-Policy"), t("Welche Grenzen für welches Team gelten und wer erweiterte Funktionen nutzen darf."), () => html`<lm-policyadmin @antraege=${(e: CustomEvent) => { this.antraege = e.detail; }}></lm-policyadmin>`],
       code: [t("Code"), t("Arbeit in GitLab- und Nextcloud-Ordnern: wie groß eine Datei sein darf und wer Code nutzt."),
         () => adminCode(this.a.code, this.users(), (v) => this.set("code", v))],
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],

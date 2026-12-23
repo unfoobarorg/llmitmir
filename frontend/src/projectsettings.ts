@@ -9,7 +9,8 @@ import { t, tb } from "./i18n";
 import { settingsLayout, settingsCss, group, row, pad, switchRow, type NavItem } from "./setui";
 import { COLORS, colorLabel } from "./colors";
 import { defaultLabel } from "./modelpick";
-import { klasseSelect, klassenHinweis } from "./datenklasse";
+import { klassenHinweis } from "./datenklasse";
+import { antragStand, klasseWahl } from "./klassenantrag";
 import { PROJECT_TABS, type ProjectTab } from "./projectview";
 import "./envpick";
 import "./popup";
@@ -144,8 +145,8 @@ export class ProjectSettings extends StoreElement {
   private privacy(p: any) {
     const d = store.data;
     return html`
-      ${group(t("Datenklasse"), row(t("Wie schützenswert sind die Inhalte dieses Projekts?"), html`${t("Gilt auch für die geplanten Aufgaben des Projekts. Lässt sich ändern, aber nicht wieder entfernen.")} ${klassenHinweis()}`,
-        klasseSelect(p.datenklasse, (v) => { if (v) this.ctl.set("datenklasse", v); })), { icon: "shield" })}
+      ${group(t("Datenklasse"), row(t("Wie schützenswert sind die Inhalte dieses Projekts?"), html`${t("Gilt auch für die geplanten Aufgaben des Projekts. Lässt sich ändern, aber nicht wieder entfernen.")} ${klassenHinweis()}${antragStand("projekt", p)}`,
+        klasseWahl("projekt", p, (v) => { if (v) this.ctl.set("datenklasse", v); })), { icon: "shield" })}
       ${d.external?.any_access || p.no_external ? group(t("Externe Modelle"), switchRow(t("Nie an externe Modelle senden"),
         t("Für Projekte mit sensiblen Inhalten: Chats und Aufgaben dieses Projekts laufen dann nur im Rechenzentrum des Hauptanbieters – weder mit kostenpflichtigen externen Modellen (auch nicht im Notfall) noch mit Modellen, die der Hauptanbieter als extern kennzeichnet."),
         !!p.no_external, (on) => this.ctl.set("no_external", on)), { icon: "external" }) : nothing}`;

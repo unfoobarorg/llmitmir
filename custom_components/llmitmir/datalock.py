@@ -46,8 +46,8 @@ SCAN_VERSION = 1
 # Dauerhafte Datenklasse eines Chats: {"klasse", "personenbezogen", "seit", "quellen": [{"art", "name", "klasse"}]}
 KLASSE_KEY = "klassenmarke"
 KIND_KLASSE = "klasse"   # Grund aus modellgate.py; steht nie in den gespeicherten Gründen (KINDS)
-Q_PROJEKT, Q_ZUGANG, Q_AUFGABE = "projekt", "zugang", "aufgabe"
-_Q_LABELS = {Q_PROJEKT: "Projekt", Q_ZUGANG: "Zugang", Q_AUFGABE: "Aufgabe"}
+Q_PROJEKT, Q_ZUGANG, Q_AUFGABE, Q_DATEI = "projekt", "zugang", "aufgabe", "datei"  # datei: ohne Namen (dateifrage.py)
+_Q_LABELS = {Q_PROJEKT: "Projekt", Q_ZUGANG: "Zugang", Q_AUFGABE: "Aufgabe", Q_DATEI: "hochgeladene Datei"}
 
 _LABELS = {KIND_CRED: "Zugang", KIND_RULE: "Datenregel", KIND_SKILL: "Skill", KIND_SUB: "Teilaufgabe"}
 

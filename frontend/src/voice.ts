@@ -31,7 +31,8 @@ import { confirmExternal, isExternal } from "./external";
 import { Robot3D, type RobotState } from "./robot3d";
 import { BrowserListener, Mic, Speaker, ttsChoice, ttsFallback, ttsSetup, type TtsChoice, type TtsSetup } from "./voiceio";
 import { SentenceFeed, isNoise, resumeText } from "./voicetext";
-import { BRIDGE_PHRASES, Bridge, Director, addressed, endpoint, extractName, isStop, pauseFor, permAnswer, type Pose } from "./voiceflow";
+import { dateiFrageCard, dateiFrageText, isDateiFrage } from "./dateifrage";
+import { BRIDGE_PHRASES, Bridge, Director, addressed, dateiAntwort, endpoint, extractName, isStop, pauseFor, permAnswer, type Pose } from "./voiceflow";
 
 /** Frage nach mehr Modellaufrufen (Werkzeug „more_steps“). */
 const isStepAsk = (p: any) => p?.tool === "more_steps" || !!p?.steps;
@@ -493,6 +494,17 @@ export class Voice extends StoreElement {
     }
     // 2. Antwort auf eine Freigabe-Frage
     const perm = this.perm();
+    if (perm && isDateiFrage(perm)) {
+      const d = dateiAntwort(a.hit ? a.rest : text);
+      this.notAdding();
+      if (!d) {
+        if (this.permTries++ < 1) this.ack(t("Sag bitte Ja, Nein oder Unsicher."));
+        return;
+      }
+      this.permText = "";
+      store.api.ws("permission/answer", { permission_id: perm.id, decision: d }).catch((e: any) => this.fail(String(e?.message || e)));
+      return;
+    }
     if (perm) {
       const ans = permAnswer(a.hit ? a.rest : text);
       this.notAdding();
@@ -715,6 +727,7 @@ export class Voice extends StoreElement {
 
   /** Die Freigabe-Frage in Worten – was genau erlaubt werden soll und wie man antwortet. */
   private permQuestion(p: any): string {
+    if (isDateiFrage(p)) return `${dateiFrageText(p)} ${t("Sag Ja, Nein oder Unsicher.")}`;
     if (p.popup) return t("Ich habe eine Nachricht vorbereitet. Senden kannst du sie nur selbst. Soll ich sie dir im Chat zeigen? Sag Ja oder Nein.");
     const verb = ({ anlegen: t("anlegen"), aendern: t("ändern"), loeschen: t("löschen") } as any)[p.change?.aktion] || t("ändern");
     const what = p.change ? t("Soll ich {w} „{n}“ {v}?", { w: t(CHANGE_WHAT[p.change.art] || p.change.art), n: p.change.name, v: verb })
@@ -752,6 +765,7 @@ export class Voice extends StoreElement {
   private permCard() {
     const p = this.perm(); if (!p) return nothing;
     const answer = (decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision }).catch((e: any) => store.notify(String(e?.message || e)));
+    if (isDateiFrage(p)) return dateiFrageCard(p, false, nothing, answer);
     if (p.popup) return html`<div class="perm">
       <div>${t("Ich habe eine Nachricht vorbereitet. Senden kannst du sie nur selbst – im Chat.")}</div>
       <div class="brow"><button class="btn primary" @click=${() => this.showSend()}>${icon("compose", 16)} ${t("Ansehen und senden")}</button>

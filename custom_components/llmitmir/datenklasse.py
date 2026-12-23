@@ -27,8 +27,8 @@ KLASSEN = (OEFFENTLICH, INTERN, VERTRAULICH)          # aufsteigend
 _RANG = {k: i for i, k in enumerate(KLASSEN)}
 LABELS = {OEFFENTLICH: "öffentlich", INTERN: "intern", VERTRAULICH: "vertraulich+"}
 
-# ANNAHME (Frage 10 / ADR-0023 Punkt 3, noch nicht abgestimmt): Was keine Klasse hat, gilt als „intern“.
-# Das ist die einzige Stelle für diese Regel – ändert die Abstimmung sie, nur hier anpassen.
+# Entschieden am 23.12.2026 (ADR-0023 Punkt 3): Was keine Klasse hat, gilt als „intern“. Das ist die einzige Stelle für
+# diese Regel. Lockern bei aktiver Policy nur über einen Admin: klassenantrag.py.
 OHNE_KLASSE = INTERN
 
 # Entschieden (ADR-0024 Punkt 2): neue Projekte beginnen mit „intern“.

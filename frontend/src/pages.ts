@@ -18,6 +18,7 @@ import { bgCss } from "./bgstyle";
 import { imageUrl } from "./bgimages";
 import { klasseLabel } from "./datenklasse";
 import { klassenKurz, klassenSperre } from "./chatklasse";
+import { genehmigtInzwischen } from "./klassenantrag";
 import { envLabel, inModeItems, isCodeKind, sideMode } from "./codemode";
 import { introSeen, needsIntro, placeOf } from "./codeintro";
 import "./codeintroview";
@@ -328,6 +329,7 @@ export class ProjectPage extends StoreElement {
   }
   updated(ch: Map<string, any>) {
     if (ch.has("projectId")) void this.os.switching().then(() => this.reload());
+    else if (!this.os.saver.dirtyKeys.length && genehmigtInzwischen("projekt", this.draft)) void this.reload();
   }
   private async reload() {
     if (this.projectId === "new") {

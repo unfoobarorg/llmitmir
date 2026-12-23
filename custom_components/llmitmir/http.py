@@ -20,6 +20,7 @@ from . import speech as SP
 from . import uploadparts as UP
 from . import skillcheck as SK
 from . import datenklasse as DK
+from . import klassenantrag as KA
 from . import sttstats as STT
 from .const import DOMAIN, KIND_CHAT
 from .provider import QuotaExhausted, TranscribeLimit
@@ -104,7 +105,10 @@ class UploadView(_Base):
             return self.json_message("Unbekannter Bereich", HTTPStatus.BAD_REQUEST)
         # Im Chat nie überschreiben: zwei Screenshots mit demselben Namen bleiben beide erhalten („bild (2).png“).
         # In Projekten und Skills ersetzt ein Upload gleichen Namens die Datei – dort ist das die Absicht.
-        return self.json({"files": [await st.async_write_file(scope, owner, name, data, unique=scope == "chat")]})
+        info = await st.async_write_file(scope, owner, name, data, unique=scope == "chat")
+        if scope == "chat":
+            await m.datei_hochgeladen(st, owner, info["name"])
+        return self.json({"files": [info]})
 
 
 class FileView(_Base):
@@ -427,6 +431,9 @@ async def import_bundle(hass: HomeAssistant, m, user, st, b: dict, skip_existing
             acc = c.get("access") if isinstance(c.get("access"), dict) else {}
             meta["credentials"][cid]["services"] = svc
             meta["credentials"][cid]["access"] = {k: ("write" if acc.get(k) == "write" else "read") for k in svc}
+        if old and DK.policy_aktiv(m.config.data):  # ein Import überschreibt den Zugang, lockert aber nie seine Klasse
+            meta["credentials"][cid][DK.FELD_PB] = DK.zugang_personenbezogen(old, m.config.data)
+            KA.neu_ohne_lockerung(m.config.data, meta["credentials"][cid], DK.zugang_klasse(old, m.config.data))
         res["credentials"] += 1
 
     def cred_ids(names) -> list[str]:
