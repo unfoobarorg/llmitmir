@@ -29,7 +29,36 @@ export const sameEngines = (a: string[] | undefined, b: string[] | undefined): b
 /** Was admin/save für den Bereich „search“ bekommt: nur die speicherbaren Felder, nicht die Anzeige (Vorgaben, Stufenliste). */
 export function searchSection(v: any) {
   return { provider: v?.provider, searxng_url: v?.searxng_url, depth_default: v?.depth_default, depth_max: v?.depth_max,
-    ddg_fallback: v?.ddg_fallback !== false, engines: v?.engines || {} };
+    ddg_fallback: v?.ddg_fallback !== false, engines: v?.engines || {},
+    query_clean: v?.query_clean !== false, relevance: v?.relevance !== false, areas: v?.areas || {} };
+}
+
+export const AREAS = ["it", "wissenschaft", "wissen"] as const;
+export const areaName = (a: string): string =>
+  a === "it" ? t("IT und Programmieren") : a === "wissenschaft" ? t("Wissenschaft") : a === "wissen" ? t("Lexikon und Fakten") : a;
+
+/** Fach-Engines eines Bereichs setzen; leer heißt „Bereich aus“ (dann fehlt er in der Einstellung). */
+export function withArea(s: any, area: string, text: string) {
+  const list = parseEngines(text);
+  const areas = { ...(s.areas || {}) };
+  if (list.length) areas[area] = list; else delete areas[area];
+  return { ...s, areas };
+}
+
+/** Zustand einer Engine (Admin → Monitoring, Websuche): Text und Farbe. */
+export function healthText(r: any): { text: string; kind: Kind } {
+  if (r?.status === "gesperrt") return { text: t("gesperrt, noch {m} min", { m: r.pause_min }), kind: "err" };
+  if (r?.status === "fehler") return { text: t("zuletzt Fehler"), kind: "warn" };
+  return { text: t("antwortet"), kind: "ok" };
+}
+
+/** Tooltip zur Engine: letzte Antwort, letzter Fehler mit Grund, Fehler in 24 Stunden. */
+export function healthTitle(r: any): string {
+  const ago = (m: number | null | undefined) => (m == null ? t("nie") : t("vor {m} min", { m }));
+  const parts = [`${t("Letzte Antwort")}: ${ago(r?.ok_min)}`];
+  if (r?.err_min != null) parts.push(`${t("Letzter Fehler")}: ${ago(r.err_min)} (${r.grund || "?"})`);
+  parts.push(t("{n} Fehler in 24 Stunden", { n: r?.fehler_24h || 0 }));
+  return parts.join("\n");
 }
 
 /** Neue Höchststufe setzen; der Standard darf sie nicht übersteigen (der Server kappt ebenso). */
