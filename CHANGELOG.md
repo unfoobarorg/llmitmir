@@ -2,16 +2,14 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
-## Unveröffentlicht
+## 2.9.0 – Dateien im Chat, Code-Diffs und eigene Code-Optik, Projektansicht, bessere Chat-Titel
 
-### Chat
+### Chat: Kopierknopf schon während der Ausgabe
 - Der Kopierknopf eines Codeblocks lässt sich schon während der Ausgabe anklicken. Bisher wurde der Text der Antwort bei
   jedem neuen Stück komplett neu aufgebaut: der Knopf flackerte und Klicks gingen verloren. Jetzt wird nur geändert, was
   sich wirklich ändert – fertige Absätze und Codeblöcke bleiben unberührt, beim wachsenden Block bleiben Kopfzeile und
   Knopf stehen. Aufgeklappt bleibt aufgeklappt, „Kopiert“ bleibt sichtbar, markierter Text bleibt markiert. Kopieren
   liefert beim noch wachsenden Block den bisherigen Inhalt.
-
-## 2.9.0 – Dateien im Chat, Code-Diffs und eigene Code-Optik, Projektansicht, bessere Chat-Titel
 
 ### Code: eigene Anmutung, Ort als erster Schritt, Einführung
 - Code hebt sich vom Chat ab: eigener ruhiger Farbton (`--lm-code`, hell und dunkel), die Seitenleiste nimmt ihn im
