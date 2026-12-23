@@ -113,6 +113,12 @@
   hält Herkunft, Lizenz, Hosting-Ort und Modellkarte fest. Mit der eingeschalteten **Zulassungsliste** sind nur
   zugelassene Modelle wählbar – von Hand, für die Automatik, als Notfall- oder Ersatzmodell und beim Wechsel mitten
   im Lauf. Zum Einschalten muss mindestens ein angebotenes Modell zugelassen sein. Änderungen stehen im Zugriffsprotokoll.
+- **Gruppen-Policy** (*Admin → Gruppen-Policy*, `policyadmin.py`): Vorgaben für alle (Standard-Policy) und je Einheit aus
+  *Rollen & Teams*, dazu die Rechte-Rollen „Erweitert“, „Freigabe“ und „Datenschutz/Audit“. Standard: aus. Eingeschaltet
+  brauchen Code-Sessions, geplante Aufgaben und die Werkbank die Rolle „Erweitert“, neue Konnektoren eine Datenklasse.
+  Die einzelnen Vorgaben (Modelle, Werkzeuge, Domains, Fristen, Mengen) werden gespeichert und angezeigt, aber noch nicht
+  durchgesetzt; die Oberfläche kennzeichnet das. Jede Person sieht unter *Einstellungen → Datenschutz & Freigaben*, was für
+  sie gilt.
 - **Dateien ansehen statt nur herunterladen**: Erzeugte Dateien und Anhänge öffnen sich in einem eigenen Betrachter im
   Panel – Bilder, PDFs (seitenweise, als Bild gerendert), Texte, Ton, Video sowie **Word- und Excel-Dateien** (Absätze
   und Tabellen als lesbarer Ausschnitt, ohne Makros und ohne Formeln). Das funktioniert im Browser und in den mobilen

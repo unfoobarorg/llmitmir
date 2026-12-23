@@ -26,12 +26,30 @@ import voluptuous as vol
 from . import audit as AU
 from . import configrev as CR
 from . import governance as GV
+from . import gruppenpolicy as GP
 from . import modellzulassung as MZ
 from . import org as ORG
+from . import policyadmin as PA
 from . import providers as PV
 from . import rechte as RE
 from .const import GOVERNANCE_KEY
+from .tools import GROUPS
 from .ws import _admin_agent, _t, command
+
+
+# ----------------------------------------------------------------- Versionen (ADR-0007), je Paket ein Schlüssel
+async def _version_pruefen(hass, m, user, paket: str, base) -> None:
+    """Wie ``admin/save``: Wer mit einem veralteten Stand speichert, bekommt einen Konflikt statt still zu überschreiben."""
+    revs = m.config.data.get(CR.REVISIONS)
+    if base is None or not CR.stale(revs, {paket: base}, [paket]):
+        return
+    by = ((revs or {}).get(paket) or {}).get("by") or ""
+    u = await hass.auth.async_get_user(by) if by and by != user.id else None
+    raise CR.Conflict(paket, u.name if u else "", me=by == user.id)
+
+
+def _version_hoch(m, user, paket: str) -> None:
+    m.config.data[CR.REVISIONS] = CR.bump(m.config.data.get(CR.REVISIONS), [paket], user.id)
 
 
 # ----------------------------------------------------------------- Modellzulassung (KI-Strategie P0.2)
@@ -110,7 +128,7 @@ async def ws_governance_modellzulassung_schalten(hass, conn, msg, m, user, st):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Rechte-Rollen (KI-Strategie P0.23, rechte.py). Die Admin-Oberfläche dazu fehlt noch.
+# Rechte-Rollen (KI-Strategie P0.23, rechte.py). Oberfläche: Admin → Gruppen-Policy (policyadmin.ts).
 
 
 @command(_t("governance/rechte/get"), admin=True)
@@ -126,13 +144,16 @@ async def ws_governance_rechte_get(hass, conn, msg, m, user, st):
                          "rollen": RE.rollen(cfg, u.id, ist_admin=u.is_admin), "herkunft": RE.herkunft(cfg, u.id)})
     return {"aktiv": RE.aktiv(cfg), "namen": RE.NAMEN, "zuweisbar": list(RE.ZUWEISBAR),
             "zuordnung": {k: e[k] for k in ("standard", "personen", "gruppen")},
-            "beschaedigt": bool(e.get("beschaedigt")), "personen": personen}
+            "beschaedigt": bool(e.get("beschaedigt")), "personen": personen,
+            "wirksam": sorted(PA.ROLLEN_WIRKSAM), "rev": CR.rev(cfg.get(CR.REVISIONS), RE.PAKET)}
 
 
-@command(_t("governance/rechte/save") | {vol.Required("zuordnung"): dict}, admin=True)
+@command(_t("governance/rechte/save") | {vol.Required("zuordnung"): dict, vol.Optional("base"): int,
+                                         vol.Optional("undo"): bool}, admin=True)
 async def ws_governance_rechte_save(hass, conn, msg, m, user, st):
     """Rechte-Rollen zuordnen (je Person, je Einheit, Standard). Jede Änderung kommt ins Zugriffsprotokoll."""
     cfg = m.config.data
+    await _version_pruefen(hass, m, user, RE.PAKET, msg.get("base"))
     neu = RE.clean(msg["zuordnung"], ORG.stored(cfg.get("org")))
     if RE.selbst_vergeben(cfg, RE.mit_einstellungen(cfg, neu), user.id):
         raise PermissionError("Die Rolle „Datenschutz/Audit“ kann man sich nicht selbst geben – "
@@ -140,13 +161,15 @@ async def ws_governance_rechte_save(hass, conn, msg, m, user, st):
     alt = RE.einstellungen(cfg)
     eintraege = RE.aenderungen(alt, neu)
     if not eintraege and not alt.get("beschaedigt"):
-        return {"geaendert": 0}
+        return {"geaendert": 0, "rev": CR.rev(cfg.get(CR.REVISIONS), RE.PAKET)}
     g = cfg.get(GV.STORE_KEY)
     cfg[GV.STORE_KEY] = {**(g if isinstance(g, dict) else {}), RE.PAKET: neu}
+    _version_hoch(m, user, RE.PAKET)
     await m.config.async_save()
     for f in eintraege:
-        m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="rechte_save", decision="rule", **f)
-    return {"geaendert": len(eintraege)}
+        m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="rechte_undo" if msg.get("undo") else "rechte_save",
+                       decision="rule", **f)
+    return {"geaendert": len(eintraege), "rev": CR.rev(cfg.get(CR.REVISIONS), RE.PAKET)}
 
 
 @command(_t("governance/rechte/meine"))
@@ -155,3 +178,72 @@ async def ws_governance_rechte_meine(hass, conn, msg, m, user, st):
     cfg = m.config.data
     return {"aktiv": RE.aktiv(cfg), "rollen": RE.rollen(cfg, user.id, ist_admin=user.is_admin),
             "gesperrt": {art: RE.sperre(cfg, user.id, art) for art in RE.HINWEIS}}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Gruppen-Policy (KI-Strategie P0.22): Rechnen in gruppenpolicy.py, Pflege in policyadmin.py, Oberfläche policyadmin.ts
+
+
+def _gp_ansicht(m) -> dict:
+    cfg = m.config.data
+    return {**PA.ansicht(cfg, m.group_catalog(), GROUPS), "rev": CR.rev(cfg.get(CR.REVISIONS), GP.PAKET)}
+
+
+async def _gp_personen(hass, m) -> list[str]:
+    """Personen mit Zugriff auf LLMitMir (für die Zahlen der Rückfrage und den Vergleich der wirksamen Policy)."""
+    return [u.id for u in await hass.auth.async_get_users() if not u.system_generated and u.is_active and m.allowed(u)]
+
+
+async def _gp_speichern(m, user, neu: dict, tool: str, eintrag: dict) -> None:
+    m.config.data[GOVERNANCE_KEY] = PA.mit_einstellungen(m.config.data, neu)[GOVERNANCE_KEY]
+    _version_hoch(m, user, GP.PAKET)
+    await m.config.async_save()
+    m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool=tool, decision="rule", **eintrag)
+
+
+@command(_t("governance/gruppenpolicy/get"), admin=True)
+async def ws_governance_gruppenpolicy_get(hass, conn, msg, m, user, st):
+    """Hauptschalter, Standard-Policy, Einheiten mit ihrer Policy und die Auswahl für die Felder."""
+    return _gp_ansicht(m)
+
+
+@command(_t("governance/gruppenpolicy/save") | {
+    vol.Required("ziel"): str, vol.Required("policy"): vol.Any(None, dict), vol.Optional("base"): int,
+    vol.Optional("confirmed"): bool, vol.Optional("undo"): bool}, admin=True)
+async def ws_governance_gruppenpolicy_save(hass, conn, msg, m, user, st):
+    """Policy für ``standard`` oder ``einheit:<id>`` speichern; ``policy: null`` entfernt sie. Lockern und Entfernen nur
+    mit Bestätigung (ADR-0007)."""
+    personen = await _gp_personen(hass, m)  # vor dem Lesen des Stands: danach kein await bis zum Speichern
+    await _version_pruefen(hass, m, user, GP.PAKET, msg.get("base"))
+    cfg = m.config.data
+    neu = PA.speichern(cfg, msg["ziel"], msg["policy"])
+    if not PA.geaendert(cfg, neu):
+        return _gp_ansicht(m)
+    if not msg.get("confirmed") and (what := PA.rueckfragen(cfg, msg["ziel"], neu, personen)):
+        raise CR.NeedsConfirm(what)
+    eintrag = PA.protokoll(GP.einstellungen(cfg), neu, msg["ziel"])
+    await _gp_speichern(m, user, neu, "gruppenpolicy_undo" if msg.get("undo") else "gruppenpolicy_save", eintrag)
+    return _gp_ansicht(m)
+
+
+@command(_t("governance/gruppenpolicy/schalten") | {
+    vol.Required("aktiv"): bool, vol.Optional("base"): int, vol.Optional("confirmed"): bool}, admin=True)
+async def ws_governance_gruppenpolicy_schalten(hass, conn, msg, m, user, st):
+    """Hauptschalter (ADR-0023). Ein- und Ausschalten nur mit Bestätigung; die Rückfrage nennt die Folgen."""
+    await _version_pruefen(hass, m, user, GP.PAKET, msg.get("base"))
+    cfg = m.config.data
+    if GP.einstellungen(cfg)["aktiv"] == msg["aktiv"]:
+        return _gp_ansicht(m)
+    if not msg.get("confirmed"):
+        if not msg["aktiv"]:
+            raise CR.NeedsConfirm(PA.AUSSCHALTEN)
+        bestand = PA.ohne_klasse(cfg, [s.meta for s in (await m.all_stores()).values()])
+        raise CR.NeedsConfirm(PA.folgen(cfg, await _gp_personen(hass, m), user.id, bestand))
+    await _gp_speichern(m, user, PA.schalten(cfg, msg["aktiv"]), "gruppenpolicy_schalten", PA.protokoll_schalter(msg["aktiv"]))
+    return _gp_ansicht(m)
+
+
+@command(_t("governance/gruppenpolicy/meine"))
+async def ws_governance_gruppenpolicy_meine(hass, conn, msg, m, user, st):
+    """Welche Vorgaben für die eigene Person gelten und woher sie kommen (nur lesend)."""
+    return PA.meine(m.config.data, user.id, GROUPS)

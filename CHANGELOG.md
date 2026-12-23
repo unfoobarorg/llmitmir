@@ -20,6 +20,22 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Sind externe Modelle gesperrt, steht der Grund im Modellmenü, auch schon vor der ersten Nachricht in einem Projekt.
 - Nach einer Ablehnung bietet der Chat den Wechsel auf ein lokales Modell an. Gewechselt wird erst beim Klick.
 
+### Admin: Gruppen-Policy pflegen
+- Neuer Bereich *Admin → Gruppen-Policy*: Hauptschalter, Standard-Policy und eine Policy je Team oder Gruppe (erlaubte
+  Modelle, Werkzeuggruppen und Ziel-Domains, „nur lesen“, längste Dauerfreigabe, Lebensdauer von Chats, Modellaufrufe
+  je Chat). Standard bleibt aus; ohne Einschalten ändert sich nichts.
+- Ein- und Ausschalten fragt nach und nennt die Folgen: wie viele Personen ohne die Rechte-Rolle „Erweitert“ keine
+  Code-Sessions, geplanten Aufgaben und Werkbank mehr haben, die Datenklasse als Pflicht an neuen Konnektoren und wie
+  viele Konnektoren, Zugänge und Projekte noch keine Klasse haben. Auch Lockern und Entfernen einer Policy fragt nach.
+- Rechte-Rollen („Erweitert“, „Freigabe“, „Datenschutz/Audit“) lassen sich dort für alle, je Einheit und je Person
+  vergeben.
+- **Die einzelnen Vorgaben sind noch ohne Wirkung** und in der Oberfläche so gekennzeichnet; die Durchsetzung folgt je
+  Feld. Heute wirken bei eingeschalteter Policy die Sperre ohne „Erweitert“ und die Pflicht zur Datenklasse.
+- Gespeichert wird automatisch, mit Versionsprüfung und „Rückgängig“. Jede Änderung steht im Zugriffsprotokoll, ohne
+  Werte. Policies für gelöschte Einheiten werden gemeldet und lassen sich entfernen.
+- *Einstellungen → Datenschutz & Freigaben* zeigt jeder Person bei aktiver Policy, welche Vorgaben und Rechte-Rollen für
+  sie gelten und woher sie kommen.
+
 ## 2.9.0 – Dateien im Chat, Code-Diffs und eigene Code-Optik, Projektansicht, bessere Chat-Titel
 
 ### Chat: Kopierknopf schon während der Ausgabe
