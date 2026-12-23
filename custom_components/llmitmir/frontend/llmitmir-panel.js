@@ -1827,7 +1827,7 @@ ${t}`:t}function MH(a,r,e,t){let i={};for(let[l,C]of Object.entries(a||{}))l.toL
         <span class="cnt" title=${n("{n} Aufrufe hintereinander",{n:t.count})}>${n("{n} Aufrufe",{n:t.count})}</span>
         ${t.via?o`<span class="via" title=${n("L\xE4uft \xFCber den Konnektor {name}",{name:t.via})}>${c("share",12)} ${t.via}</span>`:V}
         <span class="arg ellipsis">${t.running?o`· <span class="spin"></span>${String(Qt(t.running)).slice(0,80)}`:`\xB7 ${[d,H].filter(Boolean).join(" \xB7 ")}`}</span>
-        <span class="st sum">${t.ok?o`<span>${n("{n} ok",{n:t.ok})}</span>`:V}${t.ok&&t.errors?",":""}
+        <span class="st sum">${t.ok?o`<span>${n("{n} ok",{n:t.ok})}${t.errors?",":""}</span>`:V}
           ${t.errors?o`<span class="err">${n("{n} Fehler",{n:t.errors})}</span>`:V}
           ${t.ms?o`<span>· ${C(t.ms)}</span>`:V}${c(s?"down":"right",16)}</span></div></div>
       ${e.calls.map(h=>this.stepFileCards(h))}

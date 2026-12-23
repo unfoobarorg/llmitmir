@@ -748,7 +748,7 @@ export class ChatView extends LitElement {
         ${s.via ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: s.via })}>${icon("share", 12)} ${s.via}</span>` : nothing}
         <span class="arg ellipsis">${s.running ? html`· <span class="spin"></span>${String(stepArg(s.running)).slice(0, 80)}`
           : `· ${[where, rep].filter(Boolean).join(" · ")}`}</span>
-        <span class="st sum">${s.ok ? html`<span>${t("{n} ok", { n: s.ok })}</span>` : nothing}${s.ok && s.errors ? "," : ""}
+        <span class="st sum">${s.ok ? html`<span>${t("{n} ok", { n: s.ok })}${s.errors ? "," : ""}</span>` : nothing}
           ${s.errors ? html`<span class="err">${t("{n} Fehler", { n: s.errors })}</span>` : nothing}
           ${s.ms ? html`<span>· ${dur(s.ms)}</span>` : nothing}${icon(open ? "down" : "right", 16)}</span></div></div>
       ${g.calls.map(c => this.stepFileCards(c))}
