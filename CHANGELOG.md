@@ -4,6 +4,18 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Websuche: sauberere Treffer, Fachsuchmaschinen, Zustand der Suchmaschinen
+- Das Modell soll Stichwörter statt ganzer Fragen suchen. Schickt es doch eine Frage, kürzt LLMitMir sie auf die tragenden
+  Wörter („Wie sind die Öffnungszeiten der Stadtbibliothek Göttingen?“ → „Öffnungszeiten Stadtbibliothek Göttingen“). Manche
+  Suchmaschinen trafen sonst nur das Fragewort. Nur bei Fragen, nie bei Text in Anführungszeichen.
+- Treffer, in denen kein Wort der Suche vorkommt, rutschen nach hinten und fallen weg, wenn genug passende bleiben. Nie alle.
+- Beides lässt sich unter *Weitere Dienste → Websuche* abschalten (Standard an).
+- *Fachsuchmaschinen*: Für IT, Wissenschaft sowie Lexikon und Fakten trägt der Admin Zusatz-Suchmaschinen ein, Vorschläge per
+  Klick. Das Modell wählt den Bereich je Suche. Ohne Eintrag ist ein Bereich aus; neue Suchmaschinen fragen wie bisher nach.
+- *Zustand der Suchmaschinen* (Websuche und *Monitoring → Kontrolle*): je Suchmaschine „antwortet“, „gesperrt“ mit Restzeit
+  oder „zuletzt Fehler“, dazu Grund und Fehler in 24 Stunden. Gilt seit dem letzten Neustart.
+- Für Entwickler und Admins: `tests/websuche_messen.py` misst mit einem Testsatz aus 22 Fragen, wie gut die Websuche trifft.
+
 ### Datenklasse lockern nur noch über einen Admin (nur bei aktiver Gruppen-Policy)
 - Strenger stellt jede Person ihre Projekte und eigenen Zugänge selbst. Eine niedrigere Datenklasse beantragt sie mit
   kurzer Begründung und sieht dort, ob der Antrag offen, genehmigt oder abgelehnt ist. Bis dahin gilt die bisherige

@@ -36,6 +36,10 @@ PYTHONPATH=. pytest tests_ha -n auto # gegen ein echtes Home Assistant – Einri
 - `tests_ha/` nutzt `pytest-homeassistant-custom-component`; die Version in `requirements_test_ha.txt` legt die
   HA-Version fest. Die CI testet zusätzlich die Mindestversion aus `hacs.json`.
 - `tests/fixtures/grid_cases.json` prüfen beide Seiten: `dashboards.py` (Python) und `grid.ts` (Node).
+- Suchqualität: `tests/websuche_messen.py` misst den Testsatz `tests/fixtures/websuche_testsatz.json` gegen eine
+  SearXNG-URL (Vorher/Nachher von Bereinigung, Relevanzfilter und Fachbereichen). Schickt echte Suchanfragen, deshalb nicht
+  Teil von pytest und der CI; höchstens eine Anfrage je Suchtext und Engine, mindestens 3 s Pause. `--auswerten` wertet eine
+  gespeicherte Messung ohne Netz neu aus.
 - Ein bekannter, noch offener Fehler steht als `xfail(strict=True)` mit seiner ID im Test. Ist er behoben, schlägt der
   Test als „XPASS“ fehl – dann den Marker entfernen.
 

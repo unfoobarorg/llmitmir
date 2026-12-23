@@ -88,6 +88,15 @@
   Server-IP dorthin). *Websuche testen* zeigt je Engine „ok“, „CAPTCHA“ oder „too many requests“. Die Expertenansicht zeigt Stufe und
   Engines an der Werkzeugkarte, die einfache Ansicht nichts außer einem Alltagssatz bei eingeschränkter Suche. Die Engine-Listen
   sind Startwerte aus einem Heimtest; welche Engines von der Server-IP aus laufen, zeigt erst ein Lauf auf dem Zielserver.
+- **Suchqualität**: Die Werkzeugbeschreibung lenkt das Modell zu Stichwörtern statt ganzer Fragen. Schickt es doch eine Frage,
+  entfernt LLMitMir Frage- und Füllwörter (nur bei Fragen, nie in Anführungszeichen, Eigennamen bleiben; das Ergebnis nennt den
+  gesendeten `suchtext`). Treffer ohne jedes Wort der Suche rutschen nach hinten und fallen weg, wenn mindestens drei passende
+  bleiben – nie alle. Beides schaltet der Admin unter *Weitere Dienste → Websuche* ab. *Fachsuchmaschinen*: Für die Bereiche
+  `it`, `wissenschaft` und `wissen` trägt der Admin Zusatz-Engines ein (Vorschläge per Klick, leer = aus); das Modell wählt den
+  Bereich je Suche mit `bereich`. Neue Fach-Engines fragen wie jede Ausweitung nach. *Zustand der Suchmaschinen* (Websuche und
+  *Admin → Monitoring → Kontrolle*) zeigt seit dem letzten Neustart je Engine: antwortet, gesperrt mit Restzeit oder zuletzt Fehler,
+  dazu Grund und Fehler in 24 Stunden. Messen lässt sich die Wirkung mit `tests/websuche_messen.py` und dem Testsatz
+  `tests/fixtures/websuche_testsatz.json` (nur Standardbibliothek, läuft auch auf dem Server).
 - **Versionsnummer**: In jeder Ansicht, einfach und Experte, steht die Version von LLMitMir dezent grau unten links im Hauptfenster (rechts neben der Seitenleiste).
 - **Herkunft der Modelle**: Unter *Admin → Modelle* steht der Anbieter als Marke an jedem Modell und im Modell-Popup (Name des Hauptanbieters;
   bei Modellen, die er an kommerzielle Anbieter weiterleitet, mit Hinweis). Unter *Admin → Externe Modelle & Kosten*
