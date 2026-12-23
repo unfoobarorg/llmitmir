@@ -88,6 +88,8 @@
   Server-IP dorthin). *Websuche testen* zeigt je Engine „ok“, „CAPTCHA“ oder „too many requests“. Die Expertenansicht zeigt Stufe und
   Engines an der Werkzeugkarte, die einfache Ansicht nichts außer einem Alltagssatz bei eingeschränkter Suche. Die Engine-Listen
   sind Startwerte aus einem Heimtest; welche Engines von der Server-IP aus laufen, zeigt erst ein Lauf auf dem Zielserver.
+  Antwortet SearXNG selbst nicht brauchbar, nennen Test und Suche den Grund (DNS, Zeitüberschreitung, Verbindung abgelehnt,
+  TLS, HTTP-Status, kein JSON bzw. 403: `search.formats: json` fehlt).
 - **Versionsnummer**: In jeder Ansicht, einfach und Experte, steht die Version von LLMitMir dezent grau unten links im Hauptfenster (rechts neben der Seitenleiste).
 - **Herkunft der Modelle**: Unter *Admin → Modelle* steht der Anbieter als Marke an jedem Modell und im Modell-Popup (Name des Hauptanbieters;
   bei Modellen, die er an kommerzielle Anbieter weiterleitet, mit Hinweis). Unter *Admin → Externe Modelle & Kosten*
