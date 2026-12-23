@@ -318,16 +318,19 @@ async def _via_searxng(ctx, c: dict, q: str, lang: str, a: dict) -> tuple[dict |
         notes.append("Zeitraum unbekannt, ohne Einschränkung gesucht (möglich: tag, woche, monat, jahr).")
     elif tr:
         notes.append("Nicht jede Suchmaschine kann den Zeitraum einschränken.")
+    area = WS.area_of(a.get("bereich"))
+    sent, changed = WS.clean_query(q) if c["query_clean"] else (q, False)
     parsed, engines, plan, key = {}, [], {}, ()
     for _attempt in range(2):
-        plan = WS.plan_engines(c, stage, PAUSES.active())
+        paused = PAUSES.active()
+        plan, anote = WS.add_area(c, WS.plan_engines(c, stage, paused), area, paused)
         engines = plan["engines"]
         if not engines:
             return None, "alle Suchmaschinen dieser Stufe sind gerade gesperrt (CAPTCHA oder zu viele Anfragen)"
-        key = WS.cache_key(c["searxng_url"], q, stage, lang, tr, engines)
+        key = WS.cache_key(c["searxng_url"], sent, stage, lang, tr, engines) + (c["relevance"],)
         if (hit := CACHE.get(key)) is not None:
             return hit, ""
-        params = {"q": q, "format": "json", "language": lang, "engines": ",".join(engines)}
+        params = {"q": sent, "format": "json", "language": lang, "engines": ",".join(engines)}
         if tr:
             params["time_range"] = tr
         data, err = await _searxng(ctx.session, c["searxng_url"], params)
@@ -335,11 +338,13 @@ async def _via_searxng(ctx, c: dict, q: str, lang: str, a: dict) -> tuple[dict |
             return None, err
         if stage == "gruendlich":
             _count_deep(ctx)
-        parsed = WS.parse_response(data, WS.HITS[stage])
+        parsed = WS.parse_response(data, 2 * WS.HITS[stage])  # mehr lesen: der Relevanzfilter sortiert noch aus
         for e, reason in parsed["failed"].items():
             PAUSES.mark(e, reason)
+        WS.HEALTH.record(engines, parsed["failed"])
         if parsed["results"] or parsed["answers"] or parsed["infoboxes"] or not parsed["failed"]:
             break  # sonst einmal mit Ersatz für die gerade ausgefallenen Engines wiederholen
+    notes.append(anote)
     if plan["paused"]:
         notes.append(f"Gesperrte Engines ausgelassen: {', '.join(plan['paused'])}.")
     if plan["spare"]:
@@ -348,8 +353,18 @@ async def _via_searxng(ctx, c: dict, q: str, lang: str, a: dict) -> tuple[dict |
         if parsed["failed"] and all(e in parsed["failed"] for e in engines):
             why = ", ".join(f"{e} ({r})" for e, r in parsed["failed"].items())
             return None, f"alle befragten Suchmaschinen sind ausgefallen: {why}"
-        return f"Keine Ergebnisse für „{q}“.", ""
+        return f"Keine Ergebnisse für „{sent}“.", ""
+    dropped = 0
+    if c["relevance"]:
+        parsed["results"], dropped = WS.rank_relevant(parsed["results"], q)
+    parsed["results"] = parsed["results"][: WS.HITS[stage]]
     res = WS.build_result(q, stage, parsed, engines, notes)
+    if changed:
+        res["suchtext"] = sent
+    if area and plan.get("area"):
+        res["bereich"] = area
+    if dropped:
+        res["ohne_bezug_ausgelassen"] = dropped
     CACHE.put(key, res)
     return res, ""
 
@@ -373,6 +388,8 @@ async def web_search(ctx, a: dict):
                 else f"Fehler: Suche nicht möglich ({derr})")
     if not hits:
         return f"Keine Ergebnisse für „{q}“."
+    if c["relevance"]:
+        hits, _n = WS.rank_relevant(hits, q)
     out: dict = {"anfrage": q, "ergebnisse": hits}
     if err:
         out["rueckfall"] = "duckduckgo"
@@ -387,10 +404,7 @@ async def search_probe(session, cfg) -> dict:
     c = WS.clean(cfg)
     if c["provider"] != "searxng" or not c["searxng_url"]:
         return {"ok": False, "error": "Kein SearXNG eingestellt.", "engines": []}
-    lists = WS.engine_lists(cfg)
-    engines: list[str] = []
-    for st in WS.STAGES[: WS.STAGES.index(c["depth_max"]) + 1]:
-        engines += [e for e in lists[st] if e not in engines]
+    engines = WS.reachable(cfg)  # alle Stufen bis zur Höchststufe, dazu die Engines der Fachbereiche
     data, err = await _searxng(session, c["searxng_url"], {"q": "Home Assistant", "format": "json", "language": "de",
                                                             "engines": ",".join(engines)})
     if data is None:
@@ -398,6 +412,7 @@ async def search_probe(session, cfg) -> dict:
     parsed = WS.parse_response(data, WS.HITS["gruendlich"])
     for e, reason in parsed["failed"].items():
         PAUSES.mark(e, reason)
+    WS.HEALTH.record(engines, parsed["failed"])
     rows = WS.probe_report(engines, parsed)
     return {"ok": any(r["status"] == "ok" for r in rows), "error": "", "engines": rows, "hits": len(parsed["results"])}
 
@@ -456,13 +471,22 @@ async def web_fetch(ctx, a: dict):
 
 register(Tool("web_search", "web",
               "Sucht im Web (SearXNG oder DuckDuckGo) und liefert Titel, URL und Auszug der Treffer, bei Faktenfragen auch "
-              "Antworten und Infoboxen. Tiefe: „schnell“ (1–2 Suchmaschinen), „normal“ (Standard) oder „gruendlich“ (4 und mehr, "
+              "Antworten und Infoboxen. Suchtext als Stichwörter wie in einer Suchmaschine, keine ganze Frage: "
+              "„Stadtbibliothek Göttingen Öffnungszeiten“ statt „Wie sind die Öffnungszeiten der Stadtbibliothek Göttingen?“. "
+              "Tiefe: „schnell“ (1–2 Suchmaschinen), „normal“ (Standard) oder „gruendlich“ (4 und mehr, "
               "langsamer, höchstens 3 je Antwort) – nur bei dünnen oder widersprüchlichen Treffern oder auf Wunsch der Person "
               "höher wählen. Die Ergebnisse schwanken je Suchmaschine: „engines_ausgefallen“ im Ergebnis nennt gesperrte, "
               "„engines“ je Treffer, von wie vielen Suchmaschinen er kam. Kein Datum bei den Treffern: für Aktuelles die Seite "
               "mit web_fetch öffnen.",
-              obj({"anfrage": {"type": "string"}, "sprache": {"type": "string", "description": "z. B. de oder en"},
+              obj({"anfrage": {"type": "string", "description":
+                               "2–6 Stichwörter: Eigennamen, Orte, Fachbegriffe, Fehlermeldung wörtlich; ohne Frage- und "
+                               "Füllwörter (wie, was, ist, the, how …). Sprache der gesuchten Seiten."},
+                   "sprache": {"type": "string", "description": "z. B. de oder en"},
                    "tiefe": {"type": "string", "enum": list(WS.STAGES)},
+                   "bereich": {"type": "string", "enum": ["allgemein", *WS.AREAS],
+                               "description": "Fachsuchmaschinen dazunehmen, wenn eingerichtet: it (Programmieren, Software, "
+                                              "Fehlermeldungen), wissenschaft (Studien, Naturwissenschaft), wissen "
+                                              "(Lexikon, Fakten). Sonst weglassen."},
                    "zeitraum": {"type": "string", "enum": ["tag", "woche", "monat", "jahr"],
                                 "description": "nur Neueres; nicht jede Suchmaschine kann das"}}, ["anfrage"]),
               web_search, label="Websuche", icon="mdi:magnify"))
