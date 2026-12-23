@@ -414,3 +414,28 @@ def test_fehlende_konfiguration_sperrt():
     m.config = types.SimpleNamespace(data=None)
     e = _run(GV.vor_modell(types.SimpleNamespace(kontext=ctx), EXT, []))
     assert e.gesperrt
+
+
+# ----------------------------------------------------------------- Anzeige im Panel (P0.5)
+def _ansicht(policy):
+    store = _Store(_chat())
+    m = _manager(store, policy=policy)
+    m.provider_state = lambda uid: {"order": [], "usable": {}, "why": {}, "state": {}, "emergency": False}
+    m.user_ext_models = m.user_main_ext_models = lambda uid: []
+    m.ext_limit = m.ext_month = lambda uid: 0.0
+    m.has_consent = lambda uid: True
+    m.effort_levels = lambda mid: []
+    return m.external_view("u1"), {x["id"]: x.get("modellklasse") for x in m.models_for_user("u1")}
+
+
+def test_panel_erfaehrt_grenze_und_ort_der_modelle():
+    ext, modelle = _ansicht(True)
+    assert ext["nur_lokal_ab"] == "intern"
+    assert modelle == {EXT: "extern", LOKAL: "lokal", UNKLAR: "unklar"}
+
+
+@pytest.mark.parametrize("policy", [False, None])
+def test_ohne_policy_bekommt_das_panel_nichts_neues(policy):
+    ext, modelle = _ansicht(policy)
+    assert "nur_lokal_ab" not in ext
+    assert set(modelle.values()) == {None}

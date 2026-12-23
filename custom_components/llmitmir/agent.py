@@ -559,6 +559,8 @@ class Manager:
                 "consent": self.has_consent(user_id),
                 # Chats mit internen Daten nehmen kein externes Modell an (datalock.py): das Modellmenü sperrt sie
                 "lock_chats": DL.enabled(self.config.data),
+                # Datenklasse, ab der nur lokale Modelle laufen (modellgate.py); fehlt ohne aktive Gruppen-Policy
+                **({"nur_lokal_ab": KG.GRENZE} if DK.policy_aktiv(self.config.data) else {}),
                 # an external provider is switched on: Zugänge show their lock for external models
                 "configured": any(p.get("enabled") for p in ps["order"] if p["id"] != PV.MAIN) or main_ext,
                 "month_eur": round(self.ext_month(user_id), 4), "limit_eur": self.ext_limit(user_id),
@@ -649,6 +651,9 @@ class Manager:
                         "usable": bool(ps["usable"].get(pid)), "why": "" if ok else why})
         mg = self.config.data.get(MG.KEY)
         out = sorted(main + ext, key=lambda x: x["blended"])  # stable: free models keep their order
+        if DK.policy_aktiv(self.config.data):
+            for x in out:  # lokal/extern/unklar im Chatkopf und Modellmenü (P0.5)
+                x["modellklasse"] = self.modellklasse(x["id"])
         for x in out:  # Gruppe im Modellmenü (None = „Weitere“) und Platz in der Reihenfolge des Admins
             x["group"] = MG.group_of(mg, x["id"])
             x["rank"] = MG.rank(mg, x["id"])

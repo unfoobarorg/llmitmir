@@ -14,6 +14,12 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Bei aktiver Policy wählt die Automatik keine Modelle mehr, die der Admin als extern oder unklar eingestuft hat.
 - Ohne Gruppen-Policy ändert sich nichts.
 
+### Datenklasse und Ort des Modells im Chat sichtbar (nur bei aktiver Gruppen-Policy)
+- Der Chatkopf zeigt in der Expertenansicht die Datenklasse mit Symbol und Text, der Tooltip nennt ihre Herkunft. Das
+  laufende Modell ist als lokal, extern oder unklar gekennzeichnet, ebenso die Modelle im Modellmenü.
+- Sind externe Modelle gesperrt, steht der Grund im Modellmenü, auch schon vor der ersten Nachricht in einem Projekt.
+- Nach einer Ablehnung bietet der Chat den Wechsel auf ein lokales Modell an. Gewechselt wird erst beim Klick.
+
 ## 2.9.0 – Dateien im Chat, Code-Diffs und eigene Code-Optik, Projektansicht, bessere Chat-Titel
 
 ### Chat: Kopierknopf schon während der Ausgabe
