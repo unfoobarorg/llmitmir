@@ -202,7 +202,7 @@ def test_rueckfragen_der_gruppen_policy_haben_eine_englische_fassung():
     PA = load("policyadmin")
     cfg = {"connectors": [{"id": "k"}], "governance": {"gruppenpolicy": {"aktiv": True, "gruppen": {"x": {"modelle": ["a"]}}}}}
     texte = [*PA.AUSSCHALTEN, *PA.NAMEN.values(), PA.ERSETZEN]
-    texte += PA.folgen(cfg, ["p1"], "p1", PA.ohne_klasse(cfg, []))
+    texte += [x for n in (0, 1, 2) for x in PA.folgen(cfg, ["p1", "p2"], "p1", PA.ohne_klasse(cfg, []), n)]
     texte += PA.rueckfragen(cfg, "einheit:x", PA.speichern(cfg, "einheit:x", None))
     texte += ["die Policy von „Team Netz“ entfernen", "Vorgaben lockern (Nur lesen, Lebensdauer von Chats)",
               "Die gespeicherte Gruppen-Policy ist beschädigt und wird durch eine leere ersetzt"]

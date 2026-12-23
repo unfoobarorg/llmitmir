@@ -159,16 +159,27 @@ def test_folgen_nennen_erweitert_datenklasse_und_bestand_ohne_namen():
     assert bestand == {"konnektoren": 1, "zugaenge": 1, "projekte": 1}
     text = "\n".join(PA.folgen(cfg, ["tm1", "tm3", "solo"], "solo", bestand))
     assert "für 2 von 3 Personen" in text and "Das gilt auch für dich" in text
-    assert "nur noch mit Datenklasse" in text and "damit „intern“: Konnektoren 1, eigene Zugänge 1, Projekte 1" in text
+    assert "nur noch mit Datenklasse" in text and "Heute ohne Datenklasse: Projekte 1, eigene Zugänge 1, Konnektoren 1" in text
     assert "Mitbestimmung" in text and "tm3" not in text
     ruhig = PA.folgen(_cfg(rechte={"standard": ["erweitert"]}), ["tm1"], "tm1", PA.ohne_klasse({}, []))
-    assert not any("gesperrt" in x or "Ohne Datenklasse" in x or "auch für dich" in x for x in ruhig)
+    assert not any("gesperrt" in x or "Heute ohne" in x or "Achtung" in x or "auch für dich" in x for x in ruhig)
+
+
+def test_folgen_nennen_die_modellsperre_und_warnen_ohne_lokales_modell():
+    leer = PA.ohne_klasse({}, [])
+    text = "\n".join(PA.folgen(_cfg(aktiv=False), ["a", "b"], "a", leer))
+    # gilt immer, auch ohne Bestand: Später angelegte Projekte ohne Klasse sind ebenfalls „intern“ (E1)
+    assert "Ab der Datenklasse „intern“ antworten nur noch lokale Modelle" in text
+    assert "Projekte, Zugänge und Konnektoren ohne Datenklasse gelten als „intern“" in text and "Achtung" not in text
+    # Die Warnung steht oben
+    assert PA.folgen(_cfg(aktiv=False), ["a", "b"], "a", leer, 2)[0].startswith("Achtung: Es gibt kein lokales Modell")
+    assert PA.folgen(_cfg(aktiv=False), ["a", "b"], "a", leer, 1)[0].startswith("Achtung: 1 von 2 Personen haben kein lokales")
 
 
 def test_kein_punkt_einer_rueckfrage_enthaelt_das_trennzeichen():
     # configrev.NeedsConfirm verbindet die Punkte mit „; “, das Panel trennt sie dort wieder
     cfg = _cfg(aktiv=False)
-    assert not any("; " in x for x in [*PA.AUSSCHALTEN, PA.ERSETZEN, *PA.folgen(cfg, ["a"], "a", {"konnektoren": 1, "zugaenge": 0, "projekte": 0})])
+    assert not any("; " in x for n in (0, 1, 2) for x in [*PA.AUSSCHALTEN, PA.ERSETZEN, *PA.folgen(cfg, ["a", "b"], "a", {"konnektoren": 1, "zugaenge": 0, "projekte": 0}, n)])
 
 
 # --- Protokoll ---------------------------------------------------------------------------------------------------------

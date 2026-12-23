@@ -28,6 +28,7 @@ from . import configrev as CR
 from . import governance as GV
 from . import gruppenpolicy as GP
 from . import modellzulassung as MZ
+from . import models as MS
 from . import org as ORG
 from . import policyadmin as PA
 from . import providers as PV
@@ -52,6 +53,14 @@ def _version_hoch(m, user, paket: str) -> None:
     m.config.data[CR.REVISIONS] = CR.bump(m.config.data.get(CR.REVISIONS), [paket], user.id)
 
 
+def _panels_melden(m) -> None:
+    """Offene Panels neu laden lassen (wie ``admin/save``): Das Ereignis „models“ allein aktualisiert das Modellmenü
+    eines offenen Chats nicht."""
+    for uid in list(m.subscribers):
+        m.emit(uid, {"type": "meta", "section": "all"})
+    m.emit_models()
+
+
 # ----------------------------------------------------------------- Modellzulassung (KI-Strategie P0.2)
 def _mz_speichern(m, neu: dict) -> None:
     g = m.config.data.get(GOVERNANCE_KEY)
@@ -63,14 +72,6 @@ def _mz_speichern(m, neu: dict) -> None:
 def _mz_protokoll(m, user, tool: str, objekt: str) -> None:
     m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool=tool, target={"object": AU.clip(objekt, 120)},
                    outcome="ok", decision="rule")
-
-
-def _mz_melden(m) -> None:
-    """Offene Panels neu laden lassen (wie ``admin/save``): Das Ereignis „models“ allein aktualisiert das Modellmenü
-    eines offenen Chats nicht."""
-    for uid in list(m.subscribers):
-        m.emit(uid, {"type": "meta", "section": "all"})
-    m.emit_models()
 
 
 @command(_t("governance/modellzulassung/get"), admin=True)
@@ -96,7 +97,7 @@ async def ws_governance_modellzulassung_modell(hass, conn, msg, m, user, st):
     _mz_speichern(m, neu)
     await m.config.async_save()
     _mz_protokoll(m, user, "modellzulassung", f"Modellzulassung: {msg['modell']}")
-    _mz_melden(m)
+    _panels_melden(m)
     return MZ.ansicht(m.config.data, m.group_catalog())
 
 
@@ -107,7 +108,7 @@ async def ws_governance_modellzulassung_entfernen(hass, conn, msg, m, user, st):
     _mz_speichern(m, neu)
     await m.config.async_save()
     _mz_protokoll(m, user, "modellzulassung", f"Modellzulassung entfernt: {msg['modell']}")
-    _mz_melden(m)
+    _panels_melden(m)
     return MZ.ansicht(m.config.data, m.group_catalog())
 
 
@@ -123,7 +124,7 @@ async def ws_governance_modellzulassung_schalten(hass, conn, msg, m, user, st):
     _mz_speichern(m, neu)
     await m.config.async_save()
     _mz_protokoll(m, user, "modellzulassung", "Modellzulassung: " + ("ein" if msg["aktiv"] else "aus"))
-    _mz_melden(m)
+    _panels_melden(m)
     return MZ.ansicht(m.config.data, m.group_catalog())
 
 
@@ -194,11 +195,18 @@ async def _gp_personen(hass, m) -> list[str]:
     return [u.id for u in await hass.auth.async_get_users() if not u.system_generated and u.is_active and m.allowed(u)]
 
 
+def _gp_ohne_lokales_modell(m, personen: list[str]) -> int:
+    """Wie viele Personen kein lokales Modell wählen können. Eine kurze Störung eines Modells zählt nicht."""
+    lokal = [x["id"] for x in m.live_models() if not x.get("gone") and MS.can_chat(x) and not m.is_external(x["id"])]
+    return sum(1 for p in personen if not any(m.may_use_model(p, k) for k in lokal))
+
+
 async def _gp_speichern(m, user, neu: dict, tool: str, eintrag: dict) -> None:
     m.config.data[GOVERNANCE_KEY] = PA.mit_einstellungen(m.config.data, neu)[GOVERNANCE_KEY]
     _version_hoch(m, user, GP.PAKET)
     await m.config.async_save()
     m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool=tool, decision="rule", **eintrag)
+    _panels_melden(m)  # Sperre und Abzeichen (P0.4/P0.5) erscheinen und verschwinden ohne Neuladen
 
 
 @command(_t("governance/gruppenpolicy/get"), admin=True)
@@ -238,7 +246,8 @@ async def ws_governance_gruppenpolicy_schalten(hass, conn, msg, m, user, st):
         if not msg["aktiv"]:
             raise CR.NeedsConfirm(PA.AUSSCHALTEN)
         bestand = PA.ohne_klasse(cfg, [s.meta for s in (await m.all_stores()).values()])
-        raise CR.NeedsConfirm(PA.folgen(cfg, await _gp_personen(hass, m), user.id, bestand))
+        personen = await _gp_personen(hass, m)
+        raise CR.NeedsConfirm(PA.folgen(cfg, personen, user.id, bestand, _gp_ohne_lokales_modell(m, personen)))
     await _gp_speichern(m, user, PA.schalten(cfg, msg["aktiv"]), "gruppenpolicy_schalten", PA.protokoll_schalter(msg["aktiv"]))
     return _gp_ansicht(m)
 

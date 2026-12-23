@@ -24,13 +24,16 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Neuer Bereich *Admin → Gruppen-Policy*: Hauptschalter, Standard-Policy und eine Policy je Team oder Gruppe (erlaubte
   Modelle, Werkzeuggruppen und Ziel-Domains, „nur lesen“, längste Dauerfreigabe, Lebensdauer von Chats, Modellaufrufe
   je Chat). Standard bleibt aus; ohne Einschalten ändert sich nichts.
-- Ein- und Ausschalten fragt nach und nennt die Folgen: wie viele Personen ohne die Rechte-Rolle „Erweitert“ keine
+- Ein- und Ausschalten fragt nach und nennt die Folgen: nur noch lokale Modelle ab der Datenklasse „intern“ (mit
+  Warnung, wenn Personen kein lokales Modell haben), wie viele Personen ohne die Rechte-Rolle „Erweitert“ keine
   Code-Sessions, geplanten Aufgaben und Werkbank mehr haben, die Datenklasse als Pflicht an neuen Konnektoren und wie
   viele Konnektoren, Zugänge und Projekte noch keine Klasse haben. Auch Lockern und Entfernen einer Policy fragt nach.
 - Rechte-Rollen („Erweitert“, „Freigabe“, „Datenschutz/Audit“) lassen sich dort für alle, je Einheit und je Person
   vergeben.
 - **Die einzelnen Vorgaben sind noch ohne Wirkung** und in der Oberfläche so gekennzeichnet; die Durchsetzung folgt je
-  Feld. Heute wirken bei eingeschalteter Policy die Sperre ohne „Erweitert“ und die Pflicht zur Datenklasse.
+  Feld. Heute wirken bei eingeschalteter Policy die lokalen Modelle ab „intern“, die Sperre ohne „Erweitert“ und die
+  Pflicht zur Datenklasse an neuen Konnektoren.
+- Nach einer Änderung der Policy erscheinen oder verschwinden Modellsperre und Abzeichen in offenen Chats ohne Neuladen.
 - Gespeichert wird automatisch, mit Versionsprüfung und „Rückgängig“. Jede Änderung steht im Zugriffsprotokoll, ohne
   Werte. Policies für gelöschte Einheiten werden gemeldet und lassen sich entfernen.
 - *Einstellungen → Datenschutz & Freigaben* zeigt jeder Person bei aktiver Policy, welche Vorgaben und Rechte-Rollen für

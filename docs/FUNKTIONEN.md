@@ -115,7 +115,8 @@
   im Lauf. Zum Einschalten muss mindestens ein angebotenes Modell zugelassen sein. Änderungen stehen im Zugriffsprotokoll.
 - **Gruppen-Policy** (*Admin → Gruppen-Policy*, `policyadmin.py`): Vorgaben für alle (Standard-Policy) und je Einheit aus
   *Rollen & Teams*, dazu die Rechte-Rollen „Erweitert“, „Freigabe“ und „Datenschutz/Audit“. Standard: aus. Eingeschaltet
-  brauchen Code-Sessions, geplante Aufgaben und die Werkbank die Rolle „Erweitert“, neue Konnektoren eine Datenklasse.
+  antworten ab der Datenklasse „intern“ nur noch lokale Modelle (ohne Angabe gilt „intern“). Außerdem brauchen
+  Code-Sessions, geplante Aufgaben und die Werkbank die Rolle „Erweitert“, neue Konnektoren eine Datenklasse.
   Die einzelnen Vorgaben (Modelle, Werkzeuge, Domains, Fristen, Mengen) werden gespeichert und angezeigt, aber noch nicht
   durchgesetzt; die Oberfläche kennzeichnet das. Jede Person sieht unter *Einstellungen → Datenschutz & Freigaben*, was für
   sie gilt.

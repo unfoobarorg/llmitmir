@@ -163,7 +163,7 @@ export class PolicyAdmin extends StoreElement {
   private schalter(v: Ansicht) {
     return group(t("Gruppen-Policy"), html`
       ${switchRow(t("Gruppen-Policy verwenden"), v.aktiv
-        ? t("Eingeschaltet: Code-Sessions, geplante Aufgaben und Werkbank brauchen die Rechte-Rolle „Erweitert“, neue Konnektoren brauchen eine Datenklasse.")
+        ? t("Eingeschaltet: Ab der Datenklasse „intern“ antworten nur lokale Modelle. Code-Sessions, geplante Aufgaben und Werkbank brauchen die Rechte-Rolle „Erweitert“, neue Konnektoren eine Datenklasse.")
         : t("Ausgeschaltet: Nichts ändert sich. Du kannst Vorgaben und Rollen schon vorbereiten; sie gelten erst nach dem Einschalten."),
         v.aktiv, (an) => void this.schalten(an), { disabled: this.busy })}
       ${v.beschaedigt ? pad(html`<div class="banner">${icon("alert")}<div>${v.aktiv

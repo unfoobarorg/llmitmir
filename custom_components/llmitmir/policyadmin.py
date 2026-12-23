@@ -20,12 +20,14 @@ from typing import Any, Iterable
 
 from . import datenklasse as DK
 from . import gruppenpolicy as GP
+from . import modellgate as KG
 from . import org as ORG
 from . import rechte as RE
 from .const import GOVERNANCE_KEY
 
 # Felder, die schon durchgesetzt werden. Heute keins: Der Hauptschalter bewirkt die Sperre ohne Rechte-Rolle „Erweitert“
-# (rechte.py) und die Pflicht zur Datenklasse an neuen Konnektoren (datenklasse.py), aber noch keine Grenze der Policy.
+# (rechte.py), lokale Modelle ab „intern“ (modellgate.py) und die Pflicht zur Datenklasse an neuen Konnektoren
+# (datenklasse.py), aber noch keine Grenze der Policy.
 DURCHGESETZT: frozenset[str] = frozenset()
 # Rechte-Rollen, die schon etwas bewirken
 ROLLEN_WIRKSAM: frozenset[str] = frozenset({RE.ERWEITERT})
@@ -208,27 +210,37 @@ def ohne_klasse(cfg: dict | None, metas: Iterable[dict]) -> dict[str, int]:
     return out
 
 
-def folgen(cfg: dict | None, personen: Iterable[str], admin: str, bestand: dict[str, int]) -> list[str]:
-    """Was das Einschalten auslöst – für die Rückfrage. ``personen``: alle mit Zugriff auf LLMitMir. Keine Namen."""
+def folgen(cfg: dict | None, personen: Iterable[str], admin: str, bestand: dict[str, int],
+           ohne_lokales: int = 0) -> list[str]:
+    """Was das Einschalten auslöst – für die Rückfrage. ``personen``: alle mit Zugriff auf LLMitMir. Keine Namen.
+    ``ohne_lokales``: wie viele von ihnen kein lokales Modell wählen können (Warnung, steht deshalb weit oben)."""
     alle = list(dict.fromkeys(personen))
     ohne = [p for p in alle if RE.ERWEITERT not in RE.rollen(cfg, p)]
     out = []
     if beschaedigt(cfg):
         out.append("Die gespeicherte Gruppen-Policy ist beschädigt und wird durch eine leere ersetzt")
+    if alle and ohne_lokales >= len(alle):
+        out.append("Achtung: Es gibt kein lokales Modell. Chats mit internen Daten bekommen dann keine Antwort mehr")
+    elif ohne_lokales:
+        out.append(f"Achtung: {ohne_lokales} von {len(alle)} Personen haben kein lokales Modell. Ihre Chats mit internen "
+                   "Daten bekommen dann keine Antwort mehr")
+    out.append(f"Ab der Datenklasse „{DK.label(KG.GRENZE)}“ antworten nur noch lokale Modelle, externe werden abgelehnt")
+    out.append(f"Projekte, Zugänge und Konnektoren ohne Datenklasse gelten als „{DK.label(DK.OHNE_KLASSE)}“")
+    if any(bestand.values()):
+        out.append(f"Heute ohne Datenklasse: Projekte {bestand['projekte']}, eigene Zugänge {bestand['zugaenge']}, "
+                   f"Konnektoren {bestand['konnektoren']}")
     if ohne:
         out.append(f"Code-Sessions, geplante Aufgaben und Werkbank sind für {len(ohne)} von {len(alle)} Personen "
                    "gesperrt, weil ihnen die Rechte-Rolle „Erweitert“ fehlt")
     if admin in ohne:
         out.append("Das gilt auch für dich: Admins haben „Erweitert“ nicht automatisch")
     out.append("Neue Konnektoren lassen sich nur noch mit Datenklasse anlegen")
-    if any(bestand.values()):
-        out.append(f"Ohne Datenklasse und damit „{DK.label(DK.OHNE_KLASSE)}“: Konnektoren {bestand['konnektoren']}, "
-                   f"eigene Zugänge {bestand['zugaenge']}, Projekte {bestand['projekte']}")
     out.append("Datenschutz und Mitbestimmung (Betriebs- bzw. Personalrat) sollten vorher geklärt sein")
     return out
 
 
 AUSSCHALTEN = ["Die Vorgaben gelten dann für niemanden mehr",
+               "Die Datenklasse sperrt keine externen Modelle mehr",
                "Code-Sessions, geplante Aufgaben und Werkbank stehen wieder allen offen",
                "Gespeicherte Vorgaben, Rechte-Rollen und Datenklassen bleiben erhalten"]
 

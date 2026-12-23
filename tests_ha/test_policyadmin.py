@@ -20,6 +20,51 @@ def _protokoll(m) -> list[tuple[str, str]]:
     return [(e.get("tool"), (e.get("target") or {}).get("object")) for e in m.audit._buffer if e.get("kind") == "admin_action"]
 
 
+async def test_offene_fenster_erfahren_vom_umschalten(hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user):
+    """Sperre und Abzeichen im Chat hängen an ``external.nur_lokal_ab``: Jedes offene Panel bekommt den neuen Stand."""
+    m = llmitmir["manager"]
+    m.config.data["allowed_users"] = [hass_admin_user.id, hass_read_only_user.id]
+    admin = await hass_ws_client(hass)
+    gesehen: list[dict] = []
+    m.subscribers.setdefault(hass_read_only_user.id, set()).add(gesehen.append)
+
+    async def ereignisse(typ: str, **kw) -> list[dict]:
+        gesehen.clear()
+        await _ok(admin, typ, **kw)
+        return [e for e in gesehen if e["type"] in ("meta", "models")]
+
+    try:
+        an = await ereignisse("gruppenpolicy/schalten", aktiv=True, confirmed=True)
+        assert [e["type"] for e in an] == ["meta", "models"] and an[0]["section"] == "all"
+        assert an[1]["external"]["nur_lokal_ab"] == "intern"
+        assert await ereignisse("gruppenpolicy/schalten", aktiv=True) == []  # nichts geändert, nichts zu melden
+        assert [e["type"] for e in await ereignisse("gruppenpolicy/save", ziel="standard", policy={"lebensdauer_tage": 30})] == ["meta", "models"]
+        aus = await ereignisse("gruppenpolicy/schalten", aktiv=False, confirmed=True)
+        assert [e["type"] for e in aus] == ["meta", "models"] and "nur_lokal_ab" not in aus[1]["external"]
+    finally:
+        m.subscribers[hass_read_only_user.id].discard(gesehen.append)
+
+
+async def test_rueckfrage_warnt_ohne_lokales_modell(hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user):
+    m = llmitmir["manager"]
+    m.config.data["allowed_users"] = [hass_admin_user.id, hass_read_only_user.id]
+    admin = await hass_ws_client(hass)
+
+    async def frage() -> str:
+        return (await _ws(admin, "gruppenpolicy/schalten", aktiv=True))["error"]["message"]
+
+    m.config.data["models"] = {"known": [{"id": "haus", "name": "Haus"}, {"id": "fern", "name": "Fern", "external": True}]}
+    text = await frage()
+    assert "nur noch lokale Modelle" in text and "Achtung" not in text
+    # nur eine Person darf das lokale Modell benutzen
+    m.config.data["model_access"] = {"haus": [hass_admin_user.id]}
+    assert "Achtung: 1 von 2 Personen haben kein lokales Modell" in await frage()
+    # vom Admin als „unklar“ eingestuft: zählt wie extern
+    m.config.data["model_access"] = {}
+    m.config.data["governance"] = {"modellzulassung": {"aktiv": False, "modelle": {"haus": {"klasse": "unklar"}}}}
+    assert "Achtung: Es gibt kein lokales Modell" in await frage()
+
+
 async def test_policy_pflegen(hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user,
                               hass_read_only_access_token):
     m = llmitmir["manager"]
