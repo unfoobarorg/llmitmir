@@ -12,8 +12,8 @@ Von selbst gewechselt wird nie, auch nicht, wenn ein Anbieter ausfällt.
 - bei Läufen geplanter Aufgaben und Kacheln: der Klasse der Aufgabe (vom Projekt; ohne Projekt ``OHNE_KLASSE``),
 - den Zugängen, die ein Werkzeug erfolgreich benutzt hat (Prüfpunkt ``nach_werkzeug``).
 
-ANNAHME (in ADR-0024 nicht ausdrücklich geregelt): Ein Chat **ohne Projekt**, der noch nichts davon berührt hat, trägt
-keine Klasse und ist frei. Die Regel steht nur in ``_live``.
+Ein Chat **ohne Projekt**, der noch nichts davon berührt hat, trägt
+keine Klasse und ist frei. Die Regel steht nur in ``_live``. Hochgeladene Dateien fragt der Lauf vorher ab (dateifrage.py).
 
 **Geltungsbereich** (ADR-0023): nur bei aktiver Gruppen-Policy. Ohne sie wird weder geprüft noch markiert. Bestehende
 Chats bekommen ihre Klasse ab dem nächsten Lauf bzw. Werkzeugaufruf; alte Verläufe werden nicht durchsucht.
@@ -132,6 +132,11 @@ async def merken(m: Any, st: Any, chat: dict, quellen: list[dict]) -> None:
     for c in [c for c in oben if c is not None and DL.klasse_uebernehmen(c, chat, ts)]:
         await st.async_save_chat(c, keep_updated=True)
         m.emit(st.user_id, {"type": "chat", "chat": st.chat_summary(c)})
+
+
+async def datei_ist_intern(m: Any, st: Any, chat: dict) -> None:
+    """Die Person hat „Ja“ oder „Unsicher“ geantwortet (dateifrage.py): Der Chat gilt dauerhaft als ``intern``."""
+    await merken(m, st, chat, [_quelle(DL.Q_DATEI, "", DK.INTERN)])
 
 
 def laufender_aufruf(ctx: Any) -> list[dict]:

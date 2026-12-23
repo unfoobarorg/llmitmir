@@ -104,7 +104,10 @@ class UploadView(_Base):
             return self.json_message("Unbekannter Bereich", HTTPStatus.BAD_REQUEST)
         # Im Chat nie überschreiben: zwei Screenshots mit demselben Namen bleiben beide erhalten („bild (2).png“).
         # In Projekten und Skills ersetzt ein Upload gleichen Namens die Datei – dort ist das die Absicht.
-        return self.json({"files": [await st.async_write_file(scope, owner, name, data, unique=scope == "chat")]})
+        info = await st.async_write_file(scope, owner, name, data, unique=scope == "chat")
+        if scope == "chat":
+            await m.datei_hochgeladen(st, owner, info["name"])
+        return self.json({"files": [info]})
 
 
 class FileView(_Base):

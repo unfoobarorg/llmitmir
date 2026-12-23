@@ -17,7 +17,7 @@ export function normal(v: unknown): Datenklasse {
 
 export const mindestens = (k: Datenklasse, grenze: Datenklasse) => DATENKLASSEN.indexOf(k) >= DATENKLASSEN.indexOf(grenze);
 
-export interface Quelle { art: "projekt" | "zugang" | "aufgabe"; name: string; klasse: Datenklasse }
+export interface Quelle { art: "projekt" | "zugang" | "aufgabe" | "datei"; name: string; klasse: Datenklasse }
 /** klasse null: Der Chat hat noch keine eingestuften Daten berührt. */
 export interface Stand { klasse: Datenklasse | null; personenbezogen: boolean; quellen: Quelle[] }
 

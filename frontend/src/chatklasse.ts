@@ -17,7 +17,7 @@ const ICON = { oeffentlich: "web", intern: "home", vertraulich: "mdi:shield-lock
 
 function quellenText(s: Stand): string {
   const names = ausloeser(s).map(q => q.art === "projekt" ? t("Projekt „{n}“", { n: q.name })
-    : q.art === "zugang" ? t("Zugang „{n}“", { n: q.name }) : t("Aufgabe „{n}“", { n: q.name }));
+    : q.art === "datei" ? t("hochgeladene Datei") : q.art === "zugang" ? t("Zugang „{n}“", { n: q.name }) : t("Aufgabe „{n}“", { n: q.name }));
   return names.slice(0, 3).join(", ") + (names.length > 3 ? `, ${t("{n} weitere", { n: names.length - 3 })}` : "");
 }
 

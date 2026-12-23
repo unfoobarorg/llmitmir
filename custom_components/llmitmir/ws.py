@@ -18,6 +18,7 @@ from homeassistant.core import HomeAssistant, callback
 from . import voice as VO
 from . import audit as AU
 from . import policy as P
+from . import dateifrage as FR
 from . import datalock as DL
 from . import skillcheck as SK
 from . import configrev as CR
@@ -1054,7 +1055,7 @@ async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
     return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
 
 
-@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "category", "lots", "wrap", "stop", "deny", "skip", "edit", *CE.CONFLICT_ANSWERS]),
+@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "category", "lots", "wrap", "stop", "deny", "skip", "edit", *CE.CONFLICT_ANSWERS, *FR.ANTWORTEN]),
                                     vol.Optional("edit"): dict, vol.Optional("draft", default=""): str})
 async def ws_permission(hass, conn, msg, m, user, st):
     # „edit“: Antwort aus dem Popup „Nachricht schreiben“ (Knopf „Bearbeiten“ an der Karte) – das Werkzeug sendet mit den
