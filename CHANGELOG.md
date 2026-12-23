@@ -4,6 +4,16 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Gleiche Werkzeugaufrufe als eine Zeile
+- Ruft ein Modell dasselbe Werkzeug ab dreimal hintereinander auf (z. B. 16 HTTP-Anfragen an eine Suche), steht im
+  Chat eine Zeile statt vieler Karten: Werkzeug, Anzahl, Ziel oder Ziele, Ergebnis („14 ok, 2 Fehler“) und
+  Gesamtdauer. Wiederholt es Anfragen, steht dort auch, wie viele verschieden waren. Ein laufender Aufruf steht live
+  in der Zeile.
+- Aufgeklappt zeigt die Gruppe je Aufruf eine kurze Zeile mit Ziel, Dauer und Status. Ein Klick darauf öffnet Eingabe
+  und Ergebnis wie bisher.
+- Ein anderes Werkzeug, ein anderer Zugang oder Konnektor und Text des Modells dazwischen beginnen eine neue Zeile.
+  Schreibende Aufrufe und Aufrufe mit Freigabe bleiben immer einzeln. Gilt in der Expertenansicht.
+
 ### Datenklasse lockern nur noch über einen Admin (nur bei aktiver Gruppen-Policy)
 - Strenger stellt jede Person ihre Projekte und eigenen Zugänge selbst. Eine niedrigere Datenklasse beantragt sie mit
   kurzer Begründung und sieht dort, ob der Antrag offen, genehmigt oder abgelehnt ist. Bis dahin gilt die bisherige

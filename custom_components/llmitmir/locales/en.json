@@ -4183,5 +4183,11 @@
   "Überspringen": "Skip",
   "Ort wählen": "Choose place",
   "Dateien bleiben in der Session": "Files stay in the session",
-  "Woran arbeiten wir?": "What are we working on?"
+  "Woran arbeiten wir?": "What are we working on?",
+  "{n} Ziele: {list}": "{n} targets: {list}",
+  "{k} verschiedene Anfragen": "{k} different requests",
+  "{n} ok": "{n} ok",
+  "{n} Fehler": "{n} failed",
+  "{n} Aufrufe hintereinander": "{n} calls in a row",
+  "{n} Aufrufe": "{n} calls"
 }

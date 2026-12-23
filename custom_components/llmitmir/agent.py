@@ -148,6 +148,7 @@ class Run:
     last_edit: dict | None = None  # Freigabe mit „Bearbeiten“: was die Person im Popup geändert hat (messages.apply_edit)
     klasse_notiert: bool = False  # abgelehntes Notfallmodell (Datenklasse) schon im Zugriffsprotokoll
     superseded: bool = False      # letzte Freigabe übergangen: die Person hat stattdessen weitergeschrieben
+    asks: int = 0                 # gestellte Freigaben in diesem Lauf (Schritt „mit Freigabe“, toolgroups.ts)
     datei_offen: bool = False     # endet, weil die Frage nach internen Daten in einer Datei offen blieb (dateifrage.py)
 
 
@@ -3273,6 +3274,7 @@ class Manager:
         fut = self.hass.loop.create_future()
         info = dict(info, id=pid, run_id=run.id, chat_id=run.chat_id, created=now())
         run.superseded = False
+        run.asks += 1
         info, main, sub = await self._sub_permission_context(run, info)
         self.permissions[pid] = (run.user_id, fut, info)
         await self._status(run, "waiting_permission", {"permission": info})
@@ -4221,10 +4223,13 @@ class ToolContext:
         self._decision = "auto"
         self._ext_block = ""
         self._auto_info = {}
+        self._asks0 = self.run.asks
         self.images_seen = []  # Bilder, die dieser Aufruf gelesen hat (Miniaturen, imagethumbs.py)
         self.files_seen = []
         self.diff_step = DF.Collector()
         msg = await self._execute(call)
+        if "schreibend" not in msg and (tool := REGISTRY.get(msg.get("name") or "")):
+            self._mark_step(msg, tool, msg.get("args") or {})  # auch Aufrufe, die vor dem Ausführen endeten
         if msg.get("status") == "ok" and (d := DF.entries(self.diff_step.records())):
             msg["diff"] = d  # nur fürs Panel, geht nie an ein Modell
         self.diff_step = None
@@ -4273,6 +4278,15 @@ class ToolContext:
                                   write=bool(tool.is_write(args)), creds=desc["creds"], target=desc["target"],
                                   model=model, model_class=self.manager.model_class(model), outcome=outcome,
                                   decision=decision, ms=msg.get("ms"), **self._auto_info)
+
+    def _mark_step(self, msg: dict, tool, args: dict) -> None:
+        """Merkmale fürs Panel: Schreibendes und Aufrufe mit Freigabe bleiben im Chat einzeln sichtbar (toolgroups.ts)."""
+        try:
+            msg["schreibend"] = bool(tool.is_write(args))
+        except Exception:  # noqa: BLE001 - eine eigenwillige write-Prüfung soll den Aufruf nicht stören
+            msg["schreibend"] = True
+        if self.run.asks > getattr(self, "_asks0", self.run.asks) or self._decision in ("once", "always", "edit"):
+            msg["freigabe"] = True
 
     def _decided(self, decision: str) -> None:
         """Wer den laufenden Aufruf erlaubt oder abgelehnt hat (Antwort auf eine Freigabe oder dauerhafte Freigabe)."""
@@ -4517,6 +4531,7 @@ class ToolContext:
                 return denied
         if denied := await self._data_guard(msg, tool, args):
             return denied
+        self._mark_step(msg, tool, args)
         await self.manager._status(self.run, "tool", {"tool": name, "label": msg["label"], "icon": tool.icon,
                                                       "args": msg["args"], "connector": msg.get("connector") or ""})
         self.manager.emit(self.user_id, {"type": "message", "chat_id": self.chat_id,

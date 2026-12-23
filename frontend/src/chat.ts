@@ -31,6 +31,7 @@ import { placeOf } from "./codeintro";
 import { credCardTexts, quoted, quotedList } from "./credcard";
 import { autoOpen, chatContext, mailContext, permissionContext, vorlageContext } from "./messagelogic";
 import { openSide } from "./splitview";
+import { findGroups, stepArg, summarize, type ToolGroup } from "./toolgroups";  // gleiche Aufrufe als eine Zeile
 
 /** Datei eines Code-Werkzeugs (lesen, schreiben, ändern, verschieben), die sich im Editor öffnen lässt – sonst "". */
 function codeFile(m: any, chat: any): string {
@@ -148,6 +149,7 @@ export class ChatView extends LitElement {
   @property() chatId = "";
   @property({ type: Boolean }) narrow = false;
   @state() private openSteps = new Set<string>();
+  @state() private openGroups = new Set<string>();  // aufgeklappte Werkzeuggruppen (Schlüssel: erster Aufruf)
   @state() private editTitle = false;
   @state() private now = Date.now();
   @state() private hideHint = "";
@@ -245,6 +247,18 @@ export class ChatView extends LitElement {
     .step .prev { font-family: var(--lm-mono); font-size: 11.5px; line-height: 1.45; color: var(--lm-muted); padding-left: 28px; min-width: 0; }
     .step .prev div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ok { color: var(--lm-ok); } .err { color: var(--lm-err); } .den { color: var(--lm-warn); }
+    /* Gleiche Werkzeugaufrufe hintereinander als eine Zeile (toolgroups.ts); aufgeklappt eine kompakte Liste */
+    .step.tgroup .cnt { flex: none; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--lm-hover); color: var(--lm-muted); }
+    .step.tgroup .arg .spin { display: inline-block; vertical-align: -2px; margin-right: 4px; }
+    .step.tgroup .sum .err { font-weight: 500; }
+    .glist { background: var(--lm-side); border-top: 1px solid var(--lm-line); }
+    .glist .gi { display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 40px; font-size: 12.5px; cursor: pointer; min-width: 0; }
+    .glist .gi:hover { background: var(--lm-hover); }
+    .glist .gi + .gi { border-top: 1px dashed var(--lm-line); }
+    .glist .gi .arg { color: var(--lm-muted); min-width: 0; flex: 1 1 0; font-family: var(--lm-mono); font-size: 11.5px; }
+    .glist .gi .ms { color: var(--lm-faint); font-size: 12px; flex: none; }
+    .glist .step { background: var(--lm-panel); border-top: 1px solid var(--lm-line); }
+    .glist .think { padding: 6px 12px 8px 40px; border-top: 1px dashed var(--lm-line); }
     .detail { padding: 10px 12px 12px 40px; font-size: 12.5px; background: var(--lm-side); }
     .detail pre { margin: 4px 0 8px; white-space: pre-wrap; word-break: break-word; font-family: var(--lm-mono); font-size: 12px;
       max-height: 280px; overflow-y: auto; background: var(--lm-panel); border: 1px solid var(--lm-line); padding: 8px; border-radius: 8px; }
@@ -683,7 +697,7 @@ export class ChatView extends LitElement {
     if (m.name === "unterchat_starten" || m.name === "unterchat_nachricht") return this.subCard(m);
     const open = this.openSteps.has(m.id);
     const a = m.args || {};
-    const argText = a.anfrage || a.url || a.pfad || a.name || a.entity_id || a.filter || a.typ || (a.domain ? `${a.domain}.${a.service}` : "") || "";
+    const argText = stepArg(m);
     // „Befehl ausführen“ allein sagt nichts: darunter die ersten Zeilen des Befehls (wie Claude Code es zeigt).
     const prev = !open && m.name === "shell" ? cmdPreview(a) : [];
     const st = m.status;
@@ -714,6 +728,37 @@ export class ChatView extends LitElement {
         ${m.content ? html`<b>${t("Ergebnis")}</b><pre>${m.content.slice(0, 6000)}${m.content.length > 6000 ? "\n…" : ""}</pre>` : nothing}</div>` : nothing}`;
   }
 
+  /** Mehrere gleiche Werkzeugaufrufe hintereinander (toolgroups.ts): zugeklappt eine Zeile mit Anzahl, Ziel(en),
+   *  Status-Summe und Gesamtdauer; ein laufender Aufruf steht live darin. Aufgeklappt je Aufruf eine kompakte Zeile,
+   *  ein Klick darauf zeigt Eingabe und Ergebnis wie ein einzelner Schritt. */
+  private groupRow(g: ToolGroup) {
+    const s = summarize(g.calls);
+    const key = g.calls[0].id;
+    const open = this.openGroups.has(key);
+    const toggle = () => { const x = new Set(this.openGroups); open ? x.delete(key) : x.add(key); this.openGroups = x; };
+    const dur = (ms: number) => ms ? (ms > 1000 ? fmtSec(ms / 1000) : ms + " ms") : "";
+    const where = s.targets.length > 1 ? t("{n} Ziele: {list}", { n: s.targets.length, list: s.targets.slice(0, 3).join(", ") + (s.targets.length > 3 ? " …" : "") })
+      : s.targets[0] || "";
+    const rep = s.distinct < s.count ? t("{k} verschiedene Anfragen", { k: s.distinct }) : "";
+    const parts = [s.ok ? t("{n} ok", { n: s.ok }) : "", s.errors ? t("{n} Fehler", { n: s.errors }) : ""].filter(Boolean);
+    const stIcon = (st: string) => st === "running" ? html`<span class="spin"></span>` : st === "ok" ? html`<span class="ok">${icon("check", 14)}</span>`
+      : st === "denied" ? html`<span class="den">${icon("lock", 14)}</span>` : html`<span class="err">${icon("alert", 14)}</span>`;
+    return html`<div class="step tgroup" data-group=${key} role="button" aria-expanded=${open ? "true" : "false"} @click=${toggle}>
+        <div class="srow">${icon(s.icon || "tools", 18)}<span class="lbl">${tb(s.label) || s.name}</span>
+        <span class="cnt" title=${t("{n} Aufrufe hintereinander", { n: s.count })}>${t("{n} Aufrufe", { n: s.count })}</span>
+        ${s.via ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: s.via })}>${icon("share", 12)} ${s.via}</span>` : nothing}
+        <span class="arg ellipsis">${s.running ? html`· <span class="spin"></span>${String(stepArg(s.running)).slice(0, 80)}`
+          : `· ${[where, rep].filter(Boolean).join(" · ")}`}</span>
+        <span class="st sum">${parts.length ? html`<span class=${s.errors ? "err" : ""}>${parts.join(", ")}</span>` : nothing}
+          ${s.ms ? html`<span>· ${dur(s.ms)}</span>` : nothing}${icon(open ? "down" : "right", 16)}</span></div></div>
+      ${g.calls.map(c => this.stepFileCards(c))}
+      ${open ? html`<div class="glist">${g.calls.map(c => this.openSteps.has(c.id) ? this.stepRow(c)
+        : html`<div class="gi" role="button" @click=${() => { const x = new Set(this.openSteps); x.add(c.id); this.openSteps = x; }}>
+          ${stIcon(c.status)}<span class="arg ellipsis">${String(stepArg(c)).slice(0, 140)}</span><span class="ms">${dur(c.ms)}</span></div>`)}
+        ${g.thoughts.length && store.data?.settings?.show_reasoning !== false ? html`<details class="think"><summary>${icon("brain", 16)} ${t("Gedanken")}</summary>
+          <div class="txt">${g.thoughts.join("\n\n")}</div></details>` : nothing}</div>` : nothing}`;
+  }
+
   /** Angehängte Bilder einer Nachricht der Person als Miniaturen (Arbeitsbereich des Chats). */
   private promptThumbs(m: any): Thumb[] {
     return attachmentThumbs(m, this.fileOwner, t("Mit deiner Nachricht geschickt · {z}", { z: hm(m.created) }));
@@ -735,9 +780,16 @@ export class ChatView extends LitElement {
     const showThink = store.data?.settings?.show_reasoning !== false;
     let i = 0;
     let imgs: Thumb[] = [];  // Bilder der Werkzeugschritte seit der letzten Antwort
+    const groups = findGroups(msgs);  // gleiche Aufrufe hintereinander (toolgroups.ts)
     const lastAsst = [...msgs].reverse().find((m: any) => m.role === "assistant" && (m.content || m.error));
     while (i < msgs.length) {
       const m = msgs[i];
+      const grp = groups.get(i);
+      if (grp) {
+        out.push(html`<div class="steps">${this.groupRow(grp)}</div>`);
+        imgs = [...imgs, ...this.stepThumbs(grp.calls)];
+        i = grp.end; continue;
+      }
       if (m.role === "user") {
         imgs = [];
         const other = this.otherAttachments(m), pics = this.promptThumbs(m);
@@ -751,7 +803,7 @@ export class ChatView extends LitElement {
       if (m.role === "tool") {
         const group: any[] = [];
         // Einordnen eines Zwischenprompts zeigt schon die graue Zeile darunter – kein eigener Schritt
-        while (i < msgs.length && msgs[i].role === "tool") { if (msgs[i].name !== "zwischenprompt_einordnen") group.push(msgs[i]); i++; }
+        while (i < msgs.length && msgs[i].role === "tool" && !groups.has(i)) { if (msgs[i].name !== "zwischenprompt_einordnen") group.push(msgs[i]); i++; }
         if (group.length) out.push(html`<div class="steps">${group.map(g => this.stepRow(g))}</div>`);
         imgs = [...imgs, ...this.stepThumbs(group)];
         continue;
