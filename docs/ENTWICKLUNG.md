@@ -137,6 +137,7 @@ Wohin sich LLMitMir entwickelt, was Kern ist und welche Grundregeln gelten: [ZIE
 | Gruppen-Policy (KI-Strategie) | `gruppenpolicy.py` (HA-frei): Policy je Org-Einheit (`org.py`, nur lesend), Standard-Policy, wirksame Policy `wirksam(cfg, person, projekt, aufgabe)` mit strengster Regel je Feld, Projekt/Aufgabe nur verschärfend, Ausnahmen des Admins je Projekt; Admin-Konfiguration `governance` → `gruppenpolicy`; ADR-0023, ADR-0025 |
 | Rechte-Rollen (KI-Strategie) | `rechte.py` (HA-frei): Rollen Nutzung, Erweitert, Freigabe, Admin, Datenschutz/Audit, getrennt von den Org-Rollen; Zuordnung je Person, je Einheit (nur Stammeinheit, keine Leitung) und als Standard unter `governance` → `rechte`; ohne „Erweitert“ bei aktiver Gruppen-Policy gesperrt: Code-Session und geplante Aufgabe (`sperre` am Anfang von `Manager._run`), Werkbank (Prüfpunkt `vor_werkzeug`); WS-Befehle `governance/rechte/*` in `ws_governance.py`; ADR-0023, ADR-0025 |
 | Datenklasse an Konnektor, Zugang, Projekt (KI-Strategie) | `datenklasse.py` (HA-frei; gesetzt in `connectors.clean`, `manage.build_credential`, `ws_project_save` und beim Import in `http.py`; Regel für Bestand ohne Klasse nur in `OHNE_KLASSE`; ADR 0024) |
+| Modellwahl nach Datenklasse (KI-Strategie) | `modellgate.py` (HA-frei; Prüfpunkte `vor_modell`, `vor_werkzeug`, `nach_werkzeug`), dauerhafte Klasse am Chat in `datalock.py` (`klassenmarke`); Wege neben dem Prüfpunkt (Wechsel von Hand, Notfallmodell, Zusammenfassung, Titel) über `Manager.chat_lock` und `Manager.klassen_sperre`; nur bei aktiver Gruppen-Policy; ADR-0023, ADR-0024 |
 | Modellklasse von Hand, Zulassungsliste (KI-Strategie) | `modellzulassung.py` (HA-frei; gelesen in `Manager.is_external`/`modellklasse`, `may_use_model`, `model_selectable`, `model_usable`, `live_models` und einmal in `Manager._run`), WS `governance/modellzulassung/*` in `ws_governance.py`; Liste standardmäßig aus |
 | Werkzeuge | `tools/` – Übersicht in [WERKZEUGE.md](WERKZEUGE.md) |
 | Frontend | `frontend/src/` (Lit, esbuild, marked + DOMPurify); 3D-Roboter `robot3d.ts`, Sprachgespräch `voice*.ts`, Dashboards `pages3.ts`, `grid.ts`, `tiles/` |
@@ -183,6 +184,8 @@ angemeldet. HA importiert die Integration im Executor, ein späterer Import im E
 
 - **Entscheidung:** `GV.erlaubt()`, `GV.fragen(grund)`, `GV.gesperrt(grund)`, `GV.umleiten(ziel, grund)` oder `None`.
   Prüfungen dürfen `async` sein. Was ein Punkt nicht umsetzen kann (z. B. „fragen“ vor dem Modell), gilt als gesperrt.
+- **Inhalt nur bei Bedarf:** Wer an `vor_modell` die Nachrichten nicht braucht, meldet sich mit `liest_inhalt=False` an.
+  Braucht sie keine Prüfung, baut `agent.py` sie nicht extra und übergibt eine leere Liste.
 - **Mehrere Prüfungen:** Sie laufen nach `reihenfolge` (dann Anmeldung). Die strengste Entscheidung gewinnt
   (gesperrt > umleiten > fragen > erlaubt), eine Sperre beendet die Runde. Zwei Prüfungen für dieselbe Frage (z. B.
   Datenklasse P0.4 und Scanner P0.8 vor dem Modell) sprechen ihre `reihenfolge` ab.

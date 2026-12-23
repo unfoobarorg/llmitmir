@@ -2,6 +2,18 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Datenklasse: ab „intern“ nur lokale Modelle (nur bei aktiver Gruppen-Policy)
+- Ein Chat merkt sich dauerhaft die höchste Datenklasse, die er berührt hat: durch sein Projekt, durch Zugänge, die ein
+  Werkzeug benutzt hat, und durch die Ordner einer Code-Session. Teilaufgaben und Hauptchat teilen sich die Klasse.
+- Ab der Klasse „intern“ lehnt LLMitMir externe Modelle ab, mit Grund („Datenklasse intern erfordert ein lokales
+  Modell“). Modelle mit der Klasse „unklar“ zählen wie externe. Das gilt für Chat, Code, geplante Aufgaben, Kacheln und
+  Teilaufgaben, auch beim Wechsel von Hand und beim Notfallmodell. LLMitMir wechselt dabei nie von selbst.
+- Jeder abgelehnte Versuch steht im Zugriffsprotokoll, ohne Inhalte.
+- Bei aktiver Policy wählt die Automatik keine Modelle mehr, die der Admin als extern oder unklar eingestuft hat.
+- Ohne Gruppen-Policy ändert sich nichts.
+
 ## 2.9.0 – Dateien im Chat, Code-Diffs und eigene Code-Optik, Projektansicht, bessere Chat-Titel
 
 ### Chat: Kopierknopf schon während der Ausgabe

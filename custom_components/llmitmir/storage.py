@@ -381,7 +381,7 @@ class UserStore:
             "messages": len(chat.get("messages") or []), "queued": len(chat.get("queued") or []),
             "automode": AM.summary(chat),  # Auto-Modus des Chats (automode.py)
             # interne Daten im Verlauf: externe Modelle gesperrt (datalock.py)
-            DL.KEY: DL.summary(chat)}
+            DL.KEY: DL.summary(chat)} | DL.klasse_summary(chat)  # höchste berührte Datenklasse (modellgate.py)
 
     async def async_save_chat(self, chat: dict, keep_updated: bool = False) -> str:
         """Speichern; zurück kommt die Kennung genau dieses Stands (``chat_rev``), auch wenn während des Schreibens
