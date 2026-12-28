@@ -26,7 +26,7 @@ from . import rechte as RE
 from .const import GOVERNANCE_KEY
 
 # Felder, die schon durchgesetzt werden. Heute keins: Der Hauptschalter bewirkt die Sperre ohne Rechte-Rolle „Erweitert“
-# (rechte.py), lokale Modelle ab „intern“ (modellgate.py) und die Pflicht zur Datenklasse an neuen Konnektoren
+# (rechte.py), lokale Modelle ab „intern“ (modellgate.py), die Freigabe neuer Modelle (modellfreigabe.py) und die Pflicht zur Datenklasse an neuen Konnektoren
 # (datenklasse.py), aber noch keine Grenze der Policy.
 DURCHGESETZT: frozenset[str] = frozenset()
 # Rechte-Rollen, die schon etwas bewirken
@@ -211,19 +211,25 @@ def ohne_klasse(cfg: dict | None, metas: Iterable[dict]) -> dict[str, int]:
 
 
 def folgen(cfg: dict | None, personen: Iterable[str], admin: str, bestand: dict[str, int],
-           ohne_lokales: int = 0) -> list[str]:
+           ohne_lokales: int = 0, gesperrt: int = 0, modelle: int = 0) -> list[str]:
     """Was das Einschalten auslöst – für die Rückfrage. ``personen``: alle mit Zugriff auf LLMitMir. Keine Namen.
-    ``ohne_lokales``: wie viele von ihnen kein lokales Modell wählen können (Warnung, steht deshalb weit oben)."""
+    ``ohne_lokales``: wie viele von ihnen kein lokales Modell wählen können (Warnung, steht deshalb weit oben).
+    ``gesperrt`` von ``modelle``: angebotene Modelle ohne Freigabe (modellfreigabe.py)."""
     alle = list(dict.fromkeys(personen))
     ohne = [p for p in alle if RE.ERWEITERT not in RE.rollen(cfg, p)]
     out = []
     if beschaedigt(cfg):
         out.append("Die gespeicherte Gruppen-Policy ist beschädigt und wird durch eine leere ersetzt")
+    if modelle and gesperrt >= modelle:
+        out.append("Achtung: Kein Modell ist freigegeben. Danach bekommt niemand mehr eine Antwort")
     if alle and ohne_lokales >= len(alle):
-        out.append("Achtung: Es gibt kein lokales Modell. Chats mit internen Daten bekommen dann keine Antwort mehr")
+        out.append("Achtung: Es gibt kein freigegebenes lokales Modell. Chats mit internen Daten bekommen dann keine Antwort mehr")
     elif ohne_lokales:
-        out.append(f"Achtung: {ohne_lokales} von {len(alle)} Personen haben kein lokales Modell. Ihre Chats mit internen "
+        out.append(f"Achtung: {ohne_lokales} von {len(alle)} Personen haben kein nutzbares lokales Modell. Ihre Chats mit internen "
                    "Daten bekommen dann keine Antwort mehr")
+    if gesperrt:
+        out.append(f"Nicht freigegeben sind {gesperrt} von {modelle} Modellen. Sie sind danach für alle gesperrt")
+    out.append("Neue Modelle bleiben gesperrt, bis ein Admin sie einstuft und freigibt")
     out.append(f"Ab der Datenklasse „{DK.label(KG.GRENZE)}“ antworten nur noch lokale Modelle, externe werden abgelehnt")
     out.append(f"Projekte, Zugänge und Konnektoren ohne Datenklasse gelten als „{DK.label(DK.OHNE_KLASSE)}“")
     out.append("Eine niedrigere Datenklasse legt dann nur noch ein Admin fest, auf Antrag der Person")
@@ -242,6 +248,7 @@ def folgen(cfg: dict | None, personen: Iterable[str], admin: str, bestand: dict[
 
 AUSSCHALTEN = ["Die Vorgaben gelten dann für niemanden mehr",
                "Die Datenklasse sperrt keine externen Modelle mehr",
+               "Modelle ohne Freigabe sind wieder wählbar, außer die Zulassungsliste ist selbst eingeschaltet",
                "Die Datenklasse lockert dann jede Person selbst, ohne Antrag",
                "Code-Sessions, geplante Aufgaben und Werkbank stehen wieder allen offen",
                "Gespeicherte Vorgaben, Rechte-Rollen und Datenklassen bleiben erhalten"]

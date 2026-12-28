@@ -54,15 +54,17 @@ async def test_rueckfrage_warnt_ohne_lokales_modell(hass, llmitmir, hass_ws_clie
         return (await _ws(admin, "gruppenpolicy/schalten", aktiv=True))["error"]["message"]
 
     m.config.data["models"] = {"known": [{"id": "haus", "name": "Haus"}, {"id": "fern", "name": "Fern", "external": True}]}
+    frei = {"klasse": "lokal", "zugelassen": True, "herkunft": "H", "hosting": "O"}
+    m.config.data["governance"] = {"modellzulassung": {"modelle": {"haus": frei}}}
     text = await frage()
     assert "nur noch lokale Modelle" in text and "Achtung" not in text
     # nur eine Person darf das lokale Modell benutzen
     m.config.data["model_access"] = {"haus": [hass_admin_user.id]}
-    assert "Achtung: 1 von 2 Personen haben kein lokales Modell" in await frage()
+    assert "Achtung: 1 von 2 Personen haben kein nutzbares lokales Modell" in await frage()
     # vom Admin als „unklar“ eingestuft: zählt wie extern
     m.config.data["model_access"] = {}
-    m.config.data["governance"] = {"modellzulassung": {"aktiv": False, "modelle": {"haus": {"klasse": "unklar"}}}}
-    assert "Achtung: Es gibt kein lokales Modell" in await frage()
+    m.config.data["governance"] = {"modellzulassung": {"aktiv": False, "modelle": {"haus": {**frei, "klasse": "unklar"}}}}
+    assert "Achtung: Es gibt kein freigegebenes lokales Modell" in await frage()
 
 
 async def test_policy_pflegen(hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user,

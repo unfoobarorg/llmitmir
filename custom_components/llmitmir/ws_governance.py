@@ -30,6 +30,7 @@ from . import governance as GV
 from . import gruppenpolicy as GP
 from . import klassenantrag as KA
 from . import manage as M
+from . import modellfreigabe as MF
 from . import modellzulassung as MZ
 from . import models as MS
 from . import org as ORG
@@ -65,12 +66,29 @@ def _panels_melden(m) -> None:
     m.emit_models()
 
 
-# ----------------------------------------------------------------- Modellzulassung (KI-Strategie P0.2)
-def _mz_speichern(m, neu: dict) -> None:
-    g = m.config.data.get(GOVERNANCE_KEY)
-    g = dict(g) if isinstance(g, dict) else {}
-    g[MZ.PAKET] = neu
-    m.config.data[GOVERNANCE_KEY] = g
+# ----------------------------------------------------------------- Modellzulassung (KI-Strategie P0.2, E3)
+def _personenlisten(m, user, neu_cfg: dict) -> None:
+    """Personenlisten streichen, die sonst zur Freigabe eines externen Modells würden (modellfreigabe.py)."""
+    if weg := MF.personen_zuruecksetzen(m.config.data, neu_cfg, m.group_catalog()):
+        m.config.data["model_access"] = {k: v for k, v in m.config.data["model_access"].items() if k not in weg}
+        _version_hoch(m, user, "model_access")
+        for key in weg:
+            _mz_protokoll(m, user, "modellzulassung", f"Personenfreigabe zurückgesetzt: {key}")
+
+
+def _mz_setzen(m, user, neu: dict) -> None:
+    cfg = MF.mit_zulassung(m.config.data, neu)
+    _personenlisten(m, user, cfg)
+    m.config.data[GOVERNANCE_KEY] = cfg[GOVERNANCE_KEY]
+
+
+async def _mz_speichern(m, user, neu: dict) -> dict:
+    """Speichern, offene Panels und die Meldestelle nachziehen; gibt die neue Ansicht zurück."""
+    _mz_setzen(m, user, neu)
+    await m.config.async_save()
+    _panels_melden(m)
+    await m.modelle_entschieden()
+    return MF.ansicht(m)
 
 
 def _mz_protokoll(m, user, tool: str, objekt: str) -> None:
@@ -81,7 +99,7 @@ def _mz_protokoll(m, user, tool: str, objekt: str) -> None:
 @command(_t("governance/modellzulassung/get"), admin=True)
 async def ws_governance_modellzulassung_get(hass, conn, msg, m, user, st):
     """Alle angebotenen Modelle mit Klasse und Zulassung, dazu Einträge zu Modellen, die gerade fehlen."""
-    return MZ.ansicht(m.config.data, m.group_catalog())
+    return MF.ansicht(m)
 
 
 @command(_t("governance/modellzulassung/modell") | {
@@ -98,22 +116,34 @@ async def ws_governance_modellzulassung_modell(hass, conn, msg, m, user, st):
     werte = {k: msg[k] for k in ("klasse", "zugelassen", *MZ.TEXTFELDER, "modellkarte") if k in msg}
     alt = MZ.einstellungen(m.config.data)
     neu = MZ.setzen(alt, msg["modell"], werte, PV.is_external(msg["modell"]), user.id, time.time())
-    _mz_speichern(m, neu)
-    await m.config.async_save()
     _mz_protokoll(m, user, "modellzulassung", f"Modellzulassung: {msg['modell']}")
-    _panels_melden(m)
-    return MZ.ansicht(m.config.data, m.group_catalog())
+    return await _mz_speichern(m, user, neu)
+
+
+# Mehrere Modelle auf einmal einstufen: Liste auf der Seite und beim Einschalten der Gruppen-Policy
+_EINSTUFUNG = [vol.Schema({vol.Required("modell"): str, vol.Required("klasse"): vol.In((MZ.LOKAL, MZ.EXTERN)),
+                           vol.Required("zugelassen"): bool, vol.Optional("herkunft"): str, vol.Optional("hosting"): str})]
+
+
+def _einstufung_protokoll(m, user, zeilen: list[dict]) -> None:
+    for z in zeilen:
+        _mz_protokoll(m, user, "modellzulassung", f"Modellzulassung: {z['modell']}")
+
+
+@command(_t("governance/modellzulassung/sammeln") | {vol.Required("modelle"): _EINSTUFUNG}, admin=True)
+async def ws_governance_modellzulassung_sammeln(hass, conn, msg, m, user, st):
+    """Klasse und Freigabe mehrerer Modelle festlegen: alle oder keins."""
+    neu = MF.sammeln(MZ.einstellungen(m.config.data), msg["modelle"], user.id, time.time())
+    _einstufung_protokoll(m, user, msg["modelle"])
+    return await _mz_speichern(m, user, neu)
 
 
 @command(_t("governance/modellzulassung/entfernen") | {vol.Required("modell"): str}, admin=True)
 async def ws_governance_modellzulassung_entfernen(hass, conn, msg, m, user, st):
     """Eintrag eines Modells löschen: Klasse und Freigabe sind danach wieder „nicht festgelegt“."""
-    neu = MZ.entfernen(MZ.einstellungen(m.config.data), msg["modell"], m.group_catalog())
-    _mz_speichern(m, neu)
-    await m.config.async_save()
+    neu = MZ.entfernen(MZ.einstellungen(m.config.data), msg["modell"], m.group_catalog(), DK.policy_aktiv(m.config.data))
     _mz_protokoll(m, user, "modellzulassung", f"Modellzulassung entfernt: {msg['modell']}")
-    _panels_melden(m)
-    return MZ.ansicht(m.config.data, m.group_catalog())
+    return await _mz_speichern(m, user, neu)
 
 
 @command(_t("governance/modellzulassung/schalten") | {
@@ -121,15 +151,14 @@ async def ws_governance_modellzulassung_entfernen(hass, conn, msg, m, user, st):
 async def ws_governance_modellzulassung_schalten(hass, conn, msg, m, user, st):
     """Zulassungsliste ein- oder ausschalten. Einschalten sperrt alle nicht zugelassenen Modelle: nur mit Bestätigung."""
     katalog = m.group_catalog()
+    if not msg["aktiv"] and DK.policy_aktiv(m.config.data):
+        raise ValueError("Solange die Gruppen-Policy eingeschaltet ist, gilt die Zulassungsliste immer.")
     neu = MZ.schalten(MZ.einstellungen(m.config.data), msg["aktiv"], katalog)
     if msg["aktiv"] and not MZ.aktiv(m.config.data) and not msg.get("confirmed"):
         n = sum(1 for x in katalog if not (neu["modelle"].get(x["key"]) or {}).get("zugelassen"))
         raise CR.NeedsConfirm([f"Danach sind {n} nicht zugelassene Modelle nicht mehr wählbar"])
-    _mz_speichern(m, neu)
-    await m.config.async_save()
     _mz_protokoll(m, user, "modellzulassung", "Modellzulassung: " + ("ein" if msg["aktiv"] else "aus"))
-    _panels_melden(m)
-    return MZ.ansicht(m.config.data, m.group_catalog())
+    return await _mz_speichern(m, user, neu)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -199,10 +228,11 @@ async def _gp_personen(hass, m) -> list[str]:
     return [u.id for u in await hass.auth.async_get_users() if not u.system_generated and u.is_active and m.allowed(u)]
 
 
-def _gp_ohne_lokales_modell(m, personen: list[str]) -> int:
-    """Wie viele Personen kein lokales Modell wählen können. Eine kurze Störung eines Modells zählt nicht."""
-    lokal = [x["id"] for x in m.live_models() if not x.get("gone") and MS.can_chat(x) and not m.is_external(x["id"])]
-    return sum(1 for p in personen if not any(m.may_use_model(p, k) for k in lokal))
+def _gp_ohne_lokales_modell(m, cfg: dict, personen: list[str]) -> int:
+    """Wie viele Personen mit ``cfg`` kein lokales Modell wählen könnten. Eine kurze Störung eines Modells zählt nicht."""
+    an = (cfg.get("models") or {}).get("enabled")
+    return MF.ohne_lokales(cfg, [x for x in (cfg.get("models") or {}).get("known") or [] if not x.get("gone")
+                                 and MS.can_chat(x) and (not an or x["id"] in an)], personen)
 
 
 async def _gp_speichern(m, user, neu: dict, tool: str, eintrag: dict) -> None:
@@ -239,20 +269,35 @@ async def ws_governance_gruppenpolicy_save(hass, conn, msg, m, user, st):
 
 
 @command(_t("governance/gruppenpolicy/schalten") | {
-    vol.Required("aktiv"): bool, vol.Optional("base"): int, vol.Optional("confirmed"): bool}, admin=True)
+    vol.Required("aktiv"): bool, vol.Optional("base"): int, vol.Optional("confirmed"): bool,
+    vol.Optional("modelle"): _EINSTUFUNG}, admin=True)
 async def ws_governance_gruppenpolicy_schalten(hass, conn, msg, m, user, st):
-    """Hauptschalter (ADR-0023). Ein- und Ausschalten nur mit Bestätigung; die Rückfrage nennt die Folgen."""
+    """Hauptschalter (ADR-0023). Ein- und Ausschalten nur mit Bestätigung; die Rückfrage nennt die Folgen.
+
+    ``modelle``: Einstufung aus der gemeinsamen Liste (ADR-0030). Sie zählt schon für die Rückfrage, gespeichert wird sie
+    erst zusammen mit dem Schalter – wer abbricht, hat nichts geändert."""
     await _version_pruefen(hass, m, user, GP.PAKET, msg.get("base"))
     cfg = m.config.data
     if GP.einstellungen(cfg)["aktiv"] == msg["aktiv"]:
         return _gp_ansicht(m)
+    zeilen = msg.get("modelle") or [] if msg["aktiv"] else []
+    mz = MF.sammeln(MZ.einstellungen(cfg), zeilen, user.id, time.time())
     if not msg.get("confirmed"):
         if not msg["aktiv"]:
             raise CR.NeedsConfirm(PA.AUSSCHALTEN)
         bestand = PA.ohne_klasse(cfg, [s.meta for s in (await m.all_stores()).values()])
         personen = await _gp_personen(hass, m)
-        raise CR.NeedsConfirm(PA.folgen(cfg, personen, user.id, bestand, _gp_ohne_lokales_modell(m, personen)))
-    await _gp_speichern(m, user, PA.schalten(cfg, msg["aktiv"]), "gruppenpolicy_schalten", PA.protokoll_schalter(msg["aktiv"]))
+        dann, katalog = MF.mit_zulassung(m.config.data, mz), m.group_catalog()
+        raise CR.NeedsConfirm(PA.folgen(cfg, personen, user.id, bestand, _gp_ohne_lokales_modell(m, dann, personen),
+                                        MF.nicht_freigegeben(dann, katalog), len(katalog)))
+    neu = PA.schalten(cfg, msg["aktiv"])
+    if msg["aktiv"]:
+        mz = MF.einschalten(mz, m.group_catalog())
+        _personenlisten(m, user, MF.mit_zulassung(PA.mit_einstellungen(cfg, neu), mz))
+        m.config.data[GOVERNANCE_KEY] = MF.mit_zulassung(cfg, mz)[GOVERNANCE_KEY]
+        _einstufung_protokoll(m, user, zeilen)
+    await _gp_speichern(m, user, neu, "gruppenpolicy_schalten", PA.protokoll_schalter(msg["aktiv"]))
+    await m.modelle_entschieden()
     return _gp_ansicht(m)
 
 

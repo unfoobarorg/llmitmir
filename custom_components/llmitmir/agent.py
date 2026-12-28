@@ -52,6 +52,7 @@ from . import ctxstats as CS
 from . import models as MS
 from . import modelswitch as MW
 from . import modelgroups as MG
+from . import modellfreigabe as MF
 from . import modellgate as KG
 from . import dateifrage as FR
 from . import modellzulassung as MZ
@@ -88,7 +89,7 @@ from .const import (AUTO, DEFAULT_CONTEXT, EFFORT_AGENT, EFFORT_CHAT, EXT_MODELS
                     ORIGIN_DASHBOARD,
                     MAX_STEPS_MORE, MAX_STEPS_MORE_LOTS, MORE_STEPS, STEPS_LEFT, PERM_ALLOW, PERM_ASK, PERM_DENY,
                     PRESETS, RETRY_INTERACTIVE_MAX_WAIT, RETRY_TASK_MAX_WAIT, TASK_KEY_SAME, TASK_USAGE_DAYS,
-                    PROGRESS_NUDGE_STEPS, TOOL_RESULT_MAX_CHARS, WRAPUP_STEPS)
+                    PROGRESS_NUDGE_STEPS, TOOL_RESULT_MAX_CHARS, WRAPUP_STEPS, GOVERNANCE_KEY)
 from .provider import ModelSwitch, Provider, ProviderError, QuotaExhausted, StreamAccumulator, empty_answer, guard_stream
 from .storage import BillingStore, ConfigStore, CtxStatsStore, EwsStore, MeldungenStore, UserStore, new_id, now
 from .tools import GROUPS, REGISTRY, Tool, as_text, finish_progress, load_all
@@ -149,6 +150,7 @@ class Run:
     counted: bool = False         # schon als Nutzung des Modells gezählt (modeluse.py, einmal je Lauf)
     last_edit: dict | None = None  # Freigabe mit „Bearbeiten“: was die Person im Popup geändert hat (messages.apply_edit)
     klasse_notiert: bool = False  # abgelehntes Notfallmodell (Datenklasse) schon im Zugriffsprotokoll
+    modell_notiert: bool = False  # ebenso: Notfallmodell nicht freigegeben (modellfreigabe.py)
     superseded: bool = False      # letzte Freigabe übergangen: die Person hat stattdessen weitergeschrieben
     datei_offen: bool = False     # endet, weil die Frage nach internen Daten in einer Datei offen blieb (dateifrage.py)
 
@@ -237,6 +239,7 @@ class Manager:
         await self.ctxstats.async_load()
         self.meldestelle.laden(await self._meldungen.async_load())
         self.sync_groups()
+        await self.modelle_koppeln()
 
     async def ensure_models(self, user_id: str) -> None:
         """Load the model list if it is still empty or stale (e.g. per-user keys)."""
@@ -288,14 +291,50 @@ class Manager:
                 mm["enabled"] = mm["enabled"] + [n for n in new if n not in mm["enabled"]]
             if new and old:
                 _LOGGER.info("New models available: %s", ", ".join(new))
-                # vor dem Speichern der Liste: Bricht HA dazwischen ab, gilt das Modell danach noch als neu
-                await self.meldestelle.melden("neues_modell", PV.MAIN, new)
+                if not DK.policy_aktiv(self.config.data):  # sonst meldet modelle_melden, was gesperrt ist
+                    # vor dem Speichern der Liste: Bricht HA dazwischen ab, gilt das Modell danach noch als neu
+                    await self.meldestelle.melden("neues_modell", PV.MAIN, new)
             if self.sync_groups(save=False):
+                changed = True
+            if await self.modelle_melden():
                 changed = True
             if changed:
                 await self.config.async_save()
             self.emit_models()
             return True
+
+    # ------------------------------------------------------------- neue Modelle erst nach Freigabe (modellfreigabe.py)
+    async def modelle_koppeln(self) -> None:
+        """Beim Start, einmalig: Die Gruppen-Policy war schon an, bevor sie Modelle sperrte. Vorhandene laufen weiter, und
+        die Admins erfahren, dass sie einzustufen sind."""
+        cfg = self.config.data
+        mz = MF.koppeln(cfg, MF.bestand((cfg.get("models") or {}).get("known") or [], self.ext_models()))
+        if mz is None:
+            return
+        if mz[MZ.UEBERGANG]:  # vor dem Speichern: Bricht HA dazwischen ab, wird beim nächsten Start noch einmal gemeldet
+            await self.meldestelle.melden(MF.ART_BESTAND, "", mz[MZ.UEBERGANG])
+        cfg[GOVERNANCE_KEY] = MF.mit_zulassung(cfg, mz)[GOVERNANCE_KEY]
+        await self.config.async_save()
+
+    async def modelle_melden(self) -> bool:
+        """Gesperrte Modelle, von denen die Admins noch nichts wissen, einmal melden. True = Konfiguration geändert (das
+        Speichern übernimmt der Aufrufer, erst nach der Meldung)."""
+        neu = MF.neue(self.config.data, self.group_catalog())
+        for pid in dict.fromkeys(MF.anbieter(k) for k in neu):
+            await self.meldestelle.melden(MF.ART_NEU, pid, [k for k in neu if MF.anbieter(k) == pid])
+        if neu:
+            cfg = self.config.data
+            cfg[GOVERNANCE_KEY] = MF.mit_zulassung(cfg, MF.gemeldet(cfg, neu))[GOVERNANCE_KEY]
+        return bool(neu)
+
+    async def modelle_entschieden(self) -> None:
+        """Nach einer Entscheidung eines Admins: Meldungen, zu denen nichts mehr offen ist, gehen nicht mehr hinaus."""
+        offen = MF.zu_pruefen(self.config.data, self.group_catalog())
+        for pid in (PV.MAIN, *PV.EXTERNAL):
+            if not any(MF.anbieter(k) == pid for k in offen):
+                await self.meldestelle.behoben([MF.ART_NEU], pid)
+        if not any(MZ.im_uebergang(self.config.data, k) for k in offen):
+            await self.meldestelle.behoben([MF.ART_BESTAND])
 
     # ------------------------------------------------------------- Störungen der Anbieter (anbieterwacht.py, meldestelle.py)
     def _befund_haupt(self, key: str, status: int) -> str | None:
@@ -373,6 +412,7 @@ class Manager:
                 p["models_at"] = time.time()
         self.config.data["providers"] = provs
         self.sync_groups(save=False)
+        await self.modelle_melden()
         await self.config.async_save()
         self.emit_models()
         return found
@@ -979,6 +1019,8 @@ class Manager:
                             "chat_usage": cu, "chat_ctx": chat.get("ctx")})
 
     def _check_chat_external(self, user_id: str, st: UserStore, chat: dict, model: str) -> None:
+        if why := MF.sperre(self, user_id, model, st, chat):
+            raise QuotaError(why)
         if not self.is_external(model):
             return
         proj = st.meta["projects"].get(chat.get("project_id") or "") or {}
@@ -1080,6 +1122,7 @@ class Manager:
     async def switch_model(self, user_id: str, chat_id: str, model: str) -> dict:
         """Change the model of a chat; a running answer is restarted on the new model at the current step."""
         if not MZ.zugelassen(self.config.data, model):  # Zulassungsliste (modellzulassung.py), auch im laufenden Lauf
+            MF.sperre(self, user_id, model)  # Protokoll (nur bei aktiver Gruppen-Policy)
             raise QuotaError(MZ.grund(model))
         st0 = await self.user_store(user_id)
         chat0 = await st0.async_get_chat(chat_id)
@@ -1645,7 +1688,10 @@ class Manager:
             model, proj = None, {}  # simple view: always the automatic model, also for projects and tasks
         if model == default and auto and not proj.get(f"model_{role}"):
             model = None  # the panel sends the default it shows; it stays "automatic"
-        if model and self.is_external(model):
+        gesperrt = bool(model) and MF.gesperrt(self.config.data, model)
+        if gesperrt and kind != KIND_TASK_RUN:
+            raise QuotaError(MF.sperre(self, user_id, model))
+        if model and not gesperrt and self.is_external(model):  # gesperrt: Der Lauf der Aufgabe lehnt ab, kein Ersatz
             try:
                 if proj.get("no_external"):
                     raise QuotaError("Dieses Projekt ist für externe Modelle gesperrt.")
@@ -1658,6 +1704,8 @@ class Manager:
                 # sonst bleibt es stehen, und der Lauf lehnt ab (Datenklasse, P0.4): kein stiller Wechsel
         pm = proj.get(f"model_{role}") or ""
         fixed = model or (pm if self.model_usable(pm) and not self.is_external(pm) else None)
+        if not fixed and pm and kind == KIND_TASK_RUN and MF.gesperrt(self.config.data, pm):
+            fixed = pm  # unbeaufsichtigt sähe niemand den Ersatz: Der Lauf lehnt ab
         chat = {"id": new_id("c"), "kind": kind, "title": title or "", "project_id": project_id, "task_id": task_id,
                 "model": fixed or default, "model_auto": not fixed and auto,
                 "created": now(), "updated": now(), "pinned": False, "status": "idle",
@@ -2103,6 +2151,17 @@ class Manager:
             if why := RE.sperre(self.config.data, user.id, ctx.agent.get("kind") or ""):
                 ctx._gv_log(RE.PUNKT, GV.Entscheidung(GV.GESPERRT, why, pruefung=RE.PAKET))  # Name der Prüfung, kein Inhalt
                 raise QuotaError(why)  # Rechte-Rolle „Erweitert“ fehlt (Code-Session, geplante Aufgabe; P0.23)
+            if MF.gesperrt(self.config.data, chat.get("model") or ""):  # nicht freigegeben (modellfreigabe.py)
+                if chat.get("model_auto") or chat.get("model_fallback") or (simple and not is_sub):
+                    # niemand hat dieses Modell gewählt (Automatik, Notfall, einfache Ansicht): neu wählen
+                    chat["model"], chat["model_auto"] = self._default(user.id, role)
+                    chat.pop("model_fallback", None)
+                    if MF.gesperrt(self.config.data, chat["model"]):
+                        MF.sperre(self, user.id, chat["model"], st, chat)
+                        raise QuotaError(MF.KEIN_MODELL)
+                    self.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+                if why := MF.sperre(self, user.id, chat["model"], st, chat):
+                    raise QuotaError(why)
             if why := self.klassen_sperre(user.id, st, chat, chat.get("model") or ""):
                 raise QuotaError(why)  # Datenklasse: ablehnen, bevor unten still auf den Hauptanbieter gewechselt würde (P0.4)
             if self.is_external(chat.get("model") or ""):
@@ -2140,6 +2199,7 @@ class Manager:
                 _LOGGER.info("Model %s is not available, run %s uses %s", old, run.id, chat["model"])
                 self.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
             if not MZ.zugelassen(self.config.data, chat.get("model") or ""):  # auch der Ersatz ist nicht zugelassen
+                MF.sperre(self, user.id, chat.get("model") or "", st, chat)  # Protokoll (nur bei aktiver Gruppen-Policy)
                 raise QuotaError(MZ.grund(chat.get("model") or ""))
             spoken = task is None and VO.is_voice_turn(chat.get("messages"))
             if chat.get("model_auto") and not PV.is_external(chat.get("model") or "") and task is None:
@@ -2621,6 +2681,9 @@ class Manager:
     def _sub_model(self, ctx: "ToolContext", choice: Any) -> tuple[str, bool, str]:
         """Modell einer neuen Teilaufgabe (subchats.pick_model) samt Prüfung externer Modelle."""
         uid = ctx.user_id
+        genannt = str(choice or "").strip()
+        if MF.gesperrt(self.config.data, genannt) and any(x["key"] == genannt for x in self.group_catalog()):
+            raise QuotaError(MF.sperre(self, uid, genannt, ctx.store, ctx.chat))  # ablehnen statt sparsam ausweichen
         model, auto, note = SC.pick_model(choice, ctx.chat.get("model") or "", bool(ctx.chat.get("model_auto")),
                                           self.default_model(uid, "sub"), self.default_model(uid, "agent"),
                                           self.is_external, self.model_usable)
@@ -3049,6 +3112,13 @@ class Manager:
                 # Datenklasse: kein Notfallmodell; der Versuch steht einmal je Lauf im Protokoll (P0.4)
                 run.klasse_notiert = bool(self.klassen_sperre(user_id, st, chat, fb))
             return None
+        fest = (self.config.data.get("billing") or {}).get("fallback_model") or ""
+        if fest and MF.gesperrt(self.config.data, fest):
+            # das festgelegte Notfallmodell ist nicht freigegeben: kein anderes an seiner Stelle, einmal je Lauf im Protokoll
+            run = self.active_run(chat["id"])
+            if run and not run.modell_notiert:
+                run.modell_notiert = bool(MF.sperre(self, user_id, fest, st, chat))
+            return None
         return self.fallback_model(user_id, task=True)
 
     def _lokales_modell(self, user_id: str, role: str) -> str | None:
@@ -3060,14 +3130,15 @@ class Manager:
                         and self.may_use_model(user_id, m["id"])], role)
 
     def _lokales_angebot(self, user_id: str, st: UserStore, chat: dict) -> dict | None:
-        """Nach einer Ablehnung wegen der Datenklasse (P0.4) oder einer offenen Frage zu einer Datei: das lokale Modell,
-        auf das die Person wechseln kann."""
+        """Nach einer Ablehnung wegen der Datenklasse (P0.4), einer fehlenden Freigabe (E3) oder einer offenen Frage zu
+        einer Datei: das lokale Modell, auf das die Person wechseln kann."""
         model = chat.get("model") or ""
-        if not self.is_external(model):
+        gesperrt = MF.gesperrt(self.config.data, model)
+        if not gesperrt and not self.is_external(model):
             return None
         rs = KG.gruende(self.config.data, st, chat)
         run = self.active_run(chat["id"])
-        if not rs and not (run and run.datei_offen):
+        if not gesperrt and not rs and not (run and run.datei_offen):
             return None
         new = self._lokales_modell(user_id, "chat" if chat.get("kind") == KIND_CHAT else "agent")
         if not new:
@@ -3131,6 +3202,7 @@ class Manager:
         if new != old and not MZ.zugelassen(self.config.data, new):
             # Zulassungsliste (modellzulassung.py): jeder Wechsel im Lauf (von Hand, bei Last, Prüfpunkt) nur auf zugelassene
             _LOGGER.info("Run %s: %s is not approved, stays on %s", run.id, new, old)
+            MF.sperre(self, run.user_id, new, st, chat)  # Protokoll (nur bei aktiver Gruppen-Policy)
             new = old
         chat["model"] = new
         chat["model_auto"] = run.switch_auto and bool(chat.get("model_auto")) and not self.is_external(new)
@@ -3198,6 +3270,8 @@ class Manager:
     # ------------------------------------------------------------- simple completion (vision, titles)
     async def complete(self, user_id: str, model: str, messages: list[dict], interactive: bool = True,
                        cancel: asyncio.Event | None = None, task: bool = False, **kw) -> str:
+        if why := MF.sperre(self, user_id, model):  # Bild lesen, Titel, Zusammenfassung, Skill-Prüfung, Schreibstil …
+            raise QuotaError(why)
         st = await self.user_store(user_id)
         if PV.is_external(model):
             pid, mid = PV.split(model)

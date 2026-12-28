@@ -8,14 +8,17 @@ import { store } from "./api";
 import { t, tb } from "./i18n";
 import { settingsCss, group, row, pad, more, empty, switchRow, toggle } from "./setui";
 import { confirmText } from "./autosave";
+import { zuEntscheiden, type Nutzlast, type Quelle, type Vorschlag } from "./einstufunglogik";
+import "./modelleinstufung";
 
 export type Klasse = "lokal" | "extern" | "unklar";
 export type Zeile = {
   key: string; name: string; anbieter_extern: boolean; billed: boolean; angeboten: boolean; eingetragen: boolean;
   klasse: Klasse | null; wirksam: Klasse; extern: boolean; zugelassen: boolean; freigegeben: boolean;
   herkunft: string; lizenz: string; hosting: string; modellkarte: string; geaendert: number; von: string; hinweis: string;
+  uebergang: boolean; ausgeschaltet: boolean; vorschlag: Vorschlag;   // modellfreigabe.py: nur mit Gruppen-Policy von Belang
 };
-export type Ansicht = { aktiv: boolean; modelle: Zeile[]; klassen: Klasse[]; pflicht: string[] };
+export type Ansicht = { aktiv: boolean; policy: boolean; modelle: Zeile[]; klassen: Klasse[]; pflicht: string[] };
 type Entwurf = { klasse: Klasse | ""; zugelassen: boolean; herkunft: string; lizenz: string; hosting: string; modellkarte: string };
 
 const FELDER = ["herkunft", "lizenz", "hosting", "modellkarte"] as const;
@@ -57,6 +60,7 @@ export class ModellzulassungPage extends StoreElement {
   @state() private offen = "";
   @state() private d: Entwurf | null = null;
   @state() private busy = false;
+  @state() private sammel: Quelle[] = [];   // offene Liste zum Einstufen (nur mit Gruppen-Policy)
   static styles = [base, settingsCss, css`
     :host { display: block; }
     .ml { display: grid; padding: 6px; }
@@ -121,9 +125,21 @@ export class ModellzulassungPage extends StoreElement {
     } catch (e: any) { store.notify(tb(e?.message || String(e))); }
     finally { this.busy = false; }
   }
+  /** Mehrere auf einmal: gespeichert wird alles oder nichts, bei einem Fehler bleibt die Liste offen. */
+  private async sammeln(modelle: Nutzlast[]) {
+    if (this.busy) return;
+    if (!modelle.length) { this.sammel = []; return; }
+    this.busy = true;
+    try {
+      this.v = await store.api.ws("governance/modellzulassung/sammeln", { modelle });
+      this.sammel = []; this.melden(); store.notify(t("Gespeichert"));
+    } catch (e: any) { store.notify(tb(e?.message || String(e))); }
+    finally { this.busy = false; }
+  }
   private async entfernen() {
     const z = this.zeile(); if (!z || this.busy) return;
-    if (!(await confirmDialog(t("Eintrag zu „{n}“ entfernen? Klasse, Freigabe und Angaben sind danach wieder nicht festgelegt.", { n: z.name }), t("Entfernen")))) return;
+    if (!(await confirmDialog(t("Eintrag zu „{n}“ entfernen? Klasse, Freigabe und Angaben sind danach wieder nicht festgelegt.", { n: z.name })
+      + (this.v?.policy ? "\n" + t("Das Modell ist dann für alle gesperrt. War es extern, verfällt auch die Freigabe je Person.") : ""), t("Entfernen")))) return;
     this.busy = true;
     try {
       this.v = await store.api.ws("governance/modellzulassung/entfernen", { modell: z.key });
@@ -138,7 +154,9 @@ export class ModellzulassungPage extends StoreElement {
       <span class="chip ${k === "lokal" ? "ok" : k === "unklar" ? "warn" : "accent"}" title=${t("Wirksame Klasse")}>${klasseText(k)}</span>
       ${!z.eingetragen ? html`<span class="chip">${t("nicht festgelegt")}</span>` : nothing}
       ${z.freigegeben ? html`<span class="chip ok">${icon("check", 13)} ${t("zugelassen")}</span>`
+        : z.uebergang ? html`<span class="chip warn" title=${t("Lief schon, bevor die Gruppen-Policy Modelle sperrte. Es läuft weiter, bis ein Admin entscheidet.")}>${t("läuft übergangsweise")}</span>`
         : aktiv ? html`<span class="chip err">${t("nicht zugelassen")}</span>` : nothing}
+      ${this.v?.policy && z.freigegeben && z.ausgeschaltet ? html`<span class="chip warn" title=${t("Unter „Modelle“ ausgeschaltet. Bis es dort eingeschaltet ist, kann es niemand wählen.")}>${t("unter „Modelle“ aus")}</span>` : nothing}
       ${z.hinweis ? html`<span class="chip warn" title=${tb(z.hinweis)}>${icon("info", 13)} ${t("Anbieter: extern")}</span>` : nothing}
       ${!z.angeboten ? html`<span class="chip">${t("nicht mehr angeboten")}</span>` : nothing}</span>`;
   }
@@ -148,22 +166,37 @@ export class ModellzulassungPage extends StoreElement {
     if (!v) return html`<div class="pad"><lm-spark></lm-spark></div>`;
     const frei = v.modelle.filter(z => z.angeboten && z.freigegeben).length;
     const angeboten = v.modelle.filter(z => z.angeboten).length;
+    const an = v.aktiv || v.policy;
     return html`
+      ${v.policy ? this.offeneModelle(v) : nothing}
       ${group(t("Zulassungsliste"), html`
-        ${switchRow(t("Nur zugelassene Modelle wählbar"), v.aktiv
-          ? t("Eingeschaltet: {f} von {n} angebotenen Modellen sind zugelassen. Alle anderen kann niemand wählen, auch nicht die Automatik.", { f: frei, n: angeboten })
+        ${switchRow(t("Nur zugelassene Modelle wählbar"), v.policy
+          ? t("Gilt immer, solange die Gruppen-Policy eingeschaltet ist: {f} von {n} angebotenen Modellen sind zugelassen.", { f: frei, n: angeboten })
+          : v.aktiv ? t("Eingeschaltet: {f} von {n} angebotenen Modellen sind zugelassen. Alle anderen kann niemand wählen, auch nicht die Automatik.", { f: frei, n: angeboten })
           : t("Ausgeschaltet: Alle freigegebenen Modelle sind wählbar wie bisher. Eine festgelegte Klasse gilt trotzdem."),
-          v.aktiv, (on) => void this.schalten(on), { disabled: this.busy })}
+          an, (on) => void this.schalten(on), { disabled: this.busy || v.policy })}
         ${pad(more(t("Einschalten geht erst, wenn mindestens ein angebotenes Modell zugelassen ist, und nur mit Bestätigung. Neue Modelle des Anbieters sind bis zur Freigabe nicht zugelassen. Jede Änderung steht im Zugriffsprotokoll (Monitoring).")))}`,
         { desc: t("Legt fest, welche Modelle überhaupt genutzt werden dürfen.") })}
       ${group(t("Modelle"), v.modelle.length ? html`<div class="ml">${v.modelle.map(z => html`
           <button class="mr ${z.angeboten ? "" : "off"}" @click=${() => this.oeffnen(z)}>
-            <span class="nm"><b>${z.name}</b><span class="hint">${z.key}</span></span>${this.chips(z, v.aktiv)}</button>`)}</div>
+            <span class="nm"><b>${z.name}</b><span class="hint">${z.key}</span></span>${this.chips(z, an)}</button>`)}</div>
           ${pad(more(t("„lokal“: läuft im eigenen bzw. im Rechenzentrum des Hauptanbieters. „extern“: läuft bei einem Dritten. „unklar“: nicht bekannt – gilt wie extern. Ohne Eintrag gilt bei ausgeschalteter Liste die Angabe des Anbieters, bei eingeschalteter „unklar“. Meldet der Anbieter ein Modell als extern, bleibt es extern, auch wenn hier „lokal“ steht.")))}`
         : empty("sparkle", t("Noch keine Modelle – erst unter „Anbieter & Schlüssel“ einen Anbieter einrichten.")),
         { desc: t("Klick auf ein Modell legt Klasse, Herkunft und Freigabe fest."),
           aside: html`<button class="btn" @click=${() => void this.laden()}>${icon("retry", 16)} ${t("Neu laden")}</button>` })}
-      ${this.popup(v)}`;
+      ${this.popup(v)}
+      <lm-modelleinstufung .zeilen=${this.sammel} .busy=${this.busy} @zu=${() => { this.sammel = []; }}
+        @fertig=${(e: CustomEvent<Nutzlast[]>) => void this.sammeln(e.detail)}></lm-modelleinstufung>`;
+  }
+
+  /** Mit Gruppen-Policy: was ein Admin noch entscheiden muss. Hierher führt die Meldung „Neues Modell verfügbar“. */
+  private offeneModelle(v: Ansicht) {
+    const l = v.modelle.filter(z => z.angeboten && !z.klasse), weiter = v.modelle.filter(z => z.uebergang).length;
+    const gesperrt = zuEntscheiden(v.modelle);
+    return group(t("Freigabe"), row(l.length === 1 ? t("1 Modell wartet auf eine Einstufung") : l.length ? t("{n} Modelle warten auf eine Einstufung", { n: l.length }) : t("Alle angebotenen Modelle sind eingestuft"),
+      html`${t("Neue Modelle sind für alle gesperrt, bis ein Admin sie einstuft und freigibt.")}${weiter
+        ? html` ${t("Schon vorher genutzt und bis zu deiner Entscheidung weiter nutzbar: {n}.", { n: weiter })}` : nothing}`,
+      html`<button class="btn ${l.length ? "primary" : ""}" ?disabled=${!gesperrt.length || this.busy} @click=${() => { this.sammel = l.length ? l : gesperrt; }}>${t("Modelle einstufen")}</button>`));
   }
 
   private popup(v: Ansicht) {
@@ -179,6 +212,8 @@ export class ModellzulassungPage extends StoreElement {
       <div class="hint">${z.key}${z.billed ? ` · ${t("extern, kostenpflichtig")}` : z.anbieter_extern ? ` · ${t("leitet an einen kommerziellen Anbieter weiter")}` : ""}
         · ${t("Wirksam: {k}", { k: klasseText(z.wirksam) })}</div>
       ${z.hinweis ? html`<div class="warnline">${icon("alert", 16)}<span>${tb(z.hinweis)}</span></div>` : nothing}
+      ${z.uebergang ? html`<div class="warnline">${icon("info", 16)}<span>${t("Dieses Modell läuft übergangsweise weiter. Sobald du Klasse oder Freigabe speicherst, zählt nur noch der Schalter „Zugelassen“.")}</span></div>` : nothing}
+      ${v.policy && d.klasse && d.klasse !== "lokal" ? html`<div class="hint">${t("Externe Modelle brauchen zusätzlich eine Freigabe je Person unter „Modelle“. War das Modell bisher lokal, gilt eine frühere Personenliste nicht weiter.")}</div>` : nothing}
       ${row(t("Klasse"), t("Wo das Modell läuft. „unklar“ gilt wie extern."), html`<select @change=${(e: any) => set({ klasse: e.target.value })}>
         ${!z.eingetragen || !z.klasse ? html`<option value="" ?selected=${!d.klasse}>${t("nicht festgelegt")}</option>` : nothing}
         ${v.klassen.map(k => html`<option value=${k} ?selected=${d.klasse === k} ?disabled=${k === "lokal" && z.billed}>${klasseText(k)}</option>`)}</select>`)}

@@ -43,6 +43,7 @@ from . import sttstats as STT
 from . import inbox as IB
 from . import manage as M
 from . import models as MS
+from . import modellfreigabe as MF
 from . import modelgroups as MG
 from . import effort as EF
 from . import notifydevices as ND
@@ -1961,6 +1962,10 @@ async def ws_task_save(hass, conn, msg, m, user, st):
     if not editor:
         ext = m.external_view(user.id)
         tm = t.get("model") or ""
+        if MF.gesperrt(m.config.data, tm):  # nicht freigegeben (modellfreigabe.py)
+            if tm != ((old or {}).get("model") or ""):
+                raise ValueError(MF.sperre(m, user.id, tm))
+            tm = ""  # schon vorher eingestellt: Der Rest lässt sich speichern, der Lauf lehnt ab
         if (t.get("external_fallback") or PV.is_external(tm)) and not (ext["has_access"] and ext["consent"]):
             raise ValueError("Für externe Modelle braucht es eine Freigabe durch den Admin und deine Zustimmung (Einstellungen → Modelle → Externe Modelle).")
         if m.is_external(tm) and not ext["consent"]:

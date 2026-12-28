@@ -85,7 +85,7 @@ def mindestens(klasse: Any, grenze: str) -> bool:
 # ------------------------------------------------------------------ Gruppen-Policy (ADR-0023)
 
 def policy_aktiv(cfg: dict | None) -> bool:
-    """Gilt die Gruppen-Policy? Bis P0.21 ein Eintrag in der Admin-Konfiguration, Standard aus."""
+    """Gilt die Gruppen-Policy? Ein Eintrag in der Admin-Konfiguration, Standard aus."""
     from . import governance as GV
 
     return GV.einstellungen(cfg, _POLICY).get("aktiv") is True

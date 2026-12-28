@@ -83,7 +83,8 @@ class _Store:
 
 def _manager(store, policy=True, lock=True, klassen=None):
     m = object.__new__(A.Manager)
-    gov = {"modellzulassung": {"modelle": {UNKLAR: {"klasse": "unklar"}, **(klassen or {})}}}
+    frei = {UNKLAR: "unklar", LOKAL: "lokal", EXT: "extern"}   # freigegeben: Hier geht es um die Datenklasse, nicht um E3
+    gov = {"modellzulassung": {"modelle": {**{k: {"klasse": v, "zugelassen": True} for k, v in frei.items()}, **(klassen or {})}}}
     if policy is not None:
         gov["gruppenpolicy"] = {"aktiv": policy}
     m.config = types.SimpleNamespace(data={
