@@ -35,7 +35,6 @@ import { findGroups, stepArg, summarize, type ToolGroup } from "./toolgroups";  
 import { befund, exitWarn, type Befund } from "./toolview";  // Befundzeile und gelber Haken (Werkzeugkarten, Entwurf D)
 import "./toolcard";
 
-/** Datei eines Code-Werkzeugs (lesen, schreiben, ändern, verschieben), die sich im Editor öffnen lässt – sonst "". */
 /** Grüner Haken, wenn das Werkzeug lief; gelb, wenn ein Befehl mit Exit-Code ≠ 0 endete (Nutzer, 23.12.2026). */
 function okIcon(m: any, size: number) {
   return !isSimple() && exitWarn(m) ? html`<span class="den" title=${t("Lief, aber Exit-Code ≠ 0")}>${icon("check", size)}</span>` : html`<span class="ok">${icon("check", size)}</span>`;
@@ -47,6 +46,7 @@ function befLine(f: Befund, title = "") {
     : f.badge ? html`<span class="badge ${f.tone || ""}">${f.badge}</span>` : nothing}<span class="ellipsis">${f.text}</span></div>`;
 }
 
+/** Datei eines Code-Werkzeugs (lesen, schreiben, ändern, verschieben), die sich im Editor öffnen lässt – sonst "". */
 function codeFile(m: any, chat: any): string {
   if (!chat || !hasFolder(chat.env) || m.status !== "ok" || isSimple()) return "";
   const a = m.args || {};
@@ -724,8 +724,8 @@ export class ChatView extends LitElement {
     // „Befehl ausführen“ allein sagt nichts: darunter die ersten Zeilen des Befehls (wie Claude Code es zeigt).
     const prev = !open && m.name === "shell" ? cmdPreview(a) : [];
     const st = m.status;
-    const reply = store.data?.messages?.enabled === false ? null : mailContext(m, this.chatId);
-    const bef = isSimple() ? null : befund(m);   // Befundzeile: was herauskam, schon zugeklappt (toolview.ts)   // gelesene Mail: direkt antworten (Popup „Nachricht schreiben“)
+    const reply = store.data?.messages?.enabled === false ? null : mailContext(m, this.chatId);   // gelesene Mail: direkt antworten (Popup „Nachricht schreiben“)
+    const bef = isSimple() ? null : befund(m);   // Befundzeile: was herauskam, schon zugeklappt (toolview.ts)
     return html`<div class="step" data-step=${m.id} @click=${() => { const s = new Set(this.openSteps); open ? s.delete(m.id) : s.add(m.id); this.openSteps = s; }}>
         <div class="srow">${icon(m.icon || "tools", 18)}<span class="lbl">${tb(m.label) || m.name}</span>
         ${m.connector ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: m.connector })}>${icon("share", 12)} ${m.connector}</span>` : nothing}

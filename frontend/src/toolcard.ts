@@ -8,7 +8,7 @@ import { base, copyText, icon, safeElement } from "./ui";
 import { dateLocale, t } from "./i18n";
 import {
   MAX_HITS, MAX_ROWS, clipLines, columns, errorLine, errorText, foldedText, getPath, hitTitle, isHits, isObj, isScalar,
-  isTable, missingFields, parseResult, preview, rawText, shellParts, shown, type Shown,
+  isTable, argProblems, linkable, parseResult, preview, rawText, shellParts, shown, type Shown,
 } from "./toolview";
 
 @safeElement("lm-toolcard")
@@ -37,6 +37,8 @@ export class ToolCard extends LitElement {
     .faint { color: var(--lm-faint); }
     .link { color: var(--lm-accent); }
     .miss { color: var(--lm-err); font-family: var(--lm-sans); }
+    .k.miss { color: var(--lm-err); }
+    .miss.note { font-size: 12px; margin-left: 4px; }
     pre { margin: 2px 0; font-family: var(--lm-mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
       color: var(--lm-muted); background: var(--lm-panel); border: 1px solid var(--lm-line); border-radius: 8px; padding: 6px 10px;
       max-height: 360px; overflow-y: auto; }
@@ -114,7 +116,10 @@ export class ToolCard extends LitElement {
     return html`<div class="hits">${items.map(h => { const u = shown(h.url);
       const ax = h.auszug ?? h.snippet ?? h.content ?? h.text;
       const en = Array.isArray(h.engines) ? h.engines : null;
-      return html`<div class="hit"><div class="h1"><a class="ti" href=${h.url} target="_blank" rel="noopener noreferrer">${hitTitle(h)}</a>
+      // nur http(s) wird ein Link; eine fremde Antwort mit „javascript:“ o. ä. bleibt reiner Text (safeurl.ts)
+      const title = linkable(h.url) ? html`<a class="ti" href=${h.url} target="_blank" rel="noopener noreferrer">${hitTitle(h)}</a>`
+        : html`<span class="ti">${hitTitle(h)}</span>`;
+      return html`<div class="hit"><div class="h1">${title}
         ${en ? html`<span class="en" title=${en.join(", ")}>${en.length === 1 ? t("1 Engine") : t("{n} Engines", { n: en.length })}</span>` : nothing}</div>
         <div class="u" title=${h.url}>${u.text}</div>${typeof ax === "string" && ax ? html`<div class="ax">${ax}</div>` : nothing}</div>`; })}</div>
       ${list.length > MAX_HITS ? html`<button class="more" @click=${() => this.toggle(path + ":mehr")}>${all ? t("Weniger") : t("Alle {n} Treffer", { n: list.length })}</button>` : nothing}`;
@@ -138,12 +143,18 @@ export class ToolCard extends LitElement {
       <div class="nest">${entries.map(([k, x]) => html`<span class="k">${k}</span><span class="v">${this.val(`${path}.${k}`, x, depth + 1, k)}</span>`)}</div>`;
   }
 
-  /** Felder eines Objekts als Zeilen im Raster; fehlende Pflichtfelder rot als „fehlt“. */
-  private rows(path: string, o: any, miss: string[] = [], foldLong = false) {
+  /** Felder eines Objekts als Zeilen im Raster. Fehlende Pflichtfelder rot als „fehlt“, falsch benannte Felder rot mit
+   *  „kein Feld“ und, wenn toolargs.py einen hat, dem Vorschlag. */
+  private rows(path: string, o: any, miss: string[] = [], foldLong = false, unknown: Record<string, string> = {}) {
     const present = isObj(o) ? Object.entries(o) : [];
-    return html`${miss.filter(k => !(k in (o || {}))).map(k => html`<span class="k">${k}</span><span class="v miss">${t("fehlt")}</span>`)}
-      ${present.map(([k, v]) => html`<span class="k">${k}</span><span class="v">${foldLong && typeof v === "string" && v.includes("\n")
-        ? this.folded(`${path}.${k}`, v) : this.val(`${path}.${k}`, v, 0, k)}</span>`)}`;
+    const empty = (v: any) => v == null || v === "";
+    return html`${miss.filter(k => !(k in (o || {}))).map(k => html`<span class="k miss">${k}</span><span class="v miss">${t("fehlt")}</span>`)}
+      ${present.map(([k, v]) => k in unknown
+        ? html`<span class="k miss">${k}</span><span class="v">${this.val(`${path}.${k}`, v, 0, k)}
+            <span class="miss note">· ${t("kein Feld")}${unknown[k] ? html` – ${t("meintest du „{f}“?", { f: unknown[k] })}` : nothing}</span></span>`
+        : miss.includes(k) && empty(v) ? html`<span class="k miss">${k}</span><span class="v miss">${t("fehlt")}</span>`
+        : html`<span class="k">${k}</span><span class="v">${foldLong && typeof v === "string" && v.includes("\n")
+          ? this.folded(`${path}.${k}`, v) : this.val(`${path}.${k}`, v, 0, k)}</span>`)}`;
   }
 
   /** Langer Text, den der Diff schon zeigt: eingeklappt „10 Zeilen, 245 B“. */
@@ -176,8 +187,8 @@ export class ToolCard extends LitElement {
   }
 
   private failure(a: any, content: string) {
-    const miss = missingFields(content);
-    return html`<span class="sh">${t("Eingabe")}</span>${this.rows("Eingabe", a, miss)}
+    const p = argProblems(content, a);
+    return html`<span class="sh">${t("Eingabe")}</span>${this.rows("Eingabe", a, p?.missing || [], false, p?.unknown || {})}
       <span class="sh">${t("Ergebnis")}</span>
       <span class="v wide"><div class="fehler">${icon("alert", 16)}<span>${errorText(content)}</span></div></span>`;
   }

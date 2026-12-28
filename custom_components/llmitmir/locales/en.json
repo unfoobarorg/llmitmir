@@ -4212,5 +4212,7 @@
   "1 Treffer": "1 match",
   "{e} ausgefallen ({w})": "{e} failed ({w})",
   "+{p} −{m} Zeilen": "+{p} −{m} lines",
-  "{n} Zeilen, {b}": "{n} lines, {b}"
+  "{n} Zeilen, {b}": "{n} lines, {b}",
+  "kein Feld": "not a field",
+  "meintest du „{f}“?": "did you mean “{f}”?"
 }

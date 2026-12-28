@@ -5,7 +5,7 @@
 //   Datei lesen/schreiben, Home Assistant). Ohne Regel gibt es keine Zeile.
 // - Allgemeiner Leser: macht aus jedem JSON eine Schlüssel-Wert-Liste, eine Tabelle, eine Trefferliste oder einen
 //   gekürzten Text. Keine Werkzeug-Sonderfälle; die Regeln hängen nur an der Form der Daten.
-// - Sonderansichten (Befehl, Fehler) brauchen nur shellParts() und missingFields().
+// - Sonderansichten (Befehl, Fehler) brauchen nur shellParts() und argProblems().
 import { t } from "./i18n";
 import { diffSet } from "./difflogic";
 import { stageName } from "./websearch";
@@ -74,11 +74,39 @@ export const errorLine = (line: string) => /(✗|✘|\berror\b|\bfehler\b|\bfail
 
 // ---------------------------------------------------------------------------------------------- Fehler
 
-/** Fehlende Pflichtfelder aus der Meldung von toolargs.py: „Fehler: Pflichtfeld „pfad“ fehlt. …“. */
-export function missingFields(content: any): string[] {
-  const m = String(content ?? "").match(/Pflichtfeld(?:er)? ((?:„[^“]+“(?:, )?)+) (?:fehlt|fehlen)\b/);
-  return m ? [...m[1].matchAll(/„([^“]+)“/g)].map(x => x[1]) : [];
+export interface ArgProblems {
+  unknown: Record<string, string>;   // falsch benanntes Feld → vorgeschlagener Name („“: kein Vorschlag)
+  missing: string[];                 // Pflichtfelder, die fehlen (ausdrücklich gemeldet oder als Vorschlag)
+  summary: string;                   // erster Teil der Meldung, für die Befundzeile
 }
+
+const QUOTED = /„([^“]+)“/g;
+/** Wo in der Meldung von toolargs.py die Erklärung beginnt (Gesendetes, Feldliste, Bitte um neuen Aufruf). */
+const TAIL = / (?:Gesendet: |Felder von |Bitte die Feldnamen|Dieses Werkzeug hat keine Parameter|Nichts ausgeführt –)/;
+
+/** Falsch benannte und fehlende Felder aus der Meldung von toolargs.normalize. Kennt die alte Form
+ *  („Pflichtfeld „pfad“ fehlt. Gesendet: …“), die neue („„name“ ist kein Feld von code_write – meintest du „pfad“ (…)?
+ *  Felder von code_write: pfad (Pflicht, Text): …“) und Mischformen. Ein Vorschlag zählt nur dann als „fehlt“, wenn er
+ *  laut Feldliste ein Pflichtfeld ist und nicht gesendet wurde. null: keine solche Meldung. */
+export function argProblems(content: any, args: any = {}): ArgProblems | null {
+  const c = errorText(content);
+  const unknown: Record<string, string> = {};
+  for (const m of c.matchAll(/„([^“]+)“ ist kein Feld von [^–.?]+?(?: – meintest du „([^“]+)“(?: \((.*?)\))?\?|\.)/g)) unknown[m[1]] = m[2] || "";
+  const missing: string[] = [];
+  const req = c.match(/Pflichtfeld(?:er)? ((?:„[^“]+“(?:, )?)+) (?:fehlt|fehlen)\b/);
+  if (req) for (const m of req[1].matchAll(QUOTED)) missing.push(m[1]);
+  if (!req && !Object.keys(unknown).length) return null;
+  const at = c.indexOf("Felder von ");   // i18n-ok: Wortlaut der Servermeldung (toolargs.py), keine Oberfläche
+  const list = at >= 0 ? c.slice(at) : "";
+  const pflicht = new Set([...list.matchAll(/(?:: |; )([\w.-]+) \(Pflicht\b/g)].map(m => m[1]));
+  const sent = (k: string) => isObj(args) && args[k] != null && args[k] !== "";
+  for (const g of Object.values(unknown)) if (g && pflicht.has(g) && !sent(g) && !missing.includes(g)) missing.push(g);
+  const cut = c.search(TAIL);
+  return { unknown, missing, summary: (cut >= 0 ? c.slice(0, cut) : c).trim().replace(/\.$/, "") };
+}
+
+/** Nur die fehlenden Pflichtfelder (für ältere Aufrufer). */
+export const missingFields = (content: any, args: any = {}): string[] => argProblems(content, args)?.missing || [];
 
 /** Meldung ohne „Fehler:“ vorn. */
 export const errorText = (content: any) => String(content ?? "").replace(/^Fehler:\s*/, "").trim();
@@ -123,7 +151,7 @@ export function befund(m: any): Befund | null {
   const c = String(m.content ?? "");
   if (m.status === "error") {
     const txt = errorText(c);
-    return txt ? { err: true, text: missingFields(c).length ? txt.split(/\.\s/)[0] : firstLine(txt) } : null;
+    return txt ? { err: true, text: argProblems(c, m.args)?.summary || firstLine(txt) } : null;
   }
   const r = parseResult(c);
   switch (m.name) {
@@ -188,6 +216,8 @@ export function befund(m: any): Befund | null {
 /** Liste von Treffern: Objekte mit Titel und Adresse (Websuche, Link-Listen anderer Werkzeuge). */
 export const hitTitle = (x: any) => String(x?.titel ?? x?.title ?? "");
 export const isHits = (v: any) => Array.isArray(v) && v.length > 0 && v.every(x => isObj(x) && hitTitle(x) && typeof x.url === "string");
+/** Ob eine Adresse anklickbar wird: nur http(s). Eine fremde Antwort mit „javascript:“ o. ä. bleibt reiner Text. */
+export { linkable } from "./safeurl";
 
 /** Liste gleichartiger Objekte → Tabelle. */
 export const isTable = (v: any) => Array.isArray(v) && v.length > 0 && v.every(isObj);

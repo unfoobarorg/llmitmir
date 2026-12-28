@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  befund, clipLines, columns, exitWarn, foldedText, isHits, isTable, missingFields, parseResult, preview, rawText,
+  argProblems, befund, clipLines, columns, exitWarn, foldedText, isHits, isTable, linkable, missingFields, parseResult, preview, rawText,
   shellParts, shown,
 } from "../src/toolview";
 
@@ -113,4 +113,52 @@ test("Leser: Vorschau, gekürzter Text, eingeklappter Inhalt, Rohdaten", () => {
   assert.equal(rawText({ args: { a: 1 }, content: "{\"b\":2}" }), 'Eingabe\n{\n  "a": 1\n}\n\nErgebnis\n{\n  "b": 2\n}');
   assert.equal(rawText({ args: {}, content: "Zeile 1\nZeile 2" }), "Eingabe\n{}\n\nErgebnis\nZeile 1\nZeile 2");
   assert.equal(parseResult("[kein json"), "[kein json");
+});
+
+// Echte Meldungen aus toolargs.normalize (fix/http-werkzeug-searchtest, erzeugt am 28.12.2026)
+const TA = {
+  vorschlagPflicht: "Fehler: „name“ ist kein Feld von code_write – meintest du „pfad“ (Pfad im Repo, relativ)? Felder von code_write: pfad (Pflicht, Text): Pfad im Repo, relativ.; inhalt (Pflicht, Text): Neuer Inhalt der Datei. Nichts ausgeführt – bitte mit den richtigen Namen erneut aufrufen.",
+  vorschlagOptional: "Fehler: „speicher_als“ ist kein Feld von http_request – meintest du „speichern_als“ (Dateiname im Arbeitsbereich (Antwort nicht in den Kontext))? Felder von http_request: url (Pflicht, Text): Adresse; methode (eines von GET|POST); speichern_als (Text): Dateiname im Arbeitsbereich (Antwort nicht in den Kontext). Nichts ausgeführt – bitte mit den richtigen Namen erneut aufrufen.",
+  gemischt: "Fehler: „foo“ ist kein Feld von code_write. „bar“ ist kein Feld von code_write. Pflichtfelder „pfad“, „inhalt“ fehlen. Felder von code_write: pfad (Pflicht, Text): Pfad im Repo, relativ.; inhalt (Pflicht, Text): Neuer Inhalt der Datei. Nichts ausgeführt – bitte mit den richtigen Namen erneut aufrufen.",
+  ohneVorschlag: "Fehler: „zzz“ ist kein Feld von file_read. Felder von file_read: pfad (Pflicht, Text): Dateiname. Nichts ausgeführt – bitte mit den richtigen Namen erneut aufrufen.",
+  nurFehlt: "Fehler: Pflichtfeld „pfad“ fehlt. Gesendet: datei. Felder von file_read: pfad (Pflicht, Text): Dateiname. Nichts ausgeführt – bitte mit den richtigen Namen erneut aufrufen.",
+  alt: "Fehler: Pflichtfeld „pfad“ fehlt. Gesendet: datei. Bitte die Feldnamen aus der Werkzeugbeschreibung verwenden.",
+};
+
+test("neue Meldung: falsch benanntes Feld mit Vorschlag, Vorschlag fehlt nur als Pflichtfeld", () => {
+  assert.deepEqual(argProblems(TA.vorschlagPflicht, { name: "a.md", inhalt: "x" }), {
+    unknown: { name: "pfad" }, missing: ["pfad"],
+    summary: "„name“ ist kein Feld von code_write – meintest du „pfad“ (Pfad im Repo, relativ)?" });
+  const o = argProblems(TA.vorschlagOptional, { url: "https://x.example", speicher_als: "log.txt" })!;
+  assert.deepEqual(o.unknown, { speicher_als: "speichern_als" });
+  assert.deepEqual(o.missing, []);   // speichern_als ist kein Pflichtfeld
+  assert.equal(o.summary, "„speicher_als“ ist kein Feld von http_request – meintest du „speichern_als“ (Dateiname im Arbeitsbereich (Antwort nicht in den Kontext))?");
+  // schon gesendet: dann nicht „fehlt“
+  assert.deepEqual(argProblems(TA.vorschlagPflicht, { name: "a.md", pfad: "b.md" })!.missing, []);
+});
+
+test("Mischform, ohne Vorschlag und alte Meldung", () => {
+  assert.deepEqual(argProblems(TA.gemischt, { foo: "1", bar: "2" }), { unknown: { foo: "", bar: "" }, missing: ["pfad", "inhalt"],
+    summary: "„foo“ ist kein Feld von code_write. „bar“ ist kein Feld von code_write. Pflichtfelder „pfad“, „inhalt“ fehlen" });
+  assert.deepEqual(argProblems(TA.ohneVorschlag, { pfad: "a", zzz: "1" }), { unknown: { zzz: "" }, missing: [], summary: "„zzz“ ist kein Feld von file_read" });
+  assert.deepEqual(argProblems(TA.nurFehlt, { datei: "" }), { unknown: {}, missing: ["pfad"], summary: "Pflichtfeld „pfad“ fehlt" });
+  assert.deepEqual(argProblems(TA.alt), { unknown: {}, missing: ["pfad"], summary: "Pflichtfeld „pfad“ fehlt" });
+  assert.equal(argProblems("Fehler: HTTP 500"), null);
+  assert.deepEqual(missingFields(TA.vorschlagPflicht, { name: "a" }), ["pfad"]);
+});
+
+test("Befundzeile zeigt bei der neuen Meldung nur den ersten Teil", () => {
+  const m = step("code_write", TA.vorschlagPflicht, { status: "error", args: { name: "a.md", inhalt: "x" } });
+  assert.deepEqual(befund(m), { err: true, text: "„name“ ist kein Feld von code_write – meintest du „pfad“ (Pfad im Repo, relativ)?" });
+  assert.deepEqual(befund(step("file_read", TA.ohneVorschlag, { status: "error" })), { err: true, text: "„zzz“ ist kein Feld von file_read" });
+});
+
+test("nur http(s) wird ein Link", () => {
+  assert.equal(linkable("https://a.example/x"), true);
+  assert.equal(linkable("http://a.example"), true);
+  assert.equal(linkable("javascript:alert(1)"), false);
+  assert.equal(linkable(" JavaScript:alert(1)"), false);
+  assert.equal(linkable("data:text/html,<b>x</b>"), false);
+  // eine Liste mit fremder Adresse bleibt eine Trefferliste, der Titel wird aber kein Link (toolcard.ts)
+  assert.equal(isHits([{ title: "x", url: "javascript:alert(1)" }]), true);
 });
