@@ -23,6 +23,7 @@ import { showSaveState } from "./undobar";
 import { orgGroup } from "./roletask";
 
 import "./stylesettings";
+import "./policymeine";
 import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, switchRow, choices, cards, more, itemCard, type NavItem } from "./setui";
 
 /** Gemeinsame Zusatzstile beider Einstellungsseiten (Diagramme, Tabellen, Prompt-Kasten). */
@@ -379,6 +380,7 @@ export class SettingsPage extends StoreElement {
     const types = d.credential_types || {};
     const permLabel: Record<string, string> = { allow: t("Dauerhaft erlaubt (ohne Projekt)"), deny: t("Dauerhaft verboten (ohne Projekt)"), ask: t("Dauerhaft fragen (ohne Projekt)") };
     return html`
+      <lm-policy-meine></lm-policy-meine>
       ${group(t("Lebensdauer von Chats und Code-Sessions"), html`
         ${switchRow(t("Automatisch löschen"), t("Gilt für Chats und Code-Sessions außerhalb von Projekten. Angeheftete Chats und Läufe geplanter Aufgaben bleiben; in Projekten gilt deren Frist."),
           rdays > 0, (on) => this.set("retention_days", on ? (d.retention?.suggest || 30) : 0))}

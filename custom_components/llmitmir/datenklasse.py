@@ -14,8 +14,7 @@ Was keine Klasse trägt (Bestand vor P0.3, Projekte aus anderen Wegen), bekommt 
 durch Umschreiben der gespeicherten Daten. So steht die Regel für den Bestand an genau einer Stelle und lässt sich
 ändern, ohne Daten umzustellen. Ein unbekannter Wert gilt als die höchste Klasse (fail closed).
 
-Die Klasse wirkt hier noch nicht auf die Modellwahl; das Gate kommt mit P0.4 (``datalock.py`` über
-``governance.vor_modell``).
+Auf die Modellwahl wirkt die Klasse in ``modellgate.py`` (P0.4), nur bei aktiver Gruppen-Policy.
 """
 from __future__ import annotations
 
@@ -28,8 +27,8 @@ KLASSEN = (OEFFENTLICH, INTERN, VERTRAULICH)          # aufsteigend
 _RANG = {k: i for i, k in enumerate(KLASSEN)}
 LABELS = {OEFFENTLICH: "öffentlich", INTERN: "intern", VERTRAULICH: "vertraulich+"}
 
-# ANNAHME (Frage 10 / ADR-0023 Punkt 3, noch nicht abgestimmt): Was keine Klasse hat, gilt als „intern“.
-# Das ist die einzige Stelle für diese Regel – ändert die Abstimmung sie, nur hier anpassen.
+# Entschieden am 23.12.2026 (ADR-0023 Punkt 3): Was keine Klasse hat, gilt als „intern“. Das ist die einzige Stelle für
+# diese Regel. Lockern bei aktiver Policy nur über einen Admin: klassenantrag.py.
 OHNE_KLASSE = INTERN
 
 # Entschieden (ADR-0024 Punkt 2): neue Projekte beginnen mit „intern“.

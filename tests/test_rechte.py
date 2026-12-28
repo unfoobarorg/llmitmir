@@ -218,4 +218,5 @@ def test_rechte_rollen_wirken_nur_an_den_vorgesehenen_stellen():
     nutzer = sorted(p.relative_to(BASE).as_posix() for p in BASE.rglob("*.py")
                     if p.name != "rechte.py" and re.search(r"\brechte\b", p.read_text(encoding="utf-8"))
                     and "import rechte" in p.read_text(encoding="utf-8"))
-    assert nutzer == ["agent.py", "ws_governance.py"]
+    # policyadmin.py zählt nur, wen das Einschalten der Policy sperrt (Rückfrage)
+    assert nutzer == ["agent.py", "policyadmin.py", "ws_governance.py"]

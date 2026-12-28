@@ -10,11 +10,46 @@ from . import styleprofile as SP
 from . import connectors as CN
 from . import codeenv as CE
 from . import datenklasse as DK
+from . import klassenantrag as KA
+from . import audit as AU
+from . import modellgate as KG
 from .const import ORIGIN_DASHBOARD
 from .cron import schedule_to_cron
 from .storage import new_id, now
 
 MASK = "•••"
+
+
+# ---------------------------------------------------------------- Datenklasse lockern (klassenantrag.py)
+def klasse_protokoll(m, user_id: str, art: str, obj: dict, von: str, nach: str, tool: str, outcome: str = "ok", admin: bool = False) -> None:
+    """Antrag, Entscheidung oder Änderung einer Datenklasse ins Zugriffsprotokoll – ohne Begründung."""
+    agent = {"id": f"{'admin' if admin else 'person'}-{user_id}", "kind": "admin" if admin else "person", "owner": user_id}
+    m.audit.record(AU.EV_ADMIN if admin else AU.EV_RULE, agent, "", tool=tool, target=KA.protokoll(art, obj, von, nach),
+                   outcome=outcome, decision="rule")
+
+
+def klasse_pruefen(m, user_id: str, art: str, alt: dict | None, neu: dict, admin: bool) -> None:
+    """Direkt vor dem Ablegen eines Projekts oder Zugangs: Lockern nur als Admin, jede Änderung ins Protokoll."""
+    cfg = m.config.data
+    gewollt = KA.klasse(art, neu, cfg)
+    try:
+        wechsel = KA.anwenden(cfg, art, alt, neu, admin)
+    except KA.NurAdmin:
+        klasse_protokoll(m, user_id, art, neu, KA.klasse(art, alt, cfg), gewollt, "klasse_geaendert", "denied")
+        raise
+    if wechsel:
+        klasse_protokoll(m, user_id, art, neu, *wechsel, "klasse_geaendert", admin=admin and KA.lockert(*wechsel))
+
+
+async def klasse_vor_umzug(m, st, chat: dict) -> bool:
+    """Bevor ein Chat sein Projekt verlässt: Bei aktiver Policy die Klasse festhalten, die er dort hat. Sonst verlöre ein
+    Chat, der seit dem Einschalten noch nicht gelaufen ist, sie mit dem Umzug. Bei True speichert der Aufrufer den Chat."""
+    cfg = m.config.data
+    if not DK.policy_aktiv(cfg) or not chat.get("messages"):
+        return False
+    quellen = KG.stand(cfg, st, chat).quellen
+    await KG.merken(m, st, chat, [{**q, "personenbezogen": bool(q.get("personenbezogen"))} for q in quellen])
+    return bool(quellen)
 
 
 async def save_skill(m, user_id: str, st, s: dict, check_delay: float = 0) -> dict:
@@ -166,8 +201,8 @@ def check_free(m, old: dict | None) -> None:
                          "(Seite „Plugins → Konnektoren“).")
 
 
-async def save_credential(m, user_id: str, st, c: dict, connector: dict | None = None) -> dict:
-    """Zugang speichern. Mit ``connector`` entsteht bzw. ändert sich eine Verbindung (connectors.py): dessen feste
+async def save_credential(m, user_id: str, st, c: dict, connector: dict | None = None, admin: bool = False) -> dict:
+    """Zugang speichern. ``admin``: Ein Admin speichert im Panel und darf die Datenklasse lockern (klassenantrag.py). Mit ``connector`` entsteht bzw. ändert sich eine Verbindung (connectors.py): dessen feste
     Felder gelten immer; ein vorhandener Konnektor-Zugang behält seine festen Felder, egal was das Formular schickt."""
     old = st.meta["credentials"].get(c.get("id") or "")
     if connector is None:
@@ -179,6 +214,7 @@ async def save_credential(m, user_id: str, st, c: dict, connector: dict | None =
         cred["connector_id"] = connector["id"]
     if k is not None and cred.get("connector_id") == k["id"]:
         CN.enforce(cred, k)
+    klasse_pruefen(m, user_id, KA.ZUGANG, old, cred, admin)
     st.meta["credentials"][cred["id"]] = cred
     await st.async_save_meta()
     m.emit(user_id, {"type": "meta", "section": "credentials"})
@@ -212,13 +248,14 @@ async def rename_credential(m, user_id: str, st, cid: str, name: str) -> dict:
     return cred
 
 
-async def duplicate_credential(m, user_id: str, st, cid: str) -> dict:
+async def duplicate_credential(m, user_id: str, st, cid: str, admin: bool = False) -> dict:
     """Kopie eines Zugangs ohne Geheimnisse (credentials.duplicate); sie gilt als neuer freier Zugang."""
     old = st.meta["credentials"].get(cid)
     if not old:
         raise ValueError("Zugang nicht gefunden")
     check_free(m, None)
     cred = C.duplicate(old, new_id("k"), C.copy_name(st.meta["credentials"], old.get("name") or ""), now())
+    KA.neu_ohne_lockerung(m.config.data, cred, darf_lockern=admin)  # eine Genehmigung gilt nur für das Original
     st.meta["credentials"][cred["id"]] = cred
     await st.async_save_meta()
     m.emit(user_id, {"type": "meta", "section": "credentials"})

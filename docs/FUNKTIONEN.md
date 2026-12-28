@@ -28,7 +28,7 @@
   *Datenschutz & Freigaben* (Lebensdauer, Freigaben, erlaubte Server), *Nutzung*, *API-Schlüssel* (nur wenn der Admin
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
-  *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche), *Monitoring* und
+  *Meldungen* (Meldestelle für Admins), *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche), *Monitoring* und
   *Kontextauslastung* (auch lange Chats zusammenfassen).
   Jede Änderung speichert automatisch (siehe *Auto-Save*).
 - **Auto-Save mit „Rückgängig“** (`frontend/src/autosave.ts`, `configrev.py`): Im Admin-Portal, in den persönlichen
@@ -113,6 +113,14 @@
   hält Herkunft, Lizenz, Hosting-Ort und Modellkarte fest. Mit der eingeschalteten **Zulassungsliste** sind nur
   zugelassene Modelle wählbar – von Hand, für die Automatik, als Notfall- oder Ersatzmodell und beim Wechsel mitten
   im Lauf. Zum Einschalten muss mindestens ein angebotenes Modell zugelassen sein. Änderungen stehen im Zugriffsprotokoll.
+- **Gruppen-Policy** (*Admin → Gruppen-Policy*, `policyadmin.py`): Vorgaben für alle (Standard-Policy) und je Einheit aus
+  *Rollen & Teams*, dazu die Rechte-Rollen „Erweitert“, „Freigabe“ und „Datenschutz/Audit“. Standard: aus. Eingeschaltet
+  antworten ab der Datenklasse „intern“ nur noch lokale Modelle (ohne Angabe gilt „intern“). Bevor in einem Chat ohne
+  Projekt eine hochgeladene Datei an ein externes Modell geht, fragt LLMitMir, ob sie interne Daten enthält. Außerdem brauchen
+  Code-Sessions, geplante Aufgaben und die Werkbank die Rolle „Erweitert“, neue Konnektoren eine Datenklasse.
+  Die einzelnen Vorgaben (Modelle, Werkzeuge, Domains, Fristen, Mengen) werden gespeichert und angezeigt, aber noch nicht
+  durchgesetzt; die Oberfläche kennzeichnet das. Jede Person sieht unter *Einstellungen → Datenschutz & Freigaben*, was für
+  sie gilt.
 - **Dateien ansehen statt nur herunterladen**: Erzeugte Dateien und Anhänge öffnen sich in einem eigenen Betrachter im
   Panel – Bilder, PDFs (seitenweise, als Bild gerendert), Texte, Ton, Video sowie **Word- und Excel-Dateien** (Absätze
   und Tabellen als lesbarer Ausschnitt, ohne Makros und ohne Formeln). Das funktioniert im Browser und in den mobilen
@@ -700,6 +708,11 @@
   ändern. Eigene Zugänge und Projekte bekommen sie in ihrem Formular; ein neues Projekt beginnt mit „intern“, seine
   geplanten Aufgaben erben die Klasse. Ohne Angabe gilt „intern“. Die Klasse ist die Grundlage für spätere
   Regeln der Gruppen-Policy; sie sperrt selbst noch nichts.
+- **Datenklasse lockern** (`klassenantrag.py`, nur bei aktiver Gruppen-Policy): Strenger stellt jede Person selbst, eine
+  niedrigere Klasse legt nur ein Admin fest. Die Person wählt sie am Projekt oder eigenen Zugang aus, begründet kurz und
+  sieht dort den Stand des Antrags. Der Admin entscheidet unter *Admin → Gruppen-Policy* und sieht dabei keine Inhalte.
+  Kopie, Import und ein neuer Server am Zugang beginnen wieder mindestens bei „intern“. Ein Chat behält die Klasse, die
+  er in einem Projekt hatte, auch nach Verschieben, Löschen des Projekts oder einer Genehmigung.
 - **Rechte-Rollen** (`rechte.py`, Admin-Oberfläche folgt): Nutzung, Erweitert, Freigabe, Admin, Datenschutz/Audit – je
   Person, Einheit oder als Standard. Sie wirken nur bei eingeschalteter Gruppen-Policy: Ohne „Erweitert“ sind dann
   Code-Sessions, geplante Aufgaben und die Werkbank gesperrt (mit Hinweis). Die Rolle Datenschutz/Audit kann sich
@@ -905,6 +918,21 @@
   Home Assistant weiß, welche Person die App auf einem Gerät eingerichtet hat; jede Person wählt in den Einstellungen nur
   noch unter **ihren eigenen Geräten** (mit ihren lesbaren Namen, nie mit Kennungen). Unter *Admin → Benachrichtigungsgeräte*
   sieht der Admin, welches Gerät mit welcher Person verknüpft ist, und kann es korrigieren.
+- **Meldestelle für Admins** (*Admin → Meldungen*, `meldestelle.py`, [ADR-0029](adr/0029-meldestelle-fuer-admins.md)): Offene
+  Meldungen sehen alle Admins, bis jemand sie abhakt; die Zahl steht an „Admin“ in der Seitenleiste. Gleiches wird
+  zusammengefasst, Erledigtes bleibt 30 Tage sichtbar und lässt sich wieder öffnen.
+  - **Auslöser:** neues Modell beim Hauptanbieter (gesammelt); Anbieter lehnt den Schlüssel ab oder ist nicht erreichbar
+    (dringend, erst nach drei gleichen Befunden über mindestens zehn Minuten). Ist der Anbieter wieder da, steht das dabei.
+  - **Versand per E-Mail**, Standard aus: Ein Admin trägt Mailserver, Port, Verschlüsselung, Absender (ein Funktionspostfach),
+    Benutzer, Passwort, Basisadresse und je Admin einen Empfänger ein und prüft das mit „Testnachricht an mich“. Dringendes geht
+    sofort hinaus (höchstens eine Nachricht je Person in 15 Minuten), alles andere einmal am Tag zur eingestellten Uhrzeit.
+    Wer kein Admin mehr ist, bekommt nichts mehr.
+  - **Nach außen gehen nur ein fester Text und der Link.** Welcher Anbieter oder welches Modell gemeint ist, steht nur im
+    Admin-Bereich. Kein KI-Modell schreibt den Text.
+  - **Störungen des Versands** stehen über der Liste. LLMitMir versucht es höchstens fünfmal und dann erst wieder zur nächsten
+    Sammelzeit; die Meldungen bleiben erhalten.
+  - **Push über Home Assistant** ist ein Zusatz mit demselben festen Text, an das Gerät, das dem Admin zugeordnet ist.
+  - Einstellungen, Testnachricht und Abhaken stehen ohne Werte im Zugriffsprotokoll. Passwort: nie in der Oberfläche oder im Log.
 - **Benachrichtigungen auf der Startseite** (für Umgebungen ohne Push): Ergebnisse geplanter Aufgaben erscheinen als
   Karten auf der Startseite – im Stil der Benachrichtigungen eines Smartphones, mit kurzem Ton, wenn die Startseite
   gerade offen ist. Kurz tippen öffnet den Quellchat, lange drücken schaltet dessen Benachrichtigungen stumm, „×“ oder

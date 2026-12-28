@@ -48,6 +48,7 @@ from .const import GOVERNANCE_KEY
 # Modulebene, sonst wäre die Reihenfolge der Importe entscheidend.
 
 PAKET = "rechte"   # Unterschlüssel unter ``governance``
+PUNKT = "lauf_start"   # Ort der Sperre im Zugriffsprotokoll („lauf_start: rechte“); die Werkbank steht unter vor_werkzeug
 
 NUTZUNG, ERWEITERT, FREIGABE, ADMIN, DATENSCHUTZ = "nutzung", "erweitert", "freigabe", "admin", "datenschutz"
 ROLLEN = (NUTZUNG, ERWEITERT, FREIGABE, ADMIN, DATENSCHUTZ)
