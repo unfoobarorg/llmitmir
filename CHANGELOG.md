@@ -41,6 +41,29 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   er auf einem geschützten Branch steht und geschrieben werden soll), sonst `code_ordner_anfragen` mit passendem Pfad.
   Bisher kam nur „Pfade mit „..“ sind nicht erlaubt“. Gleiche Linie bei Nextcloud- und HTTP-Werkzeugen (nennen die
   Ordner der Session); `code_status` nennt je Ordner die Wurzel, der Systemprompt sagt, dass „..“ gesperrt ist.
+### Gleiche Werkzeugaufrufe als eine Zeile
+- Ruft ein Modell dasselbe Werkzeug ab dreimal hintereinander auf (z. B. 16 HTTP-Anfragen an eine Suche), steht im
+  Chat eine Zeile statt vieler Karten: Werkzeug, Anzahl, Ziel oder Ziele, Ergebnis („14 ok, 2 Fehler“) und
+  Gesamtdauer. Wiederholt es Anfragen, steht dort auch, wie viele verschieden waren. Ein laufender Aufruf steht live
+  in der Zeile.
+- Aufgeklappt zeigt die Gruppe je Aufruf eine kurze Zeile mit Ziel, Dauer und Status. Ein Klick darauf öffnet Eingabe
+  und Ergebnis wie bisher.
+- Ein anderes Werkzeug, ein anderer Zugang oder Konnektor und Text des Modells dazwischen beginnen eine neue Zeile.
+  Schreibende Aufrufe und Aufrufe mit Freigabe bleiben immer einzeln. Gilt in der Expertenansicht.
+
+### Werkzeugkarten lesbar statt rohem JSON
+- Unter jeder Werkzeugzeile steht schon zugeklappt, was herauskam: „200 · 20 Einträge: 16 success, 2 failed …“,
+  „Exit 1 · 1 failed | 345 passed (346)“, „6 Treffer · Gründlich · 3 Engines, google ausgefallen (CAPTCHA)“ oder rot
+  die Fehlermeldung. Gilt für HTTP, Websuche, Seite abrufen, Befehl, Datei lesen/schreiben und Home Assistant; in einer
+  Werkzeuggruppe steht der Satz hinter jedem Aufruf. Die Zeile ersetzt den bisherigen Chip der Websuche.
+- Aufgeklappt stehen Eingabe und Ergebnis untereinander als Liste aus Schlüssel und Wert. Listen gleichartiger Objekte
+  werden eine Tabelle (5 Zeilen, dann „Alle n Einträge“), Listen mit Titel und Adresse eine Trefferliste, lange Texte
+  werden nach 8 Zeilen gekürzt. Datum, ja/nein, Hashes und Adressen sind lesbar, der volle Wert steht im Tooltip.
+- Eigene Ansichten nur für drei Fälle: Befehl als Terminal mit Exit-Code und getrenntem stderr, Fehler mit dem
+  fehlenden Pflichtfeld rot in der Eingabe, und beim Diff ist der lange Inhalt in der Eingabe eingeklappt.
+- Endet ein Befehl mit Exit-Code ≠ 0, ist der Haken gelb statt grün. Rot bleibt für echte Werkzeugfehler.
+- „Roh“ zeigt Eingabe und Ergebnis unverändert, „Kopieren“ kopiert sie. Nur Expertenansicht, die einfache Ansicht
+  bleibt, wie sie ist.
 
 ### Meldestelle für Admins, mit Versand per E-Mail
 - Neuer Bereich *Admin → Meldungen*: Was Admins wissen müssen, steht dort für alle Admins, bis jemand es abhakt. Die Zahl
