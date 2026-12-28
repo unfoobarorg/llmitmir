@@ -241,9 +241,16 @@ class GitLab:
 
     async def branch_info(self, name: str) -> dict | None:
         """Angaben zu einem Branch (``protected``, ``can_push`` – GitLab beachtet dabei auch Muster wie ``release-*``);
-        None = gibt es nicht."""
+        None = gibt es nicht.
+
+        GitLab antwortet auch mit 404, wenn das Projekt fehlt oder das Token es nicht sehen darf. Darum gilt ein Branch nur
+        als „gibt es nicht“, wenn das Projekt erreichbar ist (eigene Abfrage, nicht der Meldungstext); sonst CodeError mit
+        dem Projektfehler – ``code_status`` markiert den Ordner dann nicht als „Branch gelöscht“."""
         s, _h, body = await self._req("GET", f"/repository/branches/{urllib.parse.quote(name, safe='')}", limit=200_000)
         if s == 404:
+            ps, _ph, pbody = await self._req("GET", "", limit=200_000)
+            if ps >= 400:
+                raise CodeError(self._err(ps, pbody))
             return None
         if s >= 400:
             raise CodeError(self._err(s, body))
@@ -766,7 +773,10 @@ async def _status_one(ctx) -> dict:
 
 async def code_status(ctx, a: dict):
     ctx._code_marked = False
-    out = await _status_one(ctx)
+    try:
+        out = await _status_one(ctx)
+    except (CodeError, PermissionError, ValueError) as err:  # z. B. Projekt fehlt: melden, nichts markieren
+        out = {"ordner": CE.label(main_env(ctx)), "fehler": str(err)}
     more = []
     for x in extras(ctx):
         token = _CUR.set(x)
@@ -806,19 +816,22 @@ async def code_branch(ctx, a: dict):
     new = CE.with_branch(e, target)
     if why := CE.branch_switch_check(new, main, extras(ctx), e):
         return f"Fehler: {why}"
-    be = backend(ctx)
-    info = await be.branch_info(target)
     created = False
-    if info is None:
-        if not a.get("neu"):
-            return (f"Fehler: Den Branch „{target}“ gibt es nicht. Zum Anlegen neu=true setzen (abgezweigt von „von“, "
-                    "sonst vom aktuellen Branch des Ordners).")
-        if blocked := _write_blocked(be):
-            return blocked
-        if not base:
-            base = old if old and not e.get(CE.BRANCH_GONE) else await be.default_branch()
-        info = await be.create_branch(target, base)
-        created = True
+    try:
+        be = backend(ctx)
+        info = await be.branch_info(target)  # Projekt fehlt/nicht sichtbar: CodeError, kein „gibt es nicht“
+        if info is None:
+            if not a.get("neu"):
+                return (f"Fehler: Den Branch „{target}“ gibt es nicht. Zum Anlegen neu=true setzen (abgezweigt von "
+                        "„von“, sonst vom aktuellen Branch des Ordners).")
+            if blocked := _write_blocked(be):
+                return blocked
+            if not base:
+                base = old if old and not e.get(CE.BRANCH_GONE) else await be.default_branch()
+            info = await be.create_branch(target, base)
+            created = True
+    except (CodeError, PermissionError) as err:
+        return f"Fehler: {err}"
     if info.get("protected"):
         return (f"Fehler: Der Branch „{target}“ ist geschützt"
                 + (" (gerade angelegt – eine Regel des Projekts schützt ihn)" if created else "")
@@ -1311,7 +1324,9 @@ register(Tool("code_branch", "code", "Stellt einen GitLab-Ordner mit Schreibrech
               "anzufragen. Geschützte Branches sind als Ziel gesperrt. Der Kurzname des Ordners bleibt.",
               obj({"ordner": _O, "branch": {"type": "string", "description": "Ziel-Branch, z. B. feature/searxng"},
                    "neu": {"type": "boolean", "description": "Branch anlegen, falls es ihn nicht gibt"},
-                   "von": {"type": "string", "description": "nur mit neu: Basis-Branch; leer = aktueller Branch"}}, ["branch"]),
+                   "von": {"type": "string", "description": "nur mit neu: Basis-Branch; leer = aktueller Branch"},
+                   "zweck": {"type": "string", "description": "Kurz, wozu der Branch-Wechsel dient (sieht die Person in "
+                                                              "der Freigabe; geht in keinen Commit-Text)"}}, ["branch"]),
               code_branch, write=True, label="Branch umstellen", icon="mdi:source-branch-sync"))
 register(Tool("code_ordner_zurueckgeben", "code", "Gibt einen weiteren Ordner, den du selbst mit code_ordner_anfragen "
               "bekommen hast, wieder ab (z. B. nach dem Merge, wenn sein Branch gelöscht ist). Danach ist er nicht mehr "

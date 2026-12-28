@@ -824,7 +824,7 @@ def test_branch_switch_refuses_protected_and_readonly_and_nextcloud():
     assert res.startswith("Fehler") and "geschützt" in res
     # ein neu angelegter Branch, den eine Regel des Projekts schützt, wird nicht genommen
     s2 = _Session([("POST", "/repository/branches", _Resp(201, json.dumps({"name": "release-1", "protected": True}).encode())),
-                   ("GET", "/repository/branches/", _Resp(404))])
+                   ("GET", "/repository/branches/", _Resp(404)), ("GET", "/projects/", _Resp(200, b'{"default_branch": "main"}'))])
     ctx2 = _Ctx(dict(GENV), s2)
     assert "geschützt" in _run(CODE.code_branch(ctx2, {"branch": "release-1", "neu": True}))
     assert ctx2.chat["env"]["branch"] == "main"
@@ -889,7 +889,7 @@ def test_request_folder_same_path_other_branch_becomes_hint_not_new_folder():
 def test_status_marks_deleted_branch_and_clears_it_again():
     emitted = []
     s = _Session([("GET", "/repository/branches/main", _Resp(200, b'{"protected": true}')),
-                  ("GET", "/repository/branches/", _Resp(404))])
+                  ("GET", "/repository/branches/", _Resp(404)), ("GET", "/projects/", _Resp(200, b'{"default_branch": "main"}'))])
     gone = {"art": "gitlab", "zugang": "g2", "projekt": "ich/anderes", "ordner": "roles/homeassistant",
             "branch": "feature/searxng", "name": "homeassistant", "recht": "schreiben", "quelle": "freigabe"}
     ctx = _Ctx(dict(GENV), s)
@@ -993,3 +993,48 @@ def test_dotdot_in_dav_and_http_lists_folder_roots():
     assert why.startswith("Pfade mit „..“ sind nicht erlaubt") and "„Doku“ = /Projekte/Doku" in why
     why = CE.folder_guard("http_request", {"url": "https://git.example.org/api/v4/projects/ich%2Fnotizen/../x"}, "g1", folders)
     assert "„hauptordner@main“ = ich/notizen /llmm" in why and "code_ordner_anfragen" in why
+
+
+def test_writing_code_tools_accept_zweck():
+    """Der Systemprompt verlangt bei jeder Änderung `zweck`; unbekannte Felder lehnt LLMitMir ab (fix/http-werkzeug-searchtest)."""
+    tools = load("tools")
+    writing = [t for n, t in tools.REGISTRY.items() if n.startswith("code_") and t.is_write({})]
+    assert {t.name for t in writing} >= {"code_write", "code_edit", "code_move", "code_delete", "code_branch"}
+    for t in writing:
+        assert "zweck" in t.parameters["properties"], t.name
+        assert "zweck" not in (t.parameters.get("required") or []), t.name
+    assert "Commit" not in tools.REGISTRY["code_branch"].parameters["properties"]["zweck"]["description"].split(";")[0]
+
+
+def test_branch_404_counts_as_deleted_only_if_project_is_reachable():
+    """GitLab sagt auch 404, wenn das Projekt fehlt oder das Token es nicht sieht – dann kein „Branch gelöscht“."""
+    folder = {"art": "gitlab", "zugang": "g2", "projekt": "ich/weg", "ordner": "doku", "branch": "feature/a",
+              "name": "weg", "recht": "schreiben", "quelle": "freigabe"}
+    s = _Session([("GET", "/repository/branches/main", _Resp(200, b'{"protected": false}')),
+                  ("GET", "/repository/branches/", _Resp(404)),
+                  ("GET", "/projects/ich%2Fnotizen", _Resp(200, b'{"default_branch": "main"}')),
+                  ("GET", "/projects/ich%2Fweg", _Resp(404, b'{"message": "404 Project Not Found"}'))])
+    ctx = _Ctx(dict(GENV), s)
+    ctx.code_extra = [folder]
+    ctx.store.chat_summary = lambda chat: {"id": chat["id"]}
+    ctx.manager.emit = lambda uid, ev: None
+    out = _run(CODE.code_status(ctx, {}))
+    w = out["weitere_ordner"][0]
+    assert "Projekt oder Pfad nicht gefunden" in w["fehler"] and "branch_geloescht" not in w
+    assert "branch_fehlt" not in folder
+    # Hauptordner mit fehlendem Projekt: Fehler melden statt abzubrechen, nichts markieren
+    main = dict(GENV, projekt="ich/weg", branch="feature/a")
+    ctx2 = _Ctx(main, s)
+    out2 = _run(CODE.code_status(ctx2, {}))
+    assert "Projekt oder Pfad nicht gefunden" in out2["fehler"] and "branch_fehlt" not in main
+    # code_branch: Projekt fehlt → Projektfehler, kein „neu=true“-Rat und kein Anlegen
+    ctx3 = _Ctx(dict(GENV, projekt="ich/weg"), s)
+    res = _run(CODE.code_branch(ctx3, {"branch": "feature/b", "neu": True}))
+    assert isinstance(res, str) and "nicht gefunden" in res
+    assert not any(m == "POST" for m, _u, _k in s.calls)
+    # erreichbares Projekt, Branch fehlt: wie gehabt gelöscht
+    ok = dict(folder, projekt="ich/notizen")
+    ctx4 = _Ctx(dict(GENV), s)
+    ctx4.code_extra = [ok]
+    ctx4.store.chat_summary, ctx4.manager.emit = ctx.store.chat_summary, ctx.manager.emit
+    assert _run(CODE.code_status(ctx4, {}))["weitere_ordner"][0]["branch_geloescht"] and ok["branch_fehlt"]
