@@ -99,6 +99,31 @@ def _seen(ctx) -> dict:
     return ctx.chat.setdefault("code_seen_extra", {}).setdefault(CE.backend_key(e), {})
 
 
+async def _dotdot(ctx, e: dict, a: dict, write: bool) -> str | None:
+    """Pfad mit „..“ (pfad, von, nach): gesperrt wie bisher, aber mit einer Meldung, die den Weg zeigt
+    (CE.dotdot_message). Soll in einen Ordner auf geschütztem Branch geschrieben werden, fragt das GitLab einmal."""
+    for key in ("pfad", "von", "nach"):
+        rel = (a or {}).get(key)
+        tgt = CE.dotdot_target(e, rel)
+        if tgt is None:
+            continue
+        folders = [main_env(ctx), *extras(ctx)]
+        f = CE.folder_for_path(e, tgt.get("pfad") or "", folders) if not tgt.get("ausserhalb") else None
+        protected = False
+        if write and f is not None and f is not e and f.get("art") == CE.ART_GITLAB and CE.can_write(f):
+            token = _CUR.set(f)
+            try:
+                be = backend(ctx)
+                info = await be.branch_info(await be.branch())
+                protected = bool(info and info.get("protected"))
+            except (CodeError, PermissionError, ValueError):
+                pass  # nur für den Hinweis
+            finally:
+                _CUR.reset(token)
+        return CE.dotdot_message(e, rel, folders, write=write, protected=protected)
+    return None
+
+
 def in_folder(write: bool = False):
     """Werkzeug im Ordner aus ``ordner`` ausführen; schreibend nur, wenn der Ordner das erlaubt (CE.can_write)."""
     def deco(fn):
@@ -108,6 +133,8 @@ def in_folder(write: bool = False):
                 e = env_for(ctx, a)
             except ValueError as err:
                 return f"Fehler: {err}"
+            if (why := await _dotdot(ctx, e, a, write)):
+                return f"Fehler: {why}"
             if write and not CE.can_write(e):
                 return (f"Fehler: Im Ordner „{e.get('name')}“ darfst du nur lesen. Für Schreiben mit "
                         "code_ordner_anfragen (recht „schreiben“) fragen.")
@@ -202,14 +229,38 @@ class GitLab:
         st = _state(self.ctx)
         if st["branch"]:
             return st["branch"]
-        b = self.env.get("branch") or ""
-        if not b:
-            s, _h, body = await self._req("GET", "")
-            if s >= 400:
-                raise CodeError(self._err(s, body))
-            b = json.loads(body).get("default_branch") or "main"
+        b = self.env.get("branch") or await self.default_branch()
         st["branch"] = b
         return b
+
+    async def default_branch(self) -> str:
+        s, _h, body = await self._req("GET", "")
+        if s >= 400:
+            raise CodeError(self._err(s, body))
+        return json.loads(body).get("default_branch") or "main"
+
+    async def branch_info(self, name: str) -> dict | None:
+        """Angaben zu einem Branch (``protected``, ``can_push`` – GitLab beachtet dabei auch Muster wie ``release-*``);
+        None = gibt es nicht.
+
+        GitLab antwortet auch mit 404, wenn das Projekt fehlt oder das Token es nicht sehen darf. Darum gilt ein Branch nur
+        als „gibt es nicht“, wenn das Projekt erreichbar ist (eigene Abfrage, nicht der Meldungstext); sonst CodeError mit
+        dem Projektfehler – ``code_status`` markiert den Ordner dann nicht als „Branch gelöscht“."""
+        s, _h, body = await self._req("GET", f"/repository/branches/{urllib.parse.quote(name, safe='')}", limit=200_000)
+        if s == 404:
+            ps, _ph, pbody = await self._req("GET", "", limit=200_000)
+            if ps >= 400:
+                raise CodeError(self._err(ps, pbody))
+            return None
+        if s >= 400:
+            raise CodeError(self._err(s, body))
+        return json.loads(body or b"{}")
+
+    async def create_branch(self, name: str, ref: str) -> dict:
+        s, _h, body = await self._req("POST", "/repository/branches", params={"branch": name, "ref": ref}, limit=200_000)
+        if s >= 400:
+            raise CodeError(self._err(s, body))
+        return json.loads(body or b"{}")
 
     async def list(self, full: str, recursive: bool) -> list[dict]:
         ref = await self.branch()
@@ -678,12 +729,41 @@ async def _delete(ctx, be, a: dict, full: str, rel: str) -> dict | str:
     return {"ok": True, "pfad": rel, "wiederherstellbar": "über den Papierkorb der Nextcloud (Annahme: aktiv)"}
 
 
+def _emit_chat(ctx) -> None:
+    """Die Oberfläche über geänderte Ordner informieren (Kopfzeile, Reiter Umgebung, Chips im Eingabefeld)."""
+    try:
+        ctx.manager.emit(ctx.user_id, {"type": "chat", "chat": ctx.store.chat_summary(ctx.chat)})
+    except Exception:  # noqa: BLE001 - nur Anzeige
+        pass
+
+
+def _pending_count(ctx, e: dict) -> int:
+    st = (getattr(ctx, "_code_states", None) or {}).get(CE.backend_key(e))
+    return len([1 for ch in (st or {}).get("pending", {}).values() if not ch.get("intern")])
+
+
 async def _status_one(ctx) -> dict:
+    """Stand eines Ordners. GitLab mit festem Branch: gleicht ab, ob es den Branch noch gibt (gelöscht nach dem Merge?),
+    und merkt das Ergebnis am Ordner (``CE.BRANCH_GONE``, in der Oberfläche sichtbar)."""
     e = env(ctx)
-    out = {"umgebung": CE.describe(e, cred_name(ctx)), "versioniert": CE.versioned(e)}
+    out = {"ordner": CE.label(e), "wurzel": "/" + (e.get("ordner") or ""), "umgebung": CE.describe(e, cred_name(ctx)),
+           "versioniert": CE.versioned(e)}
     if e.get("art") == CE.ART_GITLAB:
         be = backend(ctx)
-        out["branch"] = await be.branch()
+        if e.get("branch"):
+            info = await be.branch_info(e["branch"])
+            if CE.mark_branch(e, info is not None):
+                ctx._code_marked = True
+            if info is None:
+                out.update(branch=e["branch"], branch_geloescht=True, hinweis=CE.branch_gone_hint(e))
+            elif info.get("protected"):
+                out["geschuetzt"] = True
+                if CE.can_write(e):
+                    out["hinweis"] = (f"Der Branch „{e['branch']}“ ist geschützt. Für Änderungen mit {CE.BRANCH_TOOL} "
+                                      "(neu=true) einen eigenen Branch abzweigen – keinen weiteren Ordner anfragen.")
+        if "branch_geloescht" not in out:
+            out["branch"] = await be.branch()
+            out["ordner"] = CE.label(e, out["branch"])
         pend = _state(ctx)["pending"]
         prefix = (e.get("ordner") or "") + "/" if e.get("ordner") else ""
         out["noch_nicht_committet"] = [{"pfad": _rel(ctx, p), "aktion": ch["action"]}
@@ -692,19 +772,124 @@ async def _status_one(ctx) -> dict:
 
 
 async def code_status(ctx, a: dict):
-    out = await _status_one(ctx)
+    ctx._code_marked = False
+    try:
+        out = await _status_one(ctx)
+    except (CodeError, PermissionError, ValueError) as err:  # z. B. Projekt fehlt: melden, nichts markieren
+        out = {"ordner": CE.label(main_env(ctx)), "fehler": str(err)}
     more = []
     for x in extras(ctx):
         token = _CUR.set(x)
         try:
-            more.append({"ordner": x.get("name"), "recht": "lesen und schreiben" if CE.can_write(x) else "nur lesen"}
+            more.append({"ordner": CE.label(x), "recht": "lesen und schreiben" if CE.can_write(x) else "nur lesen",
+                         "quelle": "selbst angefragt" if x.get("quelle") == CE.SOURCE_GRANT else "von der Person"}
                         | await _status_one(ctx))
         except (CodeError, PermissionError, ValueError) as err:
-            more.append({"ordner": x.get("name"), "fehler": str(err)})
+            more.append({"ordner": CE.label(x), "fehler": str(err)})
         finally:
             _CUR.reset(token)
     if more:
         out["weitere_ordner"] = more
+    if ctx._code_marked:
+        _emit_chat(ctx)
+    return out
+
+
+@in_folder(write=True)
+async def code_branch(ctx, a: dict):
+    """Einen Ordner mit Schreibrecht auf einen anderen Branch stellen, bei Bedarf einen neuen anlegen (Entscheidung
+    23.12.2026). Das Recht bleibt dasselbe; geschützte Branches sind als Ziel gesperrt. Der Kurzname bleibt – ein Pfad
+    im selben Projekt ist ein Eintrag. Noch nicht committete Änderungen gehen am Ende der Antwort auf den alten Branch."""
+    e = env(ctx)
+    if e.get("art") != CE.ART_GITLAB:
+        return "Fehler: Branches gibt es nur bei GitLab-Ordnern."
+    try:
+        target = CE.clean_branch(a.get("branch"))
+        base = CE.clean_branch(a.get("von")) if str(a.get("von") or "").strip() else ""
+    except ValueError as err:
+        return f"Fehler: {err}"
+    old = e.get("branch") or ""
+    if target == old and not e.get(CE.BRANCH_GONE):
+        return {"ok": True, "ordner": CE.label(e), "hinweis": "Der Ordner steht schon auf diesem Branch."}
+    main = main_env(ctx)
+    is_main = e is main
+    new = CE.with_branch(e, target)
+    if why := CE.branch_switch_check(new, main, extras(ctx), e):
+        return f"Fehler: {why}"
+    created = False
+    try:
+        be = backend(ctx)
+        info = await be.branch_info(target)  # Projekt fehlt/nicht sichtbar: CodeError, kein „gibt es nicht“
+        if info is None:
+            if not a.get("neu"):
+                return (f"Fehler: Den Branch „{target}“ gibt es nicht. Zum Anlegen neu=true setzen (abgezweigt von "
+                        "„von“, sonst vom aktuellen Branch des Ordners).")
+            if blocked := _write_blocked(be):
+                return blocked
+            if not base:
+                base = old if old and not e.get(CE.BRANCH_GONE) else await be.default_branch()
+            info = await be.create_branch(target, base)
+            created = True
+    except (CodeError, PermissionError) as err:
+        return f"Fehler: {err}"
+    if info.get("protected"):
+        return (f"Fehler: Der Branch „{target}“ ist geschützt"
+                + (" (gerade angelegt – eine Regel des Projekts schützt ihn)" if created else "")
+                + f". Auf geschützte Branches stellt LLMitMir keinen Ordner um. Einen eigenen Branch abzweigen: "
+                  f"{CE.BRANCH_TOOL} mit neu=true und einem anderen Namen.")
+    if is_main:
+        ctx.chat["env"] = new
+        ctx.chat.pop("code_seen", None)  # gelesene Stände gelten nur auf dem alten Branch
+    else:
+        lst = ctx.chat.get("env_extra")
+        lst = [dict(x) for x in extras(ctx)] if lst is None else lst  # Teilaufgabe: die Ordner des Hauptchats
+        i = next((i for i, x in enumerate(lst) if x.get("name") == e.get("name")), None)
+        if i is None:
+            return f"Fehler: Den Ordner „{e.get('name')}“ gibt es nicht mehr."
+        lst[i] = new
+        ctx.chat["env_extra"] = lst
+        (ctx.chat.get("code_seen_extra") or {}).pop(CE.backend_key(e), None)
+    _emit_chat(ctx)
+    hint = f"Der Kurzname bleibt: bei code_* weiter ordner=„{new.get('name') or ''}“ angeben" if not is_main else \
+        "Der Hauptordner arbeitet jetzt auf diesem Branch (code_* ohne ordner)"
+    n = _pending_count(ctx, e)
+    if n:
+        hint += f". {n} noch nicht committete Änderung(en) gehen am Ende der Antwort auf „{old or 'Standard-Branch'}“"
+    out = {"ok": True, "ordner": CE.label(new), "branch": target, "vorher": old or "Standard-Branch", "hinweis": hint + "."}
+    if created:
+        out["angelegt_von"] = base
+    if info.get("can_push") is False:
+        out["warnung"] = "Das Token darf auf diesen Branch nicht pushen – Commits werden abgelehnt."
+    return out
+
+
+async def code_ordner_zurueckgeben(ctx, a: dict):
+    """Einen selbst angefragten weiteren Ordner wieder abgeben (Entscheidung 23.12.2026). Gibt nur Rechte ab: Nutzt
+    kein Ordner der Session den Zugang mehr, fällt auch dessen Freigabe für den Chat weg – sonst wären Nextcloud/HTTP mit
+    ihm nicht mehr auf Ordner begrenzt."""
+    from .. import policy as P
+
+    lst = [dict(x) for x in extras(ctx)] if ctx.chat.get("env_extra") is None else ctx.chat["env_extra"]
+    try:
+        gone = CE.remove_extra(lst, a.get("ordner"))
+    except ValueError as err:
+        return f"Fehler: {err}"
+    ctx.chat["env_extra"] = lst
+    (ctx.chat.get("code_seen_extra") or {}).pop(CE.backend_key(gone), None)
+    revoked = False
+    cred_id = gone.get("zugang") or ""
+    if not CE.cred_in_use(cred_id, [main_env(ctx), *lst]):
+        revoked = P.revoke(ctx.chat, cred_id)
+        root = getattr(ctx, "root_chat", None)
+        if isinstance(root, dict) and root is not ctx.chat and not CE.cred_in_use(
+                cred_id, [CE.env_of(root), *CE.extras_of(root)]):
+            revoked = P.revoke(root, cred_id) or revoked
+    _emit_chat(ctx)
+    out = {"ok": True, "zurueckgegeben": CE.label(gone)}
+    if revoked:
+        out["zugang"] = "Die Freigabe des Zugangs für diesen Chat ist ebenfalls entfallen."
+    if n := _pending_count(ctx, gone):
+        out["hinweis"] = f"{n} Änderung(en) aus diesem Ordner werden am Ende der Antwort noch committet."
     return out
 
 
@@ -725,6 +910,9 @@ async def code_ordner_anfragen(ctx, a: dict):
     art = CE.ART_GITLAB if CE.is_gitlab_cred(cred) else CE.ART_NEXTCLOUD if cred.get("type") == "webdav" else ""
     if not art:
         return f"Fehler: „{cred.get('name')}“ ist weder ein GitLab- noch ein Nextcloud-Zugang."
+    if CE.dotdot_target({}, a.get("pfad")) is not None:
+        return ("Fehler: pfad gilt hier ab der Wurzel des Repos bzw. der Nextcloud, nicht relativ zu einem Ordner – ohne "
+                "„..“ angeben (z. B. „ci“, leer für die Wurzel).")
     want = CE.RIGHT_WRITE if str(a.get("recht") or "").strip() == CE.RIGHT_WRITE else CE.RIGHT_READ
     projekt, branch = a.get("projekt"), a.get("branch")
     if art == CE.ART_GITLAB and not projekt and main.get("zugang") == cred["id"]:
@@ -737,6 +925,13 @@ async def code_ordner_anfragen(ctx, a: dict):
     for x in [main, *extras(ctx)]:
         if CE.active(x) and CE.same_folder(x, e) and (want == CE.RIGHT_READ or CE.can_write(x)):
             return {"ok": True, "ordner": x.get("name") or "", "hinweis": "Diesen Ordner hast du schon."}
+    # Gleicher Pfad im selben Projekt, nur ein anderer Branch: kein weiterer Ordner, sondern den vorhandenen umstellen
+    same = next((x for x in [main, *extras(ctx)] if CE.active(x) and CE.same_place(x, e)), None)
+    if same is not None and CE.can_write(same) and art == CE.ART_GITLAB:
+        return {"ok": False, "ordner": CE.label(same),
+                "hinweis": (f"Diesen Ordner hast du schon als „{CE.label(same)}“. Für einen anderen Branch keinen weiteren "
+                            f"Ordner anfragen, sondern ihn mit {CE.BRANCH_TOOL} umstellen (ordner=„"
+                            f"{same.get('name') or CE.MAIN_NAME}“, branch=…, neu=true für einen neuen Branch).")}
     where = CE.describe(e, cred.get("name") or "")
     decision = await ctx.manager.ask_permission(ctx.run, {
         "tool": CE.FOLDER_TOOL, "label": "Zugriff auf einen weiteren Ordner", "icon": "mdi:folder-key-outline",
@@ -748,8 +943,16 @@ async def code_ordner_anfragen(ctx, a: dict):
     lst = ctx.chat.get("env_extra")
     if lst is None:
         lst = ctx.chat["env_extra"] = [dict(x) for x in extras(ctx)]  # Teilaufgabe: die Ordner des Hauptchats mitnehmen
+    old = next((x for x in lst if x.get("quelle") == CE.SOURCE_GRANT and CE.same_place(x, e)), None)
     try:
-        item = CE.add_extra(main, lst, e, None, CE.SOURCE_GRANT, right)
+        if old is not None:  # nur lesen freigegeben, jetzt anderer Branch oder mehr Recht: derselbe Eintrag
+            item = {k: v for k, v in old.items() if k != CE.BRANCH_GONE}
+            item["branch"] = e.get("branch") or ""
+            item["recht"] = CE.RIGHT_WRITE if CE.RIGHT_WRITE in (right, old.get("recht")) else CE.RIGHT_READ
+            (ctx.chat.get("code_seen_extra") or {}).pop(CE.backend_key(old), None)
+            lst[lst.index(old)] = item
+        else:
+            item = CE.add_extra(main, lst, e, None, CE.SOURCE_GRANT, right)
     except ValueError as err:
         return f"Fehler: {err}"
     P.grant(ctx.chat, cred["id"])  # die Karte war die Freigabe des Zugangs für diesen Ordner
@@ -764,7 +967,7 @@ async def code_ordner_anfragen(ctx, a: dict):
         index = ""
     finally:
         _CUR.reset(token)
-    out = {"ok": True, "ordner": item["name"], "recht": "lesen und schreiben" if CE.can_write(item) else "nur lesen",
+    out = {"ok": True, "ordner": CE.label(item), "recht": "lesen und schreiben" if CE.can_write(item) else "nur lesen",
            "hinweis": f"Bei code_* jetzt ordner=„{item['name']}“ angeben."}
     return out | ({"claude_md": index} if index else {})
 
@@ -1112,11 +1315,28 @@ register(Tool("code_move", "code", "Verschiebt oder benennt eine Datei im Ordner
 register(Tool("code_delete", "code", "Löscht eine Datei im Ordner (GitLab: über die Historie wiederherstellbar).",
               obj({"ordner": _O, "pfad": _P, "zweck": _Z}, ["pfad"]), code_delete, write=True, label="Datei löschen",
               icon="mdi:file-remove-outline"))
-register(Tool("code_status", "code", "Zeigt die Umgebung (Ordner, Branch) und bei GitLab die noch nicht committeten Änderungen.",
+register(Tool("code_status", "code", "Zeigt die Ordner (Kurzname@Branch), bei GitLab die noch nicht committeten Änderungen, "
+              "und prüft, ob es den Branch jedes Ordners noch gibt (gelöscht nach dem Merge?) bzw. ob er geschützt ist.",
               obj({}), code_status, label="Umgebung", icon="mdi:source-branch"))
+register(Tool("code_branch", "code", "Stellt einen GitLab-Ordner mit Schreibrecht auf einen anderen Branch um – mit "
+              "neu=true auf einen neuen, abgezweigt von „von“ (sonst vom aktuellen Branch). Der Weg für Änderungen, wenn "
+              "der Ordner auf einem geschützten Branch steht oder sein Branch gelöscht ist; statt einen weiteren Ordner "
+              "anzufragen. Geschützte Branches sind als Ziel gesperrt. Der Kurzname des Ordners bleibt.",
+              obj({"ordner": _O, "branch": {"type": "string", "description": "Ziel-Branch, z. B. feature/searxng"},
+                   "neu": {"type": "boolean", "description": "Branch anlegen, falls es ihn nicht gibt"},
+                   "von": {"type": "string", "description": "nur mit neu: Basis-Branch; leer = aktueller Branch"},
+                   "zweck": {"type": "string", "description": "Kurz, wozu der Branch-Wechsel dient (sieht die Person in "
+                                                              "der Freigabe; geht in keinen Commit-Text)"}}, ["branch"]),
+              code_branch, write=True, label="Branch umstellen", icon="mdi:source-branch-sync"))
+register(Tool("code_ordner_zurueckgeben", "code", "Gibt einen weiteren Ordner, den du selbst mit code_ordner_anfragen "
+              "bekommen hast, wieder ab (z. B. nach dem Merge, wenn sein Branch gelöscht ist). Danach ist er nicht mehr "
+              "in der Session; Ordner der Person und der Hauptordner bleiben.",
+              obj({"ordner": {"type": "string", "description": "Kurzname des weiteren Ordners"}}, ["ordner"]),
+              code_ordner_zurueckgeben, label="Ordner zurückgeben", icon="mdi:folder-remove-outline"))
 
 register(Tool("code_ordner_anfragen", "code", "Bittet die Person um Zugriff auf einen Ordner außerhalb dieser Session "
-              "(anderer Pfad, anderes GitLab-Projekt oder anderer Zugang). Nur nutzen, wenn die Aufgabe es wirklich braucht; "
+              "(anderer Pfad, anderes GitLab-Projekt oder anderer Zugang) – nicht für einen anderen Branch eines "
+              "vorhandenen Ordners, dafür code_branch. Nur nutzen, wenn die Aufgabe es wirklich braucht; "
               "Grund kurz nennen. Die Person entscheidet: lesen, lesen und schreiben oder ablehnen.",
               obj({"mit_zugang": {"type": "string", "description": "Name des Zugangs; leer = Zugang des Hauptordners"},
                    "projekt": {"type": "string", "description": "nur GitLab: gruppe/repo"},

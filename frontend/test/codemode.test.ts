@@ -1,7 +1,7 @@
 // Schalter Chat | Code und Anzeige der Umgebung (LLMitMir Code) ohne Browser.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { envLabel, hasFolder, inMode, inModeItems, isCodeKind, itemMode, modeWaiting, parentPath, toggleCode } from "../src/codemode";
+import { branchGone, envLabel, folderDetails, folderLabel, hasFolder, inMode, inModeItems, isCodeKind, itemMode, modeWaiting, parentPath, toggleCode } from "../src/codemode";
 
 test("Chats stehen unter Chat, Code-Sessions (auch frühere Coworks) unter Code, Aufgabenläufe in keinem", () => {
   assert.ok(isCodeKind("code") && isCodeKind("cowork") && !isCodeKind("chat"));
@@ -55,4 +55,23 @@ test("Projekte und Sektionen gehören genau einem Modus, ohne Angabe Chat", () =
   assert.deepEqual(inModeItems(items, "chat").map(x => x.id), ["a", "c"]);
   assert.deepEqual(inModeItems(items, "code").map(x => x.id), ["b"]);
   assert.deepEqual(inModeItems(undefined, "code"), []);
+});
+
+test("Weitere Ordner zeigen den Branch (name@branch) und ob er gelöscht ist", () => {
+  assert.equal(folderLabel({ art: "gitlab", name: "homeassistant", branch: "feature/searxng" }), "homeassistant@feature/searxng");
+  assert.equal(folderLabel({ art: "gitlab", name: "homeassistant", branch: "" }), "homeassistant");
+  assert.equal(folderLabel({ art: "nextcloud", name: "Doku", branch: "x" }), "Doku");
+  assert.ok(branchGone({ art: "gitlab", branch: "f", branch_fehlt: true }));
+  assert.ok(!branchGone({ art: "gitlab", branch: "f" }) && !branchGone({ art: "nextcloud", branch_fehlt: true }) && !branchGone(null));
+});
+
+test("Tooltip eines Ordners nennt Projekt, Pfad, Branch, Recht und ob der Branch gelöscht ist", () => {
+  const x = { art: "gitlab", zugang: "z", name: "homeassistant", projekt: "infra/ansible", ordner: "roles/homeassistant",
+    branch: "feature/searxng", quelle: "freigabe", recht: "lesen", branch_fehlt: true };
+  assert.equal(folderDetails(x, "Arbeit"), "homeassistant@feature/searxng\nProjekt: infra/ansible\nPfad: /roles/homeassistant\n"
+    + "Branch: feature/searxng – Branch gelöscht\nRecht: nur lesen\nZugang: Arbeit");
+  assert.equal(folderDetails({ art: "gitlab", zugang: "z", projekt: "p", ordner: "", branch: "" }),
+    "Hauptordner\nProjekt: p\nPfad: /\nBranch: Standard-Branch\nRecht: lesen und schreiben");
+  assert.equal(folderDetails({ art: "nextcloud", zugang: "n", name: "Doku", ordner: "A" }), "Doku\nPfad: /A\nRecht: lesen und schreiben");
+  assert.equal(folderDetails({ art: "arbeitsbereich" }), "");
 });

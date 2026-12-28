@@ -17,6 +17,30 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   `search.formats: json`). Bisher hieß es oft nur „nicht erreichbar oder ungültige Antwort“.
 - Der Test nennt beim DNS-Fehler den Hostnamen; in Chats bleibt die Adresse weiterhin ungenannt. Die Meldung des Tests
   kommt in der Sprache der Person (Deutsch oder Englisch).
+### Code: Ordner wechseln den Branch, statt sich zu vervielfachen
+- Neues Werkzeug `code_branch`: Ein GitLab-Ordner mit Schreibrecht wechselt auf einen anderen Branch, mit `neu` auf einen
+  neu angelegten (abgezweigt vom aktuellen Branch oder von `von`). Der Weg, wenn der Ordner auf einem geschützten Branch
+  wie `master` steht – bisher fragte das Modell dafür je Feature-Branch einen weiteren Ordner an (`homeassistant`,
+  `homeassistant-2`). Das Recht bleibt dasselbe, es kommt keine Freigabe dazu: Eine Freigabe „Im Ordner schreiben“ gilt
+  auch hierfür. Geschützte Branches (laut GitLab, auch über Muster wie `release-*`) sind als Ziel gesperrt. Was vor dem
+  Wechsel geschrieben wurde, wird am Ende der Antwort noch auf den alten Branch committet.
+- `code_ordner_anfragen` für denselben Pfad im selben Projekt mit anderem Branch zeigt keine Karte mehr, sondern verweist
+  auf `code_branch`. War der Ordner nur zum Lesen freigegeben, bleibt es nach der Freigabe ein Eintrag (kein `name-2`).
+- `code_status` prüft, ob es den Branch jedes Ordners noch gibt. Ist er gelöscht (z. B. nach dem Merge), wird der Ordner
+  markiert – im Reiter *Umgebung*, an den Ordner-Chips im Eingabefeld und in der Kopfzeile – und das Modell bekommt den
+  Hinweis, ihn umzustellen oder zurückzugeben. Geschützte Branches meldet es ebenfalls.
+- Neues Werkzeug `code_ordner_zurueckgeben`: Das Modell gibt einen Ordner, den es selbst angefragt hat, wieder ab. Nutzt
+  danach kein Ordner der Session mehr dessen Zugang, entfällt auch die Freigabe des Zugangs für den Chat.
+- Werkzeugausgaben, Systemprompt und Oberfläche zeigen Ordner als `Kurzname@Branch` (z. B. `homeassistant@feature/searxng`);
+  `ordner` nimmt beide Schreibweisen an, der Kurzname bleibt beim Wechsel derselbe.
+- Mit der Maus über einem Ordner (Chip im Eingabefeld, Hauptordner, Kopfzeile, Reiter *Umgebung*) stehen Projekt, Pfad,
+  Branch, Recht, Zugang und ggf. „Branch gelöscht“. Auf Touch-Geräten zeigt Tippen auf den Ordner-Chip dasselbe als
+  Hinweis; im Menü „+N“ der weiteren Ordner stehen die Angaben ausgeschrieben.
+- Pfade mit „..“ bleiben gesperrt, die Meldung an das Modell zeigt aber den Weg: Wurzel des Ordners, wohin der Pfad
+  zeigen würde (ab der Wurzel des Repos), und der Ausweg – der Ordner der Session, der das umfasst (mit `code_branch`, wenn
+  er auf einem geschützten Branch steht und geschrieben werden soll), sonst `code_ordner_anfragen` mit passendem Pfad.
+  Bisher kam nur „Pfade mit „..“ sind nicht erlaubt“. Gleiche Linie bei Nextcloud- und HTTP-Werkzeugen (nennen die
+  Ordner der Session); `code_status` nennt je Ordner die Wurzel, der Systemprompt sagt, dass „..“ gesperrt ist.
 
 ### Meldestelle für Admins, mit Versand per E-Mail
 - Neuer Bereich *Admin → Meldungen*: Was Admins wissen müssen, steht dort für alle Admins, bis jemand es abhakt. Die Zahl

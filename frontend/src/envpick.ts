@@ -8,7 +8,8 @@ import { property, state } from "lit/decorators.js";
 import { base, icon, safeElement } from "./ui";
 import { store } from "./api";
 import { t, tb } from "./i18n";
-import { envLabel } from "./codemode";
+import { envLabel, folderDetails } from "./codemode";
+const credNameOf = (id: string) => ((store.data?.credentials || []).find((c: any) => c.id === id) || {}).name || "";
 import "./popup";
 
 type Step = "art" | "zugang" | "projekt" | "ordner";
@@ -236,7 +237,7 @@ export class EnvPick extends LitElement {
     const titles: Record<Step, string> = { art: this.addMode ? t("Weiteren Ordner hinzufügen") : t("Wo soll gearbeitet werden?"), zugang: t("Zugang wählen"),
       projekt: t("GitLab-Projekt wählen"), ordner: t("Ordner wählen") };
     const art = this.env?.art || "arbeitsbereich";
-    return html`${this.addMode ? nothing : html`<button class="chip" ?disabled=${this.disabled} title=${t("Ordner dieser Code-Session")} @click=${this.show}>
+    return html`${this.addMode ? nothing : html`<button class="chip" ?disabled=${this.disabled} title=${[t("Ordner dieser Code-Session"), folderDetails(this.env, this.credName(this.env?.zugang) || credNameOf(this.env?.zugang), t)].filter(Boolean).join("\n")} @click=${this.show}>
         ${icon(this.artIcon(art), 15)}<span class="ellipsis">${this.label()}</span>${icon("down", 14)}</button>`}
       <lm-popup .open=${this.open} label=${titles[this.step]} width="520px" @close=${() => { this.open = false; }}>
         <div class="head">${this.step !== "art" ? html`<button class="iconbtn" title=${t("Zurück")} @click=${this.back}>${icon("back", 18)}</button>` : nothing}
