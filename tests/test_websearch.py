@@ -410,12 +410,12 @@ def test_unreachable_searxng_falls_back_to_duckduckgo():
 
     s = _Session(aiohttp.ClientConnectionError("down"), _Resp(text=DDG_HTML))
     res = _go(_ctx(s))
-    assert res["rueckfall"] == "duckduckgo" and "nicht erreichbar" in res["hinweis"]
+    assert res["rueckfall"] == "duckduckgo" and "Nicht erreichbar" in res["hinweis"]
     assert "searxng:8080" not in res["hinweis"]  # keine Adresse im Text
 
 
 @pytest.mark.parametrize("reply,needle", [(_Resp(status=403), "403"), (_Resp(status=500), "HTTP 500"),
-                                          (_Resp(body=ValueError("kaputt")), "ungültige"), (_Resp(body=["x"]), "ungültige")])
+                                          (_Resp(body=ValueError("kaputt")), "kein JSON"), (_Resp(body=["x"]), "kein JSON")])
 def test_searxng_errors_without_fallback_give_a_clear_error(reply, needle):
     res = _go(_ctx(_Session(reply), ddg_fallback=False))
     assert isinstance(res, str) and res.startswith("Fehler: Suche nicht möglich") and needle in res

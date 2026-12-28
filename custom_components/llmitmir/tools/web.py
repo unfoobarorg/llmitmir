@@ -223,23 +223,24 @@ def _sem() -> asyncio.Semaphore:
     return _SEM
 
 
-async def _searxng(session, base: str, params: dict) -> tuple[dict | None, str]:
-    """Eine Suche bei SearXNG: (Antwort, Fehlertext). Der Fehlertext nennt nie die Adresse (nur der Admin kennt sie)."""
+async def _searxng(session, base: str, params: dict, *, name_host: bool = False) -> tuple[dict | None, str]:
+    """Eine Suche bei SearXNG: (Antwort, Fehlertext). Der Fehlertext nennt nie die Adresse (nur der Admin kennt sie);
+    ``name_host`` (Test im Admin-Bereich) nennt bei einem DNS-Fehler den Hostnamen."""
     try:
         async with _sem():
             async with session.get(base.rstrip("/") + "/search", params=params,
                                    timeout=aiohttp.ClientTimeout(total=WS.TIMEOUT)) as r:
-                if r.status == 403:
-                    return None, "HTTP 403 (SearXNG erlaubt das Format JSON nicht: search.formats)"
                 if r.status != 200:
-                    return None, f"HTTP {r.status}"
-                data = await r.json(content_type=None)
-    except asyncio.TimeoutError:
-        return None, "Zeitüberschreitung"
-    except (aiohttp.ClientError, ValueError, UnicodeError):
-        return None, "nicht erreichbar oder ungültige Antwort"
+                    return None, WS.http_error(r.status)
+                try:
+                    data = await r.json(content_type=None)
+                except ValueError:  # HTML-Seite, leere oder kaputte Antwort
+                    return None, WS.NO_JSON_TEXT
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, ValueError) as e:
+        host = urllib.parse.urlparse(base).hostname or "" if name_host else ""
+        return None, WS.connect_error(e, host)
     if not isinstance(data, dict):
-        return None, "ungültige Antwort"
+        return None, WS.NO_JSON_TEXT
     return data, ""
 
 
@@ -392,7 +393,7 @@ async def search_probe(session, cfg) -> dict:
     for st in WS.STAGES[: WS.STAGES.index(c["depth_max"]) + 1]:
         engines += [e for e in lists[st] if e not in engines]
     data, err = await _searxng(session, c["searxng_url"], {"q": "Home Assistant", "format": "json", "language": "de",
-                                                            "engines": ",".join(engines)})
+                                                            "engines": ",".join(engines)}, name_host=True)
     if data is None:
         return {"ok": False, "error": err, "engines": []}
     parsed = WS.parse_response(data, WS.HITS["gruendlich"])

@@ -4,6 +4,20 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Werkzeuge: unbekannte Parameter werden abgelehnt
+- Schickt das Modell einen Parameter, den ein Werkzeug nicht kennt (z. B. `speicher_als` statt `speichern_als`), wird der
+  Aufruf abgelehnt, bevor etwas passiert. Die Meldung nennt die gültigen Felder mit Typ, markiert die Pflichtfelder und
+  schlägt den gemeinten Namen vor. Fehlt zugleich ein Pflichtfeld, steht beides in einer Meldung. Bisher wurde der Name
+  still ignoriert – so landete ein großes CI-Log ganz im Kontext. Gilt für alle eingebauten Werkzeuge; Werkzeuge von
+  MCP-Servern prüft weiterhin ihr Server.
+
+### Websuche: warum SearXNG nicht antwortet
+- Test im Admin-Bereich, Websuche und Rückfall-Hinweis unterscheiden jetzt: DNS-Auflösung fehlgeschlagen, Zeitüberschreitung,
+  Verbindung abgelehnt, TLS-Fehler, ungültige Adresse, HTTP-Status, Antwort kein JSON und HTTP 403 (beide mit Hinweis auf
+  `search.formats: json`). Bisher hieß es oft nur „nicht erreichbar oder ungültige Antwort“.
+- Der Test nennt beim DNS-Fehler den Hostnamen; in Chats bleibt die Adresse weiterhin ungenannt. Die Meldung des Tests
+  kommt in der Sprache der Person (Deutsch oder Englisch).
+
 ### Meldestelle für Admins, mit Versand per E-Mail
 - Neuer Bereich *Admin → Meldungen*: Was Admins wissen müssen, steht dort für alle Admins, bis jemand es abhakt. Die Zahl
   der offenen Meldungen steht an „Admin“ in der Seitenleiste und am Bereich.

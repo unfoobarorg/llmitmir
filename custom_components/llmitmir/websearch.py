@@ -10,10 +10,15 @@ prüfen). Die Anfrage selbst stellt ``tools/web.py``.
 """
 from __future__ import annotations
 
+import asyncio
+import errno
 import re
+import socket
 import urllib.parse
 from html import unescape
 import time
+
+import aiohttp
 
 STAGES = ("schnell", "normal", "gruendlich")
 LABELS = {"schnell": "Schnell", "normal": "Normal", "gruendlich": "Gründlich"}
@@ -129,6 +134,50 @@ def widened(old, new) -> list[str]:
         if more:
             out.append("die Websuche auf weitere Suchmaschinen ausdehnen: " + ", ".join(more))
     return out
+
+
+# ------------------------------------------------------------------------------------------- Warum es nicht ging
+FORBIDDEN_TEXT = "HTTP 403: SearXNG lehnt die Anfrage ab – meist fehlt „json“ unter search.formats in der settings.yml"
+NO_JSON_TEXT = ("Antwort ist kein JSON – unter search.formats in der settings.yml muss „json“ stehen, und die Adresse "
+                "muss auf SearXNG zeigen")
+
+
+def http_error(status: int) -> str:
+    return FORBIDDEN_TEXT if status == 403 else f"HTTP {status}"
+
+
+def _chain(exc: BaseException) -> list[BaseException]:
+    """Die Ausnahme und ihre Ursachen (aiohttp verpackt den Fehler des Betriebssystems)."""
+    out: list[BaseException] = []
+    todo = [exc]
+    while todo:
+        e = todo.pop(0)
+        if not isinstance(e, BaseException) or e in out:
+            continue
+        out.append(e)
+        todo += [getattr(e, "os_error", None), e.__cause__, e.__context__]
+    return out
+
+
+def connect_error(exc: BaseException, host: str = "") -> str:
+    """Fehlertext zu einer Anfrage, die gar keine Antwort bekam. ``host`` nur dort mitgeben, wo ihn die Person sehen
+    darf (Test im Admin-Bereich) – im Chat bleibt die Adresse geheim."""
+    chain = _chain(exc)
+    names = {type(e).__name__ for e in chain}
+    if isinstance(exc, asyncio.TimeoutError):
+        return f"Zeitüberschreitung – SearXNG hat nicht innerhalb von {TIMEOUT} s geantwortet"
+    if "ClientConnectorDNSError" in names or any(isinstance(e, socket.gaierror) for e in chain):
+        return (f"DNS-Auflösung fehlgeschlagen: Der Hostname „{host}“ ist nicht bekannt" if host
+                else "DNS-Auflösung des SearXNG-Hostnamens fehlgeschlagen")
+    if isinstance(exc, (aiohttp.InvalidURL, UnicodeError)):
+        return "Ungültige Adresse"
+    if isinstance(exc, aiohttp.ClientSSLError):
+        return "TLS-Fehler – das Zertifikat oder die verschlüsselte Verbindung wurde nicht akzeptiert"
+    # bei mehreren Adressen (IPv4 und IPv6) fasst asyncio die Fehler zu einem OSError ohne errno zusammen
+    if any(isinstance(e, ConnectionRefusedError) or getattr(e, "errno", None) == errno.ECONNREFUSED
+           or "Connect call failed" in str(e) and f"[Errno {errno.ECONNREFUSED}]" in str(e) for e in chain):
+        return "Verbindung abgelehnt – unter der Adresse nimmt kein Dienst an (läuft SearXNG, stimmt der Port?)"
+    return f"Nicht erreichbar ({type(exc).__name__})"
 
 
 # ------------------------------------------------------------------------------------------- Stufe wählen

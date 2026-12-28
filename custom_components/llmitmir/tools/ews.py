@@ -321,4 +321,5 @@ register(Tool("ews_save", "ews", "Legt einen Exchange-Termin an oder ändert/lö
                    "einladungen": {"type": "string", "enum": ["keine", "teilnehmer", "alle"],
                                    "description": "keine (Standard), teilnehmer = nur Einladungen senden, alle = senden und Kopie speichern"}},
                   ["zugang", "aktion"]),
-              ews_save, write=True, label="Termin speichern (Exchange)", icon="mdi:calendar-plus"))
+              ews_save, write=True, label="Termin speichern (Exchange)", icon="mdi:calendar-plus",
+              hidden=("change_key",)))

@@ -31,6 +31,8 @@ class Tool:
     # (ctx, args) -> None oder {"host": …, "creds": [Zugänge]}: der Aufruf schickt Zugangsdaten an einen Server, der für
     # diese Zugänge nicht erlaubt ist. Im Chat fragt LLMitMir dann nach (agent.execute), unbeaufsichtigt wird abgelehnt.
     gate: Callable[["ToolContext", dict], dict | None] | None = None
+    # Parameter, die der Handler liest, die aber bewusst nicht im Schema stehen (sonst lehnt toolargs.py sie ab)
+    hidden: tuple[str, ...] = ()
 
     def is_write(self, args: dict) -> bool:
         return self.write(args) if callable(self.write) else bool(self.write)
