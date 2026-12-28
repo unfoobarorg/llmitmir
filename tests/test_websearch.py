@@ -55,7 +55,7 @@ def _frisch(monkeypatch):
 def test_clean_defaults_and_garbage():
     c = WS.clean(None)
     assert c == {"provider": "duckduckgo", "searxng_url": "", "depth_default": "normal", "depth_max": "gruendlich",
-                 "ddg_fallback": True, "engines": {}, "query_clean": True, "relevance": True, "areas": {}}
+                 "ddg_fallback": True, "engines": {}, "query_clean": False, "relevance": True, "areas": {}}
     # halbe oder kaputte Eingaben (Auto-Save beim Tippen) lehnen nie ab, sie fallen auf die Vorgabe zurück
     c = WS.clean({"provider": "x", "searxng_url": "  http://sear ", "depth_default": 7, "depth_max": "tief",
                   "engines": {"schnell": 5, "normal": "bing;;,  Y a h o o!!", "bogus": ["x"]}})

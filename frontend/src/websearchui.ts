@@ -85,8 +85,8 @@ export function websuche(h: WebsearchHost) {
         stageSelect(s.depth_max, (v) => set(withMax(s, v))))}
       ${switchRow(t("Bei Ausfall DuckDuckGo versuchen"), t("Antwortet SearXNG nicht oder sind alle Suchmaschinen gesperrt, geht der Suchtext von der Server-IP an DuckDuckGo. Aus: Die Suche meldet dann nur einen Fehler."),
         s.ddg_fallback !== false, (on) => set({ ...s, ddg_fallback: on }))}
-      ${switchRow(t("Ganze Fragen auf Stichwörter kürzen"), t("Schickt das Modell eine ganze Frage, entfernt LLMitMir Frage- und Füllwörter („Wie sind die Öffnungszeiten der Stadtbibliothek?“ → „Öffnungszeiten Stadtbibliothek“). Manche Suchmaschinen treffen sonst nur das Fragewort."),
-        s.query_clean !== false, (on) => set({ ...s, query_clean: on }))}`
+      ${switchRow(t("Ganze Fragen auf Stichwörter kürzen"), t("Schickt das Modell eine Frage mit Fragezeichen, entfernt LLMitMir Frage- und Füllwörter („Wie sind die Öffnungszeiten der Stadtbibliothek?“ → „Öffnungszeiten Stadtbibliothek“). Hilft nur bei Suchmaschinen, die sonst das Fragewort treffen; Yahoo braucht es nicht. Standard aus."),
+        s.query_clean === true, (on) => set({ ...s, query_clean: on }))}`
       : nothing}
     ${switchRow(t("Treffer ohne Bezug aussortieren"), t("Treffer, in denen kein Wort der Suche vorkommt, rutschen nach hinten; bleiben genug passende, fallen sie weg. Nie alle."),
       s.relevance !== false, (on) => set({ ...s, relevance: on }))}`,

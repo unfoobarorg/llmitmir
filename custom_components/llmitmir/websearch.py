@@ -42,7 +42,7 @@ _ENGINE_RE = re.compile(r"^[\w .+\-]{1,40}$")
 
 PROVIDERS = ("duckduckgo", "searxng")
 DEFAULT: dict = {"provider": "duckduckgo", "searxng_url": "", "depth_default": "normal", "depth_max": "gruendlich",
-                 "ddg_fallback": True, "engines": {}, "query_clean": True, "relevance": True, "areas": {}}
+                 "ddg_fallback": True, "engines": {}, "query_clean": False, "relevance": True, "areas": {}}
 
 # Fachbereiche (Parameter `bereich` des Modells): Zusatz-Engines zur Liste der Stufe. Ohne Eintrag des Admins ist ein
 # Bereich aus – sonst ginge der Suchtext nach einem Update ungefragt an weitere Anbieter (ADR-0009). AREA_SUGGEST sind
@@ -372,8 +372,8 @@ def time_range_of(value) -> str:
 
 # ------------------------------------------------------------------------------------------- Suchbegriff und Relevanz
 # Modelle schicken oft ganze Fragen. Bing trifft dann nur ein Fragewort („wie“ → Duden-Einträge); Yahoo kommt damit
-# zurecht. Zwei Hilfen, beide im Admin-Bereich abschaltbar: Füllwörter aus Fragen entfernen und Treffer ohne jedes
-# Wort der Frage aussortieren. Die Wirkung misst `websuche_messen.py` mit dem Testsatz `websuche_testsatz.json`.
+# zurecht. Zwei Hilfen im Admin-Bereich: Füllwörter aus Fragen entfernen (Standard aus – gemessen ohne Nutzen bei
+# Yahoo) und Treffer ohne jedes Wort der Frage aussortieren (Standard an). Die Wirkung misst `websuche_messen.py` mit dem Testsatz `websuche_testsatz.json`.
 _FILL = set("""
 wie was wer wen wem wessen wo wann warum wieso weshalb welche welcher welches welchen welchem woher wohin wofuer
 womit worauf wozu kann koennen kannst koennte muss muessen musst soll sollte sollen darf duerfen ich man du wir es
@@ -383,12 +383,6 @@ meine meinen meinem dass damit denn eigentlich bitte genau gerade so auch noch d
 what which who whom whose where when why how is are was were be been do does did can could should would will
 i me my you your we our the a an of to in on at for with about from by and or but it its this that there please
 any some get
-""".split())
-# Woran eine Frage ohne Fragezeichen erkennbar ist (erstes Wort). Nicht jedes Füllwort: „die ärzte konzert“ bleibt.
-_QSTART = set("""
-wie was wer wen wem wessen wo wann warum wieso weshalb welche welcher welches welchen welchem woher wohin wofuer womit
-worauf wozu kann koennen muss gibt ist sind hat
-what which who whom whose where when why how is are does do did can could should will
 """.split())
 
 
@@ -415,14 +409,14 @@ def query_terms(q: str) -> list[str]:
 
 def clean_query(q: str) -> tuple[str, bool]:
     """Ganze Frage → Stichwörter: Fragewort am Anfang und kleingeschriebene Füllwörter entfernen. Vorsichtig: nur bei
-    Fragen (Fragezeichen oder Fragewort vorn), nie bei Anführungszeichen, groß geschriebene Wörter mitten im Satz
+    Fragen mit Fragezeichen am Ende – ein Fragewort vorn genügt nicht („Will Smith Filme“, „Wer wird Millionär“ sind
+    Titel und Namen) –, nie bei Anführungszeichen, groß geschriebene Wörter mitten im Satz
     bleiben (Eigennamen, „Die Zeit“). Bleibt nichts übrig, gilt die Frage unverändert. Ergebnis: (Suchtext, geändert)."""
     text = " ".join(str(q or "").split())
     words = text.split(" ")
     if not text or any(c in text for c in "\"„“”«»") or len(words) < 3:
         return text, False
-    first = normalize(words[0].strip(",;:.!?()¿"))
-    if not (text.endswith("?") or first in _QSTART):
+    if not text.endswith("?"):
         return text, False
     out: list[str] = []
     for i, w in enumerate(words):

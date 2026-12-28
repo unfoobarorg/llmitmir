@@ -27,7 +27,7 @@ test("admin/save bekommt nur die speicherbaren Felder, nicht Vorgaben und Stufen
   const val = searchSection(view);
   assert.deepEqual(Object.keys(val).sort(), ["areas", "ddg_fallback", "depth_default", "depth_max", "engines", "provider", "query_clean", "relevance", "searxng_url"]);
   assert.equal(JSON.stringify(searchSection({ provider: "duckduckgo" })),
-    JSON.stringify({ provider: "duckduckgo", ddg_fallback: true, engines: {}, query_clean: true, relevance: true, areas: {} }));
+    JSON.stringify({ provider: "duckduckgo", ddg_fallback: true, engines: {}, query_clean: false, relevance: true, areas: {} }));
   assert.equal(searchSection({ query_clean: false, relevance: false }).relevance, false);
 });
 

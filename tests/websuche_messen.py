@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Suchqualität der Websuche messen: Testsatz gegen eine SearXNG-Instanz, Vorher/Nachher der Hilfen aus websearch.py.
 
-Nur Standardbibliothek. Läuft im Repo und auf einem Server (etwa im Container von Home Assistant, der SearXNG im
-Docker-Netz erreicht). Ändert nichts, schickt nur Suchanfragen – schonend: jede Suchtext-Variante höchstens einmal je
+Selbst nur Standardbibliothek; dazu kommt, was websearch.py importiert (im Container von Home Assistant vorhanden). Läuft
+im Repo und auf einem Server (etwa im Container von Home Assistant, der SearXNG im Docker-Netz erreicht). Ändert nichts, schickt nur Suchanfragen – schonend: jede Suchtext-Variante höchstens einmal je
 Engine, keine Wiederholung bei Fehlern, mindestens 3 Sekunden Pause zwischen zwei Anfragen.
 
 Ablauf:

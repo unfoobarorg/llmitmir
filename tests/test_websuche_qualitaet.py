@@ -45,7 +45,13 @@ def test_questions_become_keywords(frage, erwartet):
     "Home Assistant",  # zu kurz
     "Was ist das?",  # es bliebe nichts übrig
     'Wie heißt der Song "Wie es ist"?',  # Anführungszeichen: unverändert
-    "die ärzte konzert",  # kein Fragewort vorn, kein Fragezeichen
+    "die ärzte konzert",  # kein Fragezeichen
+    # Titel und Namen mit Fragewort vorn: ohne Fragezeichen nie kürzen
+    "Will Smith Filme 2026",
+    "How I Met Your Mother Besetzung",
+    "Wer wird Millionär Kandidaten",
+    "Can Dündar Interview aktuell",
+    "Wie sind die Öffnungszeiten der Stadtbibliothek Göttingen",  # auch eine Frage ohne Fragezeichen bleibt
 ])
 def test_cleaning_leaves_other_texts_alone(text):
     assert WS.clean_query(text) == (" ".join(text.split()), False)
@@ -92,7 +98,7 @@ def test_never_all_hits_are_dropped():
 # ------------------------------------------------------------------------------------------- Einstellung, Bereiche
 def test_new_settings_default_and_clean():
     c = WS.clean({})
-    assert c["query_clean"] is True and c["relevance"] is True and c["areas"] == {}
+    assert c["query_clean"] is False and c["relevance"] is True  # Bereinigung Standard aus (Messung 23.12.2026) and c["areas"] == {}
     c = WS.clean({"query_clean": False, "relevance": 0, "areas": {"it": "stackoverflow, SuperUser,,", "quatsch": "x",
                                                                   "wissen": ""}})
     assert c["query_clean"] is False and c["relevance"] is False and c["areas"] == {"it": ["stackoverflow", "superuser"]}
@@ -187,13 +193,20 @@ FRAGE = "Wie sind die Öffnungszeiten der Stadtbibliothek Göttingen?"
 
 def test_search_sends_keywords_and_filters_hits():
     s = _Session(BODY)
-    res = asyncio.run(W.web_search(_ctx(s), {"anfrage": FRAGE}))
+    res = asyncio.run(W.web_search(_ctx(s, query_clean=True), {"anfrage": FRAGE}))
     assert s.calls[0]["params"]["q"] == "Öffnungszeiten Stadtbibliothek Göttingen"
     assert res["anfrage"] == FRAGE and res["suchtext"] == "Öffnungszeiten Stadtbibliothek Göttingen"
     assert [r["url"] for r in res["ergebnisse"]] == [f"https://stadt.example/{i}" for i in range(3)]
     assert res["ohne_bezug_ausgelassen"] == 1
     rows = {r["engine"]: r["status"] for r in WS.HEALTH.report()}
     assert rows == {"bing": "ok", "startpage": "gesperrt", "yahoo": "ok"}
+
+
+def test_cleaning_is_off_by_default_filter_on():
+    s = _Session(BODY)
+    res = asyncio.run(W.web_search(_ctx(s), {"anfrage": FRAGE}))
+    assert s.calls[0]["params"]["q"] == FRAGE and "suchtext" not in res
+    assert res["ohne_bezug_ausgelassen"] == 1
 
 
 def test_both_helpers_can_be_switched_off():

@@ -2990,7 +2990,7 @@
   "{n} Fehler/24 h": "{n} errors/24 h",
   "Noch keine Suche seit dem letzten Neustart.": "No search since the last restart.",
   "Ganze Fragen auf Stichwörter kürzen": "Shorten whole questions to keywords",
-  "Schickt das Modell eine ganze Frage, entfernt LLMitMir Frage- und Füllwörter („Wie sind die Öffnungszeiten der Stadtbibliothek?“ → „Öffnungszeiten Stadtbibliothek“). Manche Suchmaschinen treffen sonst nur das Fragewort.": "If the model sends a whole question, LLMitMir removes question and filler words (“What are the opening hours of the city library?” → “opening hours city library”). Otherwise some search engines only match the question word.",
+  "Schickt das Modell eine Frage mit Fragezeichen, entfernt LLMitMir Frage- und Füllwörter („Wie sind die Öffnungszeiten der Stadtbibliothek?“ → „Öffnungszeiten Stadtbibliothek“). Hilft nur bei Suchmaschinen, die sonst das Fragewort treffen; Yahoo braucht es nicht. Standard aus.": "If the model sends a question ending in a question mark, LLMitMir removes question and filler words (“What are the opening hours of the city library?” → “opening hours city library”). Only helps with search engines that otherwise match the question word; Yahoo does not need it. Off by default.",
   "Treffer ohne Bezug aussortieren": "Sort out unrelated results",
   "Treffer, in denen kein Wort der Suche vorkommt, rutschen nach hinten; bleiben genug passende, fallen sie weg. Nie alle.": "Results that contain no word of the search move to the end; if enough matching ones remain, they are dropped. Never all of them.",
   "Aus. Vorschlag: {liste}": "Off. Suggestion: {liste}",

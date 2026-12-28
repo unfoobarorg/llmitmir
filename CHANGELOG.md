@@ -5,11 +5,12 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 ## Unveröffentlicht
 
 ### Websuche: sauberere Treffer, Fachsuchmaschinen, Zustand der Suchmaschinen
-- Das Modell soll Stichwörter statt ganzer Fragen suchen. Schickt es doch eine Frage, kürzt LLMitMir sie auf die tragenden
-  Wörter („Wie sind die Öffnungszeiten der Stadtbibliothek Göttingen?“ → „Öffnungszeiten Stadtbibliothek Göttingen“). Manche
-  Suchmaschinen trafen sonst nur das Fragewort. Nur bei Fragen, nie bei Text in Anführungszeichen.
+- Das Modell soll Stichwörter statt ganzer Fragen suchen.
+- Auf Wunsch kürzt LLMitMir Fragen auf die tragenden Wörter („Wie sind die Öffnungszeiten der Stadtbibliothek Göttingen?“ →
+  „Öffnungszeiten Stadtbibliothek Göttingen“). Nur bei Text mit Fragezeichen am Ende, nie in Anführungszeichen; Titel wie
+  „Wer wird Millionär“ bleiben. Standard aus: Gemessen brachte es bei Yahoo nichts.
 - Treffer, in denen kein Wort der Suche vorkommt, rutschen nach hinten und fallen weg, wenn genug passende bleiben. Nie alle.
-- Beides lässt sich unter *Weitere Dienste → Websuche* abschalten (Standard an).
+- Beides stellt der Admin unter *Weitere Dienste → Websuche* ein (Kürzen Standard aus, Filter Standard an).
 - *Fachsuchmaschinen*: Für IT, Wissenschaft sowie Lexikon und Fakten trägt der Admin Zusatz-Suchmaschinen ein, Vorschläge per
   Klick. Das Modell wählt den Bereich je Suche. Ohne Eintrag ist ein Bereich aus; neue Suchmaschinen fragen wie bisher nach.
 - *Zustand der Suchmaschinen* (Websuche und *Monitoring → Kontrolle*): je Suchmaschine „antwortet“, „gesperrt“ mit Restzeit

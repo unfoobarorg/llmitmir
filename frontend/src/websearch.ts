@@ -30,7 +30,7 @@ export const sameEngines = (a: string[] | undefined, b: string[] | undefined): b
 export function searchSection(v: any) {
   return { provider: v?.provider, searxng_url: v?.searxng_url, depth_default: v?.depth_default, depth_max: v?.depth_max,
     ddg_fallback: v?.ddg_fallback !== false, engines: v?.engines || {},
-    query_clean: v?.query_clean !== false, relevance: v?.relevance !== false, areas: v?.areas || {} };
+    query_clean: v?.query_clean === true, relevance: v?.relevance !== false, areas: v?.areas || {} };
 }
 
 export const AREAS = ["it", "wissenschaft", "wissen"] as const;
