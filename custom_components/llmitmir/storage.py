@@ -31,8 +31,8 @@ from . import policy as P
 from . import codeenv as CE
 from . import connectors as CN
 from . import sections as SEC
-from .const import (BILLING_STORE_KEY, CONFIG_STORE_KEY, CTXSTATS_STORE_KEY, EWS_STORE_KEY, KEY_SHARED, STORAGE_VERSION,
-                    TASK_KEY_SAME, TILE_PARALLEL, TILE_RUN_BUDGET)
+from .const import (BILLING_STORE_KEY, CONFIG_STORE_KEY, CTXSTATS_STORE_KEY, EWS_STORE_KEY, KEY_SHARED, MELDUNGEN_STORE_KEY,
+                    STORAGE_VERSION, TASK_KEY_SAME, TILE_PARALLEL, TILE_RUN_BUDGET)
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -122,6 +122,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Rollen & Teams (org.py) und Pflichtaufgaben je Rolle (roletasks.py) – Vorgabe aus (ADR-0013)
     "org": {},
     "role_tasks": [],
+    # Meldestelle für Admins (meldestelle.py): Absender, Empfänger, Uhrzeit; leer = nichts geht nach außen
+    "meldestelle": {},
 }
 
 
@@ -230,6 +232,19 @@ class CtxStatsStore:
 
     def schedule_save(self, delay: float = 30.0) -> None:
         self._store.async_delay_save(lambda: self.data, delay)
+
+
+class MeldungenStore:
+    """Meldestelle (meldestelle.py): Meldungen und was davon schon verschickt ist. Wird immer sofort geschrieben."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._store = Store(hass, STORAGE_VERSION, MELDUNGEN_STORE_KEY, private=True)
+
+    async def async_load(self) -> dict | None:
+        return await self._store.async_load()
+
+    async def async_save(self, stand: dict) -> None:
+        await self._store.async_save(stand)
 
 
 class UserStore:

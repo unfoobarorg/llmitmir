@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.util import dt as dt_util
 
+from . import anbieterwacht as AW
 from . import audit as AU
 from . import automode as AM
 from . import chattitle as CT
@@ -33,6 +34,7 @@ from . import datenklasse as DK
 from . import mcp as MCP
 from . import auditexport as AX
 from . import maintenance as MT
+from . import meldekanaele as MK
 from . import matrix_client as MXC
 from . import messages as MSG
 from . import claude_convert as CC
@@ -88,7 +90,7 @@ from .const import (AUTO, DEFAULT_CONTEXT, EFFORT_AGENT, EFFORT_CHAT, EXT_MODELS
                     PRESETS, RETRY_INTERACTIVE_MAX_WAIT, RETRY_TASK_MAX_WAIT, TASK_KEY_SAME, TASK_USAGE_DAYS,
                     PROGRESS_NUDGE_STEPS, TOOL_RESULT_MAX_CHARS, WRAPUP_STEPS)
 from .provider import ModelSwitch, Provider, ProviderError, QuotaExhausted, StreamAccumulator, empty_answer, guard_stream
-from .storage import BillingStore, ConfigStore, CtxStatsStore, EwsStore, UserStore, new_id, now
+from .storage import BillingStore, ConfigStore, CtxStatsStore, EwsStore, MeldungenStore, UserStore, new_id, now
 from .tools import GROUPS, REGISTRY, Tool, as_text, finish_progress, load_all
 
 _LOGGER = logging.getLogger(__name__)
@@ -220,6 +222,10 @@ class Manager:
         self.audit.exporter = self.export_events
         # Wartungsmodus vor Neustarts (maintenance.py)
         self.maintenance = MT.Maintenance(self)
+        # Meldestelle für Admins (meldestelle.py): sammelt Meldungen und verschickt festen Text mit Link
+        self._meldungen = MeldungenStore(hass)
+        self.meldestelle = MK.einrichten(self, self._meldungen)
+        self.wacht = AW.Wacht()        # ab wann ein Anbieter dauerhaft gestört ist
         self.export_state: dict = {}   # letzter Export: Zeit, Zahl, Fehler je Ziel
         load_all()
 
@@ -229,6 +235,7 @@ class Manager:
         await self.billing.async_load()
         await self.ews.async_load()
         await self.ctxstats.async_load()
+        self.meldestelle.laden(await self._meldungen.async_load())
         self.sync_groups()
 
     async def ensure_models(self, user_id: str) -> None:
@@ -265,8 +272,10 @@ class Manager:
             except Exception as e:  # noqa: BLE001
                 _LOGGER.log(logging.DEBUG if self._models_failed else logging.WARNING, "Could not load the model list: %s", e)
                 self._models_failed = True
+                await self._anbieter_befund(PV.MAIN, self._befund_haupt(key, getattr(e, "status", 0)))
                 return False
             self._models_failed = False
+            await self._anbieter_befund(PV.MAIN, self._befund_haupt(key, 200))
             mm = self.config.data.setdefault("models", {})
             old = mm.get("known") or []
             known, new = MS.merge_known(old, fresh, time.time())
@@ -279,12 +288,49 @@ class Manager:
                 mm["enabled"] = mm["enabled"] + [n for n in new if n not in mm["enabled"]]
             if new and old:
                 _LOGGER.info("New models available: %s", ", ".join(new))
+                # vor dem Speichern der Liste: Bricht HA dazwischen ab, gilt das Modell danach noch als neu
+                await self.meldestelle.melden("neues_modell", PV.MAIN, new)
             if self.sync_groups(save=False):
                 changed = True
             if changed:
                 await self.config.async_save()
             self.emit_models()
             return True
+
+    # ------------------------------------------------------------- Störungen der Anbieter (anbieterwacht.py, meldestelle.py)
+    def _befund_haupt(self, key: str, status: int) -> str | None:
+        """Was ein Abruf der Modellliste über den Hauptanbieter sagt. Schlüssel einzelner Personen zählen nicht als
+        abgelehnt: Darum kümmert sich die Person selbst."""
+        cfg = self.config.data
+        zentral = [k for k in (cfg.get("shared_key"), cfg.get("shared_task_key")) if k]
+        if status == 200:
+            # Manche Anbieter prüfen den Schlüssel bei der Modellliste nicht: dann zählt, was Chats erlebt haben
+            if any(self.provider.key_state(k).refused >= AW.MINDESTENS for k in zentral):
+                return AW.ABGELEHNT
+            return AW.OK if key in zentral or not zentral else None
+        was = AW.befund(status)
+        return None if was == AW.ABGELEHNT and key not in zentral else was
+
+    async def _anbieter_befund(self, pid: str, was: str | None) -> None:
+        art = self.wacht.beobachten(pid, was, time.time())
+        if art == AW.OK:
+            await self.meldestelle.behoben(AW.ARTEN, pid)
+        elif art:
+            name = (self.config.data.get("provider") or {}).get("name") if pid == PV.MAIN else PV.INFO[pid]["label"]
+            await self.meldestelle.melden(art, pid, [name or pid])
+
+    async def ext_nachsehen(self) -> None:
+        """Externe Anbieter werden nur alle paar Stunden abgefragt. Ist einer gestört oder hat er im Chat den Schlüssel
+        abgelehnt, früher nachsehen – so fällt eine dauerhafte Störung auf und auch, dass sie vorbei ist."""
+        for pid in PV.EXTERNAL:
+            cl = self.ext_client(pid)
+            if cl is None:
+                continue
+            abstand = self.wacht.abstand(pid)
+            if abstand is None and cl.state.blocked() and cl.state.reason == "Schlüssel abgelehnt":
+                abstand = AW.NACHSEHEN
+            if abstand is not None and time.time() - self._ext_refreshed.get(pid, 0) >= abstand:
+                await self._refresh_ext(pid)
 
     # ------------------------------------------------------------- external (usage-billed) providers
     def providers(self) -> list[dict]:
@@ -335,11 +381,18 @@ class Manager:
         for pid in PV.EXTERNAL:
             if self.ext_client(pid) is None or time.time() - self._ext_refreshed.get(pid, 0) < max_age:
                 continue
-            try:
-                await self.refresh_ext_models(pid)
-            except Exception as e:  # noqa: BLE001
-                self._ext_refreshed[pid] = time.time()
-                _LOGGER.warning("Could not load the models of %s: %s", pid, e)
+            await self._refresh_ext(pid)
+
+    async def _refresh_ext(self, pid: str) -> None:
+        try:
+            await self.refresh_ext_models(pid)
+        except Exception as e:  # noqa: BLE001
+            self._ext_refreshed[pid] = time.time()
+            _LOGGER.log(logging.WARNING if self.wacht.abstand(pid) is None else logging.DEBUG,
+                        "Could not load the models of %s: %s", pid, e)
+            await self._anbieter_befund(pid, AW.befund(getattr(e, "status", 0)))
+        else:
+            await self._anbieter_befund(pid, AW.OK)
 
     def ext_models(self) -> list[dict]:
         """Every model of the enabled external providers with its price in EUR (None = unknown → never offered)."""
