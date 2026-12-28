@@ -17,6 +17,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   `search.formats: json`). Bisher hieß es oft nur „nicht erreichbar oder ungültige Antwort“.
 - Der Test nennt beim DNS-Fehler den Hostnamen; in Chats bleibt die Adresse weiterhin ungenannt. Die Meldung des Tests
   kommt in der Sprache der Person (Deutsch oder Englisch).
+
 ### Code: Ordner wechseln den Branch, statt sich zu vervielfachen
 - Neues Werkzeug `code_branch`: Ein GitLab-Ordner mit Schreibrecht wechselt auf einen anderen Branch, mit `neu` auf einen
   neu angelegten (abgezweigt vom aktuellen Branch oder von `von`). Der Weg, wenn der Ordner auf einem geschützten Branch
@@ -41,6 +42,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   er auf einem geschützten Branch steht und geschrieben werden soll), sonst `code_ordner_anfragen` mit passendem Pfad.
   Bisher kam nur „Pfade mit „..“ sind nicht erlaubt“. Gleiche Linie bei Nextcloud- und HTTP-Werkzeugen (nennen die
   Ordner der Session); `code_status` nennt je Ordner die Wurzel, der Systemprompt sagt, dass „..“ gesperrt ist.
+
 ### Gleiche Werkzeugaufrufe als eine Zeile
 - Ruft ein Modell dasselbe Werkzeug ab dreimal hintereinander auf (z. B. 16 HTTP-Anfragen an eine Suche), steht im
   Chat eine Zeile statt vieler Karten: Werkzeug, Anzahl, Ziel oder Ziele, Ergebnis („14 ok, 2 Fehler“) und
@@ -64,6 +66,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Endet ein Befehl mit Exit-Code ≠ 0, ist der Haken gelb statt grün. Rot bleibt für echte Werkzeugfehler.
 - „Roh“ zeigt Eingabe und Ergebnis unverändert, „Kopieren“ kopiert sie. Nur Expertenansicht, die einfache Ansicht
   bleibt, wie sie ist.
+
 ### Websuche: sauberere Treffer, Fachsuchmaschinen, Zustand der Suchmaschinen
 - Das Modell soll Stichwörter statt ganzer Fragen suchen.
 - Auf Wunsch kürzt LLMitMir Fragen auf die tragenden Wörter („Wie sind die Öffnungszeiten der Stadtbibliothek Göttingen?“ →
