@@ -64,6 +64,18 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Endet ein Befehl mit Exit-Code ≠ 0, ist der Haken gelb statt grün. Rot bleibt für echte Werkzeugfehler.
 - „Roh“ zeigt Eingabe und Ergebnis unverändert, „Kopieren“ kopiert sie. Nur Expertenansicht, die einfache Ansicht
   bleibt, wie sie ist.
+### Websuche: sauberere Treffer, Fachsuchmaschinen, Zustand der Suchmaschinen
+- Das Modell soll Stichwörter statt ganzer Fragen suchen.
+- Auf Wunsch kürzt LLMitMir Fragen auf die tragenden Wörter („Wie sind die Öffnungszeiten der Stadtbibliothek Göttingen?“ →
+  „Öffnungszeiten Stadtbibliothek Göttingen“). Nur bei Text mit Fragezeichen am Ende, nie in Anführungszeichen; Titel wie
+  „Wer wird Millionär“ bleiben. Standard aus: Gemessen brachte es bei Yahoo nichts.
+- Treffer, in denen kein Wort der Suche vorkommt, rutschen nach hinten und fallen weg, wenn genug passende bleiben. Nie alle.
+- Beides stellt der Admin unter *Weitere Dienste → Websuche* ein (Kürzen Standard aus, Filter Standard an).
+- *Fachsuchmaschinen*: Für IT, Wissenschaft sowie Lexikon und Fakten trägt der Admin Zusatz-Suchmaschinen ein, Vorschläge per
+  Klick. Das Modell wählt den Bereich je Suche. Ohne Eintrag ist ein Bereich aus; neue Suchmaschinen fragen wie bisher nach.
+- *Zustand der Suchmaschinen* (Websuche und *Monitoring → Kontrolle*): je Suchmaschine „antwortet“, „gesperrt“ mit Restzeit
+  oder „zuletzt Fehler“, dazu Grund und Fehler in 24 Stunden. Gilt seit dem letzten Neustart.
+- Für Entwickler und Admins: `tests/websuche_messen.py` misst mit einem Testsatz aus 22 Fragen, wie gut die Websuche trifft.
 
 ### Meldestelle für Admins, mit Versand per E-Mail
 - Neuer Bereich *Admin → Meldungen*: Was Admins wissen müssen, steht dort für alle Admins, bis jemand es abhakt. Die Zahl
