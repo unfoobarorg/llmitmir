@@ -643,19 +643,25 @@ class Mailbox:
                  "Ablegen")
 
 
-def smtp_send(host: str, user: str, password: str, msg: EmailMessage, connect=None) -> dict:
-    """Sendet über SMTP (Port 465 mit SSL, sonst STARTTLS). Rückgabe: abgelehnte Empfänger."""
+def smtp_send(host: str, user: str, password: str, msg: EmailMessage, connect=None, modus: str = "") -> dict:
+    """Sendet über SMTP (Port 465 mit SSL, sonst STARTTLS). Rückgabe: abgelehnte Empfänger.
+
+    ``modus`` (Meldestelle) legt die Verschlüsselung fest statt sie am Port zu erkennen: ``tls``, ``starttls`` oder
+    ``keine``. Dann entfällt ohne Benutzer auch die Anmeldung (Mailserver im eigenen Netz)."""
     h, p = hostport(host, 587)
+    tls = modus == "tls" if modus else p == 465
     ctx = ssl.create_default_context()
     if connect:
         s = connect(h, p)
-    elif p == 465:
+    elif tls:
         s = smtplib.SMTP_SSL(h, p, context=ctx, timeout=TIMEOUT)
     else:
         s = smtplib.SMTP(h, p, timeout=TIMEOUT)
-        s.starttls(context=ctx)
     try:
-        s.login(user, password)
+        if not tls and modus != "keine" and (modus or not connect):
+            s.starttls(context=ctx)
+        if user or not modus:
+            s.login(user, password)
         return s.send_message(msg) or {}
     finally:
         try:
