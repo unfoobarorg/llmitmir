@@ -373,7 +373,8 @@ def time_range_of(value) -> str:
 # ------------------------------------------------------------------------------------------- Suchbegriff und Relevanz
 # Modelle schicken oft ganze Fragen. Bing trifft dann nur ein Fragewort („wie“ → Duden-Einträge); Yahoo kommt damit
 # zurecht. Zwei Hilfen im Admin-Bereich: Füllwörter aus Fragen entfernen (Standard aus – gemessen ohne Nutzen bei
-# Yahoo) und Treffer ohne jedes Wort der Frage aussortieren (Standard an). Die Wirkung misst `websuche_messen.py` mit dem Testsatz `websuche_testsatz.json`.
+# Yahoo) und Treffer ohne jedes Wort der Frage aussortieren (Standard an). Die Wirkung misst `websuche_messen.py`
+# mit dem Testsatz `websuche_testsatz.json`.
 _FILL = set("""
 wie was wer wen wem wessen wo wann warum wieso weshalb welche welcher welches welchen welchem woher wohin wofuer
 womit worauf wozu kann koennen kannst koennte muss muessen musst soll sollte sollen darf duerfen ich man du wir es

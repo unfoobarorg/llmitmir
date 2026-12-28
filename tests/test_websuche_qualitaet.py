@@ -98,7 +98,8 @@ def test_never_all_hits_are_dropped():
 # ------------------------------------------------------------------------------------------- Einstellung, Bereiche
 def test_new_settings_default_and_clean():
     c = WS.clean({})
-    assert c["query_clean"] is False and c["relevance"] is True  # Bereinigung Standard aus (Messung 23.12.2026) and c["areas"] == {}
+    # Bereinigung Standard aus (Messung 23.12.2026), Relevanzfilter an
+    assert c["query_clean"] is False and c["relevance"] is True and c["areas"] == {}
     c = WS.clean({"query_clean": False, "relevance": 0, "areas": {"it": "stackoverflow, SuperUser,,", "quatsch": "x",
                                                                   "wissen": ""}})
     assert c["query_clean"] is False and c["relevance"] is False and c["areas"] == {"it": ["stackoverflow", "superuser"]}
