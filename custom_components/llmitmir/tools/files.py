@@ -7,6 +7,8 @@ import logging
 
 from .. import chatfiles as CF
 from .. import imagethumbs as IT
+from .. import modellfreigabe as MF
+from .. import modellgate as KG
 from . import Tool, obj, register
 
 _LOGGER = logging.getLogger(__name__)
@@ -98,6 +100,8 @@ async def transcribe_audio(ctx, name: str, data: bytes) -> str:
     if not model:
         return ("Fehler: Für diesen Anbieter ist keine Spracherkennung eingerichtet – die Tonaufnahme lässt sich "
                 "deshalb nicht in Text wandeln (Admin → Anbieter & Schlüssel).")
+    if why := MF.sprache_grund(ctx.manager, ctx.user_id, ctx.store, ctx.chat, KG.laufender_aufruf(ctx)):
+        return f"Fehler: {why} Die Tonaufnahme wurde nicht übertragen."
     key = ctx.manager.key_for(ctx.user_id, ctx.store)
     if not key:
         return "Fehler: Kein Schlüssel für die Spracherkennung vorhanden."

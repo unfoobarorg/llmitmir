@@ -21,6 +21,7 @@ from . import uploadparts as UP
 from . import skillcheck as SK
 from . import datenklasse as DK
 from . import klassenantrag as KA
+from . import modellfreigabe as MF
 from . import sttstats as STT
 from .const import DOMAIN, KIND_CHAT
 from .provider import QuotaExhausted, TranscribeLimit
@@ -244,6 +245,12 @@ class TranscribeView(_Base):
                   enc_ms=STT.clean_ms(q.get("enc_ms")))
         if len(data) > 25 * 1024 * 1024:
             return self.json_message("Aufnahme zu lang", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        # Gruppen-Policy (ADR-0030): Freigabe des Modells und Datenklasse des Chats, bevor etwas hinausgeht
+        chat, zusatz, bekannt = await MF.ort(m, st, q.get("chat") or "", q.get("projekt") or "", q.get("neu") == "1",
+                                             q.getall("zugang", []))
+        if why := MF.sprache_grund(m, user.id, st, chat, zusatz, bekannt):
+            self._timed(m, timer, "skipped")
+            return self.json({"message": why, "gesperrt": True}, HTTPStatus.FORBIDDEN)
         key = m.key_for(user.id, st)
         model = (m.config.data.get("provider") or {}).get("transcription_model") or "whisper-1"
         # Zwischenabschrift im Sprachgespräch: nur, wenn der Schlüssel gerade Luft hat, und ohne zu warten –

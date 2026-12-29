@@ -8,6 +8,7 @@ ergänzt, was die Policy dazu braucht:
 - ``koppeln``       einmalig beim Start: Die Policy war schon an, als diese Sperre dazukam
 - ``einschalten``   Stand beim Umlegen des Hauptschalters
 - ``vorschlag``, ``sammeln``  die gemeinsame Liste zum Einstufen
+- ``sprache_grund`` dieselben Regeln für das Modell der Spracherkennung (Diktat, Sprachgespräch, Tonaufnahmen)
 - ``personen_zuruecksetzen``  alte Personenlisten werden nicht zu einer Freigabe für ein externes Modell
 
 **Keine Fehlmeldungen bei Störungen:** Modelle externer Anbieter verschwinden, wenn der Anbieter hakt, und tauchen wieder
@@ -20,7 +21,10 @@ import re
 from typing import Any, Iterable
 
 from . import audit as AU
+from . import datalock as DL
 from . import datenklasse as DK
+from . import modellgate as KG
+from . import models as MS
 from . import modellzulassung as MZ
 from . import providers as PV
 from .const import GOVERNANCE_KEY
@@ -59,18 +63,22 @@ def sperre(m: Any, user_id: str, key: str, st: Any = None, chat: dict | None = N
     """Grund, aus dem ``key`` nicht laufen darf, sonst ``None``. Der Versuch steht im Zugriffsprotokoll, ohne Inhalte.
 
     Für alle Wege neben dem Prüfpunkt ``vor_modell`` (Auswahl, Teilaufgaben, Notfallmodell, einzelne Modellaufrufe)."""
-    from . import governance as GV
-
     if not gesperrt(m.config.data, key):
         return None
+    _protokoll(m, user_id, key, st, chat, grund(key), NAME)
+    return grund(key)
+
+
+def _protokoll(m: Any, user_id: str, key: str, st: Any, chat: dict | None, warum: str, pruefung: str) -> None:
+    from . import governance as GV
+
     chat = chat or {}
     meta = st.meta if st is not None else {}
     lauf = m.active_run(chat["id"]) if chat.get("id") else None
     agent = AU.agent_info(user_id, chat, (meta.get("tasks") or {}).get(chat.get("task_id") or ""),
                           (meta.get("projects") or {}).get(chat.get("project_id") or ""))
     m.audit.record(AU.EV_RULE, agent, lauf.id if lauf else "", model=key, model_class=m.model_class(key),
-                   **GV.protokoll(GV.VOR_MODELL, GV.Entscheidung(GV.GESPERRT, grund(key), pruefung=NAME)))
-    return grund(key)
+                   **GV.protokoll(GV.VOR_MODELL, GV.Entscheidung(GV.GESPERRT, warum, pruefung=pruefung)))
 
 
 def _vor_modell(lauf: Any, modell: str, nachrichten: list[dict]):
@@ -90,6 +98,96 @@ def governance_anmelden() -> None:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# Spracherkennung: Das Modell steht als Name in den Anbieter-Einstellungen, meist nicht in der Modellliste
+
+KEIN_SPRACHMODELL = ("Für die Spracherkennung ist kein Modell eingetragen. Bei eingeschalteter Gruppen-Policy muss ein Admin "
+                     "eines eintragen und freigeben.")
+
+
+def sprachmodell(cfg: dict | None) -> str:
+    return str(((cfg or {}).get("provider") or {}).get("transcription_model") or "").strip()
+
+
+def katalog(m: Any, immer: bool = False) -> list[dict]:
+    """Angebotene Modelle und dazu das eingetragene Modell der Spracherkennung, wenn die Policy dafür gilt, ein Admin es
+    schon eingestuft hat oder die Policy gerade eingeschaltet wird (``immer``)."""
+    cfg, kat = m.config.data, m.group_catalog()
+    s = sprachmodell(cfg)
+    if not s or any(x["key"] == s for x in kat) or not (immer or DK.policy_aktiv(cfg) or MZ.eintrag(cfg, s)):
+        return kat
+    return [*kat, {"key": s, "name": s, "external": PV.is_external(s) or bool(m.model_info(s).get("external")),
+                   "billed": PV.is_external(s)}]
+
+
+def chatmodelle(m: Any) -> list[str]:
+    """Angebotene Modelle, die in einem Chat antworten können und unter „Modelle“ eingeschaltet sind."""
+    an = (m.config.data.get("models") or {}).get("enabled")
+    return [x["key"] for x in m.group_catalog()
+            if x["billed"] or (MS.can_chat(m.model_info(x["key"])) and (not an or x["key"] in an))]
+
+
+async def ort(m: Any, st: Any, chat_id: str = "", projekt: str = "", neu: bool = False,
+              zugaenge: Iterable[str] = ()) -> tuple[dict, list[dict], bool]:
+    """Wohin gesprochen wird: (Chat, zusätzliche Quellen seiner Datenklasse, bekannt). ``neu``: Der Chat ist noch nicht
+    gespeichert, dann zählen sein Projekt und die Zugänge seiner Ordner. Gesucht wird nur in den Daten der Person; fehlt
+    die Angabe oder gehört der Chat jemand anderem, ist der Ort nicht bekannt."""
+    if chat_id:
+        try:
+            chat = await st.async_get_chat(chat_id)
+        except (ValueError, KeyError):
+            chat = None
+        return chat or {}, [], chat is not None
+    if not neu or (projekt and projekt not in (st.meta.get("projects") or {})):
+        return {}, [], False
+    return {"project_id": projekt or None}, KG.aus_zugaengen(m.config.data, st.meta, zugaenge), True
+
+
+def sprache_grund(m: Any, user_id: str, st: Any, chat: dict, zusatz: list[dict] | None = None, bekannt: bool = True,
+                  notieren: bool = True) -> str | None:
+    """Grund, aus dem hier nichts an die Spracherkennung gehen darf, sonst ``None``. Ohne Gruppen-Policy immer ``None``.
+
+    Es gelten die Regeln der Chatmodelle: freigegeben, und bei einem externen Modell kein Chat ab der Klasse ``intern``.
+    Ist der Ort nicht ``bekannt``, zählt er als intern. ``notieren``: Eintrag im Zugriffsprotokoll, ohne Inhalte."""
+    cfg = m.config.data
+    if not DK.policy_aktiv(cfg):
+        return None
+    key = sprachmodell(cfg)
+    if not key:
+        return KEIN_SPRACHMODELL
+    if gesperrt(cfg, key):
+        warum, pruefung = f"Die Spracherkennung „{key}“ ist nicht freigegeben. Ein Admin muss sie zuerst einstufen und freigeben.", NAME
+    elif not m.is_external(key):
+        return None
+    elif not bekannt:
+        warum, pruefung = ("Die Spracherkennung ist hier gesperrt: Sie läuft extern, und der Chat ließ sich nicht zuordnen. "
+                           "Bitte die Seite neu laden."), KG.NAME
+    else:
+        rs = KG.gruende(cfg, st, chat, zusatz) or m.chat_lock(st, chat)
+        projekt = (st.meta.get("projects") or {}).get(chat.get("project_id") or "") or {}
+        if not rs and not projekt.get("no_external"):
+            return None
+        klasse = next((r["klasse"] for r in rs if r.get("kind") == DL.KIND_KLASSE), None)
+        warum = (f"Die Spracherkennung ist hier gesperrt: Sie läuft extern, und Daten der Klasse „{DK.label(klasse)}“ dürfen "
+                 "nur an lokale Modelle." if klasse else
+                 "Die Spracherkennung ist hier gesperrt: Sie läuft extern, und die Daten hier dürfen nicht an externe Modelle.")
+        pruefung = KG.NAME
+    if notieren:
+        _protokoll(m, user_id, key, st, chat, warum, pruefung)
+    return warum
+
+
+def sprache_stand(m: Any) -> dict | None:
+    """Für die Oberfläche: ist die Spracherkennung ganz gesperrt, und läuft sie extern (dann fragt die Oberfläche vor der
+    Aufnahme nach)? ``None`` ohne Gruppen-Policy."""
+    cfg = m.config.data
+    if not DK.policy_aktiv(cfg):
+        return None
+    key = sprachmodell(cfg)
+    grund_ = sprache_grund(m, "", None, {}, notieren=False) if not key or gesperrt(cfg, key) else None
+    return {"gesperrt": grund_ or "", "extern": bool(key) and m.is_external(key)}
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # Stand: was gemeldet ist, was übergangsweise weiterläuft
 
 
@@ -106,8 +204,8 @@ def _schluessel(katalog: Iterable[dict]) -> list[str]:
 
 
 def zu_pruefen(cfg: dict | None, katalog: Iterable[dict]) -> list[str]:
-    """Angebotene Modelle, zu denen noch kein Admin etwas entschieden hat (keine Klasse festgelegt)."""
-    return [k for k in _schluessel(katalog) if MZ.gesetzte_klasse(cfg, k) is None]
+    """Angebotene Modelle, zu denen noch kein Admin etwas entschieden hat (keine Klasse festgelegt oder im Übergang)."""
+    return [k for k in _schluessel(katalog) if MZ.gesetzte_klasse(cfg, k) is None or MZ.im_uebergang(cfg, k)]
 
 
 def neue(cfg: dict | None, katalog: Iterable[dict]) -> list[str]:
@@ -128,21 +226,39 @@ def gemeldet(cfg: dict | None, keys: Iterable[str]) -> dict:
 def einschalten(mz: Any, katalog: Iterable[dict]) -> dict:
     """Stand beim Einschalten der Policy: Der Admin hat die Liste gerade gesehen, also ist nichts davon neu, und es gibt
     keinen Übergang."""
-    return MZ.clean(mz) | {MZ.GEMELDET: _schluessel(katalog), MZ.UEBERGANG: []}
+    return MZ.clean(mz) | {MZ.GEMELDET: _schluessel(katalog), MZ.UEBERGANG: [], MZ.SPRACHE: ""}
 
 
-def koppeln(cfg: dict | None, bestand: Iterable[dict]) -> dict | None:
+def koppeln(cfg: dict | None, bestand: Iterable[dict], sprache: str = "") -> dict | None:
     """Einmalig beim Start: War die Policy schon an, bevor sie Modelle sperren konnte, laufen die vorhandenen Modelle
     weiter, bis ein Admin entscheidet. Sonst wären alle ohne Hinweis ausgesperrt. Neue Modelle sind trotzdem gesperrt.
 
     ``bestand``: alle bekannten Modelle, auch gerade nicht angebotene. Rückgabe: neue Zulassungsliste oder ``None``
-    (Policy aus oder schon erledigt). War die Liste über den eigenen Schalter an, ändert sich an den Sperren nichts."""
+    (Policy aus oder schon erledigt). War die Liste über den eigenen Schalter an, ändert sich an den Sperren nichts.
+
+    Der zweite Schritt kam später dazu und merkt sich mit ``MZ.SPRACHE``, dass er erledigt ist: Freigaben mit der Klasse
+    ``unklar`` und ``sprache``, das eingetragene Modell der Spracherkennung, laufen ebenso weiter."""
     mz = MZ.einstellungen(cfg)
-    if not DK.policy_aktiv(cfg) or MZ.GEMELDET in mz:
+    if not DK.policy_aktiv(cfg) or MZ.SPRACHE in mz:
         return None
-    keys = _schluessel(bestand)
-    weiter = [] if mz["aktiv"] else [k for k in keys if not MZ.freigegeben(cfg, k)]
-    return mz | {MZ.GEMELDET: MZ.schluessel(keys), MZ.UEBERGANG: MZ.schluessel(weiter)}
+    erster = MZ.GEMELDET not in mz
+    keys, weiter = list(mz.get(MZ.GEMELDET) or []), list(mz.get(MZ.UEBERGANG) or [])
+    if erster:
+        keys = _schluessel(bestand)
+        weiter = [] if mz["aktiv"] else [k for k in keys if not MZ.freigegeben(cfg, k)]
+    weiter += [k for k in mz["modelle"] if MZ.freigegeben(cfg, k) and not MZ.eingestuft(cfg, k)]
+    # hat ein Admin es schon unter der Policy eingestuft und nicht freigegeben, gilt das
+    entschieden = MZ.eingestuft(cfg, sprache) or (not erster and MZ.gesetzte_klasse(cfg, sprache) is not None
+                                                  and not MZ.freigegeben(cfg, sprache))
+    if sprache:
+        keys.append(sprache)
+    return mz | {MZ.GEMELDET: MZ.schluessel(keys), MZ.UEBERGANG: MZ.schluessel(weiter),
+                 MZ.SPRACHE: "" if entschieden else sprache}
+
+
+def im_uebergang(mz: dict) -> list[str]:
+    """Alles, was ``koppeln`` weiterlaufen lässt, für die Meldung an die Admins."""
+    return MZ.schluessel([*(mz.get(MZ.UEBERGANG) or []), mz.get(MZ.SPRACHE) or ""])
 
 
 def bestand(known: Iterable[dict], ext_models: Iterable[dict]) -> list[dict]:
@@ -184,23 +300,31 @@ def vorschlag(zeile: dict, haupt: str, betreiber: str) -> dict:
     return {"klasse": k, "herkunft": herkunft, "hosting": hosting, "zugelassen": frei}
 
 
-def ansicht(m: Any) -> dict:
-    """Admin-Ansicht der Zulassungsliste mit dem, was die Gruppen-Policy ergänzt."""
+def ansicht(m: Any, einschalten: bool = False) -> dict:
+    """Admin-Ansicht der Zulassungsliste mit dem, was die Gruppen-Policy ergänzt. ``einschalten``: für die Liste vor dem
+    Einschalten, nach den Regeln, die danach gelten."""
     cfg = m.config.data
-    v = MZ.ansicht(cfg, m.group_catalog())
+    policy = DK.policy_aktiv(cfg)
+    v = MZ.ansicht(cfg, katalog(m, einschalten))
+    chat, sprache = set(chatmodelle(m)), sprachmodell(cfg)
     models = cfg.get("models") or {}
     an = models.get("enabled")
     haupt = (cfg.get("provider") or {}).get("name") or "Hauptanbieter"
     for z in v["modelle"]:
-        z["uebergang"] = DK.policy_aktiv(cfg) and MZ.im_uebergang(cfg, z["key"]) and not z["freigegeben"]
+        if policy or einschalten:
+            z["freigegeben"] = MZ.eingestuft(cfg, z["key"])
+        z["sprache"] = z["key"] == sprache and (policy or einschalten or z["eingetragen"])
+        z["chatmodell"] = z["key"] in chat
+        z["uebergang"] = policy and MZ.im_uebergang(cfg, z["key"]) and not z["freigegeben"]
         # unter „Modelle“ ausgeschaltet: Die Freigabe hier genügt dann nicht
-        z["ausgeschaltet"] = bool(an) and z["angeboten"] and not z["billed"] and z["key"] not in an
+        z["ausgeschaltet"] = bool(an) and z["angeboten"] and not z["billed"] and not z["sprache"] and z["key"] not in an
         z["vorschlag"] = vorschlag(z, haupt, m.external_operator(z["key"]) if PV.is_external(z["key"]) else f"via {haupt}")
-    return v | {"policy": DK.policy_aktiv(cfg)}
+    return v | {"policy": policy}
 
 
-def sammeln(mz: Any, zeilen: Iterable[dict], wer: str, jetzt: float) -> dict:
-    """Mehrere Modelle auf einmal einstufen: alle oder keins. Fehler nennen das Modell."""
+def sammeln(mz: Any, zeilen: Iterable[dict], wer: str, jetzt: float, chatmodelle: Iterable[str] = ()) -> dict:
+    """Mehrere Modelle auf einmal einstufen: alle oder keins. Fehler nennen das Modell. ``chatmodelle`` (nur bei
+    eingeschalteter Policy): Danach muss noch eines davon freigegeben sein, wenn es vorher so war."""
     neu = MZ.clean(mz)
     for z in zeilen:
         key = str(z.get("modell") or "")
@@ -211,19 +335,20 @@ def sammeln(mz: Any, zeilen: Iterable[dict], wer: str, jetzt: float) -> dict:
             neu = MZ.setzen(neu, key, werte, PV.is_external(key), wer, jetzt)
         except ValueError as err:
             raise ValueError(f"{key}: {err}") from None
+    MZ.letztes_pruefen(mz, neu, chatmodelle)
     return neu
 
 
 def nicht_freigegeben(cfg: dict | None, katalog: Iterable[dict]) -> int:
     """Wie viele angebotene Modelle die Policy sperrt bzw. sperren würde."""
-    return sum(1 for k in _schluessel(katalog) if not MZ.freigegeben(cfg, k))
+    return sum(1 for k in _schluessel(katalog) if not MZ.eingestuft(cfg, k))
 
 
 def ohne_lokales(cfg: dict | None, modelle: Iterable[dict], personen: Iterable[str]) -> int:
     """Wie viele Personen bei eingeschalteter Policy kein nutzbares lokales Modell hätten. ``modelle``: chatfähige,
     eingeschaltete Modelle des Hauptanbieters (id, external)."""
     zugriff = (cfg or {}).get("model_access") or {}
-    lokal = [x["id"] for x in modelle if MZ.freigegeben(cfg, x["id"])
+    lokal = [x["id"] for x in modelle if MZ.eingestuft(cfg, x["id"])
              and MZ.klasse(cfg, x["id"], bool(x.get("external"))) == MZ.LOKAL]
     return sum(1 for p in personen if not any(zugriff.get(k) is None or p in zugriff[k] for k in lokal))
 

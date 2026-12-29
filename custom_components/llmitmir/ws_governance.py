@@ -96,10 +96,16 @@ def _mz_protokoll(m, user, tool: str, objekt: str) -> None:
                    outcome="ok", decision="rule")
 
 
-@command(_t("governance/modellzulassung/get"), admin=True)
+def _mz_chatmodelle(m) -> list[str]:
+    """Wovon bei eingeschalteter Gruppen-Policy eines freigegeben bleiben muss (ADR-0030)."""
+    return MF.chatmodelle(m) if DK.policy_aktiv(m.config.data) else []
+
+
+@command(_t("governance/modellzulassung/get") | {vol.Optional("einschalten"): bool}, admin=True)
 async def ws_governance_modellzulassung_get(hass, conn, msg, m, user, st):
-    """Alle angebotenen Modelle mit Klasse und Zulassung, dazu Einträge zu Modellen, die gerade fehlen."""
-    return MF.ansicht(m)
+    """Alle angebotenen Modelle mit Klasse und Zulassung, dazu Einträge zu Modellen, die gerade fehlen.
+    ``einschalten``: für die Liste vor dem Einschalten der Gruppen-Policy."""
+    return MF.ansicht(m, bool(msg.get("einschalten")))
 
 
 @command(_t("governance/modellzulassung/modell") | {
@@ -115,7 +121,8 @@ async def ws_governance_modellzulassung_modell(hass, conn, msg, m, user, st):
     """Klasse und Freigabe eines Modells festlegen."""
     werte = {k: msg[k] for k in ("klasse", "zugelassen", *MZ.TEXTFELDER, "modellkarte") if k in msg}
     alt = MZ.einstellungen(m.config.data)
-    neu = MZ.setzen(alt, msg["modell"], werte, PV.is_external(msg["modell"]), user.id, time.time())
+    neu = MZ.setzen(alt, msg["modell"], werte, PV.is_external(msg["modell"]), user.id, time.time(),
+                    DK.policy_aktiv(m.config.data), _mz_chatmodelle(m))
     _mz_protokoll(m, user, "modellzulassung", f"Modellzulassung: {msg['modell']}")
     return await _mz_speichern(m, user, neu)
 
@@ -133,7 +140,7 @@ def _einstufung_protokoll(m, user, zeilen: list[dict]) -> None:
 @command(_t("governance/modellzulassung/sammeln") | {vol.Required("modelle"): _EINSTUFUNG}, admin=True)
 async def ws_governance_modellzulassung_sammeln(hass, conn, msg, m, user, st):
     """Klasse und Freigabe mehrerer Modelle festlegen: alle oder keins."""
-    neu = MF.sammeln(MZ.einstellungen(m.config.data), msg["modelle"], user.id, time.time())
+    neu = MF.sammeln(MZ.einstellungen(m.config.data), msg["modelle"], user.id, time.time(), _mz_chatmodelle(m))
     _einstufung_protokoll(m, user, msg["modelle"])
     return await _mz_speichern(m, user, neu)
 
@@ -141,7 +148,9 @@ async def ws_governance_modellzulassung_sammeln(hass, conn, msg, m, user, st):
 @command(_t("governance/modellzulassung/entfernen") | {vol.Required("modell"): str}, admin=True)
 async def ws_governance_modellzulassung_entfernen(hass, conn, msg, m, user, st):
     """Eintrag eines Modells löschen: Klasse und Freigabe sind danach wieder „nicht festgelegt“."""
-    neu = MZ.entfernen(MZ.einstellungen(m.config.data), msg["modell"], m.group_catalog(), DK.policy_aktiv(m.config.data))
+    policy = DK.policy_aktiv(m.config.data)
+    katalog = [{"key": k} for k in _mz_chatmodelle(m)] if policy else m.group_catalog()
+    neu = MZ.entfernen(MZ.einstellungen(m.config.data), msg["modell"], katalog, policy)
     _mz_protokoll(m, user, "modellzulassung", f"Modellzulassung entfernt: {msg['modell']}")
     return await _mz_speichern(m, user, neu)
 
@@ -235,6 +244,16 @@ def _gp_ohne_lokales_modell(m, cfg: dict, personen: list[str]) -> int:
                                  and MS.can_chat(x) and (not an or x["id"] in an)], personen)
 
 
+def _gp_sprache(m, cfg: dict) -> str:
+    """Was nach dem Einschalten für die Spracherkennung gilt (``policyadmin.folgen``)."""
+    s = MF.sprachmodell(cfg)
+    if not s:
+        return PA.SPRACHE_FEHLT
+    if not MZ.eingestuft(cfg, s):
+        return PA.SPRACHE_GESPERRT
+    return PA.SPRACHE_EXTERN if MZ.klasse(cfg, s, bool(m.model_info(s).get("external"))) != MZ.LOKAL else ""
+
+
 async def _gp_speichern(m, user, neu: dict, tool: str, eintrag: dict) -> None:
     m.config.data[GOVERNANCE_KEY] = PA.mit_einstellungen(m.config.data, neu)[GOVERNANCE_KEY]
     _version_hoch(m, user, GP.PAKET)
@@ -275,13 +294,16 @@ async def ws_governance_gruppenpolicy_schalten(hass, conn, msg, m, user, st):
     """Hauptschalter (ADR-0023). Ein- und Ausschalten nur mit Bestätigung; die Rückfrage nennt die Folgen.
 
     ``modelle``: Einstufung aus der gemeinsamen Liste (ADR-0030). Sie zählt schon für die Rückfrage, gespeichert wird sie
-    erst zusammen mit dem Schalter – wer abbricht, hat nichts geändert."""
+    erst zusammen mit dem Schalter – wer abbricht, hat nichts geändert. Ohne freigegebenes Chatmodell geht es nicht."""
     await _version_pruefen(hass, m, user, GP.PAKET, msg.get("base"))
     cfg = m.config.data
     if GP.einstellungen(cfg)["aktiv"] == msg["aktiv"]:
         return _gp_ansicht(m)
     zeilen = msg.get("modelle") or [] if msg["aktiv"] else []
     mz = MF.sammeln(MZ.einstellungen(cfg), zeilen, user.id, time.time())
+    if msg["aktiv"] and not MZ.hat_chatmodell(mz, MF.chatmodelle(m)):
+        raise ValueError("Vor dem Einschalten mindestens ein Chatmodell als lokal oder extern einstufen und freigeben. Es muss "
+                         "unter „Modelle“ eingeschaltet sein.")
     if not msg.get("confirmed"):
         if not msg["aktiv"]:
             raise CR.NeedsConfirm(PA.AUSSCHALTEN)
@@ -289,10 +311,10 @@ async def ws_governance_gruppenpolicy_schalten(hass, conn, msg, m, user, st):
         personen = await _gp_personen(hass, m)
         dann, katalog = MF.mit_zulassung(m.config.data, mz), m.group_catalog()
         raise CR.NeedsConfirm(PA.folgen(cfg, personen, user.id, bestand, _gp_ohne_lokales_modell(m, dann, personen),
-                                        MF.nicht_freigegeben(dann, katalog), len(katalog)))
+                                        MF.nicht_freigegeben(dann, katalog), len(katalog), _gp_sprache(m, dann)))
     neu = PA.schalten(cfg, msg["aktiv"])
     if msg["aktiv"]:
-        mz = MF.einschalten(mz, m.group_catalog())
+        mz = MF.einschalten(mz, MF.katalog(m, True))
         _personenlisten(m, user, MF.mit_zulassung(PA.mit_einstellungen(cfg, neu), mz))
         m.config.data[GOVERNANCE_KEY] = MF.mit_zulassung(cfg, mz)[GOVERNANCE_KEY]
         _einstufung_protokoll(m, user, zeilen)

@@ -310,18 +310,19 @@ class Manager:
         """Beim Start, einmalig: Die Gruppen-Policy war schon an, bevor sie Modelle sperrte. Vorhandene laufen weiter, und
         die Admins erfahren, dass sie einzustufen sind."""
         cfg = self.config.data
-        mz = MF.koppeln(cfg, MF.bestand((cfg.get("models") or {}).get("known") or [], self.ext_models()))
+        vorher = MF.im_uebergang(MZ.einstellungen(cfg))
+        mz = MF.koppeln(cfg, MF.bestand((cfg.get("models") or {}).get("known") or [], self.ext_models()), MF.sprachmodell(cfg))
         if mz is None:
             return
-        if mz[MZ.UEBERGANG]:  # vor dem Speichern: Bricht HA dazwischen ab, wird beim nächsten Start noch einmal gemeldet
-            await self.meldestelle.melden(MF.ART_BESTAND, "", mz[MZ.UEBERGANG])
+        if weiter := [k for k in MF.im_uebergang(mz) if k not in vorher]:  # vor dem Speichern: Bricht HA dazwischen ab, wird beim nächsten Start noch einmal gemeldet
+            await self.meldestelle.melden(MF.ART_BESTAND, "", weiter)
         cfg[GOVERNANCE_KEY] = MF.mit_zulassung(cfg, mz)[GOVERNANCE_KEY]
         await self.config.async_save()
 
     async def modelle_melden(self) -> bool:
         """Gesperrte Modelle, von denen die Admins noch nichts wissen, einmal melden. True = Konfiguration geändert (das
         Speichern übernimmt der Aufrufer, erst nach der Meldung)."""
-        neu = MF.neue(self.config.data, self.group_catalog())
+        neu = MF.neue(self.config.data, MF.katalog(self))
         for pid in dict.fromkeys(MF.anbieter(k) for k in neu):
             await self.meldestelle.melden(MF.ART_NEU, pid, [k for k in neu if MF.anbieter(k) == pid])
         if neu:
@@ -331,9 +332,9 @@ class Manager:
 
     async def modelle_entschieden(self) -> None:
         """Nach einer Entscheidung eines Admins: Meldungen, zu denen nichts mehr offen ist, gehen nicht mehr hinaus."""
-        offen = MF.zu_pruefen(self.config.data, self.group_catalog())
+        offen = MF.zu_pruefen(self.config.data, MF.katalog(self))
         for pid in (PV.MAIN, *PV.EXTERNAL):
-            if not any(MF.anbieter(k) == pid for k in offen):
+            if not any(MF.anbieter(k) == pid and not MZ.im_uebergang(self.config.data, k) for k in offen):
                 await self.meldestelle.behoben([MF.ART_NEU], pid)
         if not any(MZ.im_uebergang(self.config.data, k) for k in offen):
             await self.meldestelle.behoben([MF.ART_BESTAND])

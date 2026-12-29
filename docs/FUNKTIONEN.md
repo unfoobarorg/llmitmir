@@ -133,6 +133,10 @@
   Automatik wählt nur unter freigegebenen. „Modelle einstufen“ zeigt die offenen Modelle mit Vorschlägen und Sammelauswahl.
   Externe Modelle brauchen zusätzlich die Freigabe je Person unter *Modelle*. War die Policy beim Update schon an, laufen
   vorhandene Modelle weiter (Kennzeichen „läuft übergangsweise“), bis ein Admin entscheidet.
+  Einschalten geht erst mit einem freigegebenen Chatmodell, und das letzte lässt sich nicht sperren. „Unklar“ genügt nicht für
+  eine Freigabe. **Spracherkennung:** Das eingetragene Modell steht mit in der Liste und braucht Einstufung und Freigabe. Läuft es
+  extern, geht in Chats mit internen Daten keine Spracheingabe, auch keine Abschrift von Tonaufnahmen; der Hinweis kommt vor der
+  Aufnahme. Die Spracherkennung des Browsers bleibt bei eingeschalteter Gruppen-Policy aus.
 - **Gruppen-Policy** (*Admin → Gruppen-Policy*, `policyadmin.py`): Vorgaben für alle (Standard-Policy) und je Einheit aus
   *Rollen & Teams*, dazu die Rechte-Rollen „Erweitert“, „Freigabe“ und „Datenschutz/Audit“. Standard: aus. Vor dem
   Einschalten kommt die Liste zum Einstufen der Modelle, dann eine Rückfrage mit den Folgen. Eingeschaltet
