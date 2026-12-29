@@ -36,6 +36,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   Erledigte Meldungen heißen auf Englisch „resolved“.
 - Ohne Gruppen-Policy bleiben Spracheingabe und Freigaben, wie sie sind.
 
+## 2.10.0 – Gruppen-Policy und Modellfreigabe, Meldestelle, lesbare Werkzeugkarten, Branch-Wechsel in Code, bessere Websuche
+
 ### Behoben: Spracheingabe lässt sich fortsetzen
 - Steht schon Text im Eingabefeld oder hängt eine Datei an, bleibt das Mikrofon neben „Senden“ stehen. Ein weiteres Diktat
   hängt seinen Text hinten an. Bisher verschwand der Knopf nach dem ersten Diktat, es ging nur noch Senden.
