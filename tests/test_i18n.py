@@ -26,7 +26,7 @@ RAISE_MODULES = ["ws.py", "sections.py", "backgrounds.py", "boards.py", "access.
                  "dashboards.py", "audit.py", "i18n.py", "mcp.py", "http.py", "speech.py", "claude_client.py", "provider.py",
                  "org.py", "roletasks.py", "messages.py", "ws_messages.py", "modellzulassung.py", "datenklasse.py",
                  "gruppenpolicy.py", "policyadmin.py", "klassenantrag.py", "rechte.py", "ws_governance.py", "meldestelle.py",
-                 "ws_meldestelle.py"]
+                 "ws_meldestelle.py", "modellfreigabe.py"]
 RAISE_NAMES = {"ValueError", "PermissionError", "KeyError", "QuotaError", "QuotaExhausted", "ProviderError"}
 
 

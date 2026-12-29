@@ -8,8 +8,10 @@ import voluptuous as vol
 
 from . import audit as AU
 from . import configrev as CR
+from . import datenklasse as DK
 from . import meldekanaele as MK
 from . import meldestelle as MS
+from . import modellfreigabe as MF
 from .meldestelle import Person
 from .ws import _admin_agent, _t, command
 from .ws_governance import _version_hoch, _version_pruefen
@@ -24,7 +26,10 @@ async def _ansicht(hass, m) -> dict:
     cfg, admins = m.config.data, await _admins(hass)
     e = MS.einstellungen_ansicht(cfg)
     e["empfaenger"] = {uid: a for uid, a in e["empfaenger"].items() if uid in admins}
-    meldungen = [{**x, "erledigt_von": admins.get(x["erledigt_von"], "")} for x in m.meldestelle.ansicht()]
+    # Mit Gruppen-Policy ist ein neues Modell gesperrt: Die Meldung führt dorthin, wo ein Admin es freigibt
+    freigabe = {MF.ART_NEU: MF.ZIEL} if DK.policy_aktiv(cfg) else {}
+    meldungen = [{**x, "erledigt_von": admins.get(x["erledigt_von"], ""), "ziel": freigabe.get(x["art"], x["ziel"])}
+                 for x in m.meldestelle.ansicht()]
     return {"meldungen": meldungen, "stoerungen": m.meldestelle.stoerungen(), "einstellungen": e,
             "admins": [{"id": uid, "name": name} for uid, name in admins.items()],
             "rev": CR.rev(cfg.get(CR.REVISIONS), MS.STORE_KEY)}

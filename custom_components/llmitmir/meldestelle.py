@@ -70,6 +70,8 @@ ARTEN: dict[str, Art] = {a.kennung: a for a in (
         "Ein KI-Anbieter ist nicht erreichbar. Bitte prüfen.", "providers"),
     Art("neues_modell", False, "Neues Modell verfügbar",
         "Ein neues Modell ist verfügbar. Bitte prüfen.", "models"),
+    Art("modelle_einstufen", False, "Vorhandene Modelle einstufen",
+        "Vorhandene Modelle sind noch nicht eingestuft. Bitte prüfen.", "zulassung"),
 )}
 
 BETREFF = "LLMitMir: Meldung für Admins"

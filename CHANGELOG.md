@@ -80,6 +80,20 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   oder „zuletzt Fehler“, dazu Grund und Fehler in 24 Stunden. Gilt seit dem letzten Neustart.
 - Für Entwickler und Admins: `tests/websuche_messen.py` misst mit einem Testsatz aus 22 Fragen, wie gut die Websuche trifft.
 
+### Neue Modelle erst nach Freigabe (nur bei aktiver Gruppen-Policy)
+- Ein neues Modell ist für alle gesperrt, bis ein Admin es als lokal oder extern einstuft und freigibt. Das gilt für
+  Auswahl, Chat, Code, geplante Aufgaben, Kacheln, Teilaufgaben, Automatik und Notfallmodell. LLMitMir lehnt mit Grund ab,
+  schreibt es ins Zugriffsprotokoll und wechselt nie still auf ein anderes Modell.
+- Admins bekommen dazu eine Meldung, auch bei neuen Modellen externer Anbieter. Sie führt zu *Admin → Modellzulassung*.
+  Nach der Freigabe ist das Modell ohne Neuladen nutzbar.
+- „Modelle einstufen“ zeigt alle offenen Modelle in einer Liste, mit Vorschlägen und Sammelauswahl. Dieselbe Liste kommt
+  vor dem Einschalten der Gruppen-Policy. Die Rückfrage nennt die Zahl der gesperrten Modelle und warnt, wenn Personen
+  ohne nutzbares lokales Modell dastünden.
+- **Nach dem Update bei schon eingeschalteter Gruppen-Policy:** Vorhandene Modelle laufen weiter, bis ein Admin
+  entscheidet. Die Admins bekommen eine Meldung.
+- Wird die Einstufung als extern entfernt oder ein Modell neu als extern eingestuft, verfällt seine Freigabe je Person.
+- Ohne Gruppen-Policy ändert sich nichts.
+
 ### Meldestelle für Admins, mit Versand per E-Mail
 - Neuer Bereich *Admin → Meldungen*: Was Admins wissen müssen, steht dort für alle Admins, bis jemand es abhakt. Die Zahl
   der offenen Meldungen steht an „Admin“ in der Seitenleiste und am Bereich.

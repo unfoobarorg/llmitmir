@@ -90,8 +90,10 @@ def remove(cfg: dict, pid: str) -> dict:
     gov = cfg.get("governance")
     mz = gov.get("modellzulassung") if isinstance(gov, dict) else None
     if isinstance(mz, dict) and isinstance(mz.get("modelle"), dict):
+        listen = {f: [k for k in mz[f] if not str(k).startswith(pre)] for f in ("gemeldet", "uebergang")
+                  if isinstance(mz.get(f), list)}
         out["governance"] = {**gov, "modellzulassung": {
-            **mz, "modelle": {k: v for k, v in mz["modelle"].items() if not str(k).startswith(pre)}}}
+            **mz, **listen, "modelle": {k: v for k, v in mz["modelle"].items() if not str(k).startswith(pre)}}}
     return out
 
 
