@@ -33,7 +33,7 @@ import { BrowserListener, Mic, Speaker, ttsChoice, ttsFallback, ttsSetup, type T
 import { SentenceFeed, isNoise, resumeText } from "./voicetext";
 import { dateiFrageCard, dateiFrageText, isDateiFrage } from "./dateifrage";
 import { BRIDGE_PHRASES, Bridge, Director, addressed, dateiAntwort, endpoint, extractName, isStop, pauseFor, permAnswer, type Pose } from "./voiceflow";
-import { browserErlaubt, sttOrt, type SttOrt } from "./sttort";
+import { browserErlaubt, gespraechOrt, type SttOrt } from "./sttort";
 
 /** Frage nach mehr Modellaufrufen (Werkzeug „more_steps“). */
 const isStepAsk = (p: any) => p?.tool === "more_steps" || !!p?.steps;
@@ -232,8 +232,8 @@ export class Voice extends StoreElement {
     // Mitten im Gespräch gesperrt (Freigabe entzogen, Chat jetzt intern): beenden und sagen, warum
     if (e instanceof SttGesperrt && this.active) { this.endSession(); this.fail(e.message); }
   }
-  /** Wohin gesprochen wird; ein Gespräch legt seinen Chat erst mit der ersten Nachricht an, ohne Projekt. */
-  private sttOrt(): SttOrt { return sttOrt(this.chatId || ""); }
+  /** Wohin gesprochen wird; ein Gespräch legt seinen Chat erst mit der ersten Nachricht an, im Projekt „Gespräche“. */
+  private sttOrt(): SttOrt { return gespraechOrt(this.chatId); }
 
   private async openChat(id: string) {
     this.mine = id;

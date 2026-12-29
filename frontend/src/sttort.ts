@@ -4,8 +4,9 @@
 
 /** Stand aus store.data.stt: ganz gesperrt (mit Grund) oder extern. Fehlt er, gilt keine Gruppen-Policy. */
 export type SttStand = { gesperrt: string; extern: boolean } | null | undefined;
-/** Der Chat, in den gesprochen wird. `neu`: noch nicht gespeichert, dann zählen Projekt und Zugänge seiner Ordner. */
-export type SttOrt = { chat?: string; projekt?: string; neu?: boolean; zugaenge?: string[] };
+/** Der Chat, in den gesprochen wird. `neu`: noch nicht gespeichert, dann zählen Projekt und Zugänge seiner Ordner.
+ *  `gespraech`: neues Sprachgespräch, der Server legt es ins Projekt „Gespräche“. */
+export type SttOrt = { chat?: string; projekt?: string; neu?: boolean; zugaenge?: string[]; gespraech?: boolean };
 
 export function sttOrt(chat: string, projekt?: string | null, ordner: any[] = []): SttOrt {
   if (chat) return { chat };
@@ -13,11 +14,14 @@ export function sttOrt(chat: string, projekt?: string | null, ordner: any[] = []
   return { neu: true, ...(projekt ? { projekt } : {}), ...(z.length ? { zugaenge: z } : {}) };
 }
 
+export const gespraechOrt = (chat?: string | null): SttOrt => chat ? { chat } : { neu: true, gespraech: true };
+
 /** Der Ort als Teil der Adresse von /api/llmitmir/transcribe. Nur Kennungen. */
 export function ortAnhaengen(q: URLSearchParams, o?: SttOrt): URLSearchParams {
   if (o?.chat) q.set("chat", o.chat);
   if (o?.projekt) q.set("projekt", o.projekt);
   if (o?.neu) q.set("neu", "1");
+  if (o?.gespraech) q.set("gespraech", "1");
   for (const z of o?.zugaenge || []) q.append("zugang", z);
   return q;
 }

@@ -27,6 +27,7 @@ from . import modellgate as KG
 from . import models as MS
 from . import modellzulassung as MZ
 from . import providers as PV
+from . import retention as RT
 from .const import GOVERNANCE_KEY
 
 NAME = MZ.PAKET                      # Name der Prüfung (Zugriffsprotokoll)
@@ -127,9 +128,10 @@ def chatmodelle(m: Any) -> list[str]:
 
 
 async def ort(m: Any, st: Any, chat_id: str = "", projekt: str = "", neu: bool = False,
-              zugaenge: Iterable[str] = ()) -> tuple[dict, list[dict], bool]:
+              zugaenge: Iterable[str] = (), gespraech: bool = False) -> tuple[dict, list[dict], bool]:
     """Wohin gesprochen wird: (Chat, zusätzliche Quellen seiner Datenklasse, bekannt). ``neu``: Der Chat ist noch nicht
-    gespeichert, dann zählen sein Projekt und die Zugänge seiner Ordner. Gesucht wird nur in den Daten der Person; fehlt
+    gespeichert, dann zählen sein Projekt und die Zugänge seiner Ordner. ``gespraech``: ein neues Sprachgespräch, es landet
+    im Projekt „Gespräche“ (``Manager.voice_project_id``); gibt es das noch nicht, gilt die Klasse ohne Angabe. Gesucht wird nur in den Daten der Person; fehlt
     die Angabe oder gehört der Chat jemand anderem, ist der Ort nicht bekannt."""
     if chat_id:
         try:
@@ -137,6 +139,9 @@ async def ort(m: Any, st: Any, chat_id: str = "", projekt: str = "", neu: bool =
         except (ValueError, KeyError):
             chat = None
         return chat or {}, [], chat is not None
+    if neu and gespraech and not projekt:
+        p = RT.voice_project(st.meta.get("projects"))
+        return ({"project_id": p["id"]}, [], True) if p else ({}, [KG.aus_projekt({"name": RT.VOICE_PROJECT_NAME})], True)
     if not neu or (projekt and projekt not in (st.meta.get("projects") or {})):
         return {}, [], False
     return {"project_id": projekt or None}, KG.aus_zugaengen(m.config.data, st.meta, zugaenge), True

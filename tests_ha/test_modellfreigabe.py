@@ -275,7 +275,7 @@ async def test_diktat_nach_freigabe_und_datenklasse(hass, welt, gesendet, hass_w
         r = await http.post("/api/llmitmir/transcribe", params={"kind": "final", **q}, data=b"x" * 100)
         j = await r.json()
         # die Frage vor der Aufnahme bekommt dieselbe Antwort
-        vorher = await _ok(admin, "transcribe/check", **{k: (v == "1" if k == "neu" else v) for k, v in q.items() if k != "kind"})
+        vorher = await _ok(admin, "transcribe/check", **{k: (v == "1" if k in ("neu", "gespraech") else v) for k, v in q.items() if k != "kind"})
         assert vorher["grund"] == (j["message"] if r.status == 403 else "")
         return r.status, j.get("message") or j["text"]
 
@@ -289,7 +289,7 @@ async def test_diktat_nach_freigabe_und_datenklasse(hass, welt, gesendet, hass_w
 
     await _ok(admin, "governance/modellzulassung/sammeln", modelle=[_e(SPRACHE, "extern")])
     assert (await _ok(admin, "bootstrap"))["stt"] == {"gesperrt": "", "extern": True}
-    for q in ({"chat": geheim["id"]}, {"neu": "1", "projekt": "intern"}, {}, {"chat": "fremd"}, {"neu": "1", "projekt": "fremd"}):
+    for q in ({"chat": geheim["id"]}, {"neu": "1", "gespraech": "1"}, {"neu": "1", "projekt": "intern"}, {}, {"chat": "fremd"}, {"neu": "1", "projekt": "fremd"}):
         status, text = await diktat(**q)
         assert status == 403 and "läuft extern" in text
     assert gesendet == []

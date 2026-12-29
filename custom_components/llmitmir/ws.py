@@ -2561,11 +2561,11 @@ async def ws_admin_get(hass, conn, msg, m, user, st):
 
 
 @command(_t("transcribe/check") | {vol.Optional("chat"): str, vol.Optional("projekt"): str, vol.Optional("neu"): bool,
-                                    vol.Optional("zugaenge"): [str]})
+                                    vol.Optional("zugaenge"): [str], vol.Optional("gespraech"): bool})
 async def ws_transcribe_check(hass, conn, msg, m, user, st):
     """Vor der Aufnahme: Darf hier gesprochen werden? Dieselbe Prüfung wie beim Abschreiben (http.TranscribeView)."""
     chat, zusatz, bekannt = await MF.ort(m, st, msg.get("chat") or "", msg.get("projekt") or "", bool(msg.get("neu")),
-                                         msg.get("zugaenge") or [])
+                                         msg.get("zugaenge") or [], bool(msg.get("gespraech")))
     return {"grund": MF.sprache_grund(m, user.id, st, chat, zusatz, bekannt, notieren=False) or ""}
 
 

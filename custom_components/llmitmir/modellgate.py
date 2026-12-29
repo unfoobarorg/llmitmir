@@ -89,6 +89,11 @@ def aus_argumenten(cfg: dict, meta: dict, args: dict | None) -> list[dict]:
     return [_zugang(c, cfg) for c in gefunden if c]
 
 
+def aus_projekt(p: dict) -> dict:
+    """Klasse eines Projekts als Quelle, auch bevor es angelegt ist."""
+    return _quelle(DL.Q_PROJEKT, p.get("name"), DK.projekt_klasse(p))
+
+
 def aus_zugaengen(cfg: dict, meta: dict, ids: Any) -> list[dict]:
     """Klassen von Zugängen nach Kennung: für die Ordner einer Code-Session, die noch nicht gespeichert ist."""
     creds = meta.get("credentials") or {}

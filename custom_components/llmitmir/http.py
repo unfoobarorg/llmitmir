@@ -247,7 +247,7 @@ class TranscribeView(_Base):
             return self.json_message("Aufnahme zu lang", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
         # Gruppen-Policy (ADR-0030): Freigabe des Modells und Datenklasse des Chats, bevor etwas hinausgeht
         chat, zusatz, bekannt = await MF.ort(m, st, q.get("chat") or "", q.get("projekt") or "", q.get("neu") == "1",
-                                             q.getall("zugang", []))
+                                             q.getall("zugang", []), q.get("gespraech") == "1")
         if why := MF.sprache_grund(m, user.id, st, chat, zusatz, bekannt):
             self._timed(m, timer, "skipped")
             return self.json({"message": why, "gesperrt": True}, HTTPStatus.FORBIDDEN)

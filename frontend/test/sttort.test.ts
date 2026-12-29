@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { browserErlaubt, ortAnhaengen, sttGrund, sttOrt } from "../src/sttort";
+import { browserErlaubt, gespraechOrt, ortAnhaengen, sttGrund, sttOrt } from "../src/sttort";
 
 const nie = async (): Promise<{ grund: string }> => { throw new Error("darf nicht fragen"); };
 
@@ -13,6 +13,11 @@ test("Ort: gespeicherter Chat, sonst Projekt und Zugänge der Ordner", () => {
   assert.equal(ortAnhaengen(new URLSearchParams({ kind: "final" }), sttOrt("", "p1", [{ zugang: "z1" }, { zugang: "z2" }])).toString(),
     "kind=final&projekt=p1&neu=1&zugang=z1&zugang=z2");
   assert.equal(ortAnhaengen(new URLSearchParams(), undefined).toString(), "");
+});
+
+test("Ein neues Gespräch sagt, dass es eins ist: Es landet im Projekt „Gespräche“", () => {
+  assert.deepEqual(gespraechOrt("c1"), { chat: "c1" });
+  assert.equal(ortAnhaengen(new URLSearchParams(), gespraechOrt()).toString(), "neu=1&gespraech=1");
 });
 
 test("Ohne Gruppen-Policy fragt niemand, und die Browser-Erkennung bleibt möglich", async () => {

@@ -506,6 +506,20 @@ def test_gemerkte_quellen_zaehlen_auch_ohne_projekt():
     assert MF.sprache_grund(m, "u1", st, {"project_id": "offen"})
 
 
+def test_neues_gespraech_zaehlt_wie_sein_projekt():
+    """Es landet im Projekt „Gespräche“, das ohne Angabe als intern gilt, auch bevor es angelegt ist."""
+    m, st, *_ = _sprachwelt(_frei("extern"))
+
+    def grund():
+        return MF.sprache_grund(m, "u1", st, *_run(MF.ort(m, st, neu=True, gespraech=True)))
+    assert "läuft extern" in grund()
+    st.meta["projects"]["g"] = {"id": "g", "name": "Gespräche", "auto": "voice"}
+    assert "läuft extern" in grund()
+    st.meta["projects"]["g"]["datenklasse"] = "oeffentlich"
+    assert grund() is None
+    assert MF.sprache_grund(m, "u1", st, *_run(MF.ort(m, st, neu=True))) is None      # Diktat ohne Projekt
+
+
 @pytest.mark.parametrize("angabe", [{}, {"chat_id": "fremd"}, {"projekt": "fremd", "neu": True}, {"projekt": "offen"}])
 def test_unbekannter_ort_zaehlt_als_intern(angabe):
     m, st, _c, _ = _sprachwelt(_frei("extern"))
