@@ -4,6 +4,11 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Behoben: Daten einer Person wurden manchmal doppelt geladen
+- Kamen nach einem Neustart zwei erste Zugriffe auf dieselbe Person fast gleichzeitig, lud LLMitMir ihre Daten zweimal.
+  Der überzählige Stand konnte Sekunden später gespeichert werden und eine gerade gemachte Änderung überschreiben. Der
+  zweite Zugriff wartet jetzt auf den ersten; beim Entladen wird ein noch laufendes Laden abgewartet.
+
 ### Werkzeuge: unbekannte Parameter werden abgelehnt
 - Schickt das Modell einen Parameter, den ein Werkzeug nicht kennt (z. B. `speicher_als` statt `speichern_als`), wird der
   Aufruf abgelehnt, bevor etwas passiert. Die Meldung nennt die gültigen Felder mit Typ, markiert die Pflichtfelder und

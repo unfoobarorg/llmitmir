@@ -176,6 +176,7 @@ class Manager:
         # Globale Suche: gefaltete Chattexte im Arbeitsspeicher (search.py); Höchstzahl aus der Admin-Einstellung
         self.chat_index = SE.ChatIndex()
         self.users: dict[str, UserStore] = {}
+        self._user_locks: dict[str, asyncio.Lock] = {}   # erstes Laden je Person (user_store)
         self.subscribers: dict[str, set[Callable[[dict], None]]] = {}
         # Abos je Websocket-Verbindung (id(conn) -> {user_id: {...}}), damit dieselbe Seite sich
         # nicht zweimal anmeldet und jedes Ereignis doppelt bekommt
@@ -1173,14 +1174,26 @@ class Manager:
 
     async def user_store(self, user_id: str) -> UserStore:
         st = self.users.get(user_id)
-        if st is None:
-            st = UserStore(self.hass, user_id)
-            await st.async_load()
-            if CN.sync(st.meta, self.config.data):  # Konnektoren seit dem letzten Laden geändert
-                st.schedule_save(5)
-            self.users[user_id] = st
-            await self._heal_interrupted(st)
+        if st is not None:
+            return st
+        # Nur einmal laden: Sonst hätten zwei gleichzeitige erste Zugriffe je einen eigenen Stand, und der vergessene
+        # überschriebe mit seiner verzögerten Speicherung Änderungen des anderen.
+        async with self._user_locks.setdefault(user_id, asyncio.Lock()):
+            st = self.users.get(user_id)
+            if st is None:
+                st = UserStore(self.hass, user_id)
+                await st.async_load()
+                if CN.sync(st.meta, self.config.data):  # Konnektoren seit dem letzten Laden geändert
+                    st.schedule_save(5)
+                self.users[user_id] = st
+                await self._heal_interrupted(st)
         return st
+
+    async def stores_loaded(self) -> None:
+        """Wartet, bis kein Laden einer Person mehr läuft (beim Entladen, damit auch deren Speicherung erledigt wird)."""
+        for lock in list(self._user_locks.values()):
+            async with lock:
+                pass
 
     def _stopping(self) -> bool:
         """Home Assistant fährt herunter oder LLMitMir wird entladen – ein Abbruch kam nicht von der Person."""

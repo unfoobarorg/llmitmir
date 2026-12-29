@@ -257,6 +257,7 @@ async def _tell_admins_anomalies(hass, manager) -> None:
 
 
 async def _flush_all(manager) -> None:
+    await manager.stores_loaded()
     for st in list(manager.users.values()):
         try:
             await st.async_flush()
