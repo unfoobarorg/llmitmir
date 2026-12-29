@@ -295,7 +295,10 @@ class TranscribeView(_Base):
 
 
 class SpeakView(_Base):
-    """Die feste Stimme des Roboters: Text hinein, MP3 heraus (dieselbe Stimme auf jedem Gerät)."""
+    """Die feste Stimme des Roboters: Text hinein, MP3 heraus (dieselbe Stimme auf jedem Gerät).
+
+    Mit Gruppen-Policy geht aus Chats mit internen Daten nichts hinaus (ADR-0031): ``chat`` oder ``neu`` mit ``projekt``
+    bzw. ``gespraech`` sagen, wozu der Text gehört. ``probe``: die Stimmprobe, ihr Text steht in speech.py."""
 
     url = "/api/llmitmir/speak"
     name = "api:llmitmir:speak"
@@ -308,11 +311,17 @@ class SpeakView(_Base):
             body = await request.json()
         except ValueError:
             return self.json_message("Ungültige Anfrage", HTTPStatus.BAD_REQUEST)
-        text = str(body.get("text") or "")
+        probe = body.get("probe") is True
+        text = SP.PROBE if probe else str(body.get("text") or "")
         lang = str(body.get("lang") or "de")
         voice = str(body.get("voice") or "")
         if not text.strip():
             return self.json_message("Kein Text", HTTPStatus.BAD_REQUEST)
+        if not probe:
+            chat, zusatz, bekannt = await MF.ort(m, st, str(body.get("chat") or ""), str(body.get("projekt") or ""),
+                                                 body.get("neu") is True, gespraech=body.get("gespraech") is True)
+            if why := MF.vorlesen_grund(m, user.id, st, chat, zusatz, bekannt):
+                return self.json({"message": why, "gesperrt": True}, HTTPStatus.FORBIDDEN)
         try:
             audio = await SP.synthesize(text, lang, voice)
         except ValueError as e:

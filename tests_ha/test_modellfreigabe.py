@@ -359,3 +359,52 @@ async def test_update_mit_freigegebener_erster_stufe(hass, welt, hass_ws_client,
     assert (await _ok(admin, "bootstrap"))["stt"] == {"gesperrt": "", "extern": False}
     v = {z["key"]: z for z in (await _ok(admin, "governance/modellzulassung/get"))["modelle"]}
     assert v["zwei"]["uebergang"] and v[SPRACHE]["uebergang"] and not v["zwei"]["freigegeben"]
+
+
+# ----------------------------------------------------------------- Vorlesen (E5, ADR-0031)
+
+async def test_vorlesen_nur_ausserhalb_interner_chats(hass, welt, hass_ws_client, hass_client, hass_admin_user, hass_read_only_user, monkeypatch):
+    from custom_components.llmitmir import speech as SP
+
+    m, uid = welt, hass_admin_user.id
+    m.config.data["allowed_users"].append(hass_read_only_user.id)
+    admin, http = await hass_ws_client(hass), await hass_client()
+    raus: list[str] = []
+
+    async def _speak(text, vid):                                       # hier geht nichts an den Dienst
+        raus.append(text)
+        return b"mp3"
+
+    monkeypatch.setattr(SP, "_speak", _speak)
+    SP.clear_cache()
+    st = await m.user_store(uid)
+    st.meta["projects"] |= {"offen": {"id": "offen", "name": "Offen", "datenklasse": "oeffentlich"},
+                            "intern": {"id": "intern", "name": "Intern", "datenklasse": "intern"}}
+    frei, geheim = await m.create_chat(uid, "chat", model="haus"), await m.create_chat(uid, "chat", "intern", model="haus")
+    offen = await m.create_chat(uid, "chat", "offen", model="haus")
+    fremd = await m.create_chat(hass_read_only_user.id, "chat", model="haus")
+
+    async def vor(text: str, **kw) -> int:
+        r = await http.post("/api/llmitmir/speak", json={"text": text, "lang": "de", **kw})
+        if r.status == 403:
+            assert (await r.json())["gesperrt"] is True
+        return r.status
+
+    gesperrt = ({"chat": geheim["id"]}, {}, {"chat": "gibtsnicht"}, {"chat": fremd["id"]}, {"neu": True, "projekt": "intern"},
+                {"neu": True, "gespraech": True}, {"neu": "1"}, {"chat": geheim["id"], "probe": "ja"})
+    for i, q in enumerate(gesperrt):                                   # ohne Policy unverändert
+        assert await vor(f"vorher {i}", **q) == 200
+    assert len(raus) == len(gesperrt)
+    await _an(admin, _e("haus"), _e(SPRACHE))
+    raus.clear()
+    for i, q in enumerate(gesperrt):
+        assert await vor(f"nachher {i}", **q) == 403, q
+        assert await vor(f"vorher {i}", **q) == 403, q                 # auch nicht aus dem Zwischenspeicher
+    assert raus == []
+    for i, q in enumerate(({"chat": frei["id"]}, {"chat": offen["id"]}, {"neu": True}, {"neu": True, "projekt": "offen"})):
+        assert await vor(f"offen {i}", **q) == 200
+    assert len(raus) == 4
+    # Stimmprobe: Gesprochen wird nur der feste Text des Servers
+    raus.clear()
+    assert await vor("Geheim aus dem Chat", chat=geheim["id"], probe=True) == 200
+    assert raus == [SP.PROBE]

@@ -9,6 +9,7 @@ ergänzt, was die Policy dazu braucht:
 - ``einschalten``   Stand beim Umlegen des Hauptschalters
 - ``vorschlag``, ``sammeln``  die gemeinsame Liste zum Einstufen
 - ``sprache_grund`` dieselben Regeln für das Modell der Spracherkennung (Diktat, Sprachgespräch, Tonaufnahmen)
+- ``vorlesen_grund`` kein Text aus internen Chats an die eingebaute Stimme (speech.py, ADR-0031)
 - ``personen_zuruecksetzen``  alte Personenlisten werden nicht zu einer Freigabe für ein externes Modell
 
 **Keine Fehlmeldungen bei Störungen:** Modelle externer Anbieter verschwinden, wenn der Anbieter hakt, und tauchen wieder
@@ -70,7 +71,8 @@ def sperre(m: Any, user_id: str, key: str, st: Any = None, chat: dict | None = N
     return grund(key)
 
 
-def _protokoll(m: Any, user_id: str, key: str, st: Any, chat: dict | None, warum: str, pruefung: str) -> None:
+def _protokoll(m: Any, user_id: str, key: str, st: Any, chat: dict | None, warum: str, pruefung: str,
+               klasse: str = "") -> None:
     from . import governance as GV
 
     chat = chat or {}
@@ -78,7 +80,7 @@ def _protokoll(m: Any, user_id: str, key: str, st: Any, chat: dict | None, warum
     lauf = m.active_run(chat["id"]) if chat.get("id") else None
     agent = AU.agent_info(user_id, chat, (meta.get("tasks") or {}).get(chat.get("task_id") or ""),
                           (meta.get("projects") or {}).get(chat.get("project_id") or ""))
-    m.audit.record(AU.EV_RULE, agent, lauf.id if lauf else "", model=key, model_class=m.model_class(key),
+    m.audit.record(AU.EV_RULE, agent, lauf.id if lauf else "", model=key, model_class=klasse or m.model_class(key),
                    **GV.protokoll(GV.VOR_MODELL, GV.Entscheidung(GV.GESPERRT, warum, pruefung=pruefung)))
 
 
@@ -147,6 +149,13 @@ async def ort(m: Any, st: Any, chat_id: str = "", projekt: str = "", neu: bool =
     return {"project_id": projekt or None}, KG.aus_zugaengen(m.config.data, st.meta, zugaenge), True
 
 
+def _nur_lokal(m: Any, st: Any, chat: dict, zusatz: list[dict] | None) -> tuple[bool, list[dict]]:
+    """Darf aus diesem Chat nichts an einen externen Dienst? Dazu die Gründe (leer, wenn es am Projekt liegt)."""
+    rs = KG.gruende(m.config.data, st, chat, zusatz) or m.chat_lock(st, chat)
+    projekt = (st.meta.get("projects") or {}).get(chat.get("project_id") or "") or {}
+    return bool(rs or projekt.get("no_external")), rs
+
+
 def sprache_grund(m: Any, user_id: str, st: Any, chat: dict, zusatz: list[dict] | None = None, bekannt: bool = True,
                   notieren: bool = True) -> str | None:
     """Grund, aus dem hier nichts an die Spracherkennung gehen darf, sonst ``None``. Ohne Gruppen-Policy immer ``None``.
@@ -167,9 +176,8 @@ def sprache_grund(m: Any, user_id: str, st: Any, chat: dict, zusatz: list[dict] 
         warum, pruefung = ("Die Spracherkennung ist hier gesperrt: Sie läuft extern, und der Chat ließ sich nicht zuordnen. "
                            "Bitte die Seite neu laden."), KG.NAME
     else:
-        rs = KG.gruende(cfg, st, chat, zusatz) or m.chat_lock(st, chat)
-        projekt = (st.meta.get("projects") or {}).get(chat.get("project_id") or "") or {}
-        if not rs and not projekt.get("no_external"):
+        nur_lokal, rs = _nur_lokal(m, st, chat, zusatz)
+        if not nur_lokal:
             return None
         klasse = next((r["klasse"] for r in rs if r.get("kind") == DL.KIND_KLASSE), None)
         warum = (f"Die Spracherkennung ist hier gesperrt: Sie läuft extern, und Daten der Klasse „{DK.label(klasse)}“ dürfen "
@@ -179,6 +187,19 @@ def sprache_grund(m: Any, user_id: str, st: Any, chat: dict, zusatz: list[dict] 
     if notieren:
         _protokoll(m, user_id, key, st, chat, warum, pruefung)
     return warum
+
+
+VORLESEN = "edge-tts"     # Name der eingebauten Stimme im Zugriffsprotokoll
+NUR_GERAET = "Hier liest nur eine Stimme des Geräts vor: Die eingebaute Stimme läuft extern, und die Daten hier dürfen nicht hinaus."
+
+
+def vorlesen_grund(m: Any, user_id: str, st: Any, chat: dict, zusatz: list[dict] | None = None, bekannt: bool = True) -> str | None:
+    """Grund, aus dem kein Text dieses Chats an die eingebaute Stimme gehen darf, sonst ``None``. Ohne Gruppen-Policy immer
+    ``None``. Ort und Regeln wie bei einer externen Spracherkennung (``ort``, ``sprache_grund``)."""
+    if not DK.policy_aktiv(m.config.data) or (bekannt and not _nur_lokal(m, st, chat, zusatz)[0]):
+        return None
+    _protokoll(m, user_id, VORLESEN, st, chat, NUR_GERAET, KG.NAME, AU.MC_EXTERNAL)
+    return NUR_GERAET
 
 
 def sprache_stand(m: Any) -> dict | None:

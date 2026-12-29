@@ -27,7 +27,8 @@ import { store, navigate, isSimple, permHere, SttGesperrt, SttLimit, DELTA } fro
 import { STT_RATE, peekGap, speechLocale, standbyGap } from "./sttplan";
 import { t, tb, dateLocale } from "./i18n";
 import { defaultLabel, modelName } from "./modelpick";
-import { confirmExternal, isExternal } from "./external";
+import { chatLock, confirmExternal, isExternal } from "./external";
+import { geraetestimme, nurGeraet } from "./geraetestimme";
 import { Robot3D, type RobotState } from "./robot3d";
 import { BrowserListener, Mic, Speaker, ttsChoice, ttsFallback, ttsSetup, type TtsChoice, type TtsSetup } from "./voiceio";
 import { SentenceFeed, isNoise, resumeText } from "./voicetext";
@@ -235,6 +236,13 @@ export class Voice extends StoreElement {
   /** Wohin gesprochen wird; ein Gespräch legt seinen Chat erst mit der ersten Nachricht an, im Projekt „Gespräche“. */
   private sttOrt(): SttOrt { return gespraechOrt(this.chatId); }
 
+  /** Liest hier nur eine Stimme des Geräts vor? (Interne Daten bei eingeschalteter Gruppen-Policy, ADR-0031) */
+  private nurGeraet(): boolean {
+    const id = this.chatId || "";
+    return nurGeraet(store.data, id, store.chats.get(id) || (store.data?.chats || []).find((c: any) => c.id === id), chatLock);
+  }
+  private stummGesagt = false;
+
   private async openChat(id: string) {
     this.mine = id;
     try {
@@ -279,6 +287,14 @@ export class Voice extends StoreElement {
       const sp = this.speaker = new Speaker(store.api.hass, this.ctx!);
       sp.lang = this.locale; sp.choice = ttsChoice(this.tts, this.cfg.tts, this.locale);
       sp.fallback = ttsFallback(this.tts, this.locale);
+      sp.ort = () => this.sttOrt(); sp.nurGeraet = () => this.nurGeraet();
+      this.stummGesagt = false;
+      sp.onStumm = () => {
+        if (this.stummGesagt) return;
+        this.stummGesagt = true;
+        store.notify(t("Dieses Gerät hat keine eigene Stimme. In Chats mit internen Daten steht der Text deshalb nur im Bild."));
+      };
+      if (this.nurGeraet() && "speechSynthesis" in window) void geraetestimme(speechSynthesis, this.locale);   // Stimmen schon laden
       sp.onSpeak = txt => { if (txt) this.caption = txt; else this.holdUntil = performance.now() + 350; this.sync(); if (!txt) setTimeout(this._sync, 380); };
       const grund = await store.api.sttGrund(this.sttOrt());
       if (grund) throw new Error(grund);
@@ -824,6 +840,7 @@ export class Voice extends StoreElement {
       const sp = new Speaker(store.api.hass, ctx);
       sp.lang = this.locale; sp.choice = ttsChoice(this.tts, this.cfg.tts, this.locale);
       sp.fallback = ttsFallback(this.tts, this.locale);
+      sp.probe = true;
       sp.say(t("Hallo! Ich bin LLMitMir. So klinge ich."));
       // warten, bis der Satz gesprochen ist, dann den Ton wieder freigeben
       const wait = setInterval(() => { if (!sp.busy) { clearInterval(wait); ctx.close().catch(() => undefined); } }, 300);
@@ -857,6 +874,7 @@ export class Voice extends StoreElement {
           <span class="hint" style="font-weight:400">${s?.robot
             ? t("„Automatisch“ nimmt die Roboterstimme – sie klingt auf jedem Gerät gleich. Zur Wahl stehen außerdem die männliche Stimme (tiefer, ohne Maschinenklang) und eine natürliche weibliche Stimme.")
             : t("Die Stimme des Roboters ist nicht eingerichtet; es liest die Sprachausgabe von Home Assistant oder der Browser.")}</span>
+          ${this.nurGeraet() && this.cfg.tts !== "off" ? html`<span class="hint" style="font-weight:400">${icon("info", 15)} ${t("Dieser Chat enthält interne Daten. Hier liest eine Stimme deines Geräts vor, der Text geht nicht hinaus.")}</span>` : nothing}
           <button class="btn" @click=${() => this.testVoice()}>${icon("play", 16)} ${t("Stimme anhören")}</button></label>
         <label class="f"><span>${t("Wie lange darf eine Sprechpause sein?")}</span>
           <span class="hint" style="font-weight:400">${t("Klingt ein Satz fertig, antwortet LLMitMir schon früher; bricht er mitten im Gedanken ab, wartet es etwas länger.")}</span>
@@ -900,7 +918,7 @@ export class Voice extends StoreElement {
         ${this.err ? html`<div class="errline">${icon("alert", 16)}<span>${this.err}</span></div>` : nothing}
         ${on && this.cfg.captions && this.live && (this.phase === "listening" || this.adding) ? html`<div class="heard">„${this.live} …“</div>`
           : on && this.cfg.captions && this.heard && this.phase === "waiting" ? html`<div class="heard">„${this.heard}“</div>` : nothing}
-        ${on && this.cfg.captions && this.caption && (this.phase === "speaking" || this.phase === "listening")
+        ${on && (this.cfg.captions || this.speaker?.stumm) && this.caption && (this.phase === "speaking" || this.phase === "listening")
           ? html`<div class="cap ${this.phase === "speaking" ? "" : "old"}">${this.caption}</div>` : nothing}
         <div class="status">${this.statusText()}</div>
         ${!on && !this.starting ? html`<div><button class="startbtn" @click=${() => this.begin()}>${icon("mic", 22)} ${this.chatId ? t("Gespräch fortsetzen") : t("Gespräch beginnen")}</button></div>

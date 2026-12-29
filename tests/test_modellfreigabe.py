@@ -567,3 +567,36 @@ def test_spracherkennung_ohne_policy_wie_bisher(policy):
     assert MF.sprache_grund(m, "u1", st, {}, bekannt=False) is None and MF.sprache_stand(m) is None
     m.config.data["provider"] = {}
     assert MF.sprache_grund(m, "u1", st, {}, bekannt=False) is None and m.audit.events == []
+
+
+# ----------------------------------------------------------------- E5: Vorlesen mit der eingebauten Stimme (ADR-0031)
+
+@pytest.mark.parametrize("projekt,gesperrt", [(None, False), ("offen", False), ("intern", True), ("geheim", True), ("alt", True)])
+def test_vorlesen_nur_unter_intern(projekt, gesperrt):
+    m, st, c, _ = _sprachwelt(project_id=projekt)
+    grund = MF.vorlesen_grund(m, "u1", st, c)
+    assert bool(grund) == gesperrt
+    assert bool(MF.vorlesen_grund(m, "u1", st, *_run(MF.ort(m, st, "", projekt or "", True)))) == gesperrt
+    if gesperrt:
+        e = m.audit.events[0]
+        assert (e["kind"], e["outcome"], e["model"], e["model_class"]) == (A.AU.EV_RULE, "denied", MF.VORLESEN, A.AU.MC_EXTERNAL)
+    else:
+        assert m.audit.events == []
+
+
+def test_vorlesen_gemerkte_quellen_projektschalter_und_unbekannter_ort():
+    m, st, c, _ = _sprachwelt()
+    assert MF.vorlesen_grund(m, "u1", st, c) is None
+    A.DL.klasse_merken(c, "intern", A.DL.Q_ZUGANG, "Ablage", 1.0)      # mitten im Gespräch
+    assert MF.vorlesen_grund(m, "u1", st, c)
+    st.meta["projects"]["offen"]["no_external"] = True
+    assert MF.vorlesen_grund(m, "u1", st, {"project_id": "offen"})
+    for angabe in ({}, {"chat_id": "fremd"}, {"projekt": "fremd", "neu": True}, {"neu": True, "gespraech": True}):
+        assert MF.vorlesen_grund(m, "u1", st, *_run(MF.ort(m, st, **angabe)))
+
+
+@pytest.mark.parametrize("policy", [None, False])
+def test_vorlesen_ohne_policy_wie_bisher(policy):
+    m, st, c, _ = _sprachwelt(policy=policy, project_id="geheim")
+    assert MF.vorlesen_grund(m, "u1", st, c) is None
+    assert MF.vorlesen_grund(m, "u1", st, {}, bekannt=False) is None and m.audit.events == []

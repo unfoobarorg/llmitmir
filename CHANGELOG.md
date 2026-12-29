@@ -4,6 +4,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Interne Chats liest nur noch eine Stimme des Geräts vor (nur bei aktiver Gruppen-Policy)
+- Aus Chats mit internen Daten geht kein Text mehr an die eingebaute Stimme, die bei Microsoft läuft. Der Server lehnt das ab.
+- Im Gespräch liest dort eine Stimme vor, die auf dem Gerät selbst läuft. Gibt es keine, steht der Text nur im Bild, und das
+  Gespräch läuft weiter.
+- Wird ein Chat mitten im Gespräch intern, gilt das ab dem nächsten Textstück.
+- Neue Gespräche liegen im Projekt „Gespräche“ und gelten ohne Angabe als intern. Wer dort die eingebaute Stimme möchte, lässt
+  das Projekt als öffentlich einstufen.
+- In anderen Chats und ohne Gruppen-Policy bleibt das Vorlesen, wie es ist.
+
 ### Spracherkennung und strengere Regeln für die Modellfreigabe (nur bei aktiver Gruppen-Policy)
 - Das Modell für die Spracherkennung steht jetzt unter *Admin → Modellzulassung* und braucht Einstufung und Freigabe. Trägt
   ein Admin ein anderes ein, ist es bis zur Freigabe gesperrt, und die Admins bekommen eine Meldung.

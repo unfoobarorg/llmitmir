@@ -298,6 +298,9 @@
   oder die **weibliche Stimme** (natürlich, ohne Klangbearbeitung).
   Gesprochen wird über den Vorlesedienst von Microsoft Edge (Paket `edge-tts`) – der vorgelesene Text geht also dorthin;
   der Admin kann die eigene Stimme unter *Admin → Sprachausgabe* ausschalten.
+  Bei eingeschalteter Gruppen-Policy gilt das nicht für Chats mit internen Daten: Dort liest nur eine Stimme vor, die auf dem
+  Gerät läuft, sonst steht der Text nur im Bild ([ADR-0031](adr/0031-vorlesen-in-internen-chats.md)). Neue Gespräche zählen
+  ohne Angabe am Projekt „Gespräche“ als intern.
   Ist die Stimme nicht erreichbar oder ausgeschaltet, liest die **Sprachausgabe von Home Assistant** (die Stimme des bevorzugten
   Sprachassistenten, z. B. Piper oder Home Assistant Cloud), sonst die Stimme des Browsers oder nur als Untertitel. Es ist ein ganz normaler Chat: Open-Weight-Modelle wie
   kostenpflichtige externe Modelle (Expertenansicht: Modellwahl in den Einstellungen der Ansicht), Werkzeuge und

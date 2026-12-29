@@ -16,6 +16,9 @@ Drei Stimmen stehen zur Wahl:
 Erzeugte Sätze bleiben im Arbeitsspeicher liegen: kurze Sätze („Einen Moment.“, „Ich schaue nach.“) werden nur
 einmal geholt. Ist die Stimme nicht erreichbar, sagt das die Ansicht und liest mit der Sprachausgabe von Home
 Assistant oder der Stimme des Browsers vor – notfalls bleibt der Text als Untertitel stehen.
+
+Der Text geht an den Vorlesedienst von Microsoft Edge. Bei eingeschalteter Gruppen-Policy gilt das nicht für Chats mit
+internen Daten (modellfreigabe.vorlesen_grund, ADR-0031): Wer ``synthesize`` mit Chattext aufruft, prüft das vorher.
 """
 from __future__ import annotations
 
@@ -40,6 +43,8 @@ VOICES: dict[str, dict] = {
               "rate": "-2%", "pitch": "+0Hz", "effect": False},
 }
 DEFAULT_VOICE = "robot"
+# Stimmprobe: Der Text steht hier fest, damit unter diesem Namen nichts aus einem Chat hinausgeht (http.SpeakView)
+PROBE = "Hallo! Ich bin LLMitMir. So klinge ich."
 LANGUAGES = ("de",)
 
 MAX_CHARS = 1200          # ein Stück je Anfrage; längere Texte teilt die Ansicht selbst in Sätze
