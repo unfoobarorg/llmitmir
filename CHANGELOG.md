@@ -4,6 +4,10 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Behoben: Spracheingabe lässt sich fortsetzen
+- Steht schon Text im Eingabefeld oder hängt eine Datei an, bleibt das Mikrofon neben „Senden“ stehen. Ein weiteres Diktat
+  hängt seinen Text hinten an. Bisher verschwand der Knopf nach dem ersten Diktat, es ging nur noch Senden.
+
 ### Behoben: Daten einer Person wurden manchmal doppelt geladen
 - Kamen nach einem Neustart zwei erste Zugriffe auf dieselbe Person fast gleichzeitig, lud LLMitMir ihre Daten zweimal.
   Der überzählige Stand konnte Sekunden später gespeichert werden und eine gerade gemachte Änderung überschreiben. Der

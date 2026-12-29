@@ -237,6 +237,12 @@ export class Composer extends LitElement {
       .bar { gap: 1px; } .iconbtn { width: 32px; } .seg button { padding: 5px 7px; } .meter { padding: 4px; }
       .xlist { display: none; } .xmenu { display: inline-block; }   /* schmal: weitere Ordner als „+N“ mit Liste */
     }
+    /* Handy: Platz für Senden und Mikrofon nebeneinander – der Modellname wird kürzer, sein Pfeil entfällt */
+    @container (max-width: 400px) {
+      .mmenu .model { max-width: 56px; } .mmenu .model > svg:last-child { display: none; }
+      .send + .send { margin-left: 1px; }
+      .bar.many { flex-wrap: wrap; row-gap: 4px; } .bar.many .mmenu { margin-left: auto; }   /* mit „+N“ zweizeilig */
+    }
   `];
 
   private get models(): any[] { return store.data?.models || []; }
@@ -651,7 +657,7 @@ export class Composer extends LitElement {
         : html`<textarea rows="1" .value=${this.text} placeholder=${this.placeholder}
           @input=${(e: any) => { this.text = e.target.value; this.slashSel = 0; if (!this.text.startsWith("/")) this.slashOff = false; this.autosize(); }} @keydown=${this.key}
           @paste=${(e: ClipboardEvent) => { const f = e.clipboardData?.files; if (f?.length) { e.preventDefault(); this.addFiles(f); } }}></textarea>`}
-      <div class="bar">
+      <div class="bar ${this.mode === "code" && this.envExtra.length ? "many" : ""}">
         <input class="pick" type="file" multiple hidden @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}>
         ${this.plusMenu()}
         ${this.mode === "code" && !this.simple ? html`<lm-env-pick class="envmain" .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed}
@@ -679,8 +685,6 @@ export class Composer extends LitElement {
       </div></div>`;
   }
 
-  /** Rechts unten: Senden, Stopp und Spracheingabe. Läuft eine Antwort, steht das Mikrofon rechts neben dem Stopp-
-   *  bzw. Senden-Knopf – so lässt sich die nächste Nachricht schon diktieren. */
   private uploadRow() {
     const u = this.upload;
     if (!this.uploadNote && (!u || u.state === "ok")) return nothing;
@@ -688,6 +692,8 @@ export class Composer extends LitElement {
       @close=${this.closeUpload}></lm-upload-status>`;
   }
 
+  /** Rechts unten: Senden, Stopp und Spracheingabe. Das Mikrofon steht immer ganz rechts, auch neben Stopp (die nächste
+   *  Nachricht schon diktieren) und neben Senden (weitersprechen – der neue Text kommt hinten an den vorhandenen). */
   private actionButtons() {
     if (this.uploading) {
       return html`<button class="send" disabled title=${t("Lädt hoch – Senden geht danach wieder")}>${icon("upload")}</button>`;
@@ -702,7 +708,7 @@ export class Composer extends LitElement {
       return html`${first}${this.rec ? nothing : mic}`;
     }
     if (this.rec) return nothing;
-    return this.transcribing || (!this.text.trim() && !this.files.length) ? mic : sendBtn;
+    return this.transcribing || (!this.text.trim() && !this.files.length) ? mic : html`${sendBtn}${mic}`;
   }
 
   private pickFiles() { (this.renderRoot.querySelector("input.pick") as HTMLInputElement | null)?.click(); }
