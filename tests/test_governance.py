@@ -533,3 +533,27 @@ def test_modellwechsel_im_lauf_nur_auf_zugelassene_modelle():
     assert chat["model"] == "lokal-frei"
     with pytest.raises(A.QuotaError, match="nicht zugelassen"):
         _run(A.Manager.switch_model(m, "u1", "c1", "lokal-neu"))
+
+
+# ----------------------------------------------------------------- Merkmale für zusammengefasste Werkzeugzeilen (toolgroups.ts)
+
+def test_schritt_merkmale_schreibend_und_freigabe():
+    """Das Panel fasst gleiche Aufrufe zusammen, aber nie Schreibendes oder Aufrufe mit Freigabe."""
+    tool = A.REGISTRY["http_request"]
+    ctx = _ctx()
+    ctx._asks0 = ctx.run.asks
+    msg = {}
+    ctx._mark_step(msg, tool, {"url": "https://example.org/x"})
+    assert msg == {"schreibend": False}
+    msg = {}
+    ctx._mark_step(msg, tool, {"url": "https://example.org/x", "methode": "post"})
+    assert msg == {"schreibend": True}
+    ctx.run.asks += 1  # in diesem Aufruf wurde gefragt (manager.ask_permission zählt)
+    msg = {}
+    ctx._mark_step(msg, tool, {"url": "https://example.org/x"})
+    assert msg == {"schreibend": False, "freigabe": True}
+    ctx2 = _ctx()
+    ctx2._asks0, ctx2._decision = 0, "always"
+    msg = {}
+    ctx2._mark_step(msg, tool, {"url": "https://example.org/x"})
+    assert msg["freigabe"] is True

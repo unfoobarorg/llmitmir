@@ -152,6 +152,7 @@ class Run:
     klasse_notiert: bool = False  # abgelehntes Notfallmodell (Datenklasse) schon im Zugriffsprotokoll
     modell_notiert: bool = False  # ebenso: Notfallmodell nicht freigegeben (modellfreigabe.py)
     superseded: bool = False      # letzte Freigabe übergangen: die Person hat stattdessen weitergeschrieben
+    asks: int = 0                 # gestellte Freigaben in diesem Lauf (Schritt „mit Freigabe“, toolgroups.ts)
     datei_offen: bool = False     # endet, weil die Frage nach internen Daten in einer Datei offen blieb (dateifrage.py)
 
 
@@ -175,6 +176,7 @@ class Manager:
         # Globale Suche: gefaltete Chattexte im Arbeitsspeicher (search.py); Höchstzahl aus der Admin-Einstellung
         self.chat_index = SE.ChatIndex()
         self.users: dict[str, UserStore] = {}
+        self._user_locks: dict[str, asyncio.Lock] = {}   # erstes Laden je Person (user_store)
         self.subscribers: dict[str, set[Callable[[dict], None]]] = {}
         # Abos je Websocket-Verbindung (id(conn) -> {user_id: {...}}), damit dieselbe Seite sich
         # nicht zweimal anmeldet und jedes Ereignis doppelt bekommt
@@ -1172,14 +1174,26 @@ class Manager:
 
     async def user_store(self, user_id: str) -> UserStore:
         st = self.users.get(user_id)
-        if st is None:
-            st = UserStore(self.hass, user_id)
-            await st.async_load()
-            if CN.sync(st.meta, self.config.data):  # Konnektoren seit dem letzten Laden geändert
-                st.schedule_save(5)
-            self.users[user_id] = st
-            await self._heal_interrupted(st)
+        if st is not None:
+            return st
+        # Nur einmal laden: Sonst hätten zwei gleichzeitige erste Zugriffe je einen eigenen Stand, und der vergessene
+        # überschriebe mit seiner verzögerten Speicherung Änderungen des anderen.
+        async with self._user_locks.setdefault(user_id, asyncio.Lock()):
+            st = self.users.get(user_id)
+            if st is None:
+                st = UserStore(self.hass, user_id)
+                await st.async_load()
+                if CN.sync(st.meta, self.config.data):  # Konnektoren seit dem letzten Laden geändert
+                    st.schedule_save(5)
+                self.users[user_id] = st
+                await self._heal_interrupted(st)
         return st
+
+    async def stores_loaded(self) -> None:
+        """Wartet, bis kein Laden einer Person mehr läuft (beim Entladen, damit auch deren Speicherung erledigt wird)."""
+        for lock in list(self._user_locks.values()):
+            async with lock:
+                pass
 
     def _stopping(self) -> bool:
         """Home Assistant fährt herunter oder LLMitMir wird entladen – ein Abbruch kam nicht von der Person."""
@@ -3400,6 +3414,7 @@ class Manager:
         fut = self.hass.loop.create_future()
         info = dict(info, id=pid, run_id=run.id, chat_id=run.chat_id, created=now())
         run.superseded = False
+        run.asks += 1
         info, main, sub = await self._sub_permission_context(run, info)
         self.permissions[pid] = (run.user_id, fut, info)
         await self._status(run, "waiting_permission", {"permission": info})
@@ -3571,7 +3586,8 @@ class ToolContext:
         name = CODE.cred_name(self)
         git = env.get("art") == CE.ART_GITLAB
         out = (f"## Ordner dieser Session\nDu arbeitest in **{CE.describe(env, name)}**. Pfade sind relativ zu diesem "
-               "Ordner; außerhalb liest und schreibst du nichts. Werkzeuge: `code_list`, `code_read`, `code_write`, "
+               f"Ordner (Wurzel /{env.get('ordner') or ''}); außerhalb liest und schreibst du nichts, „..“ ist gesperrt – "
+               "für Dateien darüber einen anderen Ordner der Session wählen oder ihn anfragen. Werkzeuge: `code_list`, `code_read`, `code_write`, "
                "`code_edit` (eine Textstelle ersetzen), `code_move`, `code_delete`, `code_status`. Eine vorhandene Datei "
                "vor dem Überschreiben lesen. Gib bei jeder Änderung `zweck` kurz an. ")
         out += ("Alle Änderungen einer Antwort werden am Ende **ein Commit** auf dem Branch – du committest nicht selbst; "
@@ -3581,13 +3597,25 @@ class ToolContext:
                 "Kopie, überschreiben). Lege Struktur und Notizen so an, wie es die CLAUDE.md des Ordners beschreibt; "
                 "gibt es keine und baust du eine Struktur auf, lege eine `CLAUDE.md` mit einem kurzen Index an. "
                 "CLAUDE.md in Unterordnern bekommst du mitgeliefert, sobald du dort arbeitest.")
+        if env.get(CE.BRANCH_GONE):
+            out += "\n\n**Achtung, Hauptordner:** " + CE.branch_gone_hint(env)
         extra = self.code_extra
         if extra:
             creds = self.store.meta["credentials"]
-            rows = "\n".join(f"- `{x['name']}`: {CE.describe(x, (creds.get(x.get('zugang') or '') or {}).get('name') or '')} – "
-                             + ("lesen und schreiben" if CE.can_write(x) else "nur lesen") for x in extra)
-            out += ("\n\n## Weitere Ordner\nDiese Session hat außerdem diese Ordner. Bei den code_*-Werkzeugen mit "
-                    "`ordner` (Kurzname) wählen; ohne `ordner` gilt der Hauptordner.\n" + rows)
+            rows = "\n".join(f"- `{CE.label(x)}`: {CE.describe(x, (creds.get(x.get('zugang') or '') or {}).get('name') or '')} – "
+                             + ("lesen und schreiben" if CE.can_write(x) else "nur lesen")
+                             + (", selbst angefragt" if x.get("quelle") == CE.SOURCE_GRANT else "")
+                             + (" – **Branch gelöscht**" if x.get(CE.BRANCH_GONE) else "") for x in extra)
+            out += ("\n\n## Weitere Ordner\nDiese Session hat außerdem diese Ordner (Kurzname@Branch). Bei den "
+                    "code_*-Werkzeugen mit `ordner` (Kurzname) wählen; ohne `ordner` gilt der Hauptordner. `pfad` gilt "
+                    "dann relativ zu diesem Ordner (hinter › steht seine Wurzel ab dem Repo).\n" + rows)
+        if git or any(x.get("art") == CE.ART_GITLAB for x in extra):
+            out += ("\n\n## Branches\nFür einen anderen Branch eines vorhandenen Ordners keinen weiteren Ordner anfragen, "
+                    "sondern ihn mit `code_branch` umstellen (mit `neu: true` einen eigenen Branch abzweigen, z. B. wenn der "
+                    "Ordner auf einem geschützten Branch wie `main`/`master` steht). Das geht nur bei Ordnern mit "
+                    "Schreibrecht; geschützte Branches sind als Ziel gesperrt. `code_status` zeigt, ob ein Branch gelöscht "
+                    "wurde (z. B. nach dem Merge). Einen selbst angefragten Ordner, den du nicht mehr brauchst, gibst du mit "
+                    "`code_ordner_zurueckgeben` ab.")
         out += ("\n\nAußerhalb dieser Ordner liest und schreibst du nichts – auch nicht über Nextcloud- oder HTTP-Werkzeuge "
                 "mit demselben Zugang. Brauchst du wirklich einen anderen Ordner, frag mit `code_ordner_anfragen` (kurzer "
                 "Grund); die Person entscheidet.")
@@ -4348,10 +4376,13 @@ class ToolContext:
         self._decision = "auto"
         self._ext_block = ""
         self._auto_info = {}
+        self._asks0 = self.run.asks
         self.images_seen = []  # Bilder, die dieser Aufruf gelesen hat (Miniaturen, imagethumbs.py)
         self.files_seen = []
         self.diff_step = DF.Collector()
         msg = await self._execute(call)
+        if "schreibend" not in msg and (tool := REGISTRY.get(msg.get("name") or "")):
+            self._mark_step(msg, tool, msg.get("args") or {})  # auch Aufrufe, die vor dem Ausführen endeten
         if msg.get("status") == "ok" and (d := DF.entries(self.diff_step.records())):
             msg["diff"] = d  # nur fürs Panel, geht nie an ein Modell
         self.diff_step = None
@@ -4400,6 +4431,15 @@ class ToolContext:
                                   write=bool(tool.is_write(args)), creds=desc["creds"], target=desc["target"],
                                   model=model, model_class=self.manager.model_class(model), outcome=outcome,
                                   decision=decision, ms=msg.get("ms"), **self._auto_info)
+
+    def _mark_step(self, msg: dict, tool, args: dict) -> None:
+        """Merkmale fürs Panel: Schreibendes und Aufrufe mit Freigabe bleiben im Chat einzeln sichtbar (toolgroups.ts)."""
+        try:
+            msg["schreibend"] = bool(tool.is_write(args))
+        except Exception:  # noqa: BLE001 - eine eigenwillige write-Prüfung soll den Aufruf nicht stören
+            msg["schreibend"] = True
+        if self.run.asks > getattr(self, "_asks0", self.run.asks) or self._decision in ("once", "always", "edit"):
+            msg["freigabe"] = True
 
     def _decided(self, decision: str) -> None:
         """Wer den laufenden Aufruf erlaubt oder abgelehnt hat (Antwort auf eine Freigabe oder dauerhafte Freigabe)."""
@@ -4515,6 +4555,7 @@ class ToolContext:
         except ValueError:
             msg.update(content="Fehler: Argumente sind kein gültiges JSON-Objekt.", status="error")
             return msg
+        sent = set(args)  # was das Modell geschickt hat – alles Weitere ergänzt LLMitMir selbst
         if dyn:
             args = dict(args, zugang=dyn[1]["name"])  # der Zugang des Konnektors: Freigabe, Datenregeln, Protokoll
         elif tool and tool.group == "code" and (cn := CODE.cred_name_for(self, tool.name, args)):
@@ -4525,9 +4566,13 @@ class ToolContext:
         if not tool or tool.group not in self.groups() | self.askable_groups():
             msg.update(content=f"Fehler: Werkzeug „{name}“ ist hier nicht verfügbar.", status="error")
             return msg
-        args, missing = TA.normalize(tool.parameters, args)  # Pflichtfelder laut Schema, vor jeder Freigabe (toolargs.py)
-        if missing:
-            msg.update(content=missing, status="error")
+        # Pflichtfelder und unbekannte Namen laut Schema, vor jeder Freigabe (toolargs.py). MCP-Werkzeuge prüft ihr Server
+        # selbst: Das Schema kommt von dort und zählt nicht immer alle Felder auf.
+        schema = {**tool.parameters, "additionalProperties": True} if dyn else tool.parameters
+        args, problem = TA.normalize(schema, args, extra=(set(args) - sent) | set(tool.hidden),
+                                    tool=tool.name)
+        if problem:
+            msg.update(content=problem, status="error")
             return msg
         msg["args"] = json.loads(C.scrub(json.dumps(args, ensure_ascii=False), self._secrets))
         if tool.redact:
@@ -4644,6 +4689,7 @@ class ToolContext:
                 return denied
         if denied := await self._data_guard(msg, tool, args):
             return denied
+        self._mark_step(msg, tool, args)
         await self.manager._status(self.run, "tool", {"tool": name, "label": msg["label"], "icon": tool.icon,
                                                       "args": msg["args"], "connector": msg.get("connector") or ""})
         self.manager.emit(self.user_id, {"type": "message", "chat_id": self.chat_id,

@@ -2900,7 +2900,10 @@ async def ws_search_test(hass, conn, msg, m, user, st):
     """Websuche testen: eine Suche über alle Engines bis zur Höchststufe, Antwort je Engine (ok, CAPTCHA, 429 …)."""
     from .tools.web import search_probe
 
-    return await search_probe(m.session, msg.get("search") or m.config.data.get("search"))
+    res = await search_probe(m.session, msg.get("search") or m.config.data.get("search"))
+    if res.get("error"):  # in der Sprache der Person (Panel und Provisionierung)
+        res["error"] = I18N.tr(res["error"], m.lang(user.id))
+    return res
 
 
 # ---------------------------------------------------------------- Kontextauslastung (nur Admins, ctxstats.py)

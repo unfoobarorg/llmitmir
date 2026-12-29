@@ -1,7 +1,7 @@
 // Websuche mit Recherchestufen: Engine-Listen lesen, Einstellung für admin/save, Zeile an der Werkzeugkarte, Test-Anzeige.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { enginesText, parseEngines, probeStatus, sameEngines, searchSection, stepSummary, stepTitle, withDefault, withEngines, withMax } from "../src/websearch";
+import { enginesText, healthText, healthTitle, parseEngines, probeStatus, sameEngines, searchSection, stepSummary, stepTitle, withArea, withDefault, withEngines, withMax } from "../src/websearch";
 
 const view = {
   provider: "searxng", searxng_url: "http://searxng:8080", depth_default: "normal", depth_max: "gruendlich", ddg_fallback: true,
@@ -25,8 +25,26 @@ test("Liste als Text und Vergleich", () => {
 
 test("admin/save bekommt nur die speicherbaren Felder, nicht Vorgaben und Stufenliste", () => {
   const val = searchSection(view);
-  assert.deepEqual(Object.keys(val).sort(), ["ddg_fallback", "depth_default", "depth_max", "engines", "provider", "searxng_url"]);
-  assert.equal(JSON.stringify(searchSection({ provider: "duckduckgo" })), JSON.stringify({ provider: "duckduckgo", ddg_fallback: true, engines: {} }));
+  assert.deepEqual(Object.keys(val).sort(), ["areas", "ddg_fallback", "depth_default", "depth_max", "engines", "provider", "query_clean", "relevance", "searxng_url"]);
+  assert.equal(JSON.stringify(searchSection({ provider: "duckduckgo" })),
+    JSON.stringify({ provider: "duckduckgo", ddg_fallback: true, engines: {}, query_clean: false, relevance: true, areas: {} }));
+  assert.equal(searchSection({ query_clean: false, relevance: false }).relevance, false);
+});
+
+test("Fachbereich: Liste setzen, leer schaltet ihn aus", () => {
+  const s = withArea({ areas: { wissen: ["wikipedia"] } }, "it", "StackOverflow, superuser");
+  assert.deepEqual(s.areas, { wissen: ["wikipedia"], it: ["stackoverflow", "superuser"] });
+  assert.deepEqual(withArea(s, "wissen", " , ").areas, { it: ["stackoverflow", "superuser"] });
+});
+
+test("Zustand der Engines: Text, Farbe und Tooltip", () => {
+  assert.equal(healthText({ status: "gesperrt", pause_min: 28 }).kind, "err");
+  assert.ok(healthText({ status: "gesperrt", pause_min: 28 }).text.includes("28"));
+  assert.equal(healthText({ status: "fehler" }).kind, "warn");
+  assert.equal(healthText({ status: "ok" }).kind, "ok");
+  const tip = healthTitle({ ok_min: 3, err_min: 10, grund: "CAPTCHA", fehler_24h: 2 });
+  assert.ok(tip.includes("3") && tip.includes("CAPTCHA") && tip.includes("2"));
+  assert.ok(!healthTitle({ ok_min: null, err_min: null }).includes("?"));
 });
 
 test("Höchststufe und Standard halten zusammen", () => {

@@ -4,6 +4,87 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Behoben: Daten einer Person wurden manchmal doppelt geladen
+- Kamen nach einem Neustart zwei erste Zugriffe auf dieselbe Person fast gleichzeitig, lud LLMitMir ihre Daten zweimal.
+  Der überzählige Stand konnte Sekunden später gespeichert werden und eine gerade gemachte Änderung überschreiben. Der
+  zweite Zugriff wartet jetzt auf den ersten; beim Entladen wird ein noch laufendes Laden abgewartet.
+
+### Werkzeuge: unbekannte Parameter werden abgelehnt
+- Schickt das Modell einen Parameter, den ein Werkzeug nicht kennt (z. B. `speicher_als` statt `speichern_als`), wird der
+  Aufruf abgelehnt, bevor etwas passiert. Die Meldung nennt die gültigen Felder mit Typ, markiert die Pflichtfelder und
+  schlägt den gemeinten Namen vor. Fehlt zugleich ein Pflichtfeld, steht beides in einer Meldung. Bisher wurde der Name
+  still ignoriert – so landete ein großes CI-Log ganz im Kontext. Gilt für alle eingebauten Werkzeuge; Werkzeuge von
+  MCP-Servern prüft weiterhin ihr Server.
+
+### Websuche: warum SearXNG nicht antwortet
+- Test im Admin-Bereich, Websuche und Rückfall-Hinweis unterscheiden jetzt: DNS-Auflösung fehlgeschlagen, Zeitüberschreitung,
+  Verbindung abgelehnt, TLS-Fehler, ungültige Adresse, HTTP-Status, Antwort kein JSON und HTTP 403 (beide mit Hinweis auf
+  `search.formats: json`). Bisher hieß es oft nur „nicht erreichbar oder ungültige Antwort“.
+- Der Test nennt beim DNS-Fehler den Hostnamen; in Chats bleibt die Adresse weiterhin ungenannt. Die Meldung des Tests
+  kommt in der Sprache der Person (Deutsch oder Englisch).
+
+### Code: Ordner wechseln den Branch, statt sich zu vervielfachen
+- Neues Werkzeug `code_branch`: Ein GitLab-Ordner mit Schreibrecht wechselt auf einen anderen Branch, mit `neu` auf einen
+  neu angelegten (abgezweigt vom aktuellen Branch oder von `von`). Der Weg, wenn der Ordner auf einem geschützten Branch
+  wie `master` steht – bisher fragte das Modell dafür je Feature-Branch einen weiteren Ordner an (`homeassistant`,
+  `homeassistant-2`). Das Recht bleibt dasselbe, es kommt keine Freigabe dazu: Eine Freigabe „Im Ordner schreiben“ gilt
+  auch hierfür. Geschützte Branches (laut GitLab, auch über Muster wie `release-*`) sind als Ziel gesperrt. Was vor dem
+  Wechsel geschrieben wurde, wird am Ende der Antwort noch auf den alten Branch committet.
+- `code_ordner_anfragen` für denselben Pfad im selben Projekt mit anderem Branch zeigt keine Karte mehr, sondern verweist
+  auf `code_branch`. War der Ordner nur zum Lesen freigegeben, bleibt es nach der Freigabe ein Eintrag (kein `name-2`).
+- `code_status` prüft, ob es den Branch jedes Ordners noch gibt. Ist er gelöscht (z. B. nach dem Merge), wird der Ordner
+  markiert – im Reiter *Umgebung*, an den Ordner-Chips im Eingabefeld und in der Kopfzeile – und das Modell bekommt den
+  Hinweis, ihn umzustellen oder zurückzugeben. Geschützte Branches meldet es ebenfalls.
+- Neues Werkzeug `code_ordner_zurueckgeben`: Das Modell gibt einen Ordner, den es selbst angefragt hat, wieder ab. Nutzt
+  danach kein Ordner der Session mehr dessen Zugang, entfällt auch die Freigabe des Zugangs für den Chat.
+- Werkzeugausgaben, Systemprompt und Oberfläche zeigen Ordner als `Kurzname@Branch` (z. B. `homeassistant@feature/searxng`);
+  `ordner` nimmt beide Schreibweisen an, der Kurzname bleibt beim Wechsel derselbe.
+- Mit der Maus über einem Ordner (Chip im Eingabefeld, Hauptordner, Kopfzeile, Reiter *Umgebung*) stehen Projekt, Pfad,
+  Branch, Recht, Zugang und ggf. „Branch gelöscht“. Auf Touch-Geräten zeigt Tippen auf den Ordner-Chip dasselbe als
+  Hinweis; im Menü „+N“ der weiteren Ordner stehen die Angaben ausgeschrieben.
+- Pfade mit „..“ bleiben gesperrt, die Meldung an das Modell zeigt aber den Weg: Wurzel des Ordners, wohin der Pfad
+  zeigen würde (ab der Wurzel des Repos), und der Ausweg – der Ordner der Session, der das umfasst (mit `code_branch`, wenn
+  er auf einem geschützten Branch steht und geschrieben werden soll), sonst `code_ordner_anfragen` mit passendem Pfad.
+  Bisher kam nur „Pfade mit „..“ sind nicht erlaubt“. Gleiche Linie bei Nextcloud- und HTTP-Werkzeugen (nennen die
+  Ordner der Session); `code_status` nennt je Ordner die Wurzel, der Systemprompt sagt, dass „..“ gesperrt ist.
+
+### Gleiche Werkzeugaufrufe als eine Zeile
+- Ruft ein Modell dasselbe Werkzeug ab dreimal hintereinander auf (z. B. 16 HTTP-Anfragen an eine Suche), steht im
+  Chat eine Zeile statt vieler Karten: Werkzeug, Anzahl, Ziel oder Ziele, Ergebnis („14 ok, 2 Fehler“) und
+  Gesamtdauer. Wiederholt es Anfragen, steht dort auch, wie viele verschieden waren. Ein laufender Aufruf steht live
+  in der Zeile.
+- Aufgeklappt zeigt die Gruppe je Aufruf eine kurze Zeile mit Ziel, Dauer und Status. Ein Klick darauf öffnet Eingabe
+  und Ergebnis wie bisher.
+- Ein anderes Werkzeug, ein anderer Zugang oder Konnektor und Text des Modells dazwischen beginnen eine neue Zeile.
+  Schreibende Aufrufe und Aufrufe mit Freigabe bleiben immer einzeln. Gilt in der Expertenansicht.
+
+### Werkzeugkarten lesbar statt rohem JSON
+- Unter jeder Werkzeugzeile steht schon zugeklappt, was herauskam: „200 · 20 Einträge: 16 success, 2 failed …“,
+  „Exit 1 · 1 failed | 345 passed (346)“, „6 Treffer · Gründlich · 3 Engines, google ausgefallen (CAPTCHA)“ oder rot
+  die Fehlermeldung. Gilt für HTTP, Websuche, Seite abrufen, Befehl, Datei lesen/schreiben und Home Assistant; in einer
+  Werkzeuggruppe steht der Satz hinter jedem Aufruf. Die Zeile ersetzt den bisherigen Chip der Websuche.
+- Aufgeklappt stehen Eingabe und Ergebnis untereinander als Liste aus Schlüssel und Wert. Listen gleichartiger Objekte
+  werden eine Tabelle (5 Zeilen, dann „Alle n Einträge“), Listen mit Titel und Adresse eine Trefferliste, lange Texte
+  werden nach 8 Zeilen gekürzt. Datum, ja/nein, Hashes und Adressen sind lesbar, der volle Wert steht im Tooltip.
+- Eigene Ansichten nur für drei Fälle: Befehl als Terminal mit Exit-Code und getrenntem stderr, Fehler mit dem
+  fehlenden Pflichtfeld rot in der Eingabe, und beim Diff ist der lange Inhalt in der Eingabe eingeklappt.
+- Endet ein Befehl mit Exit-Code ≠ 0, ist der Haken gelb statt grün. Rot bleibt für echte Werkzeugfehler.
+- „Roh“ zeigt Eingabe und Ergebnis unverändert, „Kopieren“ kopiert sie. Nur Expertenansicht, die einfache Ansicht
+  bleibt, wie sie ist.
+
+### Websuche: sauberere Treffer, Fachsuchmaschinen, Zustand der Suchmaschinen
+- Das Modell soll Stichwörter statt ganzer Fragen suchen.
+- Auf Wunsch kürzt LLMitMir Fragen auf die tragenden Wörter („Wie sind die Öffnungszeiten der Stadtbibliothek Göttingen?“ →
+  „Öffnungszeiten Stadtbibliothek Göttingen“). Nur bei Text mit Fragezeichen am Ende, nie in Anführungszeichen; Titel wie
+  „Wer wird Millionär“ bleiben. Standard aus: Gemessen brachte es bei Yahoo nichts.
+- Treffer, in denen kein Wort der Suche vorkommt, rutschen nach hinten und fallen weg, wenn genug passende bleiben. Nie alle.
+- Beides stellt der Admin unter *Weitere Dienste → Websuche* ein (Kürzen Standard aus, Filter Standard an).
+- *Fachsuchmaschinen*: Für IT, Wissenschaft sowie Lexikon und Fakten trägt der Admin Zusatz-Suchmaschinen ein, Vorschläge per
+  Klick. Das Modell wählt den Bereich je Suche. Ohne Eintrag ist ein Bereich aus; neue Suchmaschinen fragen wie bisher nach.
+- *Zustand der Suchmaschinen* (Websuche und *Monitoring → Kontrolle*): je Suchmaschine „antwortet“, „gesperrt“ mit Restzeit
+  oder „zuletzt Fehler“, dazu Grund und Fehler in 24 Stunden. Gilt seit dem letzten Neustart.
+- Für Entwickler und Admins: `tests/websuche_messen.py` misst mit einem Testsatz aus 22 Fragen, wie gut die Websuche trifft.
+
 ### Neue Modelle erst nach Freigabe (nur bei aktiver Gruppen-Policy)
 - Ein neues Modell ist für alle gesperrt, bis ein Admin es als lokal oder extern einstuft und freigibt. Das gilt für
   Auswahl, Chat, Code, geplante Aufgaben, Kacheln, Teilaufgaben, Automatik und Notfallmodell. LLMitMir lehnt mit Grund ab,
