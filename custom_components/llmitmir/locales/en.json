@@ -4328,6 +4328,8 @@
   "Hier liest nur eine Stimme des Geräts vor: Die eingebaute Stimme läuft extern, und die Daten hier dürfen nicht hinaus.": "Only a voice on this device reads aloud here: the built-in voice runs externally, and the data here must not leave.",
   "Dieses Gerät hat keine eigene Stimme. In Chats mit internen Daten steht der Text deshalb nur im Bild.": "This device has no voice of its own. In chats with internal data, the text is therefore only shown on screen.",
   "Dieser Chat enthält interne Daten. Hier liest eine Stimme deines Geräts vor, der Text geht nicht hinaus.": "This chat contains internal data. A voice on your device reads aloud here, and the text does not leave it.",
+  "Die Spracherkennung läuft nicht lokal. Bei „Ja“ oder „Unsicher“ gilt der Chat dauerhaft als intern, und die Aufnahme wird nicht gesendet.": "Speech recognition does not run locally. With “Yes” or “Not sure”, the chat permanently counts as internal and the recording is not sent.",
+  "Nicht gesendet: Offen ist noch, ob die Tonaufnahme interne Daten enthält. Ohne Antwort geht sie an keine externe Spracherkennung.": "Not sent: it is still open whether the recording contains internal data. Without an answer, it does not go to any external speech recognition.",
   "wieder in Ordnung": "resolved",
   "{n}-mal": "{n} times",
   "und {n} weitere": "and {n} more",

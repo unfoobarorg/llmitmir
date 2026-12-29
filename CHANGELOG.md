@@ -4,6 +4,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Nachfrage auch vor Tondateien (nur bei aktiver Gruppen-Policy)
+- Soll in einem Chat ohne Projekt eine Tondatei aus dem Arbeitsbereich an eine externe Spracherkennung gehen, fragt LLMitMir
+  zuerst: „Enthält diese Datei interne Daten?“ Das gilt auch mit lokalem Chatmodell.
+- Bei „Ja“ oder „Unsicher“ gilt der Chat dauerhaft als „intern“, und die Aufnahme wird nicht gesendet. Bei „Nein“ wird sie
+  abgeschrieben. Ohne Antwort geht nichts hinaus.
+- Eine Antwort gilt für die Spracherkennung und für externe Chatmodelle, gefragt wird je Datei nur einmal. Diktat und
+  Sprachgespräch fragen nicht.
+
 ### Interne Chats liest nur noch eine Stimme des Geräts vor (nur bei aktiver Gruppen-Policy)
 - Aus Chats mit internen Daten geht kein Text mehr an die eingebaute Stimme, die bei Microsoft läuft. Der Server lehnt das ab.
 - Im Gespräch liest dort eine Stimme vor, die auf dem Gerät selbst läuft. Gibt es keine, steht der Text nur im Bild, und das

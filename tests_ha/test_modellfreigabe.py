@@ -2,8 +2,10 @@
 Lauf, Meldung, Freigabe ohne Neuladen, Update bei schon eingeschalteter Policy."""
 from __future__ import annotations
 
+import asyncio
 import time
 
+import aiohttp
 import pytest
 
 DOMAIN = "llmitmir"
@@ -330,6 +332,46 @@ async def test_tonaufnahme_als_anhang(hass, welt, gesendet, hass_ws_client, hass
     await _ok(admin, "governance/modellzulassung/sammeln", modelle=[_e(SPRACHE, "extern")])
     assert "läuft extern" in await lesen(geheim) and gesendet == []
     assert "Hallo" in await lesen(frei) and len(gesendet) == 1
+
+
+async def test_hochgeladene_tondatei_fragt_vor_externer_spracherkennung(hass, welt, gesendet, hass_ws_client, hass_client, hass_admin_user):
+    """Hochladen, ``file_read`` und Antwort auf den echten Wegen; das Chatmodell ist lokal."""
+    from custom_components.llmitmir.agent import Run, ToolContext
+    from custom_components.llmitmir.tools.files import file_read
+
+    m, user = welt, hass_admin_user
+    admin, http = await hass_ws_client(hass), await hass_client()
+    await _an(admin, _e("haus"), _e(SPRACHE, "extern"))
+    st = await m.user_store(user.id)
+    karten: list[dict] = []
+
+    async def lesen(antwort: str) -> tuple[str, dict]:
+        chat = await m.create_chat(user.id, "chat", model="haus")
+        form = aiohttp.FormData()
+        form.add_field("scope", "chat")
+        form.add_field("owner", chat["id"])
+        form.add_field("file", b"x" * 50, filename="notiz.mp3", content_type="audio/mpeg")
+        assert (await http.post("/api/llmitmir/upload", data=form)).status == 200
+        run = Run(id="r-" + antwort, user_id=user.id, chat_id=chat["id"], kind="chat")
+        m.runs[run.id] = run
+        ctx = ToolContext(m, user, st, chat, run, None)
+        aufgabe = hass.async_create_task(file_read(ctx, {"name": "notiz.mp3"}))
+        for _ in range(200):
+            if m.permissions or aufgabe.done():
+                break
+            await asyncio.sleep(0.01)
+        pid, (_u, _f, info) = next(iter(m.permissions.items()))
+        karten.append(info)
+        await _ok(admin, "permission/answer", permission_id=pid, decision=antwort)
+        text = await aufgabe
+        m.runs.pop(run.id)
+        return text, st.chat_summary(chat)
+
+    text, chat = await lesen("datei_ja")
+    assert "nicht übertragen" in text and gesendet == [] and chat["klassenmarke"]["klasse"] == "intern"
+    text, chat = await lesen("datei_nein")
+    assert "Hallo" in text and len(gesendet) == 1 and "klassenmarke" not in chat
+    assert [(k["dateien"], k["ton"]) for k in karten] == [(["notiz.mp3"], True)] * 2
 
 
 async def test_anderes_sprachmodell_ist_gesperrt_und_wird_gemeldet(hass, welt, hass_ws_client):

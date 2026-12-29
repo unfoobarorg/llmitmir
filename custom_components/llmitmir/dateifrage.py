@@ -14,6 +14,10 @@ die Dateien mit dem Hauptchat teilen. Offen ist eine Datei, die am Hauptchat als
 Nachricht hängt und zu der es keine Antwort gibt. In Projekten gilt die Klasse des Projekts, mit lokalem Modell gibt es
 keine Frage, ohne aktive Gruppen-Policy (ADR-0023) auch nicht.
 
+**Tondateien** (``ton_offen``): Dieselbe Frage kommt, bevor eine Aufnahme aus dem Arbeitsbereich an eine externe
+Spracherkennung geht (``tools/files.transcribe_audio``), auch mit lokalem Chatmodell und nur zu dieser Datei. Eine Antwort
+gilt für beide Wege.
+
 Die Antwort steht im Zugriffsprotokoll, ohne Inhalt und ohne Dateinamen.
 """
 from __future__ import annotations
@@ -28,6 +32,8 @@ FRAGE = "Enthält diese Datei interne Daten?"
 FRAGE_MEHRERE = "Enthalten diese Dateien interne Daten?"
 OHNE_ANTWORT = ("Nicht gesendet: Offen ist noch, ob eine hochgeladene Datei interne Daten enthält. Ohne Antwort geht sie an "
                 "kein externes Modell.")
+OHNE_ANTWORT_TON = ("Nicht gesendet: Offen ist noch, ob die Tonaufnahme interne Daten enthält. Ohne Antwort geht sie an keine "
+                    "externe Spracherkennung.")
 _PROTOKOLL = {JA: "ja", UNSICHER: "unsicher", NEIN: "nein"}
 
 
@@ -66,9 +72,19 @@ def offen(wurzel: dict | None, chat: dict | None = None) -> list[str]:
     return [n for n in dict.fromkeys(namen) if n not in fertig]
 
 
-def karte(namen: list[str]) -> dict:
-    """Angaben für ``Manager.ask_permission``. Die Namen sieht nur die Person in ihrem Chat."""
-    return {"tool": WERKZEUG, "label": FRAGE if len(namen) == 1 else FRAGE_MEHRERE, "icon": "lock", "dateien": list(namen)}
+def ton_offen(wurzel: dict | None, chat: dict | None, name: str, eingestuft: bool) -> list[str]:
+    """Ist zu dieser Tondatei im Arbeitsbereich noch zu fragen? Hat die Person sie nicht selbst hochgeladen, zählt die Klasse
+    ihrer Quelle, die dann schon am Chat steht (``eingestuft``). Ohne sie ist die Herkunft unklar: lieber fragen."""
+    if name in _liste(wurzel, "beantwortet") or (eingestuft and name not in offen(wurzel, chat)):
+        return []
+    return [name]
+
+
+def karte(namen: list[str], ton: bool = False) -> dict:
+    """Angaben für ``Manager.ask_permission``. Die Namen sieht nur die Person in ihrem Chat. ``ton``: Es geht um die
+    Spracherkennung, nicht um das Modell des Chats."""
+    return {"tool": WERKZEUG, "label": FRAGE if len(namen) == 1 else FRAGE_MEHRERE, "icon": "lock", "dateien": list(namen),
+            **({"ton": True} if ton else {})}
 
 
 def entscheidung(decision: str) -> str:

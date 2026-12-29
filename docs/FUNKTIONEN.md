@@ -141,7 +141,8 @@
   *Rollen & Teams*, dazu die Rechte-Rollen „Erweitert“, „Freigabe“ und „Datenschutz/Audit“. Standard: aus. Vor dem
   Einschalten kommt die Liste zum Einstufen der Modelle, dann eine Rückfrage mit den Folgen. Eingeschaltet
   antworten ab der Datenklasse „intern“ nur noch lokale Modelle (ohne Angabe gilt „intern“). Bevor in einem Chat ohne
-  Projekt eine hochgeladene Datei an ein externes Modell geht, fragt LLMitMir, ob sie interne Daten enthält. Außerdem brauchen
+  Projekt eine hochgeladene Datei an ein externes Modell geht, fragt LLMitMir, ob sie interne Daten enthält; ebenso
+  bevor eine Tondatei an eine externe Spracherkennung geht, auch mit lokalem Chatmodell. Außerdem brauchen
   Code-Sessions, geplante Aufgaben und die Werkbank die Rolle „Erweitert“, neue Konnektoren eine Datenklasse.
   Die einzelnen Vorgaben (Modelle, Werkzeuge, Domains, Fristen, Mengen) werden gespeichert und angezeigt, aber noch nicht
   durchgesetzt; die Oberfläche kennzeichnet das. Jede Person sieht unter *Einstellungen → Datenschutz & Freigaben*, was für

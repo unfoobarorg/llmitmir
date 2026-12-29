@@ -91,7 +91,7 @@ from .const import (AUTO, DEFAULT_CONTEXT, EFFORT_AGENT, EFFORT_CHAT, EXT_MODELS
                     PRESETS, RETRY_INTERACTIVE_MAX_WAIT, RETRY_TASK_MAX_WAIT, TASK_KEY_SAME, TASK_USAGE_DAYS,
                     PROGRESS_NUDGE_STEPS, TOOL_RESULT_MAX_CHARS, WRAPUP_STEPS, GOVERNANCE_KEY)
 from .provider import ModelSwitch, Provider, ProviderError, QuotaExhausted, StreamAccumulator, empty_answer, guard_stream
-from .storage import BillingStore, ConfigStore, CtxStatsStore, EwsStore, MeldungenStore, UserStore, new_id, now
+from .storage import BillingStore, ConfigStore, CtxStatsStore, EwsStore, MeldungenStore, UserStore, new_id, now, rel_name
 from .tools import GROUPS, REGISTRY, Tool, as_text, finish_progress, load_all
 
 _LOGGER = logging.getLogger(__name__)
@@ -1081,6 +1081,13 @@ class Manager:
             return []
         root = await st.async_get_chat(SC.root_id(chat)) if chat.get("parent_id") else chat
         return FR.offen(root or chat, chat)
+
+    async def ton_offen(self, st: UserStore, chat: dict, name: str) -> list[str]:
+        """Wie ``datei_offen``, nur für eine Tondatei im Arbeitsbereich, bevor sie an die Spracherkennung geht."""
+        if not DK.policy_aktiv(self.config.data) or chat.get("project_id") in st.meta["projects"]:
+            return []
+        root = await st.async_get_chat(SC.root_id(chat)) if chat.get("parent_id") else chat
+        return FR.ton_offen(root or chat, chat, name, KG.stand(self.config.data, st, chat).klasse is not None)
 
     async def mark_internal(self, st: UserStore, chat: dict, found: list[tuple[str, str]]) -> None:
         """Einen Chat als „enthält interne Daten“ markieren – und seinen Hauptchat mit, denn beide teilen Arbeitsbereich
@@ -3699,10 +3706,13 @@ class ToolContext:
             if root is None or FR.offen(root, self.chat):  # datei_frage hat nicht gefragt: lieber nichts senden
                 raise QuotaError(FR.OHNE_ANTWORT)
 
-    async def datei_frage(self, model: str | None = None) -> None:
+    async def datei_frage(self, model: str | None = None, ton: str | None = None) -> None:
         """Vor jedem Aufruf eines externen Modells: Gibt es hochgeladene Dateien ohne Antwort, die Person fragen, ob sie
         interne Daten enthalten (dateifrage.py). Kehrt nur zurück, wenn nichts mehr offen ist oder ohnehin die Datenklasse
-        sperrt; sonst endet der Lauf mit Grund."""
+        sperrt; sonst endet der Lauf mit Grund.
+
+        ``ton``: nur nach dieser Tondatei fragen, ``model`` ist die Spracherkennung. Der Lauf kann danach mit seinem Modell
+        weitergehen; ob die Aufnahme hinaus darf, prüft der Aufrufer (tools/files.transcribe_audio)."""
         m, st, run = self.manager, self.store, self.run
         model = model or self.chat.get("model") or ""
         if not DK.policy_aktiv(m.config.data) or not m.is_external(model):
@@ -3710,9 +3720,15 @@ class ToolContext:
         rid = SC.root_id(self.chat) if self.chat.get("parent_id") else self.chat["id"]
         if rid != self.chat["id"]:
             self._wurzel = await st.async_get_chat(rid)
-        while await m.datei_offen(st, self.chat) and not KG.gruende(m.config.data, st, self.chat):
+        if ton is not None:
+            ton = rel_name(ton)
+
+        async def offene() -> list[str]:
+            return await (m.datei_offen(st, self.chat) if ton is None else m.ton_offen(st, self.chat, ton))
+
+        while await offene() and not KG.gruende(m.config.data, st, self.chat):
             if self.task is not None:  # unbeaufsichtigt: niemand, den man fragen kann
-                self._datei_abbruch(model, len(await m.datei_offen(st, self.chat)))
+                self._datei_abbruch(model, len(await offene()), ton is not None)
             lock = m.datei_locks.setdefault(rid, asyncio.Lock())
             try:
                 await asyncio.wait_for(lock.acquire(), 1)  # eine andere Teilaufgabe fragt gerade dasselbe
@@ -3721,30 +3737,32 @@ class ToolContext:
                     raise asyncio.CancelledError from None
                 continue
             try:
-                offen = await m.datei_offen(st, self.chat)
+                offen = await offene()
                 if not offen or KG.gruende(m.config.data, st, self.chat):
                     continue  # inzwischen beantwortet
                 vorher = run.status, run.detail
-                antwort = await m.ask_permission(run, FR.karte(offen))
+                antwort = await m.ask_permission(run, FR.karte(offen, ton is not None))
                 if run.cancel.is_set():
                     raise asyncio.CancelledError
                 await m._status(run, *vorher)
                 if antwort not in FR.ANTWORTEN:
                     if run.superseded:
                         continue  # die Person hat weitergeschrieben: Die Nachricht wartet, die Frage bleibt
-                    self._datei_abbruch(model, len(offen))
+                    self._datei_abbruch(model, len(offen), ton is not None)
                 await self._datei_antwort(model, antwort, offen)
             finally:
                 lock.release()
-        if why := m.klassen_sperre(self.user_id, st, self.chat, model):
+        if ton is None and (why := m.klassen_sperre(self.user_id, st, self.chat, model)):
             raise QuotaError(why)
 
     def _datei_protokoll(self, model: str, antwort: str, anzahl: int) -> None:
         self.manager.audit.record(AU.EV_RULE, self.agent, self.run.id, model=model,
                                   model_class=self.manager.model_class(model), **FR.protokoll(antwort, anzahl))
 
-    def _datei_abbruch(self, model: str, anzahl: int) -> None:
+    def _datei_abbruch(self, model: str, anzahl: int, ton: bool = False) -> None:
         self._datei_protokoll(model, "", anzahl)
+        if ton:  # nur diese Aufnahme bleibt hier, der Lauf geht weiter
+            raise QuotaError(FR.OHNE_ANTWORT_TON)
         self.run.datei_offen = True
         raise QuotaError(FR.OHNE_ANTWORT)
 

@@ -127,7 +127,8 @@ async def _collect_files(ctx, a: dict) -> list[dict]:
     out = []
     for name in (a.get("dateien") or [])[:200]:
         data = await ctx.store.async_read_file("chat", ctx.files_id, str(name))
-        text = await extract_document(ctx, str(name).rsplit("/", 1)[-1], data, bild=False)
+        text = await extract_document(ctx, str(name).rsplit("/", 1)[-1], data, bild=False,
+                                      source={"scope": "chat", "owner": ctx.files_id, "name": str(name)})
         if not str(text).startswith("Fehler"):
             out.append({"text": str(text), "quelle": "datei"})
     return out

@@ -63,7 +63,9 @@ Option 1.
   Freigabe je Person. Ein später eingetragenes anderes ist gesperrt und wird gemeldet. Läuft es extern, geht in Chats, die
   keine externen Modelle annehmen, nichts hinaus: beim Diktat, im Sprachgespräch und bei Tonaufnahmen als Anhang. Die Oberfläche schickt
   Chat oder Projekt mit, der Server prüft sie in den Daten der Person. Fehlt die Angabe, zählt der Chat als intern. Geprüft
-  wird schon vor der Aufnahme und beim Abschreiben noch einmal. Inhalte werden nicht geprüft.
+  wird schon vor der Aufnahme und beim Abschreiben noch einmal. Inhalte werden nicht geprüft. In Chats ohne
+  Projekt fragt LLMitMir vor einer Tondatei aus dem Arbeitsbereich, ob sie interne Daten enthält; beim Diktat und im
+  Sprachgespräch nicht.
 - **Spracherkennung des Browsers**: Sie schickt den Ton an den Hersteller des Browsers und lässt sich nicht einstufen. Bei
   eingeschalteter Policy ist sie deshalb aus.
 - **Meldung** (`neues_modell`, [ADR-0029](0029-meldestelle-fuer-admins.md)): einmal je Modell. LLMitMir merkt sich, was
