@@ -2,6 +2,21 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Chat: lange Läufe mitlesen (Expertenansicht)
+- Das Modell sagt vor einem neuen Arbeitsabschnitt in ein, zwei Sätzen, was es gefunden hat und was es als Nächstes tut.
+  Einfache Ansicht, Kachel-Läufe und Sprachgespräche bleiben, wie sie sind.
+- Alle Werkzeugaufrufe zwischen zwei Texten stehen als eine aufklappbare Zeile da („3 Dateien gelesen, 2-mal im Web
+  gesucht“), auch verschiedene; bisher nur gleiche ab dem dritten. Schreibendes, neu entstandene Dateien, Freigaben,
+  Rückfragen, Abgelehntes und Fehler bleiben einzeln sichtbar. Aufgeklappt stehen die bekannten Schrittkarten da.
+- Gedanken klappen während des Laufs nicht mehr von selbst auf; die aus Zwischenrunden stehen im aufgeklappten Abschnitt.
+- Eine Linie „Neu“ zeigt, was seit dem letzten Blick dazukam.
+
+### Behoben: Punkt „Neu“ in der Seitenleiste trotz gelesener Antwort
+- Wer einer Antwort bis zum Ende zusah und dann den Chat wechselte, bekam ihn als ungelesen angezeigt. Verlassen zählt
+  jetzt wie Öffnen als gelesen.
+
 ## 2.10.0 – Gruppen-Policy und Modellfreigabe, Meldestelle, lesbare Werkzeugkarten, Branch-Wechsel in Code, bessere Websuche
 
 ### Behoben: Spracheingabe lässt sich fortsetzen

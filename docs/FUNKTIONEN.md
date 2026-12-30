@@ -374,6 +374,12 @@
   findet den Text wieder vor (im Browser, nicht über ein Neuladen der Seite hinweg).
 - **Ungelesen-Punkt**: Hat ein Chat ein neues Ergebnis bekommen, seit er zuletzt offen war, steht in der Seitenleiste ein
   Punkt neben dem Titel – auch bei Läufen geplanter Aufgaben. Öffnen nimmt ihn weg.
+- **Lange Läufe mitlesen** (Expertenansicht): Vor einem neuen Arbeitsabschnitt sagt das Modell in ein, zwei Sätzen, was es
+  gefunden hat und was es als Nächstes tut (`ansagen.py`; nicht in Kachel-Läufen und im Gespräch). Alle Werkzeugaufrufe
+  zwischen zwei Texten stehen als eine Zeile da („3 Dateien gelesen, 2-mal im Web gesucht“), der laufende Aufruf live
+  darunter; ein Klick zeigt die einzelnen Schritte samt Gedanken. Einzeln sichtbar bleiben Schreibendes, neu entstandene
+  Dateien, Freigaben, Rückfragen, Abgelehntes und Fehler. Eine Linie **Neu** steht vor dem ersten Eintrag, der seit dem
+  letzten Blick dazukam – auch wenn der Chat offen, das Fenster aber länger als zehn Sekunden verdeckt war.
 - **Weiterschreiben während einer Antwort** (wie bei Claude): Läuft schon eine Antwort, lässt sich die nächste Nachricht
   trotzdem abschicken – mit Enter oder dem Senden-Knopf. Sie erscheint blass unter der laufenden Antwort („Kommt als
   Nächstes dran“) und wird beantwortet, sobald der laufende Schritt fertig ist; das Modell sieht sie nicht mitten im Lauf.

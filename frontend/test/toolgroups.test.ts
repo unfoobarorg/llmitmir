@@ -1,101 +1,117 @@
-// Gleiche Werkzeugaufrufe hintereinander zusammenfassen: wann eine Gruppe entsteht, wann sie endet, was die Zeile zeigt.
+// Werkzeugaufrufe zwischen zwei Texten zu einer Zeile zusammenfassen: was hineinkommt, was einzeln bleibt, was da steht.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findGroups, groupable, isWrite, stepTarget, summarize } from "../src/toolgroups";
+import { findBlocks, groupable, isWrite, sectionText, silentAssistant, stepTarget, summarize } from "../src/toolgroups";
+import { setLang } from "../src/i18n";
 
 let n = 0;
-const http = (q: string, extra: any = {}) => ({ id: `t${++n}`, role: "tool", name: "http_request", label: "HTTP-Anfrage", icon: "mdi:api",
-  args: { url: `http://searx.local:8080/search?q=${q}` }, status: "ok", ms: 100, schreibend: false, ...extra });
 const tool = (name: string, extra: any = {}) => ({ id: `t${++n}`, role: "tool", name, args: {}, status: "ok", ms: 50, schreibend: false, ...extra });
+const read = (pfad: string, extra: any = {}) => tool("code_read", { args: { pfad }, icon: "mdi:file-eye-outline", ...extra });
+const web = (anfrage: string, extra: any = {}) => tool("web_search", { args: { anfrage }, ...extra });
 const call = (reasoning = "") => ({ role: "assistant", content: "", tool_calls: [{}], ...(reasoning ? { reasoning } : {}) });
 const say = (content: string) => ({ role: "assistant", content });
-const user = { role: "user", content: "such mal" };
+const user = { role: "user", content: "schau mal" };
 
-/** Startindex → Anzahl Aufrufe, kompakt zum Vergleichen. */
-const shape = (msgs: any[]) => [...findGroups(msgs).values()].map(g => [g.start, g.calls.length]);
+/** Je Block die Zeilen: Zahl = Abschnitt mit so vielen Aufrufen, Name = einzelne Karte, „~“ = Gedanken. */
+const shape = (msgs: any[]) => [...findBlocks(msgs).values()].map(b => b.rows.map(r =>
+  r.kind === "section" ? r.calls.length : r.kind === "single" ? r.m.name : "~"));
 
-test("16 gleiche Anfragen über mehrere Modellrunden werden eine Gruppe", () => {
-  const msgs: any[] = [user];
-  for (let i = 0; i < 16; i++) msgs.push(call(), http(`q${i}`));
-  msgs.push(say("Fertig."));
-  const g = [...findGroups(msgs).values()];
-  assert.equal(g.length, 1);
-  assert.equal(g[0].calls.length, 16);
-  assert.equal(g[0].start, 2);
-  assert.equal(g[0].end, 33);   // danach kommt die Antwort
+test("verschiedene Aufrufe zwischen zwei Texten werden eine Zeile, auch über mehrere Modellrunden", () => {
+  const msgs = [user, call(), read("a"), web("x"), call(), read("b"), say("Gefunden."), call(), web("y"), say("Fertig.")];
+  assert.deepEqual(shape(msgs), [[3], [1]]);
+  const b = findBlocks(msgs);
+  assert.deepEqual([...b.keys()], [1, 7]);
+  assert.equal(b.get(1)!.end, 6);   // dort steht der Text
+  assert.equal(b.get(7)!.end, 9);
 });
 
-test("erst ab drei Aufrufen, zwei bleiben einzeln", () => {
-  assert.deepEqual(shape([user, call(), http("a"), http("b"), say("x")]), []);
-  assert.deepEqual(shape([user, call(), http("a"), http("b"), http("c")]), [[2, 3]]);
-});
-
-test("anderes Werkzeug trennt: HTTP → Matrix → HTTP sind drei Zeilen", () => {
-  const msgs = [user, call(), http("a"), http("b"), http("c"), call(), tool("matrix_lesen"), tool("matrix_lesen"), tool("matrix_lesen"),
-    call(), http("d"), http("e"), http("f")];
-  assert.deepEqual(shape(msgs), [[2, 3], [6, 3], [10, 3]]);
-});
-
-test("anderer Zugang oder Konnektor beim selben Werkzeug trennt", () => {
-  const a = (q: string) => http(q, { args: { url: `https://a.example/${q}`, zugang: "A" } });
-  const b = (q: string) => http(q, { args: { url: `https://a.example/${q}`, zugang: "B" } });
-  assert.deepEqual(shape([a("1"), a("2"), a("3"), b("4"), b("5"), b("6")]), [[0, 3], [3, 3]]);
-  const k = (c: string) => tool("mcp_x_suche", { connector: c });
-  assert.deepEqual(shape([k("Wiki"), k("Wiki"), k("Wiki"), k("Jira")]), [[0, 3]]);
-});
-
-test("sichtbarer Modelltext trennt, Gedanken allein nicht (sie landen in der Gruppe)", () => {
-  assert.deepEqual(shape([http("a"), http("b"), say("Zwischenstand"), http("c"), http("d")]), []);
-  const msgs = [http("a"), call("erst a"), http("b"), call("dann b"), http("c")];
-  const g = [...findGroups(msgs).values()][0];
-  assert.equal(g.calls.length, 3);
-  assert.deepEqual(g.thoughts, ["erst a", "dann b"]);
-  assert.deepEqual(shape([http("a"), http("b"), { role: "assistant", content: "", error: "kaputt" }, http("c")]), []);
-});
-
-test("nicht nach URL/Ziel trennen", () => {
-  const msgs = [http("a"), http("b", { args: { url: "https://other.example/x" } }), http("c")];
-  const g = [...findGroups(msgs).values()][0];
-  assert.equal(g.calls.length, 3);
-  assert.deepEqual(summarize(g.calls).targets, ["searx.local:8080", "other.example"]);
-});
-
-test("Schreibendes und Freigaben bleiben einzeln und unterbrechen die Gruppe", () => {
-  const post = http("p", { args: { url: "http://x/y", methode: "POST" }, schreibend: true });
-  assert.deepEqual(shape([http("a"), http("b"), post, http("c"), http("d")]), []);
-  const asked = http("q", { freigabe: true });
-  assert.deepEqual(shape([http("a"), http("b"), http("c"), asked, http("d")]), [[0, 3]]);
-  assert.equal(groupable(tool("mail_senden", { change: { x: 1 } })), false);
+test("Schreibendes, Freigaben, Abgelehntes und Fehler bleiben einzeln, an ihrer Stelle", () => {
+  assert.deepEqual(shape([read("a"), read("b"), tool("code_edit", { schreibend: true }), read("a")]), [[2, "code_edit", 1]]);
+  assert.deepEqual(shape([web("a"), web("b", { status: "error" }), web("c")]), [[1, "web_search", 1]]);
+  assert.deepEqual(shape([web("a"), tool("http_request", { freigabe: true })]), [[1, "http_request"]]);
   assert.equal(groupable(tool("x", { status: "denied" })), false);
-  assert.equal(groupable(tool("unterchat_starten")), false);
+  assert.equal(groupable(tool("mail_list", { change: { x: 1 } })), false);
+  for (const x of ["unterchat_starten", "rueckfrage_stellen", "code_ordner_anfragen", "connect_form", "shell", "file_write"]) {
+    assert.equal(groupable(tool(x)), false, x);
+  }
 });
 
-test("ältere Schritte ohne Merkmal: HTTP mit POST gilt als schreibend", () => {
-  const old = { role: "tool", name: "http_request", args: { url: "http://x", methode: "post" } };
-  assert.equal(isWrite(old), true);
+test("neu entstandene Dateien bleiben sichtbar", () => {
+  assert.equal(groupable(tool("werkbank_fetch", { files: [{ name: "bericht.pdf", aktion: "erstellt" }] })), false);
+  assert.equal(groupable(tool("werkbank_fetch", { files: [] })), true);
+});
+
+test("laufender Aufruf steht im Abschnitt; scheitert er, wird er eine eigene Karte", () => {
+  const w = web("b", { status: "running", ms: 0 });
+  assert.deepEqual(shape([web("a"), w]), [[2]]);
+  assert.deepEqual(shape([web("a"), { ...w, status: "error" }]), [[1, "web_search"]]);
+});
+
+test("Gedanken trennen nicht und stehen aufgeklappt an ihrer Stelle", () => {
+  const rows = findBlocks([call("erst"), read("a"), call("dann"), read("b"), call("noch")]).get(0)!.rows;
+  assert.equal(rows.length, 1);
+  const items = rows[0].kind === "section" ? rows[0].items.map(x => "call" in x ? x.call.args.pfad : `~${x.thought}`) : [];
+  assert.deepEqual(items, ["~erst", "a", "~dann", "b", "~noch"]);
+  assert.deepEqual(shape([call("vor dem Schreiben"), tool("code_write")]), [["~", "code_write"]]);
+});
+
+test("eine laufende Nachricht, ein Fehler oder ein Commit ist nicht still", () => {
+  assert.equal(silentAssistant(call()), true);
+  assert.equal(silentAssistant({ ...call(), streaming: true }), false);
+  assert.equal(silentAssistant({ role: "assistant", content: "", error: "kaputt" }), false);
+  assert.equal(silentAssistant({ role: "assistant", content: "", code_commit: {} }), false);
+  assert.deepEqual(shape([read("a"), { role: "assistant", content: "", error: "kaputt" }, read("b")]), [[1], [1]]);
+});
+
+test("Schrittliste macht keine eigene Zeile, geht aber nicht verloren", () => {
+  const p = () => tool("progress_update");
+  assert.deepEqual(shape([p(), tool("code_write"), p(), tool("code_write")]), [["code_write", "code_write"]]);
+  assert.deepEqual(shape([p(), read("a")]), [[2]]);
+  assert.deepEqual(shape([p()]), [[1]]);
+  assert.equal(sectionText([p(), read("a")]), "1 Datei gelesen");
+  assert.equal(sectionText([p()]), "Schrittliste aktualisiert");
+});
+
+test("Zwischenprompt-Einordnen ist unsichtbar; ein Block nur daraus ist leer", () => {
+  assert.deepEqual(shape([read("a"), tool("zwischenprompt_einordnen"), read("b")]), [[2]]);
+  assert.deepEqual(shape([call(), tool("zwischenprompt_einordnen"), say("x")]), [[]]);
+});
+
+test("ältere Schritte ohne Merkmal: Schreibendes am Namen oder an der Methode erkannt", () => {
+  assert.equal(isWrite({ role: "tool", name: "http_request", args: { url: "http://x", methode: "post" } }), true);
   assert.equal(isWrite({ role: "tool", name: "http_request", args: { url: "http://x" } }), false);
   assert.equal(isWrite({ role: "tool", name: "x", automode: { grund: "ok" } }), true);
+  assert.equal(isWrite({ role: "tool", name: "shell", args: {} }), true);
 });
 
-test("Zwischenprompt-Einordnen ist unsichtbar und trennt nichts", () => {
-  assert.deepEqual(shape([http("a"), tool("zwischenprompt_einordnen"), http("b"), http("c")]), [[0, 3]]);
+test("Text: Arten in Reihenfolge, gleiche Datei zählt einmal, unbekannte Werkzeuge mit Namen", () => {
+  assert.equal(sectionText([read("a"), web("x"), read("b"), read("a"), web("y"), read("c")]), "3 Dateien gelesen, 2-mal im Web gesucht");
+  assert.equal(sectionText([web("x")]), "Im Web gesucht");
+  const wiki = () => tool("mcp_wiki", { label: "Wiki: suche" });
+  assert.equal(sectionText([wiki(), wiki()]), "Wiki: suche (2-mal)");
+  assert.equal(sectionText([read("a"), web("x"), tool("ha_states"), wiki(), wiki()]),
+    "1 Datei gelesen, im Web gesucht, Home Assistant abgefragt und 2 weitere Schritte");
 });
 
-test("Zusammenfassung: Status, Dauer, Ziele, verschiedene Anfragen, laufender Aufruf", () => {
-  const calls = [http("a"), http("a"), http("b", { status: "error", ms: 300 }), http("c", { status: "running", ms: 0 })];
-  const s = summarize(calls);
-  assert.equal(s.count, 4);
-  assert.equal(s.ok, 2);
-  assert.equal(s.errors, 1);
-  assert.equal(s.running, calls[3]);
-  assert.equal(s.ms, 500);
-  assert.equal(s.distinct, 3);
-  assert.deepEqual(s.targets, ["searx.local:8080"]);
-  assert.equal(s.label, "HTTP-Anfrage");
+test("Text auf Englisch", () => {
+  setLang("en");
+  try { assert.equal(sectionText([read("a"), read("b"), web("x"), web("y")]), "Read 2 files, searched the web 2 times"); }
+  finally { setLang("de"); }
+});
+
+test("Zusammenfassung: fertige Aufrufe, Ziel nur bei einem, laufender Aufruf, Dauer", () => {
+  const run = web("c", { status: "running", ms: 0 });
+  const s = summarize([read("a", { ms: 100 }), web("b", { ms: 300 }), run]);
+  assert.equal(s.text, "1 Datei gelesen, im Web gesucht");
+  assert.equal(s.running, run);
+  assert.equal(s.ms, 400);
+  assert.equal(s.target, "");
+  assert.equal(summarize([read("src/a.ts")]).target, "src/a.ts");
+  assert.equal(summarize([run]).text, "");
 });
 
 test("stepTarget: Host bei URLs, sonst der Argumenttext", () => {
-  assert.equal(stepTarget(http("x")), "searx.local:8080");
+  assert.equal(stepTarget(tool("x", { args: { url: "http://searx.example:8080/search?q=x" } })), "searx.example:8080");
   assert.equal(stepTarget(tool("ha_state", { args: { entity_id: "light.flur" } })), "light.flur");
   assert.equal(stepTarget(tool("x", { args: { url: "http://[kaputt" } })), "http://[kaputt");
 });
