@@ -148,7 +148,7 @@ export class PolicyAdmin extends StoreElement {
       await this.saver.flush();
       if (this.saver.dirtyKeys.length) { store.notify(t("Erst die markierte Eingabe berichtigen – sie ist noch nicht gespeichert.")); return; }
       if (an && !modelle) {
-        const z: Quelle[] = (await store.api.ws("governance/modellzulassung/get")).modelle;
+        const z: Quelle[] = (await store.api.ws("governance/modellzulassung/get", { einschalten: true })).modelle;
         if (zuEntscheiden(z).length) { this.einstufen = z; return; }
       }
       const daten = { aktiv: an, base: this.v!.rev, ...(modelle?.length ? { modelle } : {}) };
@@ -195,7 +195,7 @@ export class PolicyAdmin extends StoreElement {
     if (!v || !r) return html`<div class="pad"><lm-spark></lm-spark></div>`;
     const ziel = this.offen === "standard" || this.einheit(this.offen) ? this.offen : "";
     return html`${this.schalter(v)}${v.aktiv ? this.antragsliste() : nothing}${ziel ? this.editor(v, ziel) : this.uebersicht(v)}${this.rollen(v, r)}
-      <lm-modelleinstufung .zeilen=${this.einstufen} .busy=${this.busy} knopf=${t("Weiter")} @zu=${() => { this.einstufen = []; }}
+      <lm-modelleinstufung einschalten .zeilen=${this.einstufen} .busy=${this.busy} knopf=${t("Weiter")} @zu=${() => { this.einstufen = []; }}
         @fertig=${(e: CustomEvent<Nutzlast[]>) => void this.schalten(true, e.detail)}></lm-modelleinstufung>`;
   }
 

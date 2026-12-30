@@ -6,17 +6,29 @@ export type Vorschlag = { klasse: "lokal" | "extern"; herkunft: string; hosting:
 export type Quelle = {
   key: string; name: string; angeboten: boolean; anbieter_extern: boolean; eingetragen: boolean; freigegeben: boolean;
   klasse: string | null; herkunft: string; hosting: string; vorschlag: Vorschlag;
+  /** Modell der Spracherkennung bzw. kann in Chats antworten und ist unter „Modelle“ eingeschaltet. */
+  sprache: boolean; chatmodell: boolean;
 };
-export type Eintrag = Vorschlag & { key: string; name: string; anbieter_extern: boolean };
+export type Eintrag = Vorschlag & { key: string; name: string; anbieter_extern: boolean; sprache: boolean; chatmodell: boolean };
 export type Nutzlast = Vorschlag & { modell: string };
 
 /** Zeilen der Liste mit den Vorschlägen des Servers. Nur Modelle, die gerade angeboten werden. */
 export function vorbelegen(zeilen: Quelle[]): Eintrag[] {
-  return zeilen.filter(z => z.angeboten).map(z => ({ key: z.key, name: z.name, anbieter_extern: z.anbieter_extern, ...z.vorschlag }));
+  return zeilen.filter(z => z.angeboten).map(z => ({ key: z.key, name: z.name, anbieter_extern: z.anbieter_extern,
+    sprache: z.sprache, chatmodell: z.chatmodell, ...z.vorschlag }));
 }
 
 /** Gibt es noch etwas zu entscheiden? Nur dann lohnt sich die Liste vor dem Einschalten. */
 export const zuEntscheiden = (zeilen: Quelle[]): Quelle[] => zeilen.filter(z => z.angeboten && !z.freigegeben);
+
+/** Ist kein Chatmodell freigegeben? Dann lässt sich die Gruppen-Policy nicht einschalten (gleiche Regel wie der Server). */
+export const ohneChatmodell = (liste: Eintrag[]): boolean => !liste.some(e => e.chatmodell && e.zugelassen);
+
+/** Zahlen der Fußzeile über alle angebotenen Modelle, auch wenn die Liste nur die offenen zeigt. */
+export function zaehlen(liste: Eintrag[], alle: Quelle[]): { frei: number; gesamt: number } {
+  const gezeigt = new Set(liste.map(e => e.key)), rest = alle.filter(z => z.angeboten && !gezeigt.has(z.key));
+  return { frei: liste.filter(e => e.zugelassen).length + rest.filter(z => z.freigegeben).length, gesamt: liste.length + rest.length };
+}
 
 /** Eine Änderung auf alle markierten Zeilen anwenden. Was der Anbieter als extern meldet, wird dabei nie lokal. */
 export function anwenden(liste: Eintrag[], markiert: Set<string>, patch: Partial<Vorschlag>): Eintrag[] {
