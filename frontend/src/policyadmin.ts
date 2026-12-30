@@ -24,6 +24,7 @@ type Ansicht = {
   modelle: { key: string; name: string }[]; werkzeuggruppen: { id: string; label: string }[];
 };
 type Person = { user_id: string; name: string; zugriff: boolean; rollen: string[]; herkunft: Record<string, string[]> };
+type EigeneQuelle = { id: string; gelockert: boolean };    // eingebaute Quellen (quellenklasse.py)
 type Rechte = { rev: number; beschaedigt: boolean; zuweisbar: string[]; wirksam: string[]; zuordnung: Zuordnung; personen: Person[] };
 
 const ROLLEN = "rechte";       // Schlüssel der Rechte-Rollen im Auto-Save; alles andere ist ein Ziel der Policy
@@ -34,6 +35,7 @@ export class PolicyAdmin extends StoreElement {
   @state() private v: Ansicht | null = null;
   @state() private r: Rechte | null = null;
   @state() private antraege: OffenerAntrag[] = [];
+  @state() private quellen: EigeneQuelle[] = [];
   @state() private offen = "";                         // geöffnetes Ziel: standard oder einheit:<id>
   @state() private listeOffen = new Set<string>();     // „Nur ausgewählte“ gewählt, aber noch nichts ausgewählt (nicht gespeichert)
   @state() private domain = "";
@@ -82,6 +84,7 @@ export class PolicyAdmin extends StoreElement {
       const [v, r] = await Promise.all([store.api.ws("governance/gruppenpolicy/get"), store.api.ws("governance/rechte/get")]);
       this.uebernehmen(v, r, behalten);
       this.antraegeSetzen(await store.api.ws("governance/klasse/antraege"));
+      this.quellen = await store.api.ws("governance/quellen/get");
     } catch (e: any) { store.notify(tb(e?.message || String(e))); }
   }
   /** Stand vom Server übernehmen; was gerade noch getippt wird, bleibt stehen. */
@@ -169,6 +172,22 @@ export class PolicyAdmin extends StoreElement {
     } finally { this.busy = false; this.requestUpdate(); }
   }
 
+  /** Eine eingebaute Quelle für alle lockern (der Server fragt nach) oder wieder als intern zählen. */
+  private async quelleSetzen(quelle: string, gelockert: boolean) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      try { this.quellen = await store.api.ws("governance/quellen/setzen", { quelle, gelockert }); }
+      catch (e: any) {
+        if (e?.code !== "confirm") throw e;
+        if (!(await confirmDialog(confirmText(e.message), t("Lockern")))) return;
+        this.quellen = await store.api.ws("governance/quellen/setzen", { quelle, gelockert, confirmed: true });
+      }
+      store.notify(gelockert ? t("Quelle gelockert") : t("Quelle gilt als intern"));
+    } catch (e: any) { store.notify(tb(e?.message || String(e))); }
+    finally { this.busy = false; this.requestUpdate(); }
+  }
+
   /** Policy einer gelöschten Einheit entfernen (nach Rückfrage des Servers). */
   private async verwaisteEntfernen(id: string) {
     if (this.busy) return;
@@ -194,7 +213,7 @@ export class PolicyAdmin extends StoreElement {
     const v = this.v, r = this.r;
     if (!v || !r) return html`<div class="pad"><lm-spark></lm-spark></div>`;
     const ziel = this.offen === "standard" || this.einheit(this.offen) ? this.offen : "";
-    return html`${this.schalter(v)}${v.aktiv ? this.antragsliste() : nothing}${ziel ? this.editor(v, ziel) : this.uebersicht(v)}${this.rollen(v, r)}
+    return html`${this.schalter(v)}${v.aktiv ? html`${this.antragsliste()}${this.quellenliste()}` : nothing}${ziel ? this.editor(v, ziel) : this.uebersicht(v)}${this.rollen(v, r)}
       <lm-modelleinstufung einschalten .zeilen=${this.einstufen} .busy=${this.busy} knopf=${t("Weiter")} @zu=${() => { this.einstufen = []; }}
         @fertig=${(e: CustomEvent<Nutzlast[]>) => void this.schalten(true, e.detail)}></lm-modelleinstufung>`;
   }
@@ -226,6 +245,17 @@ export class PolicyAdmin extends StoreElement {
         <button class="btn" ?disabled=${this.busy} @click=${() => void this.entscheiden(a, true)}>${icon("check", 16)} ${t("Genehmigen")}</button>`))
       : pad(html`<span class="hint">${t("Keine offenen Anträge.")}</span>`),
       { desc: t("Strenger stellt jede Person selbst, lockerer nur ein Admin. Du siehst Name und Begründung, keine Inhalte.") });
+  }
+
+  private quellenliste() {
+    const texte: Record<string, [string, string]> = {
+      eigenes_netz: [t("Seiten im eigenen Netz"), t("Beim Abruf von Adressen im eigenen Netz. Öffentliche Seiten sind immer frei.")],
+      kacheln: [t("Kacheln ohne Projekt"), t("Beim Lesen von Dashboards. Gehört eine Kachel zu einem Projekt, gilt dessen Datenklasse.")],
+      home_assistant: ["Home Assistant", t("Zustände, Verlauf und Dienste.")],
+    };
+    return group(t("Quellen ohne eigene Datenklasse"), this.quellen.filter(q => texte[q.id]).map(q => switchRow(texte[q.id][0], texte[q.id][1],
+      q.gelockert, (an) => void this.quelleSetzen(q.id, an), { disabled: this.busy })),
+      { desc: t("Diese Daten gelten als „intern“. Eingeschaltet heißt gelockert: Die Quelle zählt für alle nicht mehr, auch externe Modelle dürfen sie verarbeiten. Chats, die schon intern sind, bleiben es.") });
   }
 
   private uebersicht(v: Ansicht) {

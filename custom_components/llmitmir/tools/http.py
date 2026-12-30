@@ -68,7 +68,9 @@ async def http_request(ctx, a: dict):
         headers.setdefault("Content-Type", "application/json")
     elif body is not None:
         kw["data"] = C.resolve_placeholders(str(body), ctx.creds, ctx.allowed_creds)
+    # Gehört der Server zum Zugang, gilt dessen Datenklasse; sonst zählt, wo er steht (quellenklasse.py)
     res = await W.fetch(ctx, methode, url, limit=5_000_000, credentialed=bool(used), headers=headers, auth=auth,
+                        eigene_klasse=bool(used) and not C.foreign_creds(used, url),
                         timeout=aiohttp.ClientTimeout(total=90), **kw)
     if res.get("error"):
         return res["error"]

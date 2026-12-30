@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util
 from . import access as A
 from . import configrev as CR
 from . import dashboards as D
+from . import datenklasse as DK
 from . import inbox as IB
 from . import manage as M
 from . import taskedit as TE
@@ -585,12 +586,17 @@ class Boards:
         st = (await self.stores()).get(owner)
         return await st.async_get_tile_data(tid) if st else None
 
-    async def write_data(self, owner: str, tile: dict, payload: dict, by: str, run_chat_id: str | None = None) -> dict:
+    async def write_data(self, owner: str, tile: dict, payload: dict, by: str, run_chat_id: str | None = None,
+                         klasse: str | None = None) -> dict:
+        """``klasse``: Datenklasse des schreibenden Chats ab „intern“ (quellenklasse.kachel_klasse). Sie bleibt, bis die Daten
+        gelöscht werden: Der Verlauf der Kachel enthält auch frühere Werte."""
         new = D.validate(tile.get("kind") or "text", payload)
         st = (await self.stores())[owner]
         prev = await st.async_get_tile_data(tile["id"])
         rec = D.merge(tile.get("kind") or "text", new, prev, now())
         rec.update(by=by, run_chat_id=run_chat_id or (prev or {}).get("run_chat_id"), notice=None)
+        if hoch := DK.hoechste([k for k in (klasse, (prev or {}).get("klasse")) if k]):
+            rec["klasse"] = hoch
         await st.async_save_tile_data(tile["id"], rec)
         await self.emit_data(owner, tile, rec)
         return rec

@@ -156,6 +156,8 @@ test("erst zusammen gültig: Ungültiges wird nicht gespeichert", async () => {
 test("Rückfragetext: jeder Punkt einzeln, ohne Fachjargon des Servers", () => {
   assert.equal(confirmText("Bitte bestätigen: Konnektor entfernen; die Werkbank entfernen"), "Wirklich Konnektor entfernen, die Werkbank entfernen?");
   assert.equal(confirmText("Etwas anderes"), "Etwas anderes");
+  const ganz = "Home Assistant lockern? Danach dürfen auch externe Modelle diese Daten verarbeiten.";
+  assert.equal(confirmText("Bitte bestätigen: " + ganz), ganz);
   assert.ok(same({ a: 1 }, { a: 1 }) && !same({ a: 1 }, { a: 2 }));
 });
 

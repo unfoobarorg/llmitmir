@@ -36,6 +36,13 @@ test("Teilaufgabe übernimmt Klasse und Ordner des Hauptchats", () => {
   assert.deepEqual([s.klasse, s.personenbezogen], ["intern", true]);
 });
 
+test("eingebaute Quellen stehen als Auslöser in der Marke", () => {
+  const quellen = [{ art: "netz", name: "wiki.example.org", klasse: "intern" }, { art: "homeassistant", name: "", klasse: "intern" }];
+  const s = chatStand({ klassenmarke: { klasse: "intern", quellen } }, d);
+  assert.deepEqual(ausloeser(s).map(q => [q.art, q.name]), [["netz", "wiki.example.org"], ["homeassistant", ""]]);
+  assert.equal(nurLokal(s, "intern"), true);
+});
+
 test("Sperre erst ab der Grenze und nur mit Gruppen-Policy", () => {
   assert.equal(nurLokal(chatStand({ project_id: "geheim" }, d), "intern"), true);
   assert.equal(nurLokal(chatStand({ project_id: "offen" }, d), "intern"), false);

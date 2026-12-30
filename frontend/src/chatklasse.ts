@@ -8,6 +8,7 @@ import { icon } from "./ui";
 import { modelById } from "./modelpick";
 import { klasseChip, klasseLabel } from "./datenklasse";
 import { ausloeser, chatStand, modellOrt, nurLokal, type Ort, type Stand } from "./klassenlogik";
+import { klassenGrund, quellenListe } from "./klassengrund";
 
 const grenze = (): string => store.data?.external?.nur_lokal_ab || "";
 export const klassenAktiv = () => !!grenze();
@@ -15,11 +16,7 @@ export const standVon = (chat: any): Stand => chatStand(chat, store.data || {});
 
 const ICON = { oeffentlich: "web", intern: "home", vertraulich: "mdi:shield-lock-outline" } as const;
 
-function quellenText(s: Stand): string {
-  const names = ausloeser(s).map(q => q.art === "projekt" ? t("Projekt „{n}“", { n: q.name })
-    : q.art === "datei" ? t("hochgeladene Datei") : q.art === "zugang" ? t("Zugang „{n}“", { n: q.name }) : t("Aufgabe „{n}“", { n: q.name }));
-  return names.slice(0, 3).join(", ") + (names.length > 3 ? `, ${t("{n} weitere", { n: names.length - 3 })}` : "");
-}
+const quellenText = (s: Stand): string => quellenListe(ausloeser(s));
 
 /** Warum dieser Chat wegen seiner Datenklasse kein externes Modell annimmt (leer = frei). Text wie datalock.why. */
 export function klassenSperre(chat: any): string {
@@ -36,18 +33,18 @@ export const klassenKurz = (chat: any): string =>
 
 export const ortText = (o: Ort): string => o === "lokal" ? t("lokal") : o === "extern" ? t("extern") : o === "unklar" ? t("unklar") : "";
 
-/** Chatkopf: Datenklasse mit Symbol und Text, daneben „lokal“ bzw. „unklar“ („extern“ zeigt chat.ts schon immer). */
+/** Chatkopf: Datenklasse mit Symbol und Text, der Grund steht beim Antippen darunter. Daneben „lokal“ bzw. „unklar“
+ *  („extern“ zeigt chat.ts schon immer). */
 export function klassenChips(chat: any) {
   if (!klassenAktiv()) return nothing;
   const s = standVon(chat);
-  const q = quellenText(s);
-  const tip = !s.klasse ? t("Dieser Chat hat noch keine eingestuften Daten berührt.")
-    : [t("Datenklasse dieses Chats: {k}", { k: klasseLabel(s.klasse) }) + (q ? ` (${q})` : ""),
-       s.personenbezogen ? t("Enthält personenbezogene Daten") : "",
-       nurLokal(s, grenze()) ? t("Hier laufen nur lokale Modelle.") : ""].filter(Boolean).join("\n");
+  const projekt = (store.data?.projects || []).find((x: any) => x.id === chat.project_id)?.name || "";
+  const k = s.klasse ? klasseLabel(s.klasse) : t("ohne Datenklasse");
+  const grund = klassenGrund(s, k, nurLokal(s, grenze()), projekt);
   const ort = modellOrt(modelById(chat.model));
-  return html`<span class="chip ${s.klasse ? klasseChip(s.klasse) : ""}" title=${tip}>${icon(s.klasse ? ICON[s.klasse] : "info", 14)}
-      ${s.klasse ? klasseLabel(s.klasse) : t("ohne Datenklasse")}</span>
+  return html`<lm-menu direction="down"><button slot="trigger" class="chip ${s.klasse ? klasseChip(s.klasse) : ""}" style="border:0;cursor:pointer"
+        title=${grund}>${icon(s.klasse ? ICON[s.klasse] : "info", 14)} ${k}</button>
+      <div style="padding:8px 10px;font-size:13.5px;line-height:1.45;overflow-wrap:anywhere">${grund}</div></lm-menu>
     ${ort === "lokal" ? html`<span class="chip ok" title=${t("Das Modell läuft lokal, nicht bei einem externen Anbieter.")}>${icon("home", 14)} ${t("lokal")}</span>` : nothing}`;
 }
 
