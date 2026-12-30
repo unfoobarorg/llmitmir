@@ -135,7 +135,10 @@ const PHRASES: Record<string, Phrase> = {
   code_list: folders, file_list: folders, dav_list: folders, werkbank_files: folders,
   shell: commands, web_search: search, web_fetch: pages, http_request: requests, dav_request: requests,
   caldav_events: events, ews_events: events, ha_states: ha, ha_history: ha, ha_ws: ha, ha_service: ha,
-  mail_list: () => t("Mails gesucht"), mail_read: mails, matrix_read: () => t("Matrix gelesen"), skill_load: skills,
+  mail_list: () => t("Mails gesucht"), mail_read: mails, mail_folders: () => t("Mail-Ordner angesehen"),
+  matrix_read: () => t("Matrix gelesen"), matrix_search: n => n === 1 ? t("Matrix durchsucht") : t("{n}-mal Matrix durchsucht", { n }),
+  matrix_rooms: () => t("Matrix-Räume angesehen"), ews_contacts: () => t("Kontakte gelesen"),
+  llmitmir_info: () => t("in LLMitMir nachgeschlagen"), credentials_list: () => t("Zugänge angesehen"), skill_load: skills,
   code_status: () => t("Umgebung geprüft"), progress_update: plan,
 };
 export const MAX_PHRASES = 3;
