@@ -447,6 +447,9 @@ export class ChatView extends LitElement {
     store.addEventListener(DELTA, this._onChange);   // laufender Text
     this.addEventListener("click", this._onLink);
     document.addEventListener("visibilitychange", this._onVisible);
+    // Home Assistant hängt das Panel aus einem länger verborgenen Tab aus und erst beim Zurückkommen wieder ein: Das
+    // Ereignis dazu ist dann schon vorbei
+    if (this._hidden && !document.hidden) void this._onVisible();
     this._tick = setInterval(() => { if (store.runs[this.chatId]) this.now = Date.now(); }, 1000);
   }
   disconnectedCallback() { super.disconnectedCallback(); this.leaveChat(this.chatId); document.removeEventListener("visibilitychange", this._onVisible); this.removeEventListener("click", this._onLink); store.removeEventListener("change", this._onChange); store.removeEventListener(DELTA, this._onChange); clearInterval(this._tick); }
@@ -494,9 +497,14 @@ export class ChatView extends LitElement {
     }
     const h = this._hidden; this._hidden = null;
     if (!h?.seen || Date.now() - h.at < 10_000) return;   // kurz weg: keine Linie
-    await store.loadChat(id, true).catch(() => undefined);
+    // nach langer Pause baut Home Assistant die Verbindung gerade erst wieder auf: ein paar Mal versuchen
+    for (let i = 0; i < 6; i++) {
+      if (await store.loadChat(id, true).then(() => true, () => false)) break;
+      await new Promise(r => setTimeout(r, 1000));
+      if (id !== this.chatId || document.hidden || !this.isConnected) return;
+    }
     this.markNew(id, h.seen);
-    if (this.stick) this.updateComplete.then(() => this.showNew());   // wer hochgescrollt las, bleibt an seiner Stelle
+    if (id === this.chatId && this.stick) this.updateComplete.then(() => this.showNew());   // wer hochgescrollt las, bleibt an seiner Stelle
   };
 
   /** Beim Öffnen: passt alles Neue auf den Bildschirm, ganz nach unten – sonst an die „Neu“-Linie, um dort weiterzulesen. */

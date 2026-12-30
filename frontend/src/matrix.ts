@@ -14,6 +14,7 @@ import { AutoSave } from "./autosave";
 import { showSaveState } from "./undobar";
 import { showCheckResult } from "./checkdialog";
 import { addOverlay, closeOverlays, type OverlayHandle } from "./overlays";
+import { StayModal, showModal } from "./modal";
 
 export const MATRIX_LOGIN = "matrix_device";
 export const MIN_PASSPHRASE = 10;   // wie matrix_vault.MIN_PASSPHRASE
@@ -399,10 +400,8 @@ export class MatrixRoomsDialog extends StoreElement {
   connectedCallback() { super.connectedCallback(); this.reg = addOverlay(() => this.close(), this.owner); }
   /** Wird das Element entfernt, ohne dass jemand „done“ hörte, darf es sich nicht als offen halten. */
   disconnectedCallback() { super.disconnectedCallback(); this.reg?.remove(); this.reg = null; }
-  firstUpdated() {
-    const d = this.renderRoot.querySelector("dialog");
-    if (d && !d.open) { try { d.showModal(); } catch { d.setAttribute("open", ""); } }
-  }
+  private stay = new StayModal(this);
+  firstUpdated() { showModal(this.renderRoot.querySelector("dialog")); }
   willUpdate() { if (store.data?.__dark !== undefined) this.dark = !!store.data.__dark; }
   private close() {
     if (this.closed) return;
