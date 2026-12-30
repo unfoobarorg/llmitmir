@@ -7,6 +7,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 ### Eingebaute Quellen zählen danach, woher ihre Daten kommen (nur bei aktiver Gruppen-Policy)
 - Daten aus Home Assistant, von Seiten im eigenen Netz und aus Kacheln ohne Projekt gelten als „intern“. Danach antworten in
   dem Chat nur noch lokale Modelle, und der Chatkopf nennt die Quelle.
+- Ein Klick auf die Datenklasse im Chatkopf sagt in einem Satz, warum der Chat sie hat. Das geht auch auf dem Handy und mit
+  der Tastatur.
 - Gehört eine Kachel zu einem Projekt, gilt dessen Datenklasse. Schreibt ein interner Chat in eine Kachel, bleiben ihre Daten
   intern, bis sie gelöscht werden.
 - Die Liste der eigenen Projekte, Aufgaben und Kacheln macht einen Chat nicht intern. Interne Einträge stehen darin nur mit
@@ -15,6 +17,7 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   selbst etwas aus dem eigenen Netz holen.
 - Ein Admin kann die drei internen Quellen unter *Admin → Gruppen-Policy* für alle lockern, mit Rückfrage und Eintrag im
   Zugriffsprotokoll.
+- Die Rückfrage beim Einschalten der Zulassungsliste ist jetzt ein richtiger Satz.
 - **Nach dem Update bei schon eingeschalteter Gruppen-Policy** gilt das sofort. Wer Home Assistant oder Dashboards weiter mit
   externen Modellen nutzen will, muss die Quelle lockern.
 - Ohne Gruppen-Policy bleibt alles, wie es ist.

@@ -166,7 +166,7 @@ async def ws_governance_modellzulassung_schalten(hass, conn, msg, m, user, st):
     neu = MZ.schalten(MZ.einstellungen(m.config.data), msg["aktiv"], katalog)
     if msg["aktiv"] and not MZ.aktiv(m.config.data) and not msg.get("confirmed"):
         n = sum(1 for x in katalog if not (neu["modelle"].get(x["key"]) or {}).get("zugelassen"))
-        raise CR.NeedsConfirm([f"Danach sind {n} nicht zugelassene Modelle nicht mehr wählbar"])
+        raise CR.NeedsConfirm([f"Zulassungsliste einschalten? Danach sind {n} nicht zugelassene Modelle nicht mehr wählbar."])
     _mz_protokoll(m, user, "modellzulassung", "Modellzulassung: " + ("ein" if msg["aktiv"] else "aus"))
     return await _mz_speichern(m, user, neu)
 
@@ -348,7 +348,7 @@ async def ws_governance_quellen_setzen(hass, conn, msg, m, user, st):
     q, locker = msg["quelle"], msg["gelockert"]
     if (q in QK.gelockert(m.config.data)) != locker:
         if locker and not msg.get("confirmed"):
-            raise CR.NeedsConfirm(["Danach dürfen auch externe Modelle diese Daten verarbeiten"])
+            raise CR.NeedsConfirm([f"{QK.LOCKERBAR[q]} lockern? Danach dürfen auch externe Modelle diese Daten verarbeiten."])
         m.config.data[GOVERNANCE_KEY] = QK.setzen(m.config.data, q, locker)
         await m.config.async_save()
         m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="quelle_gelockert" if locker else "quelle_intern",

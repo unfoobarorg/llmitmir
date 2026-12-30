@@ -29,6 +29,7 @@ async def test_admin_lockert_eine_quelle_mit_rueckfrage_und_protokoll(hass, llmi
     assert [q["id"] for q in stand] == list(QK.LOCKERBAR) and not any(q["gelockert"] for q in stand)
 
     frage = await _ws(admin, "governance/quellen/setzen", quelle="kacheln", gelockert=True)
+    assert "Kacheln ohne Projekt lockern? Danach dürfen auch externe" in frage["error"]["message"]
     assert frage["error"]["code"] == "confirm" and not QK.gelockert(m.config.data) and not _protokoll(m)
 
     ja = await _ws(admin, "governance/quellen/setzen", quelle="kacheln", gelockert=True, confirmed=True)
