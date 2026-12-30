@@ -11,6 +11,11 @@ import { t, tb } from "./i18n";
 import { ext } from "./external";
 import { isMatrix } from "./matrix";
 import { flipped, skillsOf } from "./skillconn";
+import { freeName, groupConnections, listedConnections, loadShown, needsAttention, saveShown, visibleItems } from "./conngroups";
+import { countText, groupCss, moreToggle } from "./conngroupview";
+import { hasProjectPick, projectNames, projectsSummary } from "./gitlablogic";
+import { openGitlabProjects } from "./gitlabpick";
+import { closeOverlays } from "./overlays";
 import "./skilllinks";
 
 const LABELS: Record<string, string> = { url: "Adresse", username: "Benutzername", password: "Passwort", token: "Token",
@@ -93,12 +98,19 @@ export class ConnectorForm extends StoreElement {
     this.name = this.credential?.name || this.suggested || this.connector?.name || "";
     if (this.optionsOnly && this.cred) this.toOptions(this.cred);
   }
-  disconnectedCallback() { super.disconnectedCallback(); window.clearTimeout(this.timer); }
+  disconnectedCallback() { super.disconnectedCallback(); window.clearTimeout(this.timer); closeOverlays(this); }
 
   private toOptions(c: any) {
     this.cred = c;
     this.opts = { access: { ...(c.access || {}) }, readonly: c.readonly ?? this.isNew, external: !!c.external, valid_until: c.valid_until || "" };
     this.step = "options";
+  }
+  /** Der Server hat die Verbindung gespeichert: seinen Namen übernehmen (er macht vergebene Namen eindeutig, sonst
+   *  schickte „Fertig“ den alten zurück) und der Seite melden, welche Verbindung hier entsteht (listedConnections). */
+  private created(c: any) {
+    this.cred = c; this.fields = {};
+    if (c?.name) this.name = c.name;
+    if (this.isNew) this.dispatchEvent(new CustomEvent("created", { detail: c, bubbles: true, composed: true }));
   }
   private done(c: any) { this.dispatchEvent(new CustomEvent("done", { detail: c, bubbles: true, composed: true })); }
   private async cancel() {
@@ -113,7 +125,7 @@ export class ConnectorForm extends StoreElement {
     try {
       const c = await store.api.ws("connector/connect", { connector_id: this.connector.id, fields: this.fields, name: this.name,
         credential_id: this.cred?.id || null, check: true, permission_id: this.permissionId || null });
-      this.cred = c; this.fields = {};
+      this.created(c);
       if (!c.check || c.check.ok) this.toOptions(c);
     } catch (e: any) { store.notify(e.message); }
     this.busy = false;
@@ -138,7 +150,7 @@ export class ConnectorForm extends StoreElement {
         const s = await store.api.ws("connector/flow_status", { flow_id: this.flow.flow_id });
         this.flow = { ...this.flow, status: s.status, error: s.error };
         if (s.status === "waiting") return this.poll();
-        if (s.status === "done" && s.credential) { this.flow = null; this.cred = s.credential; if (!s.credential.check || s.credential.check.ok) this.toOptions(s.credential); }
+        if (s.status === "done" && s.credential) { this.flow = null; this.created(s.credential); if (!s.credential.check || s.credential.check.ok) this.toOptions(s.credential); }
       } catch (e: any) { store.notify(e.message); this.flow = null; }
     }, 2500);
   }
@@ -195,6 +207,16 @@ export class ConnectorForm extends StoreElement {
         <button class="btn ghost" @click=${() => this.cancel()}>${t("Abbrechen")}</button></div>`;
   }
 
+  /** GitLab: Projekte des Tokens wählen (nichts gewählt = alle); die Karte zeigt immer den aktuellen Stand aus dem Store. */
+  private projectsOption(c: any) {
+    const cur = (store.data?.credentials || []).find((x: any) => x.id === c.id) || c;
+    const { shown, more } = projectNames(cur, 6);
+    return html`<div class="f"><span>${t("Projekte")}</span>
+      <div class="row" style="gap:8px"><span class="grow">${projectsSummary(cur)}${shown.length ? html`: ${shown.join(", ")}${more ? ` +${more}` : ""}` : nothing}</span>
+        <button class="btn" @click=${() => void openGitlabProjects(cur, this)}>${icon("gitlab", 14)} ${t("Projekte wählen")}</button></div>
+      <span class="hint">${t("Nur gewählte Projekte sind für das Modell freigegeben. Nichts gewählt: alle Projekte, die dein Token sehen darf.")}</span></div>`;
+  }
+
   private optionsStep() {
     const c = this.cred; const o = this.opts;
     // Matrix: Rechte im Stil der übrigen Einrichtung (matrix.ts), gleiche Logik (finish, cancel)
@@ -218,6 +240,7 @@ export class ConnectorForm extends StoreElement {
             <div><b>${l}</b><div class="hint">${d}</div></div></label>`)}`}
       ${this.extShown() ? html`<label class="opt ${o.external ? "on" : ""}"><input type="checkbox" .checked=${!!o.external} @change=${(e: any) => set({ external: e.target.checked })}>
           <div><b>${t("Auch für externe Modelle freigeben")}</b><div class="hint">${t("Aus (Standard): Externe Modelle sehen diesen Zugang nicht. An: Was sie damit abrufen, geht an den externen Anbieter – das Passwort selbst nie.")}</div></div></label>` : nothing}
+      ${hasProjectPick(c) ? this.projectsOption(c) : nothing}
       ${isMatrix(c) ? nothing : html`<label class="f"><span>${t("Gültig bis")} <span class="hint">(${t("optional")})</span></span>
         <input type="date" .value=${o.valid_until || ""} @input=${(e: any) => set({ valid_until: e.target.value })}>
         <span class="hint">${t("Läuft dein Token ab, warnt LLMitMir zwei Wochen vorher.")}</span></label>`}
@@ -256,15 +279,26 @@ export class ConnectorsPage extends StoreElement {
   @property({ type: Boolean }) embedded = false;
   /** Offenes Formular: "<connector>:new" (ohne Chat einrichten), "<credential>" (Anmeldedaten) oder "<credential>:opts" (Rechte). */
   @state() private open = "";
+  /** Id der Verbindung, die im offenen Formular „neue Verbindung“ gerade entsteht (die Liste zeigt sie nicht doppelt). */
+  @state() private creating = "";
   /** Konnektoren, die die Person aufgeklappt hat (nicht gespeichert: beim nächsten Öffnen der Seite sind sie wieder zu). */
   @state() private expanded: ReadonlySet<string> = new Set();
   /** Matrix-Verbindungen, bei denen die Skill-Zuordnung unter der Karte offen ist (die anderen zeigen sie immer). */
   @state() private skillsOpen: ReadonlySet<string> = new Set();
-  static styles = [base, styles];
+  /** Konnektoren, bei denen die Person „Alle N anzeigen“ gewählt hat (gemerkt im Browser, conngroups.ts). */
+  @state() private showAll: ReadonlySet<string> = loadShown();
+  static styles = [base, styles, groupCss];
+  disconnectedCallback() { super.disconnectedCallback(); closeOverlays(this); }  // die Projektauswahl hängt an body und geht sonst nicht mit
+
+  private flipAll(kid: string) {
+    this.showAll = toggled(this.showAll, kid);
+    saveShown(this.showAll);
+  }
 
   /** Wer ein Formular öffnet, hat die Karte offen: sie bleibt es, wenn das Formular schließt (auch nach dem Verbinden). */
   willUpdate(ch: Map<string, any>) {
     if (!ch.has("open")) return;
+    if (!this.open.endsWith(":new")) this.creating = "";  // Formular zu (Fertig, Abbrechen): ab jetzt normal in der Liste
     const kid = openConnector(this.open, id => (store.data?.credentials || []).find((c: any) => c.id === id)?.connector_id);
     if (kid && !this.expanded.has(kid)) this.expanded = new Set([...this.expanded, kid]);
   }
@@ -274,6 +308,13 @@ export class ConnectorsPage extends StoreElement {
     if (!(await confirmDialog(t("Verbindung {name} trennen? Der Zugang wird gelöscht; Aufgaben und Skills, die ihn nutzen, gehen dann nicht mehr.", { name: `„${c.name}“` })
       + (sk.length ? " " + t("Die Skills {names} bleiben erhalten, sind dann aber keiner Verbindung mehr zugeordnet.", { names: sk.map((s: any) => `„${s.name}“`).join(", ") }) : ""), t("Trennen")))) return;
     try { await store.api.ws("connector/disconnect", { credential_id: c.id }); await store.load(); store.notify(t("Getrennt")); } catch (e: any) { store.notify(e.message); }
+  }
+
+  /** GitLab: welche Projekte des Tokens LLMitMir nutzen darf (Auswahl-Dialog; nichts gewählt = alle). */
+  private projectsRow(c: any) {
+    const { shown, more } = projectNames(c);
+    return html`<div class="row" style="gap:8px"><span class="hint grow">${icon("gitlab", 13)} ${projectsSummary(c)}${shown.length ? html`: ${shown.join(", ")}${more ? ` +${more}` : ""}` : nothing}</span>
+      <button class="btn tiny" @click=${() => void openGitlabProjects(c, this)}>${t("Projekte wählen")}</button></div>`;
   }
 
   private connection(k: any, c: any) {
@@ -300,6 +341,7 @@ export class ConnectorsPage extends StoreElement {
           : bad ? html`<span class="chip err" title=${tb(c.check.message)}>${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : html`<span class="chip ok">${icon("check", 13)} ${t("verbunden")}</span>`}</div>
       <div class="hint">${icon("shield", 13)} ${rightsText(c)}${c.external ? ` · ${t("extern frei")}` : ""}${c.valid_until ? ` · ${t("bis")} ${c.valid_until.split("-").reverse().join(".")}` : ""}</div>
       ${bad ? html`<div class="hint" style="color:var(--lm-err)">${tb(c.check.message)}</div>` : nothing}
+      ${hasProjectPick(c) ? this.projectsRow(c) : nothing}
       <lm-skill-links .credential=${c}></lm-skill-links>
       <div class="acts">
         <button class="btn" @click=${() => (this.open = c.id)}>${icon("edit", 14)} ${isMatrix(c) ? t("Neu anmelden") : t("Anmeldedaten")}</button>
@@ -308,14 +350,22 @@ export class ConnectorsPage extends StoreElement {
         <button class="btn ghost danger" @click=${() => this.disconnect(k, c)}>${t("Trennen")}</button></div></div>`;
   }
 
-  private newForm(k: any, conns: any[]) {
-    const form = html`<lm-connector-form .connector=${k} .suggested=${conns.length ? `${k.name} (${conns.length + 1})` : k.name}
+  private newForm(k: any) {
+    // vergebene Namen zählen weiter: „GitLab (3)“, nie „GitLab (2)“ ein zweites Mal (freeName, Befund 21.12.2026)
+    const taken = (store.data?.credentials || []).map((c: any) => c.name);
+    const form = html`<lm-connector-form .connector=${k} .suggested=${freeName(k.name, taken)}
+      @created=${(e: CustomEvent) => (this.creating = e.detail?.id || "")}
       @done=${async () => { this.open = ""; await store.load(); }} @cancel=${() => (this.open = "")}></lm-connector-form>`;
     return isMatrix(k) ? form : html`<div class="conn">${form}</div>`;  // Matrix: eigener Rahmen mit Schrittliste
   }
 
   private card(k: any) {
-    const conns = (store.data?.credentials || []).filter((c: any) => c.connector_id === k.id);
+    // nach Name sortiert, wie unter Zugänge (conngroups.ts)
+    const conns: any[] = groupConnections(store.data?.credentials || [], [k]).find(g => g.id === k.id)?.items || [];
+    // Viele Verbindungen: die ersten drei, der Rest hinter „Alle N anzeigen“ – Warnungen und offene Formulare bleiben sichtbar
+    const all = this.showAll.has(k.id);
+    const listed = listedConnections(conns, this.open === `${k.id}:new`, this.creating);  // läuft gerade unten im Formular
+    const vis = visibleItems(listed, all, (c: any) => needsAttention(c) || this.open === c.id || this.open === `${c.id}:opts`);
     // Mit Verbindungen standardmäßig eingeklappt: nur die Kopfzeile. Ein Klick darauf (oder Enter/Leertaste) klappt auf und zu.
     const foldable = conns.length > 0;
     const open = isExpanded(k.id, conns.map((c: any) => c.id), this.open, this.expanded);
@@ -327,15 +377,15 @@ export class ConnectorsPage extends StoreElement {
         @click=${foldable ? (e: Event) => { if (!(e.target as HTMLElement).closest(FOLD_IGNORE)) flip(); } : nothing}
         @keydown=${foldable ? (e: KeyboardEvent) => { if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) { e.preventDefault(); flip(); } } : nothing}>
         <div class="ic">${icon(connectorIcon(k), 20)}</div>
-        <div class="grow"><b>${k.name}</b><div class="hint">${conns.length ? (conns.length === 1 ? t("1 Verbindung") : t("{n} Verbindungen", { n: conns.length })) : t("nicht verbunden")}</div></div>
+        <div class="grow"><b>${k.name}</b><div class="hint">${conns.length ? countText(conns.length) : t("nicht verbunden")}</div></div>
         ${problem ? html`<span class="chip warn">${icon("alert", 13)} ${t("Anmeldung prüfen")}</span>` : nothing}
         ${foldable ? html`<span class="chev">${icon(open ? "down" : "right", 18)}</span>` : nothing}</div>
       ${open ? html`${k.description ? html`<div class="hint">${k.description}</div>` : nothing}
       ${k.mcp_tools ? html`<div class="hint">${icon("mdi:connection", 13)} ${t("MCP-Server mit {n} Werkzeugen", { n: k.mcp_tools.length })}${k.mcp_tools.length ? `: ${k.mcp_tools.slice(0, 6).join(", ")}${k.mcp_tools.length > 6 ? " …" : ""}` : ""}</div>` : nothing}
       ${(k.rules || []).length ? html`<div class="hint">${icon("shield", 13)} ${t("Datenregeln:")} ${k.rules.map((r: any) => r.name + (r.scope ? ` (${r.scope})` : "")).join(", ")}</div>` : nothing}
-      ${conns.filter((c: any) => !(c.setup_pending && this.open === `${k.id}:new`))  // läuft gerade unten im Formular
-        .map((c: any) => this.connection(k, c))}
-      ${this.open === `${k.id}:new` ? this.newForm(k, conns)
+      ${vis.shown.map((c: any) => this.connection(k, c))}
+      ${moreToggle(vis.foldable, listed.length, all, () => this.flipAll(k.id))}
+      ${this.open === `${k.id}:new` ? this.newForm(k)
         : html`<div class="row more" style="flex-wrap:wrap">
           <!-- Einrichten direkt hier im Formular (Nutzer, 30.11.2026: die Variante mit geführtem Chat entfällt auf dieser Seite) -->
           <button class="btn ${conns.length ? "" : "primary"}" @click=${() => (this.open = `${k.id}:new`)}>${icon("plus", 16)} ${conns.length ? t("Weitere Verbindung") : t("Verbinden")}</button></div>`}` : nothing}

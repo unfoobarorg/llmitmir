@@ -17,6 +17,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.util import dt as dt_util
 
+from . import anbieterwacht as AW
 from . import audit as AU
 from . import automode as AM
 from . import chattitle as CT
@@ -25,12 +26,15 @@ from . import toolargs as TA
 from . import policy as P
 from . import skillcheck as SK
 from . import skillsauto as SA
+from . import sttstats as STT
 from . import connectors as CN
 from . import datarules as DR
 from . import datalock as DL
+from . import datenklasse as DK
 from . import mcp as MCP
 from . import auditexport as AX
 from . import maintenance as MT
+from . import meldekanaele as MK
 from . import matrix_client as MXC
 from . import messages as MSG
 from . import claude_convert as CC
@@ -40,12 +44,17 @@ from . import dashboards as DB
 from . import credentials as C
 from . import ctxlimit as CL
 from . import ctxparts as CP
+from . import chatfiles as CF
+from . import diffs as DF
 from . import imagethumbs as IT
 from . import interrupted as IR
 from . import ctxstats as CS
 from . import models as MS
 from . import modelswitch as MW
 from . import modelgroups as MG
+from . import modellfreigabe as MF
+from . import modellgate as KG
+from . import dateifrage as FR
 from . import modellzulassung as MZ
 from . import modeluse as MU
 from . import effort as EF
@@ -80,9 +89,9 @@ from .const import (AUTO, DEFAULT_CONTEXT, EFFORT_AGENT, EFFORT_CHAT, EXT_MODELS
                     ORIGIN_DASHBOARD,
                     MAX_STEPS_MORE, MAX_STEPS_MORE_LOTS, MORE_STEPS, STEPS_LEFT, PERM_ALLOW, PERM_ASK, PERM_DENY,
                     PRESETS, RETRY_INTERACTIVE_MAX_WAIT, RETRY_TASK_MAX_WAIT, TASK_KEY_SAME, TASK_USAGE_DAYS,
-                    PROGRESS_NUDGE_STEPS, TOOL_RESULT_MAX_CHARS, WRAPUP_STEPS)
+                    PROGRESS_NUDGE_STEPS, TOOL_RESULT_MAX_CHARS, WRAPUP_STEPS, GOVERNANCE_KEY)
 from .provider import ModelSwitch, Provider, ProviderError, QuotaExhausted, StreamAccumulator, empty_answer, guard_stream
-from .storage import BillingStore, ConfigStore, CtxStatsStore, EwsStore, UserStore, new_id, now
+from .storage import BillingStore, ConfigStore, CtxStatsStore, EwsStore, MeldungenStore, UserStore, new_id, now, rel_name
 from .tools import GROUPS, REGISTRY, Tool, as_text, finish_progress, load_all
 
 _LOGGER = logging.getLogger(__name__)
@@ -140,7 +149,11 @@ class Run:
     end_after_tools: bool = False  # nach den Werkzeugen dieses Schritts enden (Rückfrage einer Teilaufgabe)
     counted: bool = False         # schon als Nutzung des Modells gezählt (modeluse.py, einmal je Lauf)
     last_edit: dict | None = None  # Freigabe mit „Bearbeiten“: was die Person im Popup geändert hat (messages.apply_edit)
+    klasse_notiert: bool = False  # abgelehntes Notfallmodell (Datenklasse) schon im Zugriffsprotokoll
+    modell_notiert: bool = False  # ebenso: Notfallmodell nicht freigegeben (modellfreigabe.py)
     superseded: bool = False      # letzte Freigabe übergangen: die Person hat stattdessen weitergeschrieben
+    asks: int = 0                 # gestellte Freigaben in diesem Lauf (Schritt „mit Freigabe“, toolgroups.ts)
+    datei_offen: bool = False     # endet, weil die Frage nach internen Daten in einer Datei offen blieb (dateifrage.py)
 
 
 # Werkzeuge, die im selben Schritt parallel laufen (alle anderen nacheinander)
@@ -163,12 +176,14 @@ class Manager:
         # Globale Suche: gefaltete Chattexte im Arbeitsspeicher (search.py); Höchstzahl aus der Admin-Einstellung
         self.chat_index = SE.ChatIndex()
         self.users: dict[str, UserStore] = {}
+        self._user_locks: dict[str, asyncio.Lock] = {}   # erstes Laden je Person (user_store)
         self.subscribers: dict[str, set[Callable[[dict], None]]] = {}
         # Abos je Websocket-Verbindung (id(conn) -> {user_id: {...}}), damit dieselbe Seite sich
         # nicht zweimal anmeldet und jedes Ereignis doppelt bekommt
         self._conn_subs: dict[int, dict[str, dict]] = {}
         self.runs: dict[str, Run] = {}
         self.permissions: dict[str, tuple[str, asyncio.Future, dict]] = {}
+        self.datei_locks: dict[str, asyncio.Lock] = {}  # je Hauptchat nur eine Frage zu Dateien zugleich (dateifrage.py)
         self._provider: Provider | None = None
         self._provider_url = ""
         # Own session WITHOUT a cookie jar. With HA's shared session, the session cookie of the first
@@ -188,6 +203,7 @@ class Manager:
         self.billing = BillingStore(hass)
         self.ews = EwsStore(hass)  # was über die EWS-Server gelernt wurde (Feld-Schreibweise)
         self.ctxstats = CtxStatsStore(hass)  # Monitoring der Kontextauslastung (ctxstats.py): nur Zähler je Modell
+        self.sttstats = STT.SttStats()  # Zeiten der Spracherkennung (sttstats.py): nur Zahlen, nur im Arbeitsspeicher
         self._ext: dict[str, ClaudeClient] = {}
         self._ext_refreshed: dict[str, float] = {}
         # Teilaufgaben: Plätze je Person und wer auf welches Ergebnis wartet (Unterchat-ID -> Future)
@@ -210,6 +226,10 @@ class Manager:
         self.audit.exporter = self.export_events
         # Wartungsmodus vor Neustarts (maintenance.py)
         self.maintenance = MT.Maintenance(self)
+        # Meldestelle für Admins (meldestelle.py): sammelt Meldungen und verschickt festen Text mit Link
+        self._meldungen = MeldungenStore(hass)
+        self.meldestelle = MK.einrichten(self, self._meldungen)
+        self.wacht = AW.Wacht()        # ab wann ein Anbieter dauerhaft gestört ist
         self.export_state: dict = {}   # letzter Export: Zeit, Zahl, Fehler je Ziel
         load_all()
 
@@ -219,7 +239,9 @@ class Manager:
         await self.billing.async_load()
         await self.ews.async_load()
         await self.ctxstats.async_load()
+        self.meldestelle.laden(await self._meldungen.async_load())
         self.sync_groups()
+        await self.modelle_koppeln()
 
     async def ensure_models(self, user_id: str) -> None:
         """Load the model list if it is still empty or stale (e.g. per-user keys)."""
@@ -255,8 +277,10 @@ class Manager:
             except Exception as e:  # noqa: BLE001
                 _LOGGER.log(logging.DEBUG if self._models_failed else logging.WARNING, "Could not load the model list: %s", e)
                 self._models_failed = True
+                await self._anbieter_befund(PV.MAIN, self._befund_haupt(key, getattr(e, "status", 0)))
                 return False
             self._models_failed = False
+            await self._anbieter_befund(PV.MAIN, self._befund_haupt(key, 200))
             mm = self.config.data.setdefault("models", {})
             old = mm.get("known") or []
             known, new = MS.merge_known(old, fresh, time.time())
@@ -269,12 +293,86 @@ class Manager:
                 mm["enabled"] = mm["enabled"] + [n for n in new if n not in mm["enabled"]]
             if new and old:
                 _LOGGER.info("New models available: %s", ", ".join(new))
+                if not DK.policy_aktiv(self.config.data):  # sonst meldet modelle_melden, was gesperrt ist
+                    # vor dem Speichern der Liste: Bricht HA dazwischen ab, gilt das Modell danach noch als neu
+                    await self.meldestelle.melden("neues_modell", PV.MAIN, new)
             if self.sync_groups(save=False):
+                changed = True
+            if await self.modelle_melden():
                 changed = True
             if changed:
                 await self.config.async_save()
             self.emit_models()
             return True
+
+    # ------------------------------------------------------------- neue Modelle erst nach Freigabe (modellfreigabe.py)
+    async def modelle_koppeln(self) -> None:
+        """Beim Start, einmalig: Die Gruppen-Policy war schon an, bevor sie Modelle sperrte. Vorhandene laufen weiter, und
+        die Admins erfahren, dass sie einzustufen sind."""
+        cfg = self.config.data
+        vorher = MF.im_uebergang(MZ.einstellungen(cfg))
+        mz = MF.koppeln(cfg, MF.bestand((cfg.get("models") or {}).get("known") or [], self.ext_models()), MF.sprachmodell(cfg))
+        if mz is None:
+            return
+        if weiter := [k for k in MF.im_uebergang(mz) if k not in vorher]:  # vor dem Speichern: Bricht HA dazwischen ab, wird beim nächsten Start noch einmal gemeldet
+            await self.meldestelle.melden(MF.ART_BESTAND, "", weiter)
+        cfg[GOVERNANCE_KEY] = MF.mit_zulassung(cfg, mz)[GOVERNANCE_KEY]
+        await self.config.async_save()
+
+    async def modelle_melden(self) -> bool:
+        """Gesperrte Modelle, von denen die Admins noch nichts wissen, einmal melden. True = Konfiguration geändert (das
+        Speichern übernimmt der Aufrufer, erst nach der Meldung)."""
+        neu = MF.neue(self.config.data, MF.katalog(self))
+        for pid in dict.fromkeys(MF.anbieter(k) for k in neu):
+            await self.meldestelle.melden(MF.ART_NEU, pid, [k for k in neu if MF.anbieter(k) == pid])
+        if neu:
+            cfg = self.config.data
+            cfg[GOVERNANCE_KEY] = MF.mit_zulassung(cfg, MF.gemeldet(cfg, neu))[GOVERNANCE_KEY]
+        return bool(neu)
+
+    async def modelle_entschieden(self) -> None:
+        """Nach einer Entscheidung eines Admins: Meldungen, zu denen nichts mehr offen ist, gehen nicht mehr hinaus."""
+        offen = MF.zu_pruefen(self.config.data, MF.katalog(self))
+        for pid in (PV.MAIN, *PV.EXTERNAL):
+            if not any(MF.anbieter(k) == pid and not MZ.im_uebergang(self.config.data, k) for k in offen):
+                await self.meldestelle.behoben([MF.ART_NEU], pid)
+        if not any(MZ.im_uebergang(self.config.data, k) for k in offen):
+            await self.meldestelle.behoben([MF.ART_BESTAND])
+
+    # ------------------------------------------------------------- Störungen der Anbieter (anbieterwacht.py, meldestelle.py)
+    def _befund_haupt(self, key: str, status: int) -> str | None:
+        """Was ein Abruf der Modellliste über den Hauptanbieter sagt. Schlüssel einzelner Personen zählen nicht als
+        abgelehnt: Darum kümmert sich die Person selbst."""
+        cfg = self.config.data
+        zentral = [k for k in (cfg.get("shared_key"), cfg.get("shared_task_key")) if k]
+        if status == 200:
+            # Manche Anbieter prüfen den Schlüssel bei der Modellliste nicht: dann zählt, was Chats erlebt haben
+            if any(self.provider.key_state(k).refused >= AW.MINDESTENS for k in zentral):
+                return AW.ABGELEHNT
+            return AW.OK if key in zentral or not zentral else None
+        was = AW.befund(status)
+        return None if was == AW.ABGELEHNT and key not in zentral else was
+
+    async def _anbieter_befund(self, pid: str, was: str | None) -> None:
+        art = self.wacht.beobachten(pid, was, time.time())
+        if art == AW.OK:
+            await self.meldestelle.behoben(AW.ARTEN, pid)
+        elif art:
+            name = (self.config.data.get("provider") or {}).get("name") if pid == PV.MAIN else PV.INFO[pid]["label"]
+            await self.meldestelle.melden(art, pid, [name or pid])
+
+    async def ext_nachsehen(self) -> None:
+        """Externe Anbieter werden nur alle paar Stunden abgefragt. Ist einer gestört oder hat er im Chat den Schlüssel
+        abgelehnt, früher nachsehen – so fällt eine dauerhafte Störung auf und auch, dass sie vorbei ist."""
+        for pid in PV.EXTERNAL:
+            cl = self.ext_client(pid)
+            if cl is None:
+                continue
+            abstand = self.wacht.abstand(pid)
+            if abstand is None and cl.state.blocked() and cl.state.reason == "Schlüssel abgelehnt":
+                abstand = AW.NACHSEHEN
+            if abstand is not None and time.time() - self._ext_refreshed.get(pid, 0) >= abstand:
+                await self._refresh_ext(pid)
 
     # ------------------------------------------------------------- external (usage-billed) providers
     def providers(self) -> list[dict]:
@@ -317,6 +415,7 @@ class Manager:
                 p["models_at"] = time.time()
         self.config.data["providers"] = provs
         self.sync_groups(save=False)
+        await self.modelle_melden()
         await self.config.async_save()
         self.emit_models()
         return found
@@ -325,11 +424,18 @@ class Manager:
         for pid in PV.EXTERNAL:
             if self.ext_client(pid) is None or time.time() - self._ext_refreshed.get(pid, 0) < max_age:
                 continue
-            try:
-                await self.refresh_ext_models(pid)
-            except Exception as e:  # noqa: BLE001
-                self._ext_refreshed[pid] = time.time()
-                _LOGGER.warning("Could not load the models of %s: %s", pid, e)
+            await self._refresh_ext(pid)
+
+    async def _refresh_ext(self, pid: str) -> None:
+        try:
+            await self.refresh_ext_models(pid)
+        except Exception as e:  # noqa: BLE001
+            self._ext_refreshed[pid] = time.time()
+            _LOGGER.log(logging.WARNING if self.wacht.abstand(pid) is None else logging.DEBUG,
+                        "Could not load the models of %s: %s", pid, e)
+            await self._anbieter_befund(pid, AW.befund(getattr(e, "status", 0)))
+        else:
+            await self._anbieter_befund(pid, AW.OK)
 
     def ext_models(self) -> list[dict]:
         """Every model of the enabled external providers with its price in EUR (None = unknown → never offered)."""
@@ -552,6 +658,8 @@ class Manager:
                 "consent": self.has_consent(user_id),
                 # Chats mit internen Daten nehmen kein externes Modell an (datalock.py): das Modellmenü sperrt sie
                 "lock_chats": DL.enabled(self.config.data),
+                # Datenklasse, ab der nur lokale Modelle laufen (modellgate.py); fehlt ohne aktive Gruppen-Policy
+                **({"nur_lokal_ab": KG.GRENZE} if DK.policy_aktiv(self.config.data) else {}),
                 # an external provider is switched on: Zugänge show their lock for external models
                 "configured": any(p.get("enabled") for p in ps["order"] if p["id"] != PV.MAIN) or main_ext,
                 "month_eur": round(self.ext_month(user_id), 4), "limit_eur": self.ext_limit(user_id),
@@ -587,6 +695,7 @@ class Manager:
         known = mm.get("known") or []
         enabled = set(mm.get("enabled") or [m["id"] for m in known])
         t = time.time()
+        policy = DK.policy_aktiv(self.config.data)
         out = []
         for m in known:
             if enabled_only and (m["id"] not in enabled or not MZ.zugelassen(self.config.data, m["id"])):
@@ -595,6 +704,8 @@ class Manager:
             when, how = self.observed.get(m["id"], (0, None))
             if how and t - when < SLOW_MEMORY:
                 x[how] = True
+            if policy and not x.get("external") and self.is_external(m["id"]):
+                x["external"] = True  # vom Admin als extern/unklar eingestuft: nie automatisch wählen (modellgate.py)
             out.append(x)
         return out
 
@@ -639,6 +750,9 @@ class Manager:
                         "usable": bool(ps["usable"].get(pid)), "why": "" if ok else why})
         mg = self.config.data.get(MG.KEY)
         out = sorted(main + ext, key=lambda x: x["blended"])  # stable: free models keep their order
+        if DK.policy_aktiv(self.config.data):
+            for x in out:  # lokal/extern/unklar im Chatkopf und Modellmenü (P0.5)
+                x["modellklasse"] = self.modellklasse(x["id"])
         for x in out:  # Gruppe im Modellmenü (None = „Weitere“) und Platz in der Reihenfolge des Admins
             x["group"] = MG.group_of(mg, x["id"])
             x["rank"] = MG.rank(mg, x["id"])
@@ -757,7 +871,8 @@ class Manager:
             out["suggestions"] = [m["id"] for m in MW.suggest(
                 self.models_for_user(user_id), tokens, {model, chat.get("model") or ""}, need_image, need_tools,
                 not (locked or proj.get("no_external")), role)]
-            by = self.summarizer(user_id, chat.get("model") or "", internal_only=locked)
+            by = self.summarizer(user_id, chat.get("model") or "",
+                                 internal_only=locked or bool(await self.datei_offen(st, chat)))
             if by:
                 out["summarizer"] = {"id": by, "name": self.model_info(by).get("name") or by,
                                      "billed": PV.is_external(by)}
@@ -827,7 +942,8 @@ class Manager:
         keep = MW.head(msgs, SC.is_sub(chat))  # Auftrag einer Teilaufgabe bleibt wörtlich
         if tail is None or tail <= keep:
             return False
-        locked = bool(self.chat_lock(st, chat))
+        # auch eine Datei ohne Antwort bleibt hier (dateifrage.py), z. B. wenn das vorige Modell extern war
+        locked = bool(self.chat_lock(st, chat)) or bool(await self.datei_offen(st, chat))
         by = self.summarizer(run.user_id, source, internal_only=locked)
         if not by:
             return False
@@ -906,26 +1022,72 @@ class Manager:
                             "chat_usage": cu, "chat_ctx": chat.get("ctx")})
 
     def _check_chat_external(self, user_id: str, st: UserStore, chat: dict, model: str) -> None:
+        if why := MF.sperre(self, user_id, model, st, chat):
+            raise QuotaError(why)
         if not self.is_external(model):
             return
         proj = st.meta["projects"].get(chat.get("project_id") or "") or {}
         if proj.get("no_external"):
             raise QuotaError(f"Das Projekt „{proj.get('name')}“ ist für externe Modelle gesperrt.")
+        if why := self.klassen_sperre(user_id, st, chat, model):
+            raise QuotaError(why)
         if rs := self.chat_lock(st, chat):
             raise QuotaError(DL.why(rs))
         self.check_external(user_id, model, task=chat.get("kind") == KIND_TASK_RUN)
 
     # ------------------------------------------------------------- interne Daten im Verlauf (datalock.py)
     def chat_lock(self, st: UserStore, chat: dict) -> list[dict]:
-        """Gründe, aus denen dieser Chat kein externes Modell annimmt: eigene Markierung oder die seines Hauptchats.
-        Leer, wenn er frei ist oder der Admin die Sperre abgeschaltet hat (dann gilt nur das Herausfiltern)."""
+        """Gründe, aus denen dieser Chat kein externes Modell annimmt: seine Datenklasse (modellgate.py, nur bei aktiver
+        Gruppen-Policy), eigene Markierung oder die seines Hauptchats. Leer, wenn er frei ist oder der Admin die Sperre
+        abgeschaltet hat (dann gilt nur das Herausfiltern)."""
+        klasse = KG.gruende(self.config.data, st, chat)
         if not DL.enabled(self.config.data):
-            return []
+            return klasse
         root = None
         if chat.get("parent_id"):
             rid = SC.root_id(chat)  # bei der zweiten Ebene der Hauptchat – Markierungen werden bis dorthin übernommen
             root = st.cached_chat(rid) or st.meta["chats"].get(rid)
-        return DL.effective(chat, root)
+        return klasse + DL.effective(chat, root)
+
+    def klassen_sperre(self, user_id: str, st: UserStore, chat: dict, model: str,
+                       zusatz: list[dict] | None = None) -> str | None:
+        """Datenklasse (modellgate.py): Grund, aus dem ``model`` in diesem Chat nicht laufen darf, sonst None. Für Wege
+        neben dem Prüfpunkt ``vor_modell``; der abgelehnte Versuch steht wie dort im Zugriffsprotokoll."""
+        if not self.is_external(model) or not (rs := KG.gruende(self.config.data, st, chat, zusatz)):
+            return None
+        run = self.active_run(chat["id"])
+        task = st.meta["tasks"].get(chat.get("task_id") or "")
+        proj = st.meta["projects"].get(chat.get("project_id") or "")
+        why = DL.why(rs)
+        self.audit.record(AU.EV_RULE, AU.agent_info(user_id, chat, task, proj), run.id if run else "", model=model,
+                          model_class=self.model_class(model),
+                          **GV.protokoll(GV.VOR_MODELL, GV.Entscheidung(GV.GESPERRT, why, pruefung=KG.NAME)))
+        return why
+
+    async def datei_hochgeladen(self, st: UserStore, chat_id: str, name: str) -> None:
+        """Eine Datei kam in den Arbeitsbereich: am Hauptchat vermerken (dateifrage.py). Ohne Gruppen-Policy nur, wenn es
+        dort schon Antworten gibt; sonst gälte ein altes „Nein“ für eine neue Datei gleichen Namens."""
+        chat = await st.async_get_chat(chat_id)
+        if chat and chat.get("parent_id"):
+            chat = await st.async_get_chat(SC.root_id(chat))
+        if chat and (DK.policy_aktiv(self.config.data) or chat.get(FR.KEY)):
+            FR.hochgeladen(chat, name)
+            await st.async_save_chat(chat, keep_updated=True)
+
+    async def datei_offen(self, st: UserStore, chat: dict) -> list[str]:
+        """Hochgeladene Dateien, zu denen die Person noch nicht gesagt hat, ob sie interne Daten enthalten. Leer in
+        Projekten (dort gilt deren Klasse) und ohne aktive Gruppen-Policy."""
+        if not DK.policy_aktiv(self.config.data) or chat.get("project_id") in st.meta["projects"]:
+            return []
+        root = await st.async_get_chat(SC.root_id(chat)) if chat.get("parent_id") else chat
+        return FR.offen(root or chat, chat)
+
+    async def ton_offen(self, st: UserStore, chat: dict, name: str) -> list[str]:
+        """Wie ``datei_offen``, nur für eine Tondatei im Arbeitsbereich, bevor sie an die Spracherkennung geht."""
+        if not DK.policy_aktiv(self.config.data) or chat.get("project_id") in st.meta["projects"]:
+            return []
+        root = await st.async_get_chat(SC.root_id(chat)) if chat.get("parent_id") else chat
+        return FR.ton_offen(root or chat, chat, name, KG.stand(self.config.data, st, chat).klasse is not None)
 
     async def mark_internal(self, st: UserStore, chat: dict, found: list[tuple[str, str]]) -> None:
         """Einen Chat als „enthält interne Daten“ markieren – und seinen Hauptchat mit, denn beide teilen Arbeitsbereich
@@ -970,6 +1132,7 @@ class Manager:
     async def switch_model(self, user_id: str, chat_id: str, model: str) -> dict:
         """Change the model of a chat; a running answer is restarted on the new model at the current step."""
         if not MZ.zugelassen(self.config.data, model):  # Zulassungsliste (modellzulassung.py), auch im laufenden Lauf
+            MF.sperre(self, user_id, model)  # Protokoll (nur bei aktiver Gruppen-Policy)
             raise QuotaError(MZ.grund(model))
         st0 = await self.user_store(user_id)
         chat0 = await st0.async_get_chat(chat_id)
@@ -1019,14 +1182,26 @@ class Manager:
 
     async def user_store(self, user_id: str) -> UserStore:
         st = self.users.get(user_id)
-        if st is None:
-            st = UserStore(self.hass, user_id)
-            await st.async_load()
-            if CN.sync(st.meta, self.config.data):  # Konnektoren seit dem letzten Laden geändert
-                st.schedule_save(5)
-            self.users[user_id] = st
-            await self._heal_interrupted(st)
+        if st is not None:
+            return st
+        # Nur einmal laden: Sonst hätten zwei gleichzeitige erste Zugriffe je einen eigenen Stand, und der vergessene
+        # überschriebe mit seiner verzögerten Speicherung Änderungen des anderen.
+        async with self._user_locks.setdefault(user_id, asyncio.Lock()):
+            st = self.users.get(user_id)
+            if st is None:
+                st = UserStore(self.hass, user_id)
+                await st.async_load()
+                if CN.sync(st.meta, self.config.data):  # Konnektoren seit dem letzten Laden geändert
+                    st.schedule_save(5)
+                self.users[user_id] = st
+                await self._heal_interrupted(st)
         return st
+
+    async def stores_loaded(self) -> None:
+        """Wartet, bis kein Laden einer Person mehr läuft (beim Entladen, damit auch deren Speicherung erledigt wird)."""
+        for lock in list(self._user_locks.values()):
+            async with lock:
+                pass
 
     def _stopping(self) -> bool:
         """Home Assistant fährt herunter oder LLMitMir wird entladen – ein Abbruch kam nicht von der Person."""
@@ -1535,7 +1710,10 @@ class Manager:
             model, proj = None, {}  # simple view: always the automatic model, also for projects and tasks
         if model == default and auto and not proj.get(f"model_{role}"):
             model = None  # the panel sends the default it shows; it stays "automatic"
-        if model and self.is_external(model):
+        gesperrt = bool(model) and MF.gesperrt(self.config.data, model)
+        if gesperrt and kind != KIND_TASK_RUN:
+            raise QuotaError(MF.sperre(self, user_id, model))
+        if model and not gesperrt and self.is_external(model):  # gesperrt: Der Lauf der Aufgabe lehnt ab, kein Ersatz
             try:
                 if proj.get("no_external"):
                     raise QuotaError("Dieses Projekt ist für externe Modelle gesperrt.")
@@ -1543,9 +1721,13 @@ class Manager:
             except QuotaError:
                 if kind != KIND_TASK_RUN:
                     raise
-                model = None  # a scheduled task whose external model cannot be used now runs on the main provider
+                if not KG.gruende(self.config.data, st, {"kind": kind, "project_id": project_id, "env": env}):
+                    model = None  # a scheduled task whose external model cannot be used now runs on the main provider
+                # sonst bleibt es stehen, und der Lauf lehnt ab (Datenklasse, P0.4): kein stiller Wechsel
         pm = proj.get(f"model_{role}") or ""
         fixed = model or (pm if self.model_usable(pm) and not self.is_external(pm) else None)
+        if not fixed and pm and kind == KIND_TASK_RUN and MF.gesperrt(self.config.data, pm):
+            fixed = pm  # unbeaufsichtigt sähe niemand den Ersatz: Der Lauf lehnt ab
         chat = {"id": new_id("c"), "kind": kind, "title": title or "", "project_id": project_id, "task_id": task_id,
                 "model": fixed or default, "model_auto": not fixed and auto,
                 "created": now(), "updated": now(), "pinned": False, "status": "idle",
@@ -1989,7 +2171,21 @@ class Manager:
             proj = st.meta["projects"].get(chat.get("project_id") or "") or {}
             await self.ensure_lock(st, chat)
             if why := RE.sperre(self.config.data, user.id, ctx.agent.get("kind") or ""):
+                ctx._gv_log(RE.PUNKT, GV.Entscheidung(GV.GESPERRT, why, pruefung=RE.PAKET))  # Name der Prüfung, kein Inhalt
                 raise QuotaError(why)  # Rechte-Rolle „Erweitert“ fehlt (Code-Session, geplante Aufgabe; P0.23)
+            if MF.gesperrt(self.config.data, chat.get("model") or ""):  # nicht freigegeben (modellfreigabe.py)
+                if chat.get("model_auto") or chat.get("model_fallback") or (simple and not is_sub):
+                    # niemand hat dieses Modell gewählt (Automatik, Notfall, einfache Ansicht): neu wählen
+                    chat["model"], chat["model_auto"] = self._default(user.id, role)
+                    chat.pop("model_fallback", None)
+                    if MF.gesperrt(self.config.data, chat["model"]):
+                        MF.sperre(self, user.id, chat["model"], st, chat)
+                        raise QuotaError(MF.KEIN_MODELL)
+                    self.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
+                if why := MF.sperre(self, user.id, chat["model"], st, chat):
+                    raise QuotaError(why)
+            if why := self.klassen_sperre(user.id, st, chat, chat.get("model") or ""):
+                raise QuotaError(why)  # Datenklasse: ablehnen, bevor unten still auf den Hauptanbieter gewechselt würde (P0.4)
             if self.is_external(chat.get("model") or ""):
                 ok, why = self.model_selectable(user.id, chat["model"], task is not None)
                 if not self.has_consent(user.id):
@@ -2025,6 +2221,7 @@ class Manager:
                 _LOGGER.info("Model %s is not available, run %s uses %s", old, run.id, chat["model"])
                 self.emit(user.id, {"type": "chat", "chat": st.chat_summary(chat)})
             if not MZ.zugelassen(self.config.data, chat.get("model") or ""):  # auch der Ersatz ist nicht zugelassen
+                MF.sperre(self, user.id, chat.get("model") or "", st, chat)  # Protokoll (nur bei aktiver Gruppen-Policy)
                 raise QuotaError(MZ.grund(chat.get("model") or ""))
             spoken = task is None and VO.is_voice_turn(chat.get("messages"))
             if chat.get("model_auto") and not PV.is_external(chat.get("model") or "") and task is None:
@@ -2138,6 +2335,7 @@ class Manager:
                            " Vergiss `task_result` nicht – ohne diesen Aufruf bekommt die Person keine Nachricht.")})
                 if run.switch_to:
                     await self._apply_switch(run, chat, st, None)
+                await ctx.datei_frage()  # hochgeladene Datei vor einem externen Modell: erst fragen (dateifrage.py)
                 await self.maybe_summarize(run, ctx, st, chat)  # nach einem Wechsel auf ein kleineres Modell
                 await self._status(run, "thinking", {"step": step + 1})
                 amsg = {"id": new_id("m"), "role": "assistant", "content": "", "reasoning": "", "created": now(),
@@ -2214,6 +2412,7 @@ class Manager:
                         await self._apply_switch(run, chat, st, amsg)
                         tools = ctx.tool_specs()  # e.g. Nextcloud tools disappear when no Zugang is open to external models
                         final = bool(tools) and left == 1
+                    await ctx.datei_frage()  # noch einmal: Wechsel oder neue Datei während des Schritts
                     if GV.aktiv(GV.VOR_MODELL) and await ctx.gv_vor_modell(extra):
                         continue  # Prüfpunkt vor_modell (governance.py) hat umgeleitet: mit dem neuen Modell
                     ext = PV.is_external(chat["model"])
@@ -2412,9 +2611,11 @@ class Manager:
             limit_error = isinstance(e, (QuotaError, QuotaExhausted, ProviderError))
             if isinstance(e, (QuotaExhausted, ProviderError)):
                 self.emit_models()  # a blocked key may unlock emergency models
-            if interactive and not PV.is_external(chat.get("model") or ""):
+            if interactive:
                 try:
-                    offer = self._offer(user.id, st, chat)
+                    offer = self._lokales_angebot(user.id, st, chat)
+                    if offer is None and not PV.is_external(chat.get("model") or ""):
+                        offer = self._offer(user.id, st, chat)
                 except Exception:  # noqa: BLE001 - nur ein Angebot; die Fehlermeldung muss trotzdem ankommen
                     _LOGGER.debug("Run %s: Angebot externer Modelle nicht ermittelt", run.id, exc_info=True)
         except Exception as e:  # noqa: BLE001
@@ -2480,24 +2681,36 @@ class Manager:
                 await self._start_queued(user, st, chat)
 
     async def _code_commit(self, user_id: str, chat: dict, ctx: "ToolContext") -> None:
-        """GitLab: die Änderungen dieser Antwort als ein Commit; das Ergebnis steht an der letzten Antwort."""
+        """GitLab: die Änderungen dieser Antwort als ein Commit. An der letzten Antwort stehen das Ergebnis und die
+        Übersicht der geänderten Dateien (diffs.py)."""
         res = await CODE.flush(ctx)
-        if not res:
+        changes = DF.entries(ctx.diffs.records())
+        if not res and not changes:
             return
         target = next((m for m in reversed(chat["messages"]) if m.get("role") == "assistant"), None)
         if target is None:
             target = {"id": new_id("m"), "role": "assistant", "created": now(), "content": ""}
             chat["messages"].append(target)
-        target["code_commit"] = res
+        if res:
+            target["code_commit"] = res
+        if changes:
+            if res and any(r.get("fehler") for r in (res, *(res.get("weitere") or []))):
+                changes["commit_fehler"] = True  # in GitLab ist (noch) nichts davon angekommen
+            target["changes"] = changes
         self.emit(user_id, {"type": "message", "chat_id": chat["id"], "message": target})
 
     # ------------------------------------------------------------- Teilaufgaben (Delegation)
     def _sub_model(self, ctx: "ToolContext", choice: Any) -> tuple[str, bool, str]:
         """Modell einer neuen Teilaufgabe (subchats.pick_model) samt Prüfung externer Modelle."""
         uid = ctx.user_id
+        genannt = str(choice or "").strip()
+        if MF.gesperrt(self.config.data, genannt) and any(x["key"] == genannt for x in self.group_catalog()):
+            raise QuotaError(MF.sperre(self, uid, genannt, ctx.store, ctx.chat))  # ablehnen statt sparsam ausweichen
         model, auto, note = SC.pick_model(choice, ctx.chat.get("model") or "", bool(ctx.chat.get("model_auto")),
                                           self.default_model(uid, "sub"), self.default_model(uid, "agent"),
                                           self.is_external, self.model_usable)
+        if why := self.klassen_sperre(uid, ctx.store, ctx.chat, model):
+            raise QuotaError(why)  # Datenklasse: ablehnen statt still sparsam laufen lassen (P0.4)
         if self.is_external(model):
             try:
                 self._check_chat_external(uid, ctx.store, ctx.chat, model)
@@ -2769,6 +2982,11 @@ class Manager:
         if len(answer) <= int(SC.RESULT_MAX_CHARS * 0.8):
             return answer
         model = chat["model"] if PV.is_external(chat.get("model") or "") else self.default_model(user_id, "sub")
+        st = self.users.get(user_id)
+        if st and self.is_external(model) and (KG.gruende(self.config.data, st, chat) or await self.datei_offen(st, chat)):
+            model = self._lokales_modell(user_id, "sub")  # Datenklasse (P0.4): die Antwort geht nicht mehr nach außen
+            if not model:
+                return SC.clip(answer, SC.RESULT_MAX_CHARS)
         try:
             out = await asyncio.wait_for(self.complete(user_id, model, SC.summary_request(
                 (chat.get("sub") or {}).get("auftrag") or "", answer), temperature=0.2), 180)
@@ -2908,9 +3126,47 @@ class Manager:
                              "Der Admin kann es erhöhen; am Monatsersten beginnt es neu.")
 
     def _fallback_for(self, user_id: str, proj: dict, st: UserStore, chat: dict) -> str | None:
-        if proj.get("no_external") or not self.has_consent(user_id) or self.chat_lock(st, chat):
+        if proj.get("no_external") or not self.has_consent(user_id):
+            return None
+        if self.chat_lock(st, chat):
+            run = self.active_run(chat["id"])
+            if run and not run.klasse_notiert and (fb := self.fallback_model(user_id, task=True)):
+                # Datenklasse: kein Notfallmodell; der Versuch steht einmal je Lauf im Protokoll (P0.4)
+                run.klasse_notiert = bool(self.klassen_sperre(user_id, st, chat, fb))
+            return None
+        fest = (self.config.data.get("billing") or {}).get("fallback_model") or ""
+        if fest and MF.gesperrt(self.config.data, fest):
+            # das festgelegte Notfallmodell ist nicht freigegeben: kein anderes an seiner Stelle, einmal je Lauf im Protokoll
+            run = self.active_run(chat["id"])
+            if run and not run.modell_notiert:
+                run.modell_notiert = bool(MF.sperre(self, user_id, fest, st, chat))
             return None
         return self.fallback_model(user_id, task=True)
+
+    def _lokales_modell(self, user_id: str, role: str) -> str | None:
+        """Das Standardmodell der Person, wenn es lokal ist, sonst das beste lokale; None, wenn gerade keines nutzbar ist."""
+        std = self.default_model(user_id, role)
+        if std and not self.is_external(std) and self.model_usable(std):
+            return std
+        return MS.pick([m for m in self.live_models() if not self.is_external(m["id"])
+                        and self.may_use_model(user_id, m["id"])], role)
+
+    def _lokales_angebot(self, user_id: str, st: UserStore, chat: dict) -> dict | None:
+        """Nach einer Ablehnung wegen der Datenklasse (P0.4), einer fehlenden Freigabe (E3) oder einer offenen Frage zu
+        einer Datei: das lokale Modell, auf das die Person wechseln kann."""
+        model = chat.get("model") or ""
+        gesperrt = MF.gesperrt(self.config.data, model)
+        if not gesperrt and not self.is_external(model):
+            return None
+        rs = KG.gruende(self.config.data, st, chat)
+        run = self.active_run(chat["id"])
+        if not gesperrt and not rs and not (run and run.datei_offen):
+            return None
+        new = self._lokales_modell(user_id, "chat" if chat.get("kind") == KIND_CHAT else "agent")
+        if not new:
+            return None
+        return {"lokal": True, **({"klasse": rs[0]["klasse"]} if rs else {}), "recommended": new,
+                "models": [{"id": new, "name": self.model_info(new).get("name") or new}]}
 
     def _enter_fallback(self, run: Run, chat: dict, model: str) -> None:
         run.switch_to, run.switch_auto, run.hint = model, True, None
@@ -2968,6 +3224,7 @@ class Manager:
         if new != old and not MZ.zugelassen(self.config.data, new):
             # Zulassungsliste (modellzulassung.py): jeder Wechsel im Lauf (von Hand, bei Last, Prüfpunkt) nur auf zugelassene
             _LOGGER.info("Run %s: %s is not approved, stays on %s", run.id, new, old)
+            MF.sperre(self, run.user_id, new, st, chat)  # Protokoll (nur bei aktiver Gruppen-Policy)
             new = old
         chat["model"] = new
         chat["model_auto"] = run.switch_auto and bool(chat.get("model_auto")) and not self.is_external(new)
@@ -2997,8 +3254,9 @@ class Manager:
             stage = CT.stage(chat)
             chat_model = chat.get("model") or ""
             # extern nur, wenn der Chat ohnehin extern läuft und nicht für externe Modelle gesperrt ist
-            ext_ok = (self.is_external(chat_model) or bool(chat.get("external_used"))) and not self.chat_lock(st, chat)
-            lang_name = I18N.PROMPT_NAMES.get(self.lang(user_id))  # Titel in der Sprache der Oberfläche
+            ext_ok = ((self.is_external(chat_model) or bool(chat.get("external_used"))) and not self.chat_lock(st, chat)
+                      and not await self.datei_offen(st, chat))
+            lang_name = I18N.PROMPT_NAMES.get(self.lang(user_id))  # nur Rückfall: Titel folgt der Sprache der Person
             title, answered = "", False
             for model in CT.pick_models(self.default_model(user_id, "sub"), chat_model, self.is_external, ext_ok):
                 ext = self.is_external(model)
@@ -3023,10 +3281,7 @@ class Manager:
             chat = await st.async_get_chat(chat_id)  # inzwischen umbenannt, gelöscht oder weitergeschrieben?
             if not chat or not CT.is_auto(chat):
                 return
-            chat["title_gen"] = max(int(chat.get("title_gen") or 0), stage)
-            chat["title_auto"] = True
-            if title:
-                chat["title"] = title
+            CT.settle(chat, stage, title)  # ohne brauchbaren Titel: beim nächsten Lauf noch ein Versuch
             await st.async_save_chat(chat, keep_updated=True)  # ein neuer Titel macht den Chat nicht „neu“
             self.emit(user_id, {"type": "chat", "chat": st.chat_summary(chat)})
         except Exception:  # noqa: BLE001 - ein Titel ist nie wichtig genug für einen Fehler
@@ -3037,6 +3292,8 @@ class Manager:
     # ------------------------------------------------------------- simple completion (vision, titles)
     async def complete(self, user_id: str, model: str, messages: list[dict], interactive: bool = True,
                        cancel: asyncio.Event | None = None, task: bool = False, **kw) -> str:
+        if why := MF.sperre(self, user_id, model):  # Bild lesen, Titel, Zusammenfassung, Skill-Prüfung, Schreibstil …
+            raise QuotaError(why)
         st = await self.user_store(user_id)
         if PV.is_external(model):
             pid, mid = PV.split(model)
@@ -3165,6 +3422,7 @@ class Manager:
         fut = self.hass.loop.create_future()
         info = dict(info, id=pid, run_id=run.id, chat_id=run.chat_id, created=now())
         run.superseded = False
+        run.asks += 1
         info, main, sub = await self._sub_permission_context(run, info)
         self.permissions[pid] = (run.user_id, fut, info)
         await self._status(run, "waiting_permission", {"permission": info})
@@ -3224,6 +3482,9 @@ class Manager:
             item[2]["edited"] = {k: edit[k] for k in MSG.EDIT_FIELDS[item[2]["editable"]["channel"]] if k in edit}
             item[1].set_result("edit")
             return True
+        if item[2].get("tool") == FR.WERKZEUG:
+            item[1].set_result(FR.entscheidung(decision))
+            return True
         if item[2].get("tool") == CE.CONFLICT_TOOL:
             item[1].set_result(decision if decision in (*CE.CONFLICT_ANSWERS, "deny", "skip") else "deny")
             return True
@@ -3245,6 +3506,8 @@ def _eur(v: float) -> str:
 
 class ToolContext:
     """Everything a tool needs, bound to one run."""
+
+    _wurzel: dict | None = None  # Hauptchat einer Teilaufgabe, von datei_frage geladen (für die letzte Schranke)
 
     def __init__(self, manager: Manager, user, store: UserStore, chat: dict, run: Run, task: dict | None) -> None:
         self.manager = manager
@@ -3270,6 +3533,10 @@ class ToolContext:
         self._secrets = C.secret_values(store.meta["credentials"])
         self._img: dict[str, str] = {}
         self.images_seen: list[dict] = []  # Miniaturen des laufenden Werkzeugaufrufs (imagethumbs.py)
+        self.files_seen: list[dict] = []  # Dateien, die der laufende Werkzeugaufruf angelegt hat (chatfiles.py)
+        # Geänderte Dateien als Diff (diffs.py): je Lauf (Karte an der Antwort) und je Werkzeugaufruf (am Schritt)
+        self.diffs = DF.Collector()
+        self.diff_step: DF.Collector | None = None
         # Kontext der letzten Anfrage in Zeichen, nach Art (ctxparts.py, Session Rail)
         self._prompt_sizes: dict[str, int] = {}
         self.ctx_measure: dict | None = None
@@ -3327,7 +3594,8 @@ class ToolContext:
         name = CODE.cred_name(self)
         git = env.get("art") == CE.ART_GITLAB
         out = (f"## Ordner dieser Session\nDu arbeitest in **{CE.describe(env, name)}**. Pfade sind relativ zu diesem "
-               "Ordner; außerhalb liest und schreibst du nichts. Werkzeuge: `code_list`, `code_read`, `code_write`, "
+               f"Ordner (Wurzel /{env.get('ordner') or ''}); außerhalb liest und schreibst du nichts, „..“ ist gesperrt – "
+               "für Dateien darüber einen anderen Ordner der Session wählen oder ihn anfragen. Werkzeuge: `code_list`, `code_read`, `code_write`, "
                "`code_edit` (eine Textstelle ersetzen), `code_move`, `code_delete`, `code_status`. Eine vorhandene Datei "
                "vor dem Überschreiben lesen. Gib bei jeder Änderung `zweck` kurz an. ")
         out += ("Alle Änderungen einer Antwort werden am Ende **ein Commit** auf dem Branch – du committest nicht selbst; "
@@ -3337,13 +3605,25 @@ class ToolContext:
                 "Kopie, überschreiben). Lege Struktur und Notizen so an, wie es die CLAUDE.md des Ordners beschreibt; "
                 "gibt es keine und baust du eine Struktur auf, lege eine `CLAUDE.md` mit einem kurzen Index an. "
                 "CLAUDE.md in Unterordnern bekommst du mitgeliefert, sobald du dort arbeitest.")
+        if env.get(CE.BRANCH_GONE):
+            out += "\n\n**Achtung, Hauptordner:** " + CE.branch_gone_hint(env)
         extra = self.code_extra
         if extra:
             creds = self.store.meta["credentials"]
-            rows = "\n".join(f"- `{x['name']}`: {CE.describe(x, (creds.get(x.get('zugang') or '') or {}).get('name') or '')} – "
-                             + ("lesen und schreiben" if CE.can_write(x) else "nur lesen") for x in extra)
-            out += ("\n\n## Weitere Ordner\nDiese Session hat außerdem diese Ordner. Bei den code_*-Werkzeugen mit "
-                    "`ordner` (Kurzname) wählen; ohne `ordner` gilt der Hauptordner.\n" + rows)
+            rows = "\n".join(f"- `{CE.label(x)}`: {CE.describe(x, (creds.get(x.get('zugang') or '') or {}).get('name') or '')} – "
+                             + ("lesen und schreiben" if CE.can_write(x) else "nur lesen")
+                             + (", selbst angefragt" if x.get("quelle") == CE.SOURCE_GRANT else "")
+                             + (" – **Branch gelöscht**" if x.get(CE.BRANCH_GONE) else "") for x in extra)
+            out += ("\n\n## Weitere Ordner\nDiese Session hat außerdem diese Ordner (Kurzname@Branch). Bei den "
+                    "code_*-Werkzeugen mit `ordner` (Kurzname) wählen; ohne `ordner` gilt der Hauptordner. `pfad` gilt "
+                    "dann relativ zu diesem Ordner (hinter › steht seine Wurzel ab dem Repo).\n" + rows)
+        if git or any(x.get("art") == CE.ART_GITLAB for x in extra):
+            out += ("\n\n## Branches\nFür einen anderen Branch eines vorhandenen Ordners keinen weiteren Ordner anfragen, "
+                    "sondern ihn mit `code_branch` umstellen (mit `neu: true` einen eigenen Branch abzweigen, z. B. wenn der "
+                    "Ordner auf einem geschützten Branch wie `main`/`master` steht). Das geht nur bei Ordnern mit "
+                    "Schreibrecht; geschützte Branches sind als Ziel gesperrt. `code_status` zeigt, ob ein Branch gelöscht "
+                    "wurde (z. B. nach dem Merge). Einen selbst angefragten Ordner, den du nicht mehr brauchst, gibst du mit "
+                    "`code_ordner_zurueckgeben` ab.")
         out += ("\n\nAußerhalb dieser Ordner liest und schreibst du nichts – auch nicht über Nextcloud- oder HTTP-Werkzeuge "
                 "mit demselben Zugang. Brauchst du wirklich einen anderen Ordner, frag mit `code_ordner_anfragen` (kurzer "
                 "Grund); die Person entscheidet.")
@@ -3417,8 +3697,86 @@ class ToolContext:
 
     def _guard_external(self) -> None:
         """Letzte Schranke vor einer Anfrage an ein externes Modell: ein Chat mit internen Daten geht nicht hinaus."""
+        if self.external and (why := self.manager.klassen_sperre(self.user_id, self.store, self.chat, self.chat["model"])):
+            raise QuotaError(why)
         if self.external and (rs := self.internal_locked()):
             raise QuotaError(DL.why(rs))
+        if self.external and DK.policy_aktiv(self.manager.config.data) and self.chat.get("project_id") not in self.store.meta["projects"]:
+            root = self._wurzel if self.chat.get("parent_id") else self.chat
+            if root is None or FR.offen(root, self.chat):  # datei_frage hat nicht gefragt: lieber nichts senden
+                raise QuotaError(FR.OHNE_ANTWORT)
+
+    async def datei_frage(self, model: str | None = None, ton: str | None = None) -> None:
+        """Vor jedem Aufruf eines externen Modells: Gibt es hochgeladene Dateien ohne Antwort, die Person fragen, ob sie
+        interne Daten enthalten (dateifrage.py). Kehrt nur zurück, wenn nichts mehr offen ist oder ohnehin die Datenklasse
+        sperrt; sonst endet der Lauf mit Grund.
+
+        ``ton``: nur nach dieser Tondatei fragen, ``model`` ist die Spracherkennung. Der Lauf kann danach mit seinem Modell
+        weitergehen; ob die Aufnahme hinaus darf, prüft der Aufrufer (tools/files.transcribe_audio)."""
+        m, st, run = self.manager, self.store, self.run
+        model = model or self.chat.get("model") or ""
+        if not DK.policy_aktiv(m.config.data) or not m.is_external(model):
+            return
+        rid = SC.root_id(self.chat) if self.chat.get("parent_id") else self.chat["id"]
+        if rid != self.chat["id"]:
+            self._wurzel = await st.async_get_chat(rid)
+        if ton is not None:
+            ton = rel_name(ton)
+
+        async def offene() -> list[str]:
+            return await (m.datei_offen(st, self.chat) if ton is None else m.ton_offen(st, self.chat, ton))
+
+        while await offene() and not KG.gruende(m.config.data, st, self.chat):
+            if self.task is not None:  # unbeaufsichtigt: niemand, den man fragen kann
+                self._datei_abbruch(model, len(await offene()), ton is not None)
+            lock = m.datei_locks.setdefault(rid, asyncio.Lock())
+            try:
+                await asyncio.wait_for(lock.acquire(), 1)  # eine andere Teilaufgabe fragt gerade dasselbe
+            except asyncio.TimeoutError:
+                if run.cancel.is_set():
+                    raise asyncio.CancelledError from None
+                continue
+            try:
+                offen = await offene()
+                if not offen or KG.gruende(m.config.data, st, self.chat):
+                    continue  # inzwischen beantwortet
+                vorher = run.status, run.detail
+                antwort = await m.ask_permission(run, FR.karte(offen, ton is not None))
+                if run.cancel.is_set():
+                    raise asyncio.CancelledError
+                await m._status(run, *vorher)
+                if antwort not in FR.ANTWORTEN:
+                    if run.superseded:
+                        continue  # die Person hat weitergeschrieben: Die Nachricht wartet, die Frage bleibt
+                    self._datei_abbruch(model, len(offen), ton is not None)
+                await self._datei_antwort(model, antwort, offen)
+            finally:
+                lock.release()
+        if ton is None and (why := m.klassen_sperre(self.user_id, st, self.chat, model)):
+            raise QuotaError(why)
+
+    def _datei_protokoll(self, model: str, antwort: str, anzahl: int) -> None:
+        self.manager.audit.record(AU.EV_RULE, self.agent, self.run.id, model=model,
+                                  model_class=self.manager.model_class(model), **FR.protokoll(antwort, anzahl))
+
+    def _datei_abbruch(self, model: str, anzahl: int, ton: bool = False) -> None:
+        self._datei_protokoll(model, "", anzahl)
+        if ton:  # nur diese Aufnahme bleibt hier, der Lauf geht weiter
+            raise QuotaError(FR.OHNE_ANTWORT_TON)
+        self.run.datei_offen = True
+        raise QuotaError(FR.OHNE_ANTWORT)
+
+    async def _datei_antwort(self, model: str, antwort: str, namen: list[str]) -> None:
+        """Antwort festhalten: am Hauptchat (dort liegen die Dateien) und im Zugriffsprotokoll."""
+        root = self._wurzel if self.chat.get("parent_id") else self.chat
+        root = self.chat if root is None else root
+        FR.beantwortet(root, namen)
+        if antwort != FR.NEIN:
+            await KG.datei_ist_intern(self.manager, self.store, self.chat)
+        self._datei_protokoll(model, antwort, len(namen))
+        await self.store.async_save_chat(root, keep_updated=True)
+        if root is not self.chat:
+            await self.store.async_save_chat(self.chat, keep_updated=True)
 
     def locked_creds(self) -> dict[str, dict]:
         """Zugänge closed to external models (empty for runs on the main provider)."""
@@ -3983,6 +4341,9 @@ class ToolContext:
     async def complete(self, model: str, messages: list[dict], label: str = "", **kw) -> str:
         if self.billed:
             model = self.chat["model"]  # the person chose the external model; its data stays there (and it reads images)
+        await self.datei_frage(model)
+        if why := self.manager.klassen_sperre(self.user_id, self.store, self.chat, model, KG.laufender_aufruf(self)):
+            raise QuotaError(why)  # Datenklasse: auch das, was dieses Werkzeug gerade gelesen hat (P0.4)
         await self.manager._status(self.run, "tool", {"label": label or "Modell", "model": model})
         return await self.manager.complete(self.user_id, model, messages, interactive=self.task is None,
                                            cancel=self.run.cancel, task=self.task is not None, **kw)
@@ -4034,11 +4395,22 @@ class ToolContext:
         self._decision = "auto"
         self._ext_block = ""
         self._auto_info = {}
+        self._asks0 = self.run.asks
         self.images_seen = []  # Bilder, die dieser Aufruf gelesen hat (Miniaturen, imagethumbs.py)
+        self.files_seen = []
+        self.diff_step = DF.Collector()
         msg = await self._execute(call)
+        if "schreibend" not in msg and (tool := REGISTRY.get(msg.get("name") or "")):
+            self._mark_step(msg, tool, msg.get("args") or {})  # auch Aufrufe, die vor dem Ausführen endeten
+        if msg.get("status") == "ok" and (d := DF.entries(self.diff_step.records())):
+            msg["diff"] = d  # nur fürs Panel, geht nie an ein Modell
+        self.diff_step = None
         if self.images_seen and msg.get("status") == "ok":
             msg["images"] = IT.clean(self.images_seen)  # nur fürs Panel, geht nie an ein Modell
         self.images_seen = []
+        if self.files_seen and msg.get("status") == "ok":
+            msg["files"] = CF.clean(self.files_seen)  # Dateikarten im Verlauf; geht nie an ein Modell
+        self.files_seen = []
         if self._ext_block and msg.get("status") == "ok":
             msg["ext_block"] = self._ext_block  # beim Wechsel auf ein externes Modell aus dem Verlauf entfernen
         allc = self.store.meta["credentials"]
@@ -4079,6 +4451,15 @@ class ToolContext:
                                   model=model, model_class=self.manager.model_class(model), outcome=outcome,
                                   decision=decision, ms=msg.get("ms"), **self._auto_info)
 
+    def _mark_step(self, msg: dict, tool, args: dict) -> None:
+        """Merkmale fürs Panel: Schreibendes und Aufrufe mit Freigabe bleiben im Chat einzeln sichtbar (toolgroups.ts)."""
+        try:
+            msg["schreibend"] = bool(tool.is_write(args))
+        except Exception:  # noqa: BLE001 - eine eigenwillige write-Prüfung soll den Aufruf nicht stören
+            msg["schreibend"] = True
+        if self.run.asks > getattr(self, "_asks0", self.run.asks) or self._decision in ("once", "always", "edit"):
+            msg["freigabe"] = True
+
     def _decided(self, decision: str) -> None:
         """Wer den laufenden Aufruf erlaubt oder abgelehnt hat (Antwort auf eine Freigabe oder dauerhafte Freigabe)."""
         self._decision = {"deny": "denied", "skip": "skipped"}.get(decision, decision)
@@ -4105,7 +4486,8 @@ class ToolContext:
     async def gv_vor_modell(self, extra: list[dict]) -> bool:
         """Prüfpunkt ``vor_modell``: True = umgeleitet (``run.switch_to`` gesetzt). Gesperrt beendet den Lauf mit Grund."""
         model = self.chat.get("model") or ""
-        e = await GV.vor_modell(self.gv_lauf(), model, self.api_messages() + extra)
+        e = await GV.vor_modell(self.gv_lauf(), model,
+                                self.api_messages() + extra if GV.liest_inhalt(GV.VOR_MODELL) else [])
         if e.erlaubt:
             self._gv_umleitungen = 0
             return False
@@ -4192,6 +4574,7 @@ class ToolContext:
         except ValueError:
             msg.update(content="Fehler: Argumente sind kein gültiges JSON-Objekt.", status="error")
             return msg
+        sent = set(args)  # was das Modell geschickt hat – alles Weitere ergänzt LLMitMir selbst
         if dyn:
             args = dict(args, zugang=dyn[1]["name"])  # der Zugang des Konnektors: Freigabe, Datenregeln, Protokoll
         elif tool and tool.group == "code" and (cn := CODE.cred_name_for(self, tool.name, args)):
@@ -4202,9 +4585,13 @@ class ToolContext:
         if not tool or tool.group not in self.groups() | self.askable_groups():
             msg.update(content=f"Fehler: Werkzeug „{name}“ ist hier nicht verfügbar.", status="error")
             return msg
-        args, missing = TA.normalize(tool.parameters, args)  # Pflichtfelder laut Schema, vor jeder Freigabe (toolargs.py)
-        if missing:
-            msg.update(content=missing, status="error")
+        # Pflichtfelder und unbekannte Namen laut Schema, vor jeder Freigabe (toolargs.py). MCP-Werkzeuge prüft ihr Server
+        # selbst: Das Schema kommt von dort und zählt nicht immer alle Felder auf.
+        schema = {**tool.parameters, "additionalProperties": True} if dyn else tool.parameters
+        args, problem = TA.normalize(schema, args, extra=(set(args) - sent) | set(tool.hidden),
+                                    tool=tool.name)
+        if problem:
+            msg.update(content=problem, status="error")
             return msg
         msg["args"] = json.loads(C.scrub(json.dumps(args, ensure_ascii=False), self._secrets))
         if tool.redact:
@@ -4321,6 +4708,7 @@ class ToolContext:
                 return denied
         if denied := await self._data_guard(msg, tool, args):
             return denied
+        self._mark_step(msg, tool, args)
         await self.manager._status(self.run, "tool", {"tool": name, "label": msg["label"], "icon": tool.icon,
                                                       "args": msg["args"], "connector": msg.get("connector") or ""})
         self.manager.emit(self.user_id, {"type": "message", "chat_id": self.chat_id,

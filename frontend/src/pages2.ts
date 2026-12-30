@@ -20,7 +20,12 @@ import { ObjectSaver } from "./objsave";
 import { roleChip, roleTaskPage } from "./roletask";
 import { credUsers, nextName, userCount, userLine } from "./credmenu";
 import { blockedSkill, connectionsOf } from "./skillconn";
-import { klasseChip, klasseLabel, klasseSelect, klassenHinweis, pbSwitch } from "./datenklasse";
+import { groupConnections, loadShown, needsAttention, saveShown, visibleItems } from "./conngroups";
+import { groupCss, groupHead, moreToggle } from "./conngroupview";
+import { connectorIcon } from "./connectors";
+import { toggled } from "./connfold";
+import { klasseChip, klasseLabel, klassenHinweis, pbSwitch } from "./datenklasse";
+import { antragStand, genehmigtInzwischen, klasseWahl } from "./klassenantrag";
 
 const LS_TILES = "llmitmir.tasks.tiles";
 const showTileTasks = () => { try { return localStorage.getItem(LS_TILES) === "1"; } catch { return false; } };
@@ -331,7 +336,7 @@ export class TaskPage extends StoreElement {
           this.set("external_fallback", on); })}
         <b>${simple ? t("Im Notfall mit einer kostenpflichtigen Ersatz-KI ausführen") : t("Im Notfall auf kostenpflichtige externe Modelle ausweichen")}</b></label>
       <div class="hint" style="margin:4px 0 0">${t("Ist der Hauptanbieter gerade nicht nutzbar (z. B. Limit erreicht), läuft diese Aufgabe dann über ein externes Modell ({ops}), statt auszufallen. Dabei gehen der Auftrag und die Ergebnisse der Werkzeuge dorthin – nie Passwörter, und nur Zugänge, die für externe Modelle freigegeben sind. Kosten zählen zu deinem Monatslimit ({used} von {limit} verbraucht). Bitte nur ankreuzen, wenn der Auftrag keine sensiblen Informationen enthält.",
-        { ops: (e.providers || []).filter((p: any) => p.id !== "main").map((p: any) => p.operator).join(t(" oder ")) || "Claude", used: fmtEur(e.month_eur || 0), limit: fmtEur(e.limit_eur || 0) })}</div></div>`;
+        { ops: (e.providers || []).filter((p: any) => p.id !== "main").map((p: any) => tb(p.operator)).join(t(" oder ")) || "Claude", used: fmtEur(e.month_eur || 0), limit: fmtEur(e.limit_eur || 0) })}</div></div>`;
   }
   /** Zugänge, die ein geplanter Lauf nutzen darf – er kann nicht nachfragen (Zugänge des Projekts sind ohnehin erlaubt). */
   private credCard(x: any) {
@@ -583,13 +588,15 @@ function ownedPage(what: string, name: string, credId: string, back: string) {
 }
 
 /** Ausgegrauter Eintrag eines Skills oder Zugangs, der zu einem Konnektor gehört (nicht anklickbar, Weg zum Konnektor). */
-function ownedItem(ic: string, name: string, desc: string, credId: string) {
+/** Zeile eines Elements, das einem Konnektor gehört. `inGroup`: steht unter dem Kopf seines Konnektors (conngroupview.ts),
+ *  der Name des Konnektors und „Zum Konnektor“ stehen dann schon dort. */
+function ownedItem(ic: string, name: string, desc: string, credId: string, inGroup = false) {
   const c = (store.data?.credentials || []).find((x: any) => x.id === credId);
   const k = (store.data?.connectors || []).find((x: any) => x.id === c?.connector_id);
   return html`<div class="item owned" aria-disabled="true" title=${t("Gehört zum Konnektor – bearbeiten unter Konnektoren")}>
     ${icon(ic)}<div class="grow"><div class="ellipsis">${name}</div>${desc ? html`<div class="hint clamp2">${desc}</div>` : nothing}</div>
-    <span class="chip">${icon("share", 13)} ${k?.name || t("Konnektor (aus)")}${c && k && c.name !== k.name ? ` · ${c.name}` : ""}</span>
-    <button class="btn ghost" @click=${(e: Event) => { e.stopPropagation(); navigate("/plugins/connectors"); }}>${t("Zum Konnektor")}</button></div>`;
+    ${inGroup ? nothing : html`<span class="chip">${icon("share", 13)} ${k?.name || t("Konnektor (aus)")}${c && k && c.name !== k.name ? ` · ${c.name}` : ""}</span>
+    <button class="btn ghost" @click=${(e: Event) => { e.stopPropagation(); navigate("/plugins/connectors"); }}>${t("Zum Konnektor")}</button>`}</div>`;
 }
 
 /** Ein zentraler Skill, den die Person über eine Aufgabe nutzt: nur lesen, mit den Aufgaben, die auf ihm beruhen. */
@@ -811,13 +818,15 @@ function extUseText(c: any) {
 export class Credentials extends StoreElement {
   /** In der Plugins-Seite eingebettet: ohne eigene Überschrift. */
   @property({ type: Boolean }) embedded = false;
-  static styles = [base, pageCss, menuItemStyles, css`
+  static styles = [base, pageCss, menuItemStyles, groupCss, css`
     /* Menü ⋯ immer oben rechts in der Kachel, egal wie Name und Chips umbrechen (die Kachel lässt rechts Platz dafür) */
     .item.cred { position: relative; padding-right: 54px; }
     .item.cred > .credmenu { position: absolute; top: 10px; right: 8px; }
     .rn { width: 100%; font: inherit; color: var(--lm-text); background: var(--lm-bg); border: 1.5px solid var(--lm-accent);
       border-radius: 7px; padding: 3px 7px; margin: -4px 0; outline: none; box-sizing: border-box; }`];
   @state() private checking = false;
+  /** Konnektor-Gruppen, bei denen „Alle N anzeigen“ gewählt ist (derselbe gemerkte Satz wie auf der Seite Konnektoren). */
+  @state() private showAll: ReadonlySet<string> = loadShown();
   /** Id des Zugangs, dessen Name gerade in der Kachel geändert wird. */
   @state() private renaming: string | null = null;
   private startRename(c: any) {
@@ -855,6 +864,17 @@ export class Credentials extends StoreElement {
     try { await store.api.ws("credential/check_all"); await store.load(); }
     catch (e: any) { store.notify(e.message); }
     finally { this.checking = false; }
+  }
+  /** Zugänge eines Konnektors als Gruppe: Kopf, die ersten drei, „Alle N anzeigen“ (conngroups.ts). */
+  private connGroup(g: { id: string; connector: any; items: any[] }, types: any) {
+    const all = this.showAll.has(g.id);
+    const vis = visibleItems(g.items, all, needsAttention);
+    const go = html`<button class="btn ghost" @click=${() => navigate("/plugins/connectors")}>${t("Zum Konnektor")}</button>`;
+    return html`<div class="cg">
+      ${groupHead(g.connector ? connectorIcon(g.connector) : "share", g.connector?.name || t("Konnektor (aus)"), g.items.length, go)}
+      <div class="list">${vis.shown.map((c: any) => ownedItem(c.check && !c.check.ok ? "alert" : "key", c.name,
+        `${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}`, c.id, true))}</div>
+      ${moreToggle(vis.foldable, g.items.length, all, () => { this.showAll = toggled(this.showAll, g.id); saveShown(this.showAll); })}</div>`;
   }
   render() {
     const allc = store.data?.credentials || [];
@@ -902,7 +922,7 @@ export class Credentials extends StoreElement {
         </lm-menu></div>`) : html`<div class="hint">${t("Noch keine eigenen Zugänge.")}</div>`}</div>
       ${kn.length ? html`<h3 class="sub">${icon("share", 16)} ${t("Zugänge von Konnektoren")}</h3>
         <p class="hint">${t("Diese Zugänge sind beim Verbinden eines Konnektors entstanden. Du änderst oder trennst sie über den Konnektor – sonst funktioniert er nicht mehr.")}</p>
-        <div class="list">${kn.map((c: any) => ownedItem(c.check && !c.check.ok ? "alert" : "key", c.name, `${tb(types[c.type]?.label) || c.type}${c.fields?.url ? ` · ${c.fields.url}` : ""}`, c.id))}</div>` : nothing}</div>`;
+        ${groupConnections(kn, store.data?.connectors || []).map(g => this.connGroup(g, types))}` : nothing}</div>`;
   }
 }
 
@@ -940,7 +960,10 @@ export class CredentialPage extends StoreElement {
   /** Getipptes Passwort oder Token ohne „Übernehmen“: das Popup fragt vor dem Schließen nach (secretfield.ts). */
   get unsavedChanges() { return Object.values(this.secretDraft).some(v => !!v); }
   disconnectedCallback() { super.disconnectedCallback(); this.os.dispose(); }
-  updated(ch: Map<string, any>) { if (ch.has("credId")) void this.os.switching().then(() => this.reload()); }
+  updated(ch: Map<string, any>) {
+    if (ch.has("credId")) void this.os.switching().then(() => this.reload());
+    else if (!this.unsavedChanges && !this.os.saver.dirtyKeys.length && genehmigtInzwischen("zugang", this.d)) this.reload();
+  }
   private reload() {
     const c = (store.data?.credentials || []).find((x: any) => x.id === this.credId);
     this.d = c ? JSON.parse(JSON.stringify(c)) : { name: "", type: "webdav", fields: {}, notes: "" };
@@ -1004,7 +1027,8 @@ export class CredentialPage extends StoreElement {
     }
     return html`<div class="card"><b>${icon("shield", 16)} ${t("Datenklasse")}</b>
       <div class="form" style="margin-top:8px;gap:8px">
-        <label class="f"><span>${t("Wie schützenswert sind die Daten hinter diesem Zugang?")}</span>${klasseSelect(c.datenklasse, (v) => this.set("datenklasse", v || null), { leer: "" })}</label>
+        <label class="f"><span>${t("Wie schützenswert sind die Daten hinter diesem Zugang?")}</span>${klasseWahl("zugang", c, (v) => this.set("datenklasse", v || null), "")}</label>
+        ${antragStand("zugang", c)}
         <label class="row hint" style="gap:10px">${pbSwitch(!!c.personenbezogen, (on) => this.set("personenbezogen", on))} ${t("Enthält personenbezogene Daten")}</label>
         <div class="hint">${klassenHinweis()}</div></div></div>`;
   }

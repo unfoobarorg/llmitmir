@@ -74,7 +74,11 @@ def context_limit(text: Any) -> int | None:
 
 
 class ProviderError(Exception):
-    """Non-retryable provider error."""
+    """Non-retryable provider error. ``status``: HTTP-Status, soweit bekannt (0 = keine Antwort), für anbieterwacht.py."""
+
+    def __init__(self, message: str = "", status: int = 0) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class QuotaExhausted(Exception):
@@ -125,6 +129,7 @@ class KeyState:
     waiting_interactive: int = 0
     blocked_until: float = 0.0  # the key hit a limit or was refused: providers after this one may step in
     blocked_reason: str = ""
+    refused: int = 0  # so oft hintereinander als ungültig abgelehnt (401/402); eine gelungene Antwort setzt es zurück
 
     def block(self, seconds: float, reason: str) -> None:
         self.blocked_until = max(self.blocked_until, time.time() + seconds)
@@ -255,7 +260,9 @@ class Provider:
         async with self.session.get(f"{self.base_url}/models", headers={"Authorization": f"Bearer {key}"},
                                     timeout=aiohttp.ClientTimeout(total=30)) as r:
             if r.status != 200:
-                raise ProviderError(f"HTTP {r.status}: {(await r.text())[:200]}")
+                text = await r.text()
+                limit = limit_wait(r.status, r.headers, text) is not None  # manche Gateways melden ein Limit als 403
+                raise ProviderError(f"HTTP {r.status}: {text[:200]}", status=429 if limit else r.status)
             data = await r.json(content_type=None)
         return data.get("data") or []
 
@@ -269,15 +276,23 @@ class Provider:
         return st.lock.locked() or len(recent) >= max(1, limit10 - 3)
 
     async def transcribe(self, key: str, audio: bytes, filename: str, model: str, language: str | None,
-                         max_wait: float = 15.0) -> str:
+                         max_wait: float = 15.0, timer: Any = None) -> str:
         """Audio abschreiben. Meldet der Anbieter ein Limit, wird bis zu ``max_wait`` Sekunden gewartet und neu
-        versucht; danach kommt ``TranscribeLimit`` (bzw. ``QuotaExhausted``, wenn Stunde oder Tag verbraucht sind)."""
+        versucht; danach kommt ``TranscribeLimit`` (bzw. ``QuotaExhausted``, wenn Stunde oder Tag verbraucht sind).
+
+        ``timer`` (``sttstats.Timer``) bekommt die Wartezeit in der eigenen Drossel, die Zeit beim Anbieter und das
+        Warten auf ein Limit eingetragen – so sieht man, ob LLMitMir oder der Anbieter langsam ist."""
         waited = 0.0
         attempt = 0
         while True:
             attempt += 1
             self._check_daily(key)
+            t0 = time.monotonic()
             await self._throttle(key, True)
+            t1 = time.monotonic()
+            if timer is not None:
+                timer.add("throttle_ms", t1 - t0)
+                timer.set(attempts=attempt)
             form = aiohttp.FormData()
             form.add_field("file", audio, filename=filename, content_type=audio_type(filename))
             form.add_field("model", model)
@@ -293,9 +308,13 @@ class Provider:
                     st.updated = time.time()
                 if r.status == 200:
                     data = await r.json(content_type=None)
+                    if timer is not None:
+                        timer.add("provider_ms", time.monotonic() - t1)
                     return (data.get("text") or "").strip()
                 text = (await r.text())[:400]
                 status, headers = r.status, r.headers
+            if timer is not None:
+                timer.add("provider_ms", time.monotonic() - t1)
             wait = limit_wait(status, headers, text)
             is_limit = wait is not None
             if wait is None and status in TRANSCRIBE_RETRY and attempt < 3:
@@ -307,6 +326,8 @@ class Provider:
                 _LOGGER.info("LLMitMir: Spracherkennung am Limit (HTTP %s, %s. Versuch): %s", status, attempt, text[:200])
                 raise TranscribeLimit(f"HTTP {status}: {text[:200]}", max(1.0, wait))
             waited += wait + 0.3
+            if timer is not None:
+                timer.add("limit_ms", wait + 0.3)
             await asyncio.sleep(wait + 0.3)
 
     async def chat_stream(
@@ -365,8 +386,10 @@ class Provider:
                             raise _Retry(f"HTTP 429 (als {r.status} gemeldet): {text}", lw)
                         if r.status in (401, 402, 403):
                             st.block(BLOCK_AUTH, f"Schlüssel abgelehnt (HTTP {r.status})")
+                            if r.status != 403:  # 403 kann auch nur dieses eine Modell meinen
+                                st.refused += 1
                         raise ProviderError(f"HTTP {r.status}: {text}")
-                    st.blocked_until, st.blocked_reason = 0.0, ""
+                    st.blocked_until, st.blocked_reason, st.refused = 0.0, "", 0
                     got_any = False
                     buf = b""
                     async for raw in r.content.iter_any():

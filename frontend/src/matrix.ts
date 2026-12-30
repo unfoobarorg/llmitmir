@@ -13,6 +13,7 @@ import { count, setupRows, type SetupProgress, type SetupStep } from "./mxprogre
 import { AutoSave } from "./autosave";
 import { showSaveState } from "./undobar";
 import { showCheckResult } from "./checkdialog";
+import { addOverlay, closeOverlays, type OverlayHandle } from "./overlays";
 
 export const MATRIX_LOGIN = "matrix_device";
 export const MIN_PASSPHRASE = 10;   // wie matrix_vault.MIN_PASSPHRASE
@@ -364,12 +365,19 @@ export class MatrixRooms extends StoreElement {
   }
 }
 
-/** Raumauswahl als Popup (Top-Layer wie das Prüf-Fenster), damit sie die Seite nicht verlängert. */
-export function openRoomsDialog(credential: any): Promise<void> {
+/** Raumauswahl als Popup (Top-Layer wie das Prüf-Fenster), damit sie die Seite nicht verlängert.
+ *  Es hängt an `document.body`, also an keinem Popup: Darum schließt es mit seinem Besitzer (`owner`, z. B. der Karte),
+ *  bei jedem Adresswechsel (overlays.ts) und nur einmal gleichzeitig – ein zweiter Klick liefert das offene Fenster. */
+let roomsOpen: { el: MatrixRoomsDialog; done: Promise<void> } | null = null;
+export function openRoomsDialog(credential: any, owner: unknown = null): Promise<void> {
+  if (roomsOpen?.el.isConnected) return roomsOpen.done;
   const el = document.createElement("lm-matrix-rooms-dialog") as MatrixRoomsDialog;
   el.credential = credential; el.dark = !!store.data?.__dark;
+  el.owner = owner;
   document.body.appendChild(el);
-  return new Promise(resolve => el.addEventListener("done", () => { el.remove(); resolve(); }));
+  const done = new Promise<void>(resolve => el.addEventListener("done", () => { el.remove(); if (roomsOpen?.el === el) roomsOpen = null; resolve(); }));
+  roomsOpen = { el, done };
+  return done;
 }
 
 @safeElement("lm-matrix-rooms-dialog")
@@ -386,6 +394,11 @@ export class MatrixRoomsDialog extends StoreElement {
     .scroll { overflow: auto; min-height: 0; }
     .end { display: flex; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid var(--lm-line); }`];
   private closed = false;
+  owner: unknown = null;
+  private reg: OverlayHandle | null = null;
+  connectedCallback() { super.connectedCallback(); this.reg = addOverlay(() => this.close(), this.owner); }
+  /** Wird das Element entfernt, ohne dass jemand „done“ hörte, darf es sich nicht als offen halten. */
+  disconnectedCallback() { super.disconnectedCallback(); this.reg?.remove(); this.reg = null; }
   firstUpdated() {
     const d = this.renderRoot.querySelector("dialog");
     if (d && !d.open) { try { d.showModal(); } catch { d.setAttribute("open", ""); } }
@@ -394,11 +407,12 @@ export class MatrixRoomsDialog extends StoreElement {
   private close() {
     if (this.closed) return;
     this.closed = true;
+    this.reg?.remove(); this.reg = null;
     this.renderRoot.querySelector("dialog")?.close();
     this.dispatchEvent(new CustomEvent("done"));
   }
   render() {
-    return html`<dialog aria-label=${t("Räume wählen")} @cancel=${(e: Event) => { e.preventDefault(); this.close(); }}
+    return html`<dialog aria-label=${t("Räume wählen")} @cancel=${(e: Event) => { e.preventDefault(); this.close(); }} @close=${() => this.close()}
         @click=${(e: Event) => e.target === e.currentTarget && this.close()}>
       <div class="box">
         <div class="head"><h2>${t("Räume für {name}", { name: this.credential?.name || "Matrix" })}</h2>
@@ -448,6 +462,8 @@ export class MatrixCard extends StoreElement {
       .state .st { display: none; } /* auf dem Handy nur der Punkt, damit der Name Platz hat */ }`];
 
   connectedCallback() { super.connectedCallback(); void this.refresh(); }
+  /** Die Karte verschwindet (Popup zu, Seite gewechselt): Ihre Raumauswahl hängt an `body` und geht sonst nicht mit. */
+  disconnectedCallback() { super.disconnectedCallback(); closeOverlays(this); }
   private async refresh() {
     try { const s = await store.api.ws("matrix/status"); const me = s?.[this.credential?.id]; this.unlocked = !!me?.unlocked; this.left = me?.left || []; }
     catch { this.unlocked = false; }
@@ -527,7 +543,7 @@ export class MatrixCard extends StoreElement {
         <div class="v">${rooms.length ? html`<div class="toks">${rooms.map((r: any) => { const gone = r.left || this.left.includes(r.id);
             return html`<span class="tok ${gone ? "gone" : ""}" title=${gone ? t("Verlassen oder gelöscht – LLMitMir kann ihn nicht mehr lesen") : r.alias || r.id}><span>${r.name || r.id}</span></span>`; })}</div>`
           : html`<span class="sec">${t("Noch keiner – LLMitMir sieht nichts")}</span>`}</div>
-        <button class="txt" @click=${() => openRoomsDialog(c)}>${t("Wählen")}</button></div>
+        <button class="txt" @click=${() => openRoomsDialog(c, this)}>${t("Wählen")}</button></div>
       <div class="r"><span class="l">${t("Rechte")}</span><div class="v">${this.rights}</div>
         <button class="txt" @click=${() => this.fire("matrix-rights")}>${t("Ändern")}</button></div>
       <div class="r"><span class="l">${t("Skills")}</span><div class="v">${this.skills.length ? this.skills.map((s: any) => s.name).join(", ") : html`<span class="sec">${t("Keine")}</span>`}</div>

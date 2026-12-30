@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import logging
+import types
 
 import pytest
 
@@ -402,6 +403,19 @@ def test_agent_gesperrt_wird_denied_mit_grund_und_protokoll():
     assert "angehalten" not in str(ev)  # der Grund bleibt im Chat, nicht im Protokoll
 
 
+def test_agent_werkbank_ohne_rolle_steht_im_protokoll():
+    RE = load("rechte")
+    RE.governance_anmelden()
+    m = _Manager()
+    m.config = types.SimpleNamespace(data={"governance": {"gruppenpolicy": {"aktiv": True}}})
+    tool = types.SimpleNamespace(name="shell", group="werkbank", icon="")
+    out = _run(_ctx(manager=m)._gv_vor_werkzeug({"label": "Befehl", "args": {}}, tool, {"command": "cat GEHEIM"}))
+    assert out["status"] == "denied" and "Erweitert" in out["content"]
+    ev = m.audit.events[-1]
+    assert (ev["kind"], ev["outcome"], ev["tool"]) == ("data_rule", "denied", "shell")
+    assert ev["target"] == {"object": "vor_werkzeug: rechte"} and "GEHEIM" not in str(ev)
+
+
 def test_agent_fragen_nutzt_die_freigabekarte():
     GV.anmelden(GV.VOR_WERKZEUG, "mengen", lambda *_: GV.fragen("20 Mails heute erreicht"))
     m = _Manager(answer="always")
@@ -519,3 +533,27 @@ def test_modellwechsel_im_lauf_nur_auf_zugelassene_modelle():
     assert chat["model"] == "lokal-frei"
     with pytest.raises(A.QuotaError, match="nicht zugelassen"):
         _run(A.Manager.switch_model(m, "u1", "c1", "lokal-neu"))
+
+
+# ----------------------------------------------------------------- Merkmale für zusammengefasste Werkzeugzeilen (toolgroups.ts)
+
+def test_schritt_merkmale_schreibend_und_freigabe():
+    """Das Panel fasst gleiche Aufrufe zusammen, aber nie Schreibendes oder Aufrufe mit Freigabe."""
+    tool = A.REGISTRY["http_request"]
+    ctx = _ctx()
+    ctx._asks0 = ctx.run.asks
+    msg = {}
+    ctx._mark_step(msg, tool, {"url": "https://example.org/x"})
+    assert msg == {"schreibend": False}
+    msg = {}
+    ctx._mark_step(msg, tool, {"url": "https://example.org/x", "methode": "post"})
+    assert msg == {"schreibend": True}
+    ctx.run.asks += 1  # in diesem Aufruf wurde gefragt (manager.ask_permission zählt)
+    msg = {}
+    ctx._mark_step(msg, tool, {"url": "https://example.org/x"})
+    assert msg == {"schreibend": False, "freigabe": True}
+    ctx2 = _ctx()
+    ctx2._asks0, ctx2._decision = 0, "always"
+    msg = {}
+    ctx2._mark_step(msg, tool, {"url": "https://example.org/x"})
+    assert msg["freigabe"] is True

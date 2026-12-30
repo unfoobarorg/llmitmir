@@ -187,7 +187,7 @@ export class CtxMonitor extends StoreElement {
           ${(RANGES as [number, string][]).map(([d, l]) => html`<option value=${d} ?selected=${this.days === d}>${t(l)}</option>`)}</select>
           <button class="btn ghost" ?disabled=${this.busy} @click=${() => this.load()}>${icon("retry", 15)} ${t("Aktualisieren")}</button></div>
         ${parts.local.length ? html`${this.tiles(r.totals.local, warn)}${this.table(parts.local, warn)}`
-          : empty("sparkle", r.enabled ? t("Noch keine Modellaufrufe in diesem Zeitraum.") : t("Die Zählung ist ausgeschaltet."))}`,
+          : empty("sparkle", r.enabled ? t("Noch keine Daten in diesem Zeitraum. Gezählt wird ab dem nächsten Modellaufruf: Schreibe einen Chat mit einem lokalen Modell, dann „Aktualisieren“ antippen oder einen längeren Zeitraum wählen.") : t("Die Zählung ist ausgeschaltet. Schalte oben unter „Erfassen“ „Kontextauslastung zählen“ ein; danach füllt sich diese Tabelle mit den nächsten Modellaufrufen."))}`,
         { desc: t("Hier zählt es: Lokale Modelle haben oft kleine Kontextfenster. Zeile antippen für Verteilung, Arten und Verlauf.") })}
       ${r && parts.external.length ? group(t("Externe Modelle (zum Vergleich)"), html`${this.table(parts.external, warn)}`,
         { desc: t("Große Kontextfenster, deshalb selten voll. Getrennt gezählt, damit sie das Bild der lokalen Modelle nicht verwässern.") }) : nothing}

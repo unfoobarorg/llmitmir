@@ -29,3 +29,7 @@ Diese Übersicht führt die ADRs, die in diesem Ordner liegen.
 | [0025](0025-gruppen-policy-und-rechte-rollen.md) | Gruppen-Policy und Rechte-Rollen – getrennt von den Organisations-Rollen | vorgeschlagen |
 | [0026](0026-protokoll-integritaet-fristen-loeschung.md) | Protokoll – Integrität, Fristen, Löschung und Auswertung über Personen | vorgeschlagen |
 | [0027](0027-vertrauensgrenze-und-vier-augen.md) | Vertrauensgrenze für fremde Inhalte und Vier-Augen-Freigabe | vorgeschlagen |
+| [0028](0028-konnektor-vorlagen.md) | Konnektor-Vorlagen statt vieler fest eingebauter Zugangsarten | vorgeschlagen |
+| [0029](0029-meldestelle-fuer-admins.md) | Meldestelle für Admins – fester Text und Link nach außen, eigener Absender | vorgeschlagen |
+| [0030](0030-neue-modelle-erst-nach-freigabe.md) | Neue Modelle erst nach Einstufung und Freigabe (bei aktiver Gruppen-Policy) | vorgeschlagen |
+| [0031](0031-vorlesen-in-internen-chats.md) | Interne Chats liest nur eine Stimme des Geräts vor (bei aktiver Gruppen-Policy) | vorgeschlagen |

@@ -2,6 +2,373 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
+## Unveröffentlicht
+
+### Nachfrage auch vor Tondateien (nur bei aktiver Gruppen-Policy)
+- Soll in einem Chat ohne Projekt eine Tondatei aus dem Arbeitsbereich an eine externe Spracherkennung gehen, fragt LLMitMir
+  zuerst: „Enthält diese Datei interne Daten?“ Das gilt auch mit lokalem Chatmodell.
+- Bei „Ja“ oder „Unsicher“ gilt der Chat dauerhaft als „intern“, und die Aufnahme wird nicht gesendet. Bei „Nein“ wird sie
+  abgeschrieben. Ohne Antwort geht nichts hinaus.
+- Eine Antwort gilt für die Spracherkennung und für externe Chatmodelle, gefragt wird je Datei nur einmal. Diktat und
+  Sprachgespräch fragen nicht.
+
+### Interne Chats liest nur noch eine Stimme des Geräts vor (nur bei aktiver Gruppen-Policy)
+- Aus Chats mit internen Daten geht kein Text mehr an die eingebaute Stimme, die bei Microsoft läuft. Der Server lehnt das ab.
+- Im Gespräch liest dort eine Stimme vor, die auf dem Gerät selbst läuft. Gibt es keine, steht der Text nur im Bild, und das
+  Gespräch läuft weiter.
+- Wird ein Chat mitten im Gespräch intern, gilt das ab dem nächsten Textstück.
+- Neue Gespräche liegen im Projekt „Gespräche“ und gelten ohne Angabe als intern. Wer dort die eingebaute Stimme möchte, lässt
+  das Projekt als öffentlich einstufen.
+- In anderen Chats und ohne Gruppen-Policy bleibt das Vorlesen, wie es ist.
+
+### Spracherkennung und strengere Regeln für die Modellfreigabe (nur bei aktiver Gruppen-Policy)
+- Das Modell für die Spracherkennung steht jetzt unter *Admin → Modellzulassung* und braucht Einstufung und Freigabe. Trägt
+  ein Admin ein anderes ein, ist es bis zur Freigabe gesperrt, und die Admins bekommen eine Meldung.
+- Läuft die Spracherkennung extern, geht sie nicht in Chats mit internen Daten: weder Diktat noch Sprachgespräch noch
+  Tonaufnahmen als Anhang. Der Hinweis kommt schon vor der Aufnahme, übertragen wird nichts.
+- Auf die Spracherkennung des Browsers weicht LLMitMir dann nicht mehr aus.
+- Die Gruppen-Policy lässt sich erst einschalten, wenn mindestens ein Chatmodell freigegeben ist. Das letzte freigegebene
+  Chatmodell lässt sich danach nicht mehr sperren.
+- Eine Freigabe geht nur noch mit der Klasse „lokal“ oder „extern“, nicht mit „unklar“.
+- **Nach dem Update bei schon eingeschalteter Gruppen-Policy:** Das eingetragene Modell der Spracherkennung und Freigaben mit
+  „unklar“ laufen weiter, bis ein Admin entscheidet. Die Admins bekommen eine Meldung.
+- Liste „Modelle einstufen“: Titel und Knöpfe bleiben beim Scrollen stehen, die Fußzeile zählt alle angebotenen Modelle.
+  Erledigte Meldungen heißen auf Englisch „resolved“.
+- Ohne Gruppen-Policy bleiben Spracheingabe und Freigaben, wie sie sind.
+
+## 2.10.0 – Gruppen-Policy und Modellfreigabe, Meldestelle, lesbare Werkzeugkarten, Branch-Wechsel in Code, bessere Websuche
+
+### Behoben: Spracheingabe lässt sich fortsetzen
+- Steht schon Text im Eingabefeld oder hängt eine Datei an, bleibt das Mikrofon neben „Senden“ stehen. Ein weiteres Diktat
+  hängt seinen Text hinten an. Bisher verschwand der Knopf nach dem ersten Diktat, es ging nur noch Senden.
+
+### Behoben: Daten einer Person wurden manchmal doppelt geladen
+- Kamen nach einem Neustart zwei erste Zugriffe auf dieselbe Person fast gleichzeitig, lud LLMitMir ihre Daten zweimal.
+  Der überzählige Stand konnte Sekunden später gespeichert werden und eine gerade gemachte Änderung überschreiben. Der
+  zweite Zugriff wartet jetzt auf den ersten; beim Entladen wird ein noch laufendes Laden abgewartet.
+
+### Werkzeuge: unbekannte Parameter werden abgelehnt
+- Schickt das Modell einen Parameter, den ein Werkzeug nicht kennt (z. B. `speicher_als` statt `speichern_als`), wird der
+  Aufruf abgelehnt, bevor etwas passiert. Die Meldung nennt die gültigen Felder mit Typ, markiert die Pflichtfelder und
+  schlägt den gemeinten Namen vor. Fehlt zugleich ein Pflichtfeld, steht beides in einer Meldung. Bisher wurde der Name
+  still ignoriert – so landete ein großes CI-Log ganz im Kontext. Gilt für alle eingebauten Werkzeuge; Werkzeuge von
+  MCP-Servern prüft weiterhin ihr Server.
+
+### Websuche: warum SearXNG nicht antwortet
+- Test im Admin-Bereich, Websuche und Rückfall-Hinweis unterscheiden jetzt: DNS-Auflösung fehlgeschlagen, Zeitüberschreitung,
+  Verbindung abgelehnt, TLS-Fehler, ungültige Adresse, HTTP-Status, Antwort kein JSON und HTTP 403 (beide mit Hinweis auf
+  `search.formats: json`). Bisher hieß es oft nur „nicht erreichbar oder ungültige Antwort“.
+- Der Test nennt beim DNS-Fehler den Hostnamen; in Chats bleibt die Adresse weiterhin ungenannt. Die Meldung des Tests
+  kommt in der Sprache der Person (Deutsch oder Englisch).
+
+### Code: Ordner wechseln den Branch, statt sich zu vervielfachen
+- Neues Werkzeug `code_branch`: Ein GitLab-Ordner mit Schreibrecht wechselt auf einen anderen Branch, mit `neu` auf einen
+  neu angelegten (abgezweigt vom aktuellen Branch oder von `von`). Der Weg, wenn der Ordner auf einem geschützten Branch
+  wie `master` steht – bisher fragte das Modell dafür je Feature-Branch einen weiteren Ordner an (`homeassistant`,
+  `homeassistant-2`). Das Recht bleibt dasselbe, es kommt keine Freigabe dazu: Eine Freigabe „Im Ordner schreiben“ gilt
+  auch hierfür. Geschützte Branches (laut GitLab, auch über Muster wie `release-*`) sind als Ziel gesperrt. Was vor dem
+  Wechsel geschrieben wurde, wird am Ende der Antwort noch auf den alten Branch committet.
+- `code_ordner_anfragen` für denselben Pfad im selben Projekt mit anderem Branch zeigt keine Karte mehr, sondern verweist
+  auf `code_branch`. War der Ordner nur zum Lesen freigegeben, bleibt es nach der Freigabe ein Eintrag (kein `name-2`).
+- `code_status` prüft, ob es den Branch jedes Ordners noch gibt. Ist er gelöscht (z. B. nach dem Merge), wird der Ordner
+  markiert – im Reiter *Umgebung*, an den Ordner-Chips im Eingabefeld und in der Kopfzeile – und das Modell bekommt den
+  Hinweis, ihn umzustellen oder zurückzugeben. Geschützte Branches meldet es ebenfalls.
+- Neues Werkzeug `code_ordner_zurueckgeben`: Das Modell gibt einen Ordner, den es selbst angefragt hat, wieder ab. Nutzt
+  danach kein Ordner der Session mehr dessen Zugang, entfällt auch die Freigabe des Zugangs für den Chat.
+- Werkzeugausgaben, Systemprompt und Oberfläche zeigen Ordner als `Kurzname@Branch` (z. B. `homeassistant@feature/searxng`);
+  `ordner` nimmt beide Schreibweisen an, der Kurzname bleibt beim Wechsel derselbe.
+- Mit der Maus über einem Ordner (Chip im Eingabefeld, Hauptordner, Kopfzeile, Reiter *Umgebung*) stehen Projekt, Pfad,
+  Branch, Recht, Zugang und ggf. „Branch gelöscht“. Auf Touch-Geräten zeigt Tippen auf den Ordner-Chip dasselbe als
+  Hinweis; im Menü „+N“ der weiteren Ordner stehen die Angaben ausgeschrieben.
+- Pfade mit „..“ bleiben gesperrt, die Meldung an das Modell zeigt aber den Weg: Wurzel des Ordners, wohin der Pfad
+  zeigen würde (ab der Wurzel des Repos), und der Ausweg – der Ordner der Session, der das umfasst (mit `code_branch`, wenn
+  er auf einem geschützten Branch steht und geschrieben werden soll), sonst `code_ordner_anfragen` mit passendem Pfad.
+  Bisher kam nur „Pfade mit „..“ sind nicht erlaubt“. Gleiche Linie bei Nextcloud- und HTTP-Werkzeugen (nennen die
+  Ordner der Session); `code_status` nennt je Ordner die Wurzel, der Systemprompt sagt, dass „..“ gesperrt ist.
+
+### Gleiche Werkzeugaufrufe als eine Zeile
+- Ruft ein Modell dasselbe Werkzeug ab dreimal hintereinander auf (z. B. 16 HTTP-Anfragen an eine Suche), steht im
+  Chat eine Zeile statt vieler Karten: Werkzeug, Anzahl, Ziel oder Ziele, Ergebnis („14 ok, 2 Fehler“) und
+  Gesamtdauer. Wiederholt es Anfragen, steht dort auch, wie viele verschieden waren. Ein laufender Aufruf steht live
+  in der Zeile.
+- Aufgeklappt zeigt die Gruppe je Aufruf eine kurze Zeile mit Ziel, Dauer und Status. Ein Klick darauf öffnet Eingabe
+  und Ergebnis wie bisher.
+- Ein anderes Werkzeug, ein anderer Zugang oder Konnektor und Text des Modells dazwischen beginnen eine neue Zeile.
+  Schreibende Aufrufe und Aufrufe mit Freigabe bleiben immer einzeln. Gilt in der Expertenansicht.
+
+### Werkzeugkarten lesbar statt rohem JSON
+- Unter jeder Werkzeugzeile steht schon zugeklappt, was herauskam: „200 · 20 Einträge: 16 success, 2 failed …“,
+  „Exit 1 · 1 failed | 345 passed (346)“, „6 Treffer · Gründlich · 3 Engines, google ausgefallen (CAPTCHA)“ oder rot
+  die Fehlermeldung. Gilt für HTTP, Websuche, Seite abrufen, Befehl, Datei lesen/schreiben und Home Assistant; in einer
+  Werkzeuggruppe steht der Satz hinter jedem Aufruf. Die Zeile ersetzt den bisherigen Chip der Websuche.
+- Aufgeklappt stehen Eingabe und Ergebnis untereinander als Liste aus Schlüssel und Wert. Listen gleichartiger Objekte
+  werden eine Tabelle (5 Zeilen, dann „Alle n Einträge“), Listen mit Titel und Adresse eine Trefferliste, lange Texte
+  werden nach 8 Zeilen gekürzt. Datum, ja/nein, Hashes und Adressen sind lesbar, der volle Wert steht im Tooltip.
+- Eigene Ansichten nur für drei Fälle: Befehl als Terminal mit Exit-Code und getrenntem stderr, Fehler mit dem
+  fehlenden Pflichtfeld rot in der Eingabe, und beim Diff ist der lange Inhalt in der Eingabe eingeklappt.
+- Endet ein Befehl mit Exit-Code ≠ 0, ist der Haken gelb statt grün. Rot bleibt für echte Werkzeugfehler.
+- „Roh“ zeigt Eingabe und Ergebnis unverändert, „Kopieren“ kopiert sie. Nur Expertenansicht, die einfache Ansicht
+  bleibt, wie sie ist.
+
+### Websuche: sauberere Treffer, Fachsuchmaschinen, Zustand der Suchmaschinen
+- Das Modell soll Stichwörter statt ganzer Fragen suchen.
+- Auf Wunsch kürzt LLMitMir Fragen auf die tragenden Wörter („Wie sind die Öffnungszeiten der Stadtbibliothek Göttingen?“ →
+  „Öffnungszeiten Stadtbibliothek Göttingen“). Nur bei Text mit Fragezeichen am Ende, nie in Anführungszeichen; Titel wie
+  „Wer wird Millionär“ bleiben. Standard aus: Gemessen brachte es bei Yahoo nichts.
+- Treffer, in denen kein Wort der Suche vorkommt, rutschen nach hinten und fallen weg, wenn genug passende bleiben. Nie alle.
+- Beides stellt der Admin unter *Weitere Dienste → Websuche* ein (Kürzen Standard aus, Filter Standard an).
+- *Fachsuchmaschinen*: Für IT, Wissenschaft sowie Lexikon und Fakten trägt der Admin Zusatz-Suchmaschinen ein, Vorschläge per
+  Klick. Das Modell wählt den Bereich je Suche. Ohne Eintrag ist ein Bereich aus; neue Suchmaschinen fragen wie bisher nach.
+- *Zustand der Suchmaschinen* (Websuche und *Monitoring → Kontrolle*): je Suchmaschine „antwortet“, „gesperrt“ mit Restzeit
+  oder „zuletzt Fehler“, dazu Grund und Fehler in 24 Stunden. Gilt seit dem letzten Neustart.
+- Für Entwickler und Admins: `tests/websuche_messen.py` misst mit einem Testsatz aus 22 Fragen, wie gut die Websuche trifft.
+
+### Neue Modelle erst nach Freigabe (nur bei aktiver Gruppen-Policy)
+- Ein neues Modell ist für alle gesperrt, bis ein Admin es als lokal oder extern einstuft und freigibt. Das gilt für
+  Auswahl, Chat, Code, geplante Aufgaben, Kacheln, Teilaufgaben, Automatik und Notfallmodell. LLMitMir lehnt mit Grund ab,
+  schreibt es ins Zugriffsprotokoll und wechselt nie still auf ein anderes Modell.
+- Admins bekommen dazu eine Meldung, auch bei neuen Modellen externer Anbieter. Sie führt zu *Admin → Modellzulassung*.
+  Nach der Freigabe ist das Modell ohne Neuladen nutzbar.
+- „Modelle einstufen“ zeigt alle offenen Modelle in einer Liste, mit Vorschlägen und Sammelauswahl. Dieselbe Liste kommt
+  vor dem Einschalten der Gruppen-Policy. Die Rückfrage nennt die Zahl der gesperrten Modelle und warnt, wenn Personen
+  ohne nutzbares lokales Modell dastünden.
+- **Nach dem Update bei schon eingeschalteter Gruppen-Policy:** Vorhandene Modelle laufen weiter, bis ein Admin
+  entscheidet. Die Admins bekommen eine Meldung.
+- Wird die Einstufung als extern entfernt oder ein Modell neu als extern eingestuft, verfällt seine Freigabe je Person.
+- Ohne Gruppen-Policy ändert sich nichts.
+
+### Meldestelle für Admins, mit Versand per E-Mail
+- Neuer Bereich *Admin → Meldungen*: Was Admins wissen müssen, steht dort für alle Admins, bis jemand es abhakt. Die Zahl
+  der offenen Meldungen steht an „Admin“ in der Seitenleiste und am Bereich.
+- Gemeldet wird ein neues Modell beim Hauptanbieter und ein Anbieter, der den Schlüssel dauerhaft ablehnt oder nicht erreichbar
+  ist (erst nach drei gleichen Befunden über mindestens zehn Minuten). Freigaben von Modellen ändern sich dadurch nicht.
+- Auf Wunsch verschickt LLMitMir die Meldungen per E-Mail über einen eigenen Absender: Dringendes sofort, den Rest einmal am
+  Tag gesammelt. Standard ist aus. Nach außen gehen nur ein fester Text und ein Link, keine Namen, Modelle oder Fehlertexte.
+- Klappt der Versand nicht, versucht LLMitMir es begrenzt weiter und zeigt die Störung im Admin-Bereich.
+- Zusätzlich möglich: Push über Home Assistant an das Gerät des Admins, mit demselben festen Text.
+
+### Datenklasse lockern nur noch über einen Admin (nur bei aktiver Gruppen-Policy)
+- Strenger stellt jede Person ihre Projekte und eigenen Zugänge selbst. Eine niedrigere Datenklasse beantragt sie mit
+  kurzer Begründung und sieht dort, ob der Antrag offen, genehmigt oder abgelehnt ist. Bis dahin gilt die bisherige
+  Klasse. Ohne Angabe gilt „intern“, auch bei neuen Projekten und Zugängen.
+- *Admin → Gruppen-Policy* zeigt die offenen Anträge mit Name, Person, Klassen und Begründung, keine Inhalte. Die Zahl
+  steht auch in der Navigation. Anträge, Entscheidungen und Änderungen stehen im Zugriffsprotokoll, ohne Begründung.
+- Kopien, Importe und ein neuer Server am Zugang heben die Klasse auf mindestens „intern“. Verlässt ein Chat sein
+  Projekt, behält er dessen Klasse. Eine Genehmigung hebt die Markierung bestehender Chats nicht auf.
+- Ohne Gruppen-Policy ändert sich nichts.
+
+### Behoben
+- *Admin → Modelle* zeigt die Freigabe je Person und Gruppe jetzt nach der wirksamen Einstufung. Ein Modell des
+  Hauptanbieters, das ein Admin als extern oder unklar eingestuft hat, war schon gesperrt, der Schalter stand aber
+  weiter auf „an“. Es steht jetzt auch unter „Externe Modelle des Hauptanbieters“. Gruppen und Rechte ändern sich nicht.
+- Englische Oberfläche: Rückfragen mit mehreren Punkten und der Hinweis auf den Betreiber eines externen Modells
+  mischen nicht mehr Deutsch und Englisch.
+- Fehlt für eine Code-Session oder geplante Aufgabe die Rolle „Erweitert“, steht die Ablehnung jetzt im
+  Zugriffsprotokoll, ohne Inhalte.
+
+### Datenklasse: ab „intern“ nur lokale Modelle (nur bei aktiver Gruppen-Policy)
+- Ein Chat merkt sich dauerhaft die höchste Datenklasse, die er berührt hat: durch sein Projekt, durch Zugänge, die ein
+  Werkzeug benutzt hat, und durch die Ordner einer Code-Session. Teilaufgaben und Hauptchat teilen sich die Klasse.
+- Ab der Klasse „intern“ lehnt LLMitMir externe Modelle ab, mit Grund („Datenklasse intern erfordert ein lokales
+  Modell“). Modelle mit der Klasse „unklar“ zählen wie externe. Das gilt für Chat, Code, geplante Aufgaben, Kacheln und
+  Teilaufgaben, auch beim Wechsel von Hand und beim Notfallmodell. LLMitMir wechselt dabei nie von selbst.
+- Jeder abgelehnte Versuch steht im Zugriffsprotokoll, ohne Inhalte.
+- Bei aktiver Policy wählt die Automatik keine Modelle mehr, die der Admin als extern oder unklar eingestuft hat.
+- Ohne Gruppen-Policy ändert sich nichts.
+
+### Datenklasse und Ort des Modells im Chat sichtbar (nur bei aktiver Gruppen-Policy)
+- Der Chatkopf zeigt in der Expertenansicht die Datenklasse mit Symbol und Text, der Tooltip nennt ihre Herkunft. Das
+  laufende Modell ist als lokal, extern oder unklar gekennzeichnet, ebenso die Modelle im Modellmenü.
+- Sind externe Modelle gesperrt, steht der Grund im Modellmenü, auch schon vor der ersten Nachricht in einem Projekt.
+- Nach einer Ablehnung bietet der Chat den Wechsel auf ein lokales Modell an. Gewechselt wird erst beim Klick.
+
+### Nachfrage, bevor eine Datei an ein externes Modell geht (nur bei aktiver Gruppen-Policy)
+- Soll in einem Chat ohne Projekt eine hochgeladene Datei an ein externes oder „unklar“ eingestuftes Modell gehen, fragt
+  LLMitMir: „Enthält diese Datei interne Daten?“ Mehrere Dateien ergeben eine Frage, später hochgeladene eine neue.
+- Bei „Ja“ oder „Unsicher“ gilt der Chat dauerhaft als „intern“, und LLMitMir bietet ein lokales Modell an. Bei „Nein“
+  geht es normal weiter. Ohne Antwort geht nichts an das externe Modell.
+- Das gilt auch, wenn die Datei zuerst mit einem lokalen Modell genutzt wurde, und für Teilaufgaben. Mit lokalem Modell
+  und in Projekten gibt es keine Frage.
+- Die Antwort steht im Zugriffsprotokoll, ohne Inhalt und ohne Dateinamen.
+
+### Admin: Gruppen-Policy pflegen
+- Neuer Bereich *Admin → Gruppen-Policy*: Hauptschalter, Standard-Policy und eine Policy je Team oder Gruppe (erlaubte
+  Modelle, Werkzeuggruppen und Ziel-Domains, „nur lesen“, längste Dauerfreigabe, Lebensdauer von Chats, Modellaufrufe
+  je Chat). Standard bleibt aus; ohne Einschalten ändert sich nichts.
+- Ein- und Ausschalten fragt nach und nennt die Folgen: nur noch lokale Modelle ab der Datenklasse „intern“ (mit
+  Warnung, wenn Personen kein lokales Modell haben), wie viele Personen ohne die Rechte-Rolle „Erweitert“ keine
+  Code-Sessions, geplanten Aufgaben und Werkbank mehr haben, die Datenklasse als Pflicht an neuen Konnektoren und wie
+  viele Konnektoren, Zugänge und Projekte noch keine Klasse haben. Auch Lockern und Entfernen einer Policy fragt nach.
+- Rechte-Rollen („Erweitert“, „Freigabe“, „Datenschutz/Audit“) lassen sich dort für alle, je Einheit und je Person
+  vergeben.
+- **Die einzelnen Vorgaben sind noch ohne Wirkung** und in der Oberfläche so gekennzeichnet; die Durchsetzung folgt je
+  Feld. Heute wirken bei eingeschalteter Policy die lokalen Modelle ab „intern“, die Sperre ohne „Erweitert“ und die
+  Pflicht zur Datenklasse an neuen Konnektoren.
+- Nach einer Änderung der Policy erscheinen oder verschwinden Modellsperre und Abzeichen in offenen Chats ohne Neuladen.
+- Gespeichert wird automatisch, mit Versionsprüfung und „Rückgängig“. Jede Änderung steht im Zugriffsprotokoll, ohne
+  Werte. Policies für gelöschte Einheiten werden gemeldet und lassen sich entfernen.
+- *Einstellungen → Datenschutz & Freigaben* zeigt jeder Person bei aktiver Policy, welche Vorgaben und Rechte-Rollen für
+  sie gelten und woher sie kommen.
+
+## 2.9.0 – Dateien im Chat, Code-Diffs und eigene Code-Optik, Projektansicht, bessere Chat-Titel
+
+### Chat: Kopierknopf schon während der Ausgabe
+- Der Kopierknopf eines Codeblocks lässt sich schon während der Ausgabe anklicken. Bisher wurde der Text der Antwort bei
+  jedem neuen Stück komplett neu aufgebaut: der Knopf flackerte und Klicks gingen verloren. Jetzt wird nur geändert, was
+  sich wirklich ändert – fertige Absätze und Codeblöcke bleiben unberührt, beim wachsenden Block bleiben Kopfzeile und
+  Knopf stehen. Aufgeklappt bleibt aufgeklappt, „Kopiert“ bleibt sichtbar, markierter Text bleibt markiert. Kopieren
+  liefert beim noch wachsenden Block den bisherigen Inhalt.
+
+### Code: eigene Anmutung, Ort als erster Schritt, Einführung
+- Code hebt sich vom Chat ab: eigener ruhiger Farbton (`--lm-code`, hell und dunkel), die Seitenleiste nimmt ihn im
+  Modus Code leicht an, „Neue Code-Session“ und der Schalter tragen ihn, die Liste ist etwas dichter.
+- Startseite von Code: statt der Begrüßung „Woran arbeiten wir?“, darunter als Schritt 1 die Ortszeile (Art, Repo bzw.
+  Zugang, Ordner und Branch in Monospace; Klick öffnet die Ordnerwahl), Schritt 2 ist das Eingabefeld.
+- Kopfzeile einer Code-Session nennt den Ort wie eine Entwicklungsumgebung: „Code · notizen/llmm ⎇ main“.
+- Einführung beim ersten Öffnen von Code (nur, wer noch keine Code-Session hat): was Code ist → Ort wählen → optional
+  GitLab verbinden. Überspringbar, je Person und Gerät gemerkt, erneut über „Einführung in Code“ auf der Startseite.
+  Der GitLab-Schritt entfällt, wenn der Admin GitLab sperrt (`code/options` markiert gesperrte Arten mit `gesperrt`).
+  Nur in der Expertenansicht (die einfache Ansicht hat kein Code).
+
+### Chat: bessere automatische Titel
+- Das Titelmodell bekommt eine neue Anleitung mit guten und schlechten Beispielen, auch für diktierte, klein
+  geschriebene Nachrichten mit Füllwörtern: konkreter Gegenstand statt Gattung, Überschrift statt Satz, das Anliegen
+  der Person statt Einzelheiten der Antwort.
+- Die Antwort des Modells wird gründlicher bereinigt: Vorspann („Hier ist ein Titel:“, „Klar!“), Aufzählungszeichen,
+  Emojis, „Titel auf Deutsch:“, Angaben wie „(3 Wörter)“ und unvollständige Denkphasen fallen weg. Beschreibungen
+  („Die Person möchte …“) und Titel ohne Gegenstand („Allgemeine Frage“) werden verworfen. Zu lange Titel werden an
+  einer Wortgrenze ohne „…“ und ohne „und“/„nach“ am Ende gekürzt.
+- Liefert das Modell nichts Brauchbares, versucht es LLMitMir beim nächsten Lauf noch einmal (höchstens zweimal je
+  Stufe). Bisher blieb nach einer einzigen unbrauchbaren Antwort der Textanfang stehen.
+- Der vorläufige Titel (und Rückfall ohne Modell) beginnt nicht mehr mit „ja also ähm kannst du mir mal …“, sondern
+  mit dem Anliegen, groß geschrieben und an einer Wortgrenze gekürzt.
+- Titel stehen in der Sprache, in der die Person schreibt, nicht mehr in der Sprache der Oberfläche (eine deutsche
+  Frage bei englischer Oberfläche bekam bisher einen übersetzten englischen Titel). Die Oberflächensprache gilt nur
+  noch, wenn die Nachrichten keine Sprache erkennen lassen.
+- Als Vorbild für den Stil dienen nur noch richtige Titel anderer Chats, keine vorläufigen Textanfänge.
+- Selbst umbenannte Chats bleiben unverändert.
+
+### Code: Änderungen als Diff je Schritt und Antwort
+- In Code-Sessions (und für Textdateien im Arbeitsbereich jedes Chats) zeigt der Verlauf jetzt, was das Modell an Dateien
+  geändert hat: unter dem Werkzeugschritt je Datei Pfad und Zeilen +/−, aufklappbar zum Diff mit Zeilennummern; an der
+  Antwort eine Karte „3 Dateien geändert +12 −4“ mit allen Dateien der Antwort (erste gegen letzte Fassung). Nur in
+  der Expertenansicht.
+- Erfasst: `code_write`, `code_edit`, `code_move`, `code_delete` (GitLab und Nextcloud, auch Konfliktkopien) und
+  `chatfiles.save`. Scheitert der GitLab-Commit, sagt die Karte das.
+- Grenzen: Text bis 300 KB je Fassung, 400 Diff-Zeilen je Datei, 2000 je Schritt bzw. Antwort, 60 Dateien; Binärdateien
+  nur mit Größe. Neue Felder `diff` (Werkzeugschritt) und `changes` (Antwort) liegen an der Nachricht und gehen nie an
+  ein Modell; keine eigene Ablage.
+
+### Session Rail: Abschnitt „Dateien“ im Chat
+- Im normalen Chat zeigt die Session Rail (rechts) jetzt alle Dateien des Chats: hochgeladene, vom Modell erstellte und
+  geänderte, neueste oben, je Eintrag Name, Art, Zeit und Größe. Ein Klick öffnet die Datei im Betrachter (mit
+  Herunterladen). Die Liste entsteht aus den Anhängen und den Dateischritten im Verlauf und der Dateiliste des
+  Arbeitsbereichs; was dort inzwischen fehlt, steht nicht mehr da. Der Code-Modus behält seinen bisherigen Abschnitt.
+
+### Chat: vom Modell erstellte Dateien sind im Verlauf anklickbar
+- Legt das Modell eine Datei an (`file_write`, `werkbank_fetch`, Download per `speichern_als` bei Nextcloud, HTTP und
+  Code-Ordner, Mail-Anhänge), zeigt der Werkzeugschritt jetzt eine Dateikarte mit Name und „erstellt“ oder „geändert“.
+  Ein Klick öffnet die Datei im Betrachter (wie bei hochgeladenen Dateien), mit Herunterladen. In der einfachen Ansicht
+  stehen die Karten unter der Antwort.
+- Bisher stand im Verlauf nur ein JSON-Text im aufklappbaren Schritt; der Name war weder Link noch Karte.
+- Nennt die Antwort eine Datei dieses Chats im Text (`bericht.md`, `/workspace/daten/zahlen.csv`), wird der Name zum Link.
+  Code, Codeblöcke und vorhandene Links bleiben unverändert; verlinkt werden nur Dateien, die im Arbeitsbereich dieses
+  Chats liegen.
+- Neu im Werkzeugschritt: Feld `files` (Name, Art, Größe; nur im Chat des Nutzers, geht nie an ein Modell) und `aktion`
+  im Ergebnis von `file_write`/`werkbank_fetch`. Ältere Chats zeigen die Karten ebenfalls (Name aus dem Ergebnis).
+
+### Spracherkennung: schneller fertig im Gespräch und beim Diktat
+- Sprachgespräch: Seit dem Sparen von Zwischenabschriften (2.4.0, Limits des Anbieters) fiel oft gerade die an der letzten
+  Sprechpause weg. Dann wartete LLMitMir die volle Pause ab und schickte erst danach die Aufnahme – und ein fertig
+  klingender Satz konnte die Pause nicht mehr abkürzen. Jetzt bietet das Mikrofon eine abgelehnte Zwischenabschrift
+  nach 0,7 s Stille noch einmal an. Sie ersetzt die Abschrift am Ende (keine zusätzliche Anfrage, wenn danach nichts
+  mehr gesagt wird) und liegt meist schon vor, wenn die Pause vorbei ist.
+- Diktat: Stille am Anfang und Ende der Aufnahme wird abgeschnitten (0,4 s Rand bleiben; nur wenn deutlich leiser
+  als die Sprache). Weniger Upload und weniger Audio für den Anbieter.
+- Lange Diktate (über 4 Minuten): zwei Teile gleichzeitig statt nacheinander.
+
+### Spracherkennung: Zeitmessung (Admin → Monitoring)
+- Je Abschrift misst LLMitMir, wo die Zeit bleibt: Empfang der Aufnahme, eigene Drossel, Warten auf ein Limit des
+  Anbieters, Zeit beim Anbieter (Übertragung, Erkennung, Antwort), Anzahl der Versuche und Gesamtzeit; der Browser
+  meldet dazu, wie lange er die Aufnahme aufbereitet hat. Im Log eine Zeile je Abschrift auf Stufe „debug“, ohne Text.
+- *Admin → Monitoring* zeigt „Tempo der Spracherkennung“: Median und 95-%-Wert der letzten 200 Abschriften, Anteil
+  des Anbieters, Anbieterzeit je Minute Audio und eine Einschätzung, ob der Anbieter oder LLMitMir bremst. Nur
+  Zahlen, nur im Arbeitsspeicher (nach einem Neustart leer), keine Texte, keine Personen.
+- Getrennt nach „Sprache fest“ und „automatisch“: Seit „Sprache beim Sprechen“ (Standard „Automatisch“) bekommt die
+  Spracherkennung keine Sprache mehr vorgegeben und muss sie selbst erkennen. Die Übersicht zeigt, ob das Zeit kostet.
+
+### GitLab: Projekte des Tokens auswählen
+- Bei einem GitLab-Zugang wählt man jetzt die Projekte aus, die LLMitMir nutzen darf: unter *Plugins → Konnektoren* auf der
+  Karte des Zugangs („Projekte wählen“) und im Einrichten-Schritt „Wofür darf der Zugang verwendet werden?“. Der Dialog lädt
+  die Projekte des Tokens seitenweise, hat eine Suche und Mehrfachauswahl; Fehler (Token abgelehnt, Adresse falsch, Zeitlimit)
+  stehen im Dialog mit „Erneut versuchen“.
+- Gewählt = freigegeben: Die Code-Werkzeuge, die Ordnerwahl und der Seitenbereich lehnen ein anderes Projekt dieses
+  Zugangs mit einer klaren Meldung ab. **Nichts gewählt = alle Projekte des Tokens** – bestehende Zugänge verhalten sich
+  unverändert. Ein im Ordnerdialog neu angelegtes Projekt kommt bei aktiver Auswahl automatisch dazu.
+- Der Auswahl-Dialog (`pickdialog.ts`) ist allgemein gebaut (Liste, Suche, Laden, Fehler, leer, Speichern) und schließt mit
+  seinem Besitzer und bei Adresswechsel; spätere Konnektor-Vorlagen können ihn für andere Listen nutzen.
+- Hinweis: Die Auswahl gilt für die Code-Werkzeuge. Ein allgemeiner HTTP-Aufruf mit demselben Token bleibt davon unberührt.
+
+### Projekte: aufgeräumte Projektansicht
+- Rechts standen bisher alle Einstellungen eines Projekts untereinander (Ordner, Farbe, Dateien, Lebensdauer, Datenklasse,
+  Zugänge, externe Modelle, Skills, Modelle, Werkzeuge, Löschen). Jetzt zeigt die Seite rechts nur drei Karten:
+  *Anweisungen* mit Vorschau (bearbeitet wird in einem eigenen Dialog), *Dateien* mit den zuletzt geänderten und
+  *Einstellungen* mit dem, was vom Standard abweicht (z. B. „2 Zugänge, nur diese“, „Löscht nach 30 Tagen“).
+- Alle übrigen Einstellungen stehen im Dialog *Projekt-Einstellungen* (Zahnrad im Kopf oder in der Karte), gegliedert wie
+  die persönlichen Einstellungen: *Allgemein* (Farbe, Modelle, Standard-Ordner, Lebensdauer, Projekt löschen),
+  *Zugänge & Skills*, *Werkzeuge & Freigaben*, *Datenschutz* (Datenklasse, externe Modelle). Nichts ist weggefallen.
+- Links: Eingabefeld und die Chats des Projekts als ruhige Liste, angeheftete zuerst, dann die zuletzt benutzten; ab
+  zehn Einträgen gekürzt. Die Anweisungen stehen nicht mehr als großes Textfeld unter der Liste.
+- Name und Kurzbeschreibung sehen im Kopf aus wie Text und werden beim Anklicken zum Feld; die Projektfarbe erscheint
+  als schmaler Streifen am Namen.
+- Schmale Fenster (auch mit offener Seitenleiste): Eingabefeld, Karten, Chats untereinander.
+
+### Konnektoren: neue Verbindung erscheint nur einmal, Namen zählen weiter
+- Nach „Verbinden und prüfen“ stand eine neue Verbindung bis „Fertig“ doppelt auf der Seite: als Karte in der Liste
+  (der Server legt sie schon an und meldet die Änderung) und als offenes Formular darunter. Die Liste lässt sie jetzt
+  weg, solange das Formular offen ist.
+- Der vorgeschlagene Name war „Name (Anzahl + 1)“ und konnte schon vergeben sein; der Server machte dann
+  „GitLab (2) (2)“ daraus, und „Fertig“ schickte den alten Namen zurück. Jetzt schlägt die Seite den ersten freien
+  Namen vor, der Server zählt eine vorhandene Nummer weiter („GitLab (3)“), und das Formular übernimmt den Namen des
+  Servers. Die Grenze bei „(99)“ ist weg.
+
+### Konnektoren: Verbindungen gruppiert, „Alle N anzeigen“
+- Hat ein Konnektor mehr als vier Verbindungen, zeigt seine Karte unter *Plugins → Konnektoren* die ersten drei
+  (nach Name, „GitLab (2)“ vor „GitLab (10)“) und darunter *Alle N anzeigen*. Verbindungen mit Warnung und solche mit
+  offenem Formular bleiben immer sichtbar. Der Browser merkt sich, welche Gruppen ganz aufgeklappt sind.
+- *Plugins → Zugänge → Zugänge von Konnektoren* zeigt die Zugänge nicht mehr als lange Liste, sondern je Konnektor als
+  Gruppe: Kopf mit Name, Anzahl und *Zum Konnektor*, darunter dieselbe Kürzung.
+
+### Konnektoren: beliebig viele Verbindungen je Konnektor
+- Eine Person konnte einen Konnektor höchstens zehnmal verbinden. Die Grenze ist weg: Eigene Zugänge hatten nie eine,
+  und weder Speicher noch Werkzeugliste des Modells wachsen davon nennenswert (die Werkzeuge gehören zum Konnektor, nicht
+  zur Verbindung).
+
+### Oberfläche: Unterfenster bleiben nicht mehr offen stehen
+- Die Raumauswahl der Matrix-Verbindung (Plugins → Matrix → „Wählen“) hängt an `document.body` und gehörte zu keinem
+  Popup: Verschwand die Karte oder das Einstellungs-Popup (Seitenwechsel, Zurück-Taste, Schließen), blieb sie über dem
+  Chat stehen. Jetzt schließt sie mit ihrer Karte und bei jedem Adresswechsel, ein zweiter Klick öffnet keine zweite
+  Instanz, und schließt der Browser sie von sich aus, räumt sie sich auf.
+- Dasselbe gilt für das Prüf-Ergebnis eines Zugangs und für Rückfragen („… löschen?“, zählt als Abbrechen).
+
+### Admin: Chatsuche verständlicher beschriftet
+- Die Zahl unter *Weitere Dienste → Chatsuche* (Standard 5000) ist jetzt als Höchstzahl der **Chats** im Arbeitsspeicher
+  beschriftet (Einheit „Chats“) und erklärt, was bei zu kleinem Wert passiert und welcher Bereich sinnvoll ist.
+  Das Verhalten ist unverändert.
+
+### Admin: Anbieter löschen
+- Unter „Anbieter & Schlüssel“ hat jeder externe Anbieter (Foundry, Claude API) einen Löschen-Knopf mit Rückfrage. Er leert Endpunkt, Schlüssel und Modellliste, schaltet den Anbieter aus und entfernt, was an seinen Modellen hängt: Freigaben je Person, Preise, ein als Notfall gewähltes Modell, Modellgruppen-Zuordnungen und Einträge der Zulassungsliste. Der Anbieter selbst bleibt als leere Vorlage stehen und lässt sich neu einrichten; der Hauptanbieter ist nicht löschbar.
+
+### Admin: Kontextauslastung leichter zu finden
+- Die Seite „Kontextauslastung“ ist weiter ein eigener Punkt in der Admin-Seitenleiste (unter „Monitoring“); auf der Monitoring-Seite steht jetzt ein Verweis dorthin.
+- Der Leerzustand erklärt, was zu tun ist: Zählung einschalten bzw. einen Chat mit einem lokalen Modell schreiben und aktualisieren.
+
+### Doku und CI: Zielbild, ADR-0028, schnellere und stabile HA-Tests
+- Neu `docs/ZIELBILD.md` (Vision, Prioritäten, Grundregeln) und ADR-0028 „Konnektor-Vorlagen statt fester Zugangsarten“
+  (Status `vorgeschlagen`).
+- CI: `habluetooth` ist für die HA-Tests unter Version 10 begrenzt; die HA-Tests bekommen je Test einen eigenen
+  Konfigurationsordner und laufen parallel (`-n auto`).
+
 ## 2.8.2 – Korrekturen
 
 ### Seitenabruf: bei 404/410 Hilfe statt nur „HTTP 404“

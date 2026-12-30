@@ -18,11 +18,13 @@ from homeassistant.core import HomeAssistant, callback
 from . import voice as VO
 from . import audit as AU
 from . import policy as P
+from . import dateifrage as FR
 from . import datalock as DL
 from . import skillcheck as SK
 from . import configrev as CR
 from . import connectors as CN
 from . import datenklasse as DK
+from . import klassenantrag as KA
 from . import mcp as MCP
 from . import auditexport as AX
 from . import idm as IDM
@@ -31,14 +33,17 @@ from . import colors as CO
 from . import sections as SEC
 from . import backgrounds as BG
 from . import codeenv as CE
+from . import gitlabprojects as GP
 from . import search as SE
 from . import credcheck as CK
 from . import credentials as C
 from . import ctxlimit as CL
 from . import ctxstats as CS
+from . import sttstats as STT
 from . import inbox as IB
 from . import manage as M
 from . import models as MS
+from . import modellfreigabe as MF
 from . import modelgroups as MG
 from . import effort as EF
 from . import notifydevices as ND
@@ -330,6 +335,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "runs": runs,
         "permissions": perms,
         "transcription": bool((m.config.data.get("provider") or {}).get("transcription_model")),
+        "stt": MF.sprache_stand(m),   # Sperre der Spracherkennung, nur mit Gruppen-Policy (modellfreigabe.py)
         # Die feste Stimme des Roboters (eigene Sprachausgabe, auf jedem Gerät gleich)
         "speech": _speech_view(m),
         # Lebensdauer: Standard (aus), Vorschlag beim Einschalten und Obergrenze für Projekt und Einstellungen
@@ -337,6 +343,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "werkbank": {"configured": m.werkbank is not None},
         "code_off": CE.rules(m.config.data, user.id)["off"],   # Admin → Code: für diese Person aus
         "maintenance": m.maintenance.view(),
+        "meldungen": m.meldestelle.kurz() if user.is_admin else None,  # Zahl in der Navigation (meldestelle.py)
         # Zugänge (policy.py): Arten, Tipps je Typ und ob der Admin zentrale Systemzugänge erlaubt
         "cred_policy": {"allow_central": M.allow_central(m), "scopes": P.SCOPE_LABELS, "tips": P.TYPE_TIPS,
                         "hint": P.GENERAL_HINT, "free_credentials": CN.free_allowed(m.config.data)},
@@ -562,7 +569,7 @@ async def ws_code_browse(hass, conn, msg, m, user, st):
     if not cred:
         raise ValueError("Zugang unbekannt")
     CE.clean_env({"art": msg["art"], "zugang": cred["id"], "projekt": msg["projekt"] or "x", "ordner": msg["ordner"]},
-                 {cred["id"]: cred})
+                 {cred["id"]: cred}, select=False)
     try:
         return await CODE.browse(m.session, cred, msg["art"], msg["projekt"], msg["ordner"], msg["branch"])
     except CODE.CodeError as e:
@@ -577,7 +584,7 @@ def _code_write_cred(m, user, st, zugang: str, art: str) -> dict:
     cred = _code_creds(m, st).get(zugang)
     if not cred:
         raise ValueError("Zugang unbekannt")
-    CE.clean_env({"art": art, "zugang": cred["id"], "projekt": "x"}, {cred["id"]: cred})
+    CE.clean_env({"art": art, "zugang": cred["id"], "projekt": "x"}, {cred["id"]: cred}, select=False)
     if C.read_only(cred):
         raise PermissionError(f"Der Zugang „{cred.get('name')}“ ist auf „nur lesen“ gestellt.")
     return cred
@@ -602,9 +609,49 @@ async def ws_code_new_project(hass, conn, msg, m, user, st):
 
     cred = _code_write_cred(m, user, st, msg["zugang"], CE.ART_GITLAB)
     try:
-        return await CODE.new_project(m.session, cred, msg["name"])
+        res = await CODE.new_project(m.session, cred, msg["name"])
     except CODE.CodeError as e:
         raise ValueError(str(e)) from e
+    if GP.restricted(cred) and res.get("pfad"):
+        # Auswahl aktiv: das eben angelegte eigene Projekt gehört dazu, sonst ließe es sich nicht öffnen
+        cred["projects"] = GP.clean_selection([*GP.selection(cred), {"id": res.get("id") or 0, "path": res["pfad"], "name": res.get("name")}])
+        cred["updated"] = now()
+        await st.async_save_meta()
+        m.emit(user.id, {"type": "meta", "section": "credentials"})
+    return res
+
+
+def _gitlab_cred(m, st, cid: str) -> dict:
+    """GitLab-Zugang der Person für die Projektauswahl (nutzbar, nicht gesperrt)."""
+    cred = _code_creds(m, st).get(cid)
+    if not cred or not C.is_gitlab(cred):
+        raise ValueError("GitLab-Zugang nicht gefunden.")
+    return cred
+
+
+@command(_t("gitlab/projects") | {vol.Required("credential_id"): str, vol.Optional("page", default=1): vol.All(int, vol.Range(min=1, max=GP.MAX_PAGE)),
+                                  vol.Optional("search", default=""): vol.All(str, vol.Length(max=100))})
+async def ws_gitlab_projects(hass, conn, msg, m, user, st):
+    """Auswahldialog: eine Seite der Projekte des Tokens (mit Suche). ``selected`` markiert die schon freigegebenen."""
+    from .tools import code as CODE
+
+    cred = _gitlab_cred(m, st, msg["credential_id"])
+    try:
+        res = await CODE.projects_page(m.session, cred, msg["page"], msg["search"])
+    except (CODE.CodeError, ValueError) as e:
+        raise ValueError(str(e)) from e
+    return {**res, "selected": GP.selection(cred)}
+
+
+@command(_t("gitlab/projects_save") | {vol.Required("credential_id"): str, vol.Required("projects"): list})
+async def ws_gitlab_projects_save(hass, conn, msg, m, user, st):
+    """Freigegebene Projekte speichern. Leere Liste = alle Projekte des Tokens (wie bisher)."""
+    cred = _gitlab_cred(m, st, msg["credential_id"])
+    cred["projects"] = GP.clean_selection(msg["projects"])
+    cred["updated"] = now()
+    await st.async_save_meta()
+    m.emit(user.id, {"type": "meta", "section": "credentials"})
+    return {"projects": cred["projects"]}
 
 
 async def _chat_folder(m, user, st, chat_id: str) -> tuple[dict, dict, dict]:
@@ -771,6 +818,8 @@ async def ws_chat_update(hass, conn, msg, m, user, st):
     target = st.meta["projects"].get(msg.get("project_id") or "")
     if target and SEC.mode_of(target) != SEC.chat_mode(chat):
         raise ValueError("Das Projekt gehört zum anderen Modus – Chats stehen in Chat-Projekten, Code-Sessions in Code-Projekten")
+    if "project_id" in msg and msg["project_id"] != chat.get("project_id"):
+        await M.klasse_vor_umzug(m, st, chat)
     for k in ("title", "pinned", "project_id", "model", "tools", "no_thinking"):
         if k in msg:
             chat[k] = msg[k][:120] if k == "title" else msg[k]
@@ -1012,7 +1061,7 @@ async def ws_chat_stop_tree(hass, conn, msg, m, user, st):
     return {"stopped": await m.stop_tree(user.id, msg["chat_id"])}
 
 
-@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "category", "lots", "wrap", "stop", "deny", "skip", "edit", *CE.CONFLICT_ANSWERS]),
+@command(_t("permission/answer") | {vol.Required("permission_id"): str, vol.Required("decision"): vol.In(["once", "always", "category", "lots", "wrap", "stop", "deny", "skip", "edit", *CE.CONFLICT_ANSWERS, *FR.ANTWORTEN]),
                                     vol.Optional("edit"): dict, vol.Optional("draft", default=""): str})
 async def ws_permission(hass, conn, msg, m, user, st):
     # „edit“: Antwort aus dem Popup „Nachricht schreiben“ (Knopf „Bearbeiten“ an der Karte) – das Werkzeug sendet mit den
@@ -1082,6 +1131,7 @@ async def ws_project_save(hass, conn, msg, m, user, st):
     proj["mode"] = SEC.mode_of(old) if "mode" in old else SEC.clean_mode(p.get("mode"))
     # Lebensdauer der Chats und Coworks dieses Projekts (0 = unbegrenzt, ohne Angabe 7 Tage)
     proj["retention_days"] = RT.clean_days(proj.get("retention_days"))
+    M.klasse_pruefen(m, user.id, KA.PROJEKT, old, proj, user.is_admin)  # Lockern nur über einen Admin (klassenantrag.py)
     CR.obj_bump(proj, old, user.id)
     st.meta["projects"][pid] = proj
     await st.async_save_meta()
@@ -1092,6 +1142,11 @@ async def ws_project_save(hass, conn, msg, m, user, st):
 @command(_t("project/delete") | {vol.Required("project_id"): str, vol.Optional("delete_chats", default=False): bool})
 async def ws_project_delete(hass, conn, msg, m, user, st):
     pid = msg["project_id"]
+    if not msg["delete_chats"]:  # die Chats bleiben ohne Projekt: vorher seine Datenklasse an ihnen festhalten
+        for cid in [i for i, c in st.meta["chats"].items() if c.get("project_id") == pid]:
+            chat = await st.async_get_chat(cid)
+            if chat and await M.klasse_vor_umzug(m, st, chat):
+                await st.async_save_chat(chat, keep_updated=True)
     st.meta["projects"].pop(pid, None)
     for cid, c in list(st.meta["chats"].items()):
         if cid not in st.meta["chats"]:
@@ -1381,7 +1436,7 @@ async def ws_cred_save(hass, conn, msg, m, user, st):
     _guard_connector_item(m, old, "Der Zugang", msg["via_connector"])
     await _autosave_guard(hass, user, old, msg, "credential", CR.credential_sensitive(
         old, msg["credential"], C.secret_fields(old) if old else set()))
-    cred = await M.save_credential(m, user.id, st, msg["credential"])
+    cred = await M.save_credential(m, user.id, st, msg["credential"], admin=user.is_admin)
     CR.obj_bump(cred, old, user.id)
     await st.async_save_meta()
     # Nach dem Speichern im Hintergrund pruefen: ein falsch eingetragenes Passwort faellt so sofort auf, ohne dass das
@@ -1437,8 +1492,6 @@ async def _connect(hass, m, user_id: str, st, k: dict, fields: dict, credential_
     """Verbindung anlegen (neu, auch mehrfach je Konnektor) oder ihre Anmeldedaten erneuern."""
     creds = st.meta["credentials"]
     existing = _connection(st, k, credential_id)
-    if existing is None and len(CN.connections_of(creds, k["id"])) >= CN.MAX_CONNECTIONS:
-        raise ValueError(f"Höchstens {CN.MAX_CONNECTIONS} Verbindungen je Konnektor.")
     base = str(name or "").strip()[:80] or (existing or {}).get("name") or k["name"]
     name = CN.unique_name(creds, base, (existing or {}).get("id"))
     cred = await M.save_credential(m, user_id, st, CN.connection_raw(k, fields, existing, name), connector=k)
@@ -1612,8 +1665,6 @@ async def ws_matrix_login_start(hass, conn, msg, m, user, st):
     # Sicherheitsschlüssel eingeben, um dann „Unknown error“ zu sehen (Befund 02.12.2026)
     await asyncio.to_thread(MX.require_encryption)
     existing = _connection(st, k, msg.get("credential_id"))
-    if existing is None and len(CN.connections_of(st.meta["credentials"], k["id"])) >= CN.MAX_CONNECTIONS:
-        raise ValueError(f"Höchstens {CN.MAX_CONNECTIONS} Verbindungen je Konnektor.")
     for fid in [f for f, x in m.matrix.flows.items() if now() - x["started"] > MATRIX_FLOW_MAX and x["status"] != "done"]:
         await m.matrix.drop_flow(fid, m.session)  # liegen gebliebene Anmeldung: Gerät wieder abmelden
     base = MA.homeserver_base(k["fixed"]["url"])
@@ -1832,7 +1883,7 @@ async def ws_cred_rename(hass, conn, msg, m, user, st):
 async def ws_cred_duplicate(hass, conn, msg, m, user, st):
     """Menü ⋯ der Zugangsliste: Kopie ohne Geheimnisse; die Oberfläche öffnet sie zum Eintragen des neuen Passworts."""
     _guard_connector_item(m, st.meta["credentials"].get(msg["credential_id"]), "Der Zugang", False)
-    cred = await M.duplicate_credential(m, user.id, st, msg["credential_id"])
+    cred = await M.duplicate_credential(m, user.id, st, msg["credential_id"], admin=user.is_admin)
     CR.obj_bump(cred, None, user.id)
     await st.async_save_meta()
     return mask_credential(cred, C.secret_fields(cred))
@@ -1912,6 +1963,10 @@ async def ws_task_save(hass, conn, msg, m, user, st):
     if not editor:
         ext = m.external_view(user.id)
         tm = t.get("model") or ""
+        if MF.gesperrt(m.config.data, tm):  # nicht freigegeben (modellfreigabe.py)
+            if tm != ((old or {}).get("model") or ""):
+                raise ValueError(MF.sperre(m, user.id, tm))
+            tm = ""  # schon vorher eingestellt: Der Rest lässt sich speichern, der Lauf lehnt ab
         if (t.get("external_fallback") or PV.is_external(tm)) and not (ext["has_access"] and ext["consent"]):
             raise ValueError("Für externe Modelle braucht es eine Freigabe durch den Admin und deine Zustimmung (Einstellungen → Modelle → Externe Modelle).")
         if m.is_external(tm) and not ext["consent"]:
@@ -2434,6 +2489,9 @@ def _admin_view(m, users, devices: list[dict] | None = None) -> dict:
         "effort_levels": {x["key"]: m.effort_levels(x["key"]) for x in m.group_catalog()},
         "list_prices": PR.KNOWN_USD,
         "model_access": cfg.get("model_access") or {},
+        # Wirksame Klasse lokal/extern/unklar (modellzulassung.py): danach richtet sich die Freigabe je Person (may_use_model).
+        # Eigenes Feld: ``external`` in ``models`` bleibt die Angabe des Anbieters
+        "model_klassen": {x["id"]: m.modellklasse(x["id"]) for x in (cfg.get("models") or {}).get("known") or [] if x.get("id")},
         "billing": {k: (cfg.get("billing") or {}).get(k) for k in ("usd_eur", "prices", "limits", "limit_default", "fallback_model")},
         "costs": {u.id: {"months": PR.months(m.billing.ledger, u.id, 12), "limit": m.ext_limit(u.id)} for u in users},
         "sdk": claude_available(),
@@ -2500,6 +2558,15 @@ async def _users(hass):
 @command(_t("admin/get"), admin=True)
 async def ws_admin_get(hass, conn, msg, m, user, st):
     return _admin_view(m, await _users(hass), await _devices(hass, m))
+
+
+@command(_t("transcribe/check") | {vol.Optional("chat"): str, vol.Optional("projekt"): str, vol.Optional("neu"): bool,
+                                    vol.Optional("zugaenge"): [str], vol.Optional("gespraech"): bool})
+async def ws_transcribe_check(hass, conn, msg, m, user, st):
+    """Vor der Aufnahme: Darf hier gesprochen werden? Dieselbe Prüfung wie beim Abschreiben (http.TranscribeView)."""
+    chat, zusatz, bekannt = await MF.ort(m, st, msg.get("chat") or "", msg.get("projekt") or "", bool(msg.get("neu")),
+                                         msg.get("zugaenge") or [], bool(msg.get("gespraech")))
+    return {"grund": MF.sprache_grund(m, user.id, st, chat, zusatz, bekannt, notieren=False) or ""}
 
 
 @command(_t("admin/save") | {vol.Required("config"): dict, vol.Optional("base"): dict, vol.Optional("confirmed"): bool,
@@ -2681,6 +2748,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
             mm["effort"] = EF.clean_defaults(c["models"]["effort"])
         cfg["models"] = mm
     changed = [k for k in AU.changed_sections(cfg_before, cfg) if k != CR.REVISIONS]
+    if "provider" in changed:  # ein neues Modell für die Spracherkennung ist gesperrt: die Admins erfahren es
+        await m.modelle_melden()
+        await m.modelle_entschieden()
     if changed:
         cfg[CR.REVISIONS] = CR.bump(cfg.get(CR.REVISIONS), changed, user.id)
     await m.config.async_save()
@@ -2798,6 +2868,20 @@ async def ws_provider_refresh(hass, conn, msg, m, user, st):
     return _admin_view(m, await _users(hass), await _devices(hass, m))
 
 
+@command(_t("admin/provider_remove") | {vol.Required("provider_id"): vol.In(list(PV.EXTERNAL))}, admin=True)
+async def ws_provider_remove(hass, conn, msg, m, user, st):
+    """„Anbieter löschen“: Zugang und Modelle leeren, Freigaben, Preise und Gruppenzuordnungen des Anbieters entfernen."""
+    new = PV.remove(m.config.data, msg["provider_id"])
+    for k in ("providers", "model_access", "billing", "model_groups", "governance"):
+        if k in new:
+            m.config.data[k] = new[k]
+    m._ext.pop(msg["provider_id"], None)
+    m.sync_groups(save=False)
+    await m.config.async_save()
+    m.emit_models()
+    return _admin_view(m, await _users(hass), await _devices(hass, m))
+
+
 @command(_t("admin/models_refresh") | {vol.Optional("key"): str}, admin=True)
 async def ws_models_refresh(hass, conn, msg, m, user, st):
     key = msg.get("key") if msg.get("key") and msg.get("key") != MASK else m.key_for(user.id, st) or m.config.data.get("shared_key")
@@ -2829,7 +2913,10 @@ async def ws_search_test(hass, conn, msg, m, user, st):
     """Websuche testen: eine Suche über alle Engines bis zur Höchststufe, Antwort je Engine (ok, CAPTCHA, 429 …)."""
     from .tools.web import search_probe
 
-    return await search_probe(m.session, msg.get("search") or m.config.data.get("search"))
+    res = await search_probe(m.session, msg.get("search") or m.config.data.get("search"))
+    if res.get("error"):  # in der Sprache der Person (Panel und Provisionierung)
+        res["error"] = I18N.tr(res["error"], m.lang(user.id))
+    return res
 
 
 # ---------------------------------------------------------------- Kontextauslastung (nur Admins, ctxstats.py)
@@ -2857,6 +2944,21 @@ async def ws_admin_ctx_stats_reset(hass, conn, msg, m, user, st):
     await m.ctxstats.async_save()
     m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="ctx_stats_reset", target={"object": "Kontextauslastung"},
                    outcome="ok", decision="rule")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- Tempo der Spracherkennung (nur Admins, sttstats.py)
+@command(_t("admin/stt_stats") | {vol.Optional("kind"): str}, admin=True)
+async def ws_admin_stt_stats(hass, conn, msg, m, user, st):
+    """Zeiten der letzten Abschriften (nur Zahlen, nur im Arbeitsspeicher): Median und 95-%-Wert je Abschnitt."""
+    kind = msg.get("kind")
+    return m.sttstats.report(kind if kind in STT.KINDS else None)
+
+
+@command(_t("admin/stt_stats_reset"), admin=True)
+async def ws_admin_stt_stats_reset(hass, conn, msg, m, user, st):
+    """Die gemessenen Zeiten der Spracherkennung verwerfen (z. B. nach einem Wechsel des Anbieters)."""
+    m.sttstats.clear()
     return {"ok": True}
 
 
@@ -3029,3 +3131,5 @@ def async_register(hass: HomeAssistant) -> None:
 from . import ws_messages as _ws_messages  # noqa: E402,F401
 # Befehle der Governance-Pakete (KI-Strategie, governance.py)
 from . import ws_governance as _ws_governance  # noqa: E402,F401
+# Meldestelle für Admins (meldestelle.py)
+from . import ws_meldestelle as _ws_meldestelle  # noqa: E402,F401

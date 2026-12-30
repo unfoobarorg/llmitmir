@@ -18,24 +18,32 @@ erscheinen als „nicht zugelassen“. Zur Freigabe gehören Klasse, Herkunft, L
 Modellkarte. Ausgeschaltet (Standard) verhält sich LLMitMir wie bisher: Alle Modelle sind zugelassen, und ohne Eintrag
 gilt die Angabe des Anbieters.
 
-Annahme bis zur Entscheidung in P0.0 (#2): Die Liste ist ein eigener Admin-Schalter, Standard aus. Sobald es die
-Gruppen-Policy gibt (P0.21), kann sie den Schalter vorgeben.
+**Zwei Wege, auf denen die Liste gilt** (``gilt``): der eigene Schalter (``aktiv``, Standard aus) und eine eingeschaltete
+Gruppen-Policy (E3, ADR-0030). Die Policy ändert den Schalter nicht: Ist sie wieder aus, gilt, was dort eingestellt ist.
+Was nur mit der Policy dazukommt (Meldung, Übergang, Vorschläge), steht in ``modellfreigabe.py``.
 
 Gespeichert unter ``governance`` → ``modellzulassung`` in der Admin-Konfiguration::
 
     {"aktiv": False,
      "modelle": {"<modellschlüssel>": {"klasse": "lokal", "zugelassen": True, "herkunft": "…", "lizenz": "…",
                                        "hosting": "…", "modellkarte": "https://…", "geaendert": 1765720000.0,
-                                       "von": "<HA-Benutzer-ID>"}}}
+                                       "von": "<HA-Benutzer-ID>"}},
+     "gemeldet": ["<modellschlüssel>"],    # nur mit Gruppen-Policy: den Admins schon gemeldet oder vorgelegt
+     "uebergang": ["<modellschlüssel>"],   # nur mit Gruppen-Policy: läuft weiter, bis ein Admin entscheidet
+     "sprache": "<modellschlüssel>"}       # dasselbe für das Modell der Spracherkennung; leer: kein Übergang
 """
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Iterable
 
+from . import datenklasse as DK
 from .const import GOVERNANCE_KEY
 
 PAKET = "modellzulassung"
+GEMELDET = "gemeldet"
+UEBERGANG = "uebergang"
+SPRACHE = "sprache"
 
 LOKAL = "lokal"
 EXTERN = "extern"
@@ -87,7 +95,16 @@ def clean(v: Any) -> dict:
         x = _eintrag(e)
         if key and x is not None and len(modelle) < MAX_MODELLE:
             modelle[key] = x
-    return {"aktiv": v.get("aktiv") is True, "modelle": modelle}
+    # Fehlen die Listen, bleiben sie weg: Daran erkennt modellfreigabe.koppeln, dass die Policy hier noch nie galt
+    listen = {f: schluessel(v[f]) for f in (GEMELDET, UEBERGANG) if isinstance(v.get(f), list)}
+    if isinstance(v.get(SPRACHE), str):
+        listen[SPRACHE] = v[SPRACHE].strip()[:KEY_MAX]
+    return {"aktiv": v.get("aktiv") is True, "modelle": modelle, **listen}
+
+
+def schluessel(werte: list) -> list[str]:
+    """Modellschlüssel ohne Doppelte; sind es zu viele, fallen die ältesten weg."""
+    return list(dict.fromkeys(k for k in (str(x or "").strip()[:KEY_MAX] for x in werte) if k))[-MAX_MODELLE:]
 
 
 def einstellungen(cfg: dict | None) -> dict:
@@ -105,6 +122,37 @@ def _roh(cfg: dict | None) -> dict:
 
 def aktiv(cfg: dict | None) -> bool:
     return _roh(cfg).get("aktiv") is True
+
+
+def gilt(cfg: dict | None) -> bool:
+    """Sind nur zugelassene Modelle nutzbar? Eigener Schalter oder eingeschaltete Gruppen-Policy (ADR-0030)."""
+    return aktiv(cfg) or DK.policy_aktiv(cfg)
+
+
+def im_uebergang(cfg: dict | None, key: str) -> bool:
+    """Lief das Modell schon unter der Gruppen-Policy, bevor sie Modelle sperrte, und hat noch kein Admin entschieden?
+    Es bleibt dann nutzbar wie zuvor (modellfreigabe.koppeln). Der eigene Schalter kennt keinen Übergang, außer für das,
+    was er selbst nicht gesperrt hat: Freigaben mit der Klasse ``unklar`` und das Modell der Spracherkennung."""
+    r = _roh(cfg)
+    v = r.get(UEBERGANG)
+    if isinstance(v, list) and key in v and (not aktiv(cfg) or _unklar_frei(eintrag(cfg, key))):
+        return True
+    return bool(key) and r.get(SPRACHE) == key and DK.policy_aktiv(cfg)
+
+
+def _unklar_frei(e: dict | None) -> bool:
+    return bool(e and e["zugelassen"] and e["klasse"] == UNKLAR)
+
+
+def freigegeben(cfg: dict | None, key: str) -> bool:
+    """Hat ein Admin das Modell eingestuft und zugelassen? Unabhängig davon, ob die Liste gilt."""
+    e = eintrag(cfg, key)
+    return bool(e and e["zugelassen"])
+
+
+def eingestuft(cfg: dict | None, key: str) -> bool:
+    """Freigegeben, wie es die Gruppen-Policy verlangt: Die Klasse ist ``lokal`` oder ``extern``, nicht ``unklar``."""
+    return freigegeben(cfg, key) and not _unklar_frei(eintrag(cfg, key))
 
 
 def eintrag(cfg: dict | None, key: str) -> dict | None:
@@ -126,7 +174,7 @@ def klasse(cfg: dict | None, key: str, anbieter_extern: bool) -> str:
         return UNKLAR if gesetzt == UNKLAR else EXTERN
     if gesetzt:
         return gesetzt
-    return UNKLAR if aktiv(cfg) else LOKAL
+    return UNKLAR if gilt(cfg) and not im_uebergang(cfg, key) else LOKAL
 
 
 def gilt_extern(k: str) -> bool:
@@ -135,22 +183,24 @@ def gilt_extern(k: str) -> bool:
 
 
 def zugelassen(cfg: dict | None, key: str) -> bool:
-    """Darf das Modell gewählt werden? Liste aus: immer. Liste an: nur nach Freigabe durch den Admin."""
-    if not aktiv(cfg):
-        return True
-    e = eintrag(cfg, key)
-    return bool(e and e["zugelassen"])
+    """Darf das Modell gewählt werden? Gilt die Liste nicht: immer. Sonst nur nach Freigabe durch den Admin."""
+    if DK.policy_aktiv(cfg):
+        return eingestuft(cfg, key) or im_uebergang(cfg, key)
+    return not aktiv(cfg) or freigegeben(cfg, key)
 
 
 def grund(key: str) -> str:
     return f"Das Modell „{key}“ ist nicht zugelassen. Ein Admin muss es zuerst freigeben."
 
 
-def setzen(gespeichert: Any, key: str, werte: dict, anbieter_billed: bool, wer: str, jetzt: float) -> dict:
+def setzen(gespeichert: Any, key: str, werte: dict, anbieter_billed: bool, wer: str, jetzt: float,
+           policy: bool = False, chatmodelle: Iterable[str] = ()) -> dict:
     """Neue Einstellungen mit geändertem Eintrag für ``key`` (wirft ValueError mit verständlichem Grund).
 
     ``werte``: klasse, zugelassen, herkunft, lizenz, hosting, modellkarte (fehlende Felder bleiben, wie sie waren).
-    ``anbieter_billed``: Modell eines kostenpflichtigen externen Anbieters – kann nicht ``lokal`` sein."""
+    ``anbieter_billed``: Modell eines kostenpflichtigen externen Anbieters – kann nicht ``lokal`` sein.
+    ``policy``: Die Gruppen-Policy ist an. Dann geht eine Freigabe nur mit ``lokal`` oder ``extern``, und das letzte
+    freigegebene der ``chatmodelle`` bleibt freigegeben (ADR-0030)."""
     key = str(key or "").strip()
     if not key or len(key) > KEY_MAX:
         raise ValueError("Unbekanntes Modell")
@@ -173,6 +223,11 @@ def setzen(gespeichert: Any, key: str, werte: dict, anbieter_billed: bool, wer: 
         e["zugelassen"] = werte["zugelassen"] is True
     if anbieter_billed and e["klasse"] == LOKAL:
         raise ValueError("Modelle eines kostenpflichtigen externen Anbieters laufen nie lokal")
+    entscheidung = "klasse" in werte or "zugelassen" in werte
+    if policy and _unklar_frei(alt) and "zugelassen" not in werte and "klasse" in werte:
+        e["zugelassen"] = False   # die alte Freigabe galt für „unklar“; für die neue Klasse entscheidet der Admin neu
+    if policy and entscheidung and _unklar_frei(e):
+        raise ValueError("Bei eingeschalteter Gruppen-Policy geht die Freigabe nur mit der Klasse „lokal“ oder „extern“")
     if e["zugelassen"]:
         if e["klasse"] is None:
             raise ValueError("Vor der Zulassung die Modellklasse festlegen (lokal, extern oder unklar)")
@@ -184,7 +239,35 @@ def setzen(gespeichert: Any, key: str, werte: dict, anbieter_billed: bool, wer: 
     e["geaendert"] = round(float(jetzt), 1)
     e["von"] = _text(wer, 64)
     neu["modelle"][key] = e
+    if entscheidung:
+        _entschieden(neu, key)
+    if policy:
+        letztes_pruefen(gespeichert, neu, chatmodelle)
     return neu
+
+
+def hat_chatmodell(mz: Any, chatmodelle: Iterable[str]) -> bool:
+    """Ist mindestens eines der ``chatmodelle`` eingestuft und freigegeben?"""
+    m = clean(mz)["modelle"]
+    return any(k in m and m[k]["zugelassen"] and not _unklar_frei(m[k]) for k in chatmodelle)
+
+
+def letztes_pruefen(alt: Any, neu: Any, chatmodelle: Iterable[str]) -> None:
+    """Bei eingeschalteter Gruppen-Policy: Das letzte freigegebene Chatmodell lässt sich nicht sperren."""
+    keys = list(chatmodelle)
+    if hat_chatmodell(alt, keys) and not hat_chatmodell(neu, keys):
+        raise ValueError("Das ist das letzte freigegebene Chatmodell. Erst ein anderes freigeben oder die Gruppen-Policy "
+                         "ausschalten")
+
+
+def _entschieden(neu: dict, key: str) -> None:
+    """Ein Admin hat sich das Modell angesehen: kein Übergang mehr, und es braucht keine Meldung mehr."""
+    if UEBERGANG in neu:
+        neu[UEBERGANG] = [k for k in neu[UEBERGANG] if k != key]
+    if GEMELDET in neu:
+        neu[GEMELDET] = schluessel([*neu[GEMELDET], key])
+    if neu.get(SPRACHE) == key:
+        neu[SPRACHE] = ""
 
 
 _FELDNAME = {"herkunft": "Herkunft", "lizenz": "Lizenz", "hosting": "Hosting-Ort", "modellkarte": "Modellkarte"}
@@ -206,7 +289,6 @@ def ansicht(cfg: dict | None, katalog: list[dict]) -> dict:
     """Admin-Ansicht: alle angebotenen Modelle (``modelgroups.catalog``: key, name, external, billed) und Einträge zu
     Modellen, die gerade nicht angeboten werden. Neue Modelle ohne Eintrag stehen als nicht zugelassen da."""
     s = einstellungen(cfg)
-    an = s["aktiv"]
     out = []
     gesehen = set()
     for m in katalog or []:
@@ -218,7 +300,7 @@ def ansicht(cfg: dict | None, katalog: list[dict]) -> dict:
     for key in s["modelle"]:
         if key not in gesehen:
             out.append(_zeile(cfg, s, key, key, False, False, False))
-    return {"aktiv": an, "modelle": out, "klassen": list(KLASSEN), "pflicht": list(PFLICHT_FREIGABE)}
+    return {"aktiv": s["aktiv"], "modelle": out, "klassen": list(KLASSEN), "pflicht": list(PFLICHT_FREIGABE)}
 
 
 def _zeile(cfg: dict | None, s: dict, key: str, name: str, ext: bool, billed: bool, angeboten: bool) -> dict:
@@ -235,16 +317,20 @@ def _zeile(cfg: dict | None, s: dict, key: str, name: str, ext: bool, billed: bo
             "geaendert": e["geaendert"] if e else 0.0, "von": e["von"] if e else "", "hinweis": hinweis}
 
 
-def entfernen(gespeichert: Any, key: str, katalog: list[dict]) -> dict:
+def entfernen(gespeichert: Any, key: str, katalog: list[dict], policy: bool = False) -> dict:
     """Eintrag zu ``key`` löschen: Das Modell ist danach wieder „nicht festgelegt“ (Liste aus: Angabe des Anbieters,
     Liste an: ``unklar`` und nicht zugelassen). Wirft ValueError, wenn sonst bei eingeschalteter Liste kein angebotenes
-    Modell mehr zugelassen wäre."""
+    Modell mehr zugelassen wäre. ``policy``: Die Liste gilt über die Gruppen-Policy; dort steht im ``katalog`` nur, was
+    als Chatmodell zählt, und es geht nur darum, ob dieses hier das letzte freigegebene ist."""
     key = str(key or "").strip()
     neu = clean(gespeichert)
     if key not in neu["modelle"]:
         raise ValueError("Für dieses Modell gibt es keinen Eintrag")
     del neu["modelle"][key]
-    if neu["aktiv"]:
+    _entschieden(neu, key)
+    if policy:
+        letztes_pruefen(gespeichert, neu, [m["key"] for m in katalog or []])
+    elif neu["aktiv"]:
         angeboten = {m.get("key") for m in katalog or []}
         if not any(e["zugelassen"] for k, e in neu["modelle"].items() if k in angeboten):
             raise ValueError("Das ist das letzte zugelassene Modell. Erst ein anderes zulassen oder die Liste ausschalten")

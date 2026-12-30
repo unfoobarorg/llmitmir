@@ -1,6 +1,6 @@
 // Session Rail: der erste Reiter des Seitenbereichs (splitview.ts). Abschnitte untereinander, aufklappbar:
 // Kontext (Tokens nach Gruppe, absteigend, mit Einzelheiten und „Session verdichten“), Geladene Skills,
-// bei Cowork Fortschritt und Dateien, dann Info.
+// bei Cowork Fortschritt und Dateien, im Chat die Dateien des Chats (hochgeladen, erstellt, geändert), dann Info.
 // Die Zahlen misst der Server bei jeder Modellanfrage (custom_components/llmitmir/ctxparts.py, chat.ctx).
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
@@ -12,6 +12,7 @@ import { openFileViewer } from "./viewer";
 import { fmtPct } from "./limits";
 import { ctxView, pinnedSkills, skillGroups, skillRoute, sideKind, type CtxView } from "./splitlogic";
 import { registerSideTab, side } from "./splitview";
+import { chatFileList, kindLabel as fileKind } from "./chatfiles";
 
 /** Name und Farbe je Gruppe (Schlüssel aus ctxparts.GROUPS, Rückmeldung C3 vom 30.11.2026). */
 export function kindLabel(kind: string): string {
@@ -26,6 +27,10 @@ const KIND_COLOR: Record<string, string> = {
   messages: "blue", tool_results: "cyan", summary: "green", files: "yellow", tools: "teal", mcp: "purple",
   system: "gray", instructions: "red", skills: "indigo", creds: "brown",
 };
+function fmtBytes(b: number): string {
+  return b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${fmtNum(Math.round(b / 102.4) / 10)} KB` : `${fmtNum(Math.round(b / 104857.6) / 10)} MB`;
+}
+
 const color = (kind: string) => `var(--lm-c-${KIND_COLOR[kind] || "gray"}, var(--lm-muted))`;
 
 /** Werkzeuggruppen ohne Eintrag in tool_groups (immer dabei, je nach Lauf). Die dev-Variante heißt „llmitmir_dev“. */
@@ -96,6 +101,10 @@ export class SessionRail extends LitElement {
     .chip { font-size: 11px; padding: 1px 7px; }
     .chip.warn { color: var(--lm-warn); }
     .gone { color: var(--lm-faint); }
+    .fl { align-items: flex-start; }
+    .fl > svg { margin-top: 2px; }
+    .fn { display: grid; min-width: 0; flex: 1; line-height: 1.3; }
+    .fm { font-size: 11.5px; color: var(--lm-muted); }
     .prog { display: grid; gap: 6px; }
     .prog div { display: flex; gap: 8px; align-items: flex-start; line-height: 1.4; overflow-wrap: anywhere; }
     .prog .done { color: var(--lm-muted); text-decoration: line-through; text-decoration-color: var(--lm-faint); }
@@ -264,6 +273,16 @@ export class SessionRail extends LitElement {
       : html`<div class="hint">${t("Noch keine Dateien.")}</div>`;
   }
 
+  /** Chat: alle Dateien des Chats, neueste oben – mit Art (hochgeladen, erstellt, geändert) und Zeit; ein Klick öffnet sie. */
+  private chatFiles() {
+    const chat = this.chat, owner = chat.root_id || chat.parent_id || chat.id;
+    const list = chatFileList(chat.messages || [], store.chatFiles.get(owner));
+    return list.length ? html`<div class="rows">${list.map(f => html`<button class="r fl" title=${f.name} @click=${() => openFileViewer("chat", owner, f.name)}>
+        ${icon("file", 16)}<span class="fn"><span class="ellipsis">${f.name}</span>
+          <span class="fm">${fileKind(f.kind)}${f.time ? ` · ${fmtTime(f.time)}` : ""}${f.size ? ` · ${fmtBytes(f.size)}` : ""}</span></span>${icon("download", 15)}</button>`)}</div>`
+      : html`<div class="hint">${t("Noch keine Dateien in diesem Chat.")}</div>`;
+  }
+
   // ---------------------------------------------------------------- Info
   private info() {
     const chat = this.chat, u = chat.usage || {};
@@ -286,6 +305,7 @@ export class SessionRail extends LitElement {
     const nSkills = sk.always.length + sk.pinned.length + sk.loaded.filter((s: any) => s.state !== "weg").length;
     const work = sideKind(chat) === "work";
     const files = work ? store.chatFiles.get(chat.root_id || chat.parent_id || chat.id) || [] : [];
+    const chatList = work ? [] : chatFileList(chat.messages || [], store.chatFiles.get(chat.root_id || chat.parent_id || chat.id));
     const prog = chat.progress || [];
     const done = prog.filter((p: any) => p.status === "erledigt").length;
     return html`
@@ -293,6 +313,7 @@ export class SessionRail extends LitElement {
       ${this.section("skills", "mdi:school-outline", t("Geladene Skills"), nSkills ? String(nSkills) : "", () => this.skills())}
       ${work ? this.section("progress", "list", t("Fortschritt"), prog.length ? `${done}/${prog.length}` : "", () => this.progress()) : nothing}
       ${work ? this.section("files", "file", t("Dateien"), files.length ? String(files.length) : "", () => this.files(files)) : nothing}
+      ${work ? nothing : this.section("files", "file", t("Dateien"), chatList.length ? String(chatList.length) : "", () => this.chatFiles())}
       ${this.section("info", "info", t("Info"), "", () => this.info())}`;
   }
 }

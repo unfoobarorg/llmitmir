@@ -1,15 +1,21 @@
 // Chat / code session / task-run view.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state, query } from "lit/decorators.js";
-import { base, icon, md, fmtNum, fmtTime, fmtDuration, copyText, menuItemStyles, confirmDialog, safeElement } from "./ui";
+import { base, icon, md, mdLive, fmtNum, fmtTime, fmtDuration, copyText, menuItemStyles, confirmDialog, safeElement } from "./ui";
 import { chatSkeleton, skeletonStyles } from "./skeleton";
 import { store, navigate, isSimple, permHere, DELTA } from "./api";
-import { stepSummary, stepTitle } from "./websearch";
+import { stepTitle } from "./websearch";
 import { t, tb, lang, dateLocale } from "./i18n";
 import { modelById, modelName } from "./modelpick";
 import { subPath } from "./subpath";
 import { offerCard, isBilled, isExternal, externalCss, chatLock, ext } from "./external";
+import { klassenChips, klassenKurz, lokalCard, ortText } from "./chatklasse";
+import { modellOrt } from "./klassenlogik";
+import { dateiFrageCard, isDateiFrage } from "./dateifrage";
 import { openFileViewer } from "./viewer";
+import { fileFromHref, kindLabel, linkFileNames, stepFiles } from "./chatfiles";
+import { diffSet } from "./difflogic";
+import "./diffview";
 import { IMAGE_NAME, attachmentThumbs, toolThumbs, type Thumb } from "./thumbs";  // Miniaturen verarbeiteter Bilder
 import type { SendDetail } from "./composer";
 import "./composer";
@@ -20,10 +26,25 @@ import "./splitview";    // Seitenbereich rechts (Split-Screen)
 import "./sessionrail";  // erster Reiter: Session Rail
 import "./codetabs";     // Code: Umgebung, Dateien, Editor (Paket 15d)
 import { openMessage } from "./message";
-import { hasFolder, inModeItems, isCodeKind } from "./codemode";
+import { branchGone, folderDetails, hasFolder, inModeItems, isCodeKind } from "./codemode";
+import { placeOf } from "./codeintro";
 import { credCardTexts, quoted, quotedList } from "./credcard";
 import { autoOpen, chatContext, mailContext, permissionContext, vorlageContext } from "./messagelogic";
 import { openSide } from "./splitview";
+import { findGroups, stepArg, summarize, type ToolGroup } from "./toolgroups";  // gleiche Aufrufe als eine Zeile
+import { befund, exitWarn, type Befund } from "./toolview";  // Befundzeile und gelber Haken (Werkzeugkarten, Entwurf D)
+import "./toolcard";
+
+/** Grüner Haken, wenn das Werkzeug lief; gelb, wenn ein Befehl mit Exit-Code ≠ 0 endete (Nutzer, 23.12.2026). */
+function okIcon(m: any, size: number) {
+  return !isSimple() && exitWarn(m) ? html`<span class="den" title=${t("Lief, aber Exit-Code ≠ 0")}>${icon("check", size)}</span>` : html`<span class="ok">${icon("check", size)}</span>`;
+}
+
+/** Befundzeile unter der Schrittzeile (Expertenansicht): Badge (Status, Exit-Code) und ein Satz. */
+function befLine(f: Befund, title = "") {
+  return html`<div class="bef ${f.err ? "err" : ""}" title=${title || f.text}>${f.err ? icon("alert", 14)
+    : f.badge ? html`<span class="badge ${f.tone || ""}">${f.badge}</span>` : nothing}<span class="ellipsis">${f.text}</span></div>`;
+}
 
 /** Datei eines Code-Werkzeugs (lesen, schreiben, ändern, verschieben), die sich im Editor öffnen lässt – sonst "". */
 function codeFile(m: any, chat: any): string {
@@ -78,7 +99,7 @@ function dayLabel(ts: any): string {
   return d.toLocaleDateString(dateLocale(), { weekday: "long", day: "numeric", month: "long", year: d.getFullYear() !== today.getFullYear() ? "numeric" : undefined });
 }
 /** Errors people can act on are shown as they are; technical ones get a plain sentence (details stay available). */
-const plainError = (e: string) => /Schlüssel|Kontingent|Limit|Admin|Einstellungen|Zustimmung|extern|Projekt/.test(e) ? tb(e)
+const plainError = (e: string) => /Schlüssel|Kontingent|Limit|Admin|Einstellungen|Zustimmung|extern|Projekt|Datenklasse|interne Daten/.test(e) ? tb(e)
   : t("Die KI hat gerade nicht richtig geantwortet. Versuch es bitte gleich noch einmal.");
 
 /** Simple view: text of an external model is only shown once its step is over. Claude announces nearly every tool call
@@ -89,7 +110,7 @@ const isLong = (v: any) => typeof v === "string" && (v.includes("\n") || v.lengt
 const fmtSec = (s: number) => { const x = s.toFixed(1); return (lang() === "de" ? x.replace(".", ",") : x) + " s"; };
 /** „Läuft (kostenpflichtig) bei …“ – Hinweis für externe Modelle. */
 const runsAt = (model: string) => {
-  const op = modelById(model)?.operator;
+  const op = tb(modelById(model)?.operator);
   if (isBilled(model)) return op ? t("Läuft kostenpflichtig bei {op}", { op }) : t("Läuft kostenpflichtig bei einem externen Anbieter");
   return op ? t("Läuft bei {op}", { op }) : t("Läuft bei einem externen Anbieter");
 };
@@ -141,6 +162,7 @@ export class ChatView extends LitElement {
   @property() chatId = "";
   @property({ type: Boolean }) narrow = false;
   @state() private openSteps = new Set<string>();
+  @state() private openGroups = new Set<string>();  // aufgeklappte Werkzeuggruppen (Schlüssel: erster Aufruf)
   @state() private editTitle = false;
   @state() private now = Date.now();
   @state() private hideHint = "";
@@ -175,6 +197,10 @@ export class ChatView extends LitElement {
        Titel und Chips, damit nichts über die Fensterbreite hinausläuft. */
     header { display: flex; align-items: center; gap: 6px; padding: 8px 12px; min-height: 52px; }
     header > .chip { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+    /* Code-Session: Kopfzeile nennt den Ort wie eine Entwicklungsumgebung – Repo bzw. Zugang, Ordner, Branch */
+    .chip.code { background: var(--lm-code-soft); color: var(--lm-code); }
+    .chip.code .loc { font-family: var(--lm-mono); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .chip.code .sep { opacity: .45; }
     header .title { flex: 0 1 auto; min-width: 0; font-weight: 560; font-size: 15px; padding: 6px 8px; border-radius: 8px; cursor: pointer; max-width: 60vw; }
     header .title:hover { background: var(--lm-hover); }
     header input { flex: 0 1 auto; min-width: 0; max-width: 420px; padding: 6px 8px; }
@@ -234,7 +260,29 @@ export class ChatView extends LitElement {
     .step .prev { font-family: var(--lm-mono); font-size: 11.5px; line-height: 1.45; color: var(--lm-muted); padding-left: 28px; min-width: 0; }
     .step .prev div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .ok { color: var(--lm-ok); } .err { color: var(--lm-err); } .den { color: var(--lm-warn); }
+    /* Befundzeile (toolview.ts): was herauskam, schon zugeklappt; Fehler rot, Badge mit Status oder Exit-Code */
+    .step .bef { padding-left: 28px; font-size: 12.5px; color: var(--lm-muted); display: flex; gap: 8px; align-items: center; min-width: 0; margin-top: 1px; }
+    .step .bef.err { color: var(--lm-err); }
+    .step .bef .badge { flex: none; font-family: var(--lm-mono); font-size: 11px; font-weight: 500; padding: 0 6px; border-radius: 5px; text-transform: none; letter-spacing: 0; background: var(--lm-hover); color: var(--lm-muted); }
+    .step .bef .badge.ok { background: color-mix(in srgb, var(--lm-ok) 15%, transparent); color: var(--lm-ok); }
+    .step .bef .badge.err { background: color-mix(in srgb, var(--lm-err) 15%, transparent); color: var(--lm-err); }
+    .glist .gi .gb { color: var(--lm-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; flex: 0 1 auto; min-width: 0; }
+    .glist .gi .gb.err { color: var(--lm-err); }
+    @media (max-width: 560px) { .glist .gi .gb { display: none; } }
+    /* Gleiche Werkzeugaufrufe hintereinander als eine Zeile (toolgroups.ts); aufgeklappt eine kompakte Liste */
+    .step.tgroup .cnt { flex: none; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--lm-hover); color: var(--lm-muted); }
+    .step.tgroup .arg .spin { display: inline-block; vertical-align: -2px; margin-right: 4px; }
+    .step.tgroup .sum .err { font-weight: 500; }
+    .glist { background: var(--lm-side); border-top: 1px solid var(--lm-line); }
+    .glist .gi { display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 40px; font-size: 12.5px; cursor: pointer; min-width: 0; }
+    .glist .gi:hover { background: var(--lm-hover); }
+    .glist .gi + .gi { border-top: 1px dashed var(--lm-line); }
+    .glist .gi .arg { color: var(--lm-muted); min-width: 0; flex: 1 1 0; font-family: var(--lm-mono); font-size: 11.5px; }
+    .glist .gi .ms { color: var(--lm-faint); font-size: 12px; flex: none; }
+    .glist .step { background: var(--lm-panel); border-top: 1px solid var(--lm-line); }
+    .glist .think { padding: 6px 12px 8px 40px; border-top: 1px dashed var(--lm-line); }
     .detail { padding: 10px 12px 12px 40px; font-size: 12.5px; background: var(--lm-side); }
+    @media (max-width: 560px) { .detail { padding-left: 12px; } }   /* Telefon: Platz für Tabelle und Terminal */
     .detail pre { margin: 4px 0 8px; white-space: pre-wrap; word-break: break-word; font-family: var(--lm-mono); font-size: 12px;
       max-height: 280px; overflow-y: auto; background: var(--lm-panel); border: 1px solid var(--lm-line); padding: 8px; border-radius: 8px; }
     .perm.slow { border-color: color-mix(in srgb, var(--lm-warn) 45%, var(--lm-line)); }
@@ -247,6 +295,7 @@ export class ChatView extends LitElement {
     @keyframes caret { 50% { opacity: 0; } }
     .error { border: 1px solid color-mix(in srgb, var(--lm-err) 40%, var(--lm-line)); background: color-mix(in srgb, var(--lm-err) 7%, var(--lm-panel));
       border-radius: 12px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; font-size: 14px; }
+    lm-diff.changes { margin: 8px 0 4px; }
     .commit { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--lm-muted); margin: 6px 0 2px; min-width: 0; }
     .commit.err { color: var(--lm-err); }
     .commit a { color: var(--lm-accent); white-space: nowrap; }
@@ -315,6 +364,11 @@ export class ChatView extends LitElement {
     .bubble.me .bt { display: block; text-align: right; margin-top: 1px; }
     .mini { border: 0; background: none; color: var(--lm-faint); width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; cursor: pointer; }
     .mini:hover { background: var(--lm-hover); color: var(--lm-text); }
+    .fcards { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 12px 8px; background: var(--lm-panel); border-top: 1px solid var(--lm-line); }
+    .fcards button, .fcards-simple button { border: 1px solid var(--lm-line); background: var(--lm-raise); border-radius: 10px; padding: 5px 10px; font-size: 13px;
+      cursor: pointer; display: inline-flex; gap: 7px; align-items: center; max-width: 100%; min-width: 0; }
+    .fcards button:hover, .fcards-simple button:hover { background: var(--lm-hover); }
+    .fk { color: var(--lm-muted); font-size: 11.5px; flex: none; }
     .batt { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 6px; }
     .batt button { border: 0; background: color-mix(in srgb, var(--lm-panel) 70%, transparent); border-radius: 10px; padding: 6px 10px; font-size: 13px;
       cursor: pointer; display: inline-flex; gap: 6px; align-items: center; max-width: 100%; }
@@ -382,9 +436,10 @@ export class ChatView extends LitElement {
     super.connectedCallback();
     store.addEventListener("change", this._onChange);
     store.addEventListener(DELTA, this._onChange);   // laufender Text
+    this.addEventListener("click", this._onLink);
     this._tick = setInterval(() => { if (store.runs[this.chatId]) this.now = Date.now(); }, 1000);
   }
-  disconnectedCallback() { super.disconnectedCallback(); store.removeEventListener("change", this._onChange); store.removeEventListener(DELTA, this._onChange); clearInterval(this._tick); }
+  disconnectedCallback() { super.disconnectedCallback(); this.removeEventListener("click", this._onLink); store.removeEventListener("change", this._onChange); store.removeEventListener(DELTA, this._onChange); clearInterval(this._tick); }
 
   updated(ch: Map<string, any>) {
     // Das Modell will senden (ADR 0020): Popup „Nachricht schreiben“ öffnet sich von selbst – nur dort wird gesendet
@@ -472,6 +527,29 @@ export class ChatView extends LitElement {
   /** Teilaufgaben teilen Dateien und Sandbox mit ihrem Hauptchat. */
   private get fileOwner(): string { return this.chat?.root_id || this.chat?.parent_id || this.chatId; }
   private openFile(name: string) { openFileViewer("chat", this.fileOwner, name); }
+  /** Namen der Dateien dieses Chats: Nennt eine Antwort eine davon, wird sie zum Link (chatfiles.ts). */
+  private get fileNames(): string[] { return (store.chatFiles.get(this.fileOwner) || []).map((f: any) => f.name); }
+  /** Antworttext für `<div class="md" ${…}>`: gleicht den DOM ab, statt ihn bei jedem Textstück zu ersetzen (Kopierknopf bleibt klickbar). */
+  private mdLiveText(m: any, caret: boolean) { return mdLive(linkFileNames(m.content, this.fileNames), caret, `${this.chatId}:${m.id ?? ""}`); }
+  /** Klick auf einen Dateilink im Antworttext: im Betrachter öffnen statt in einem neuen Tab. */
+  private _onLink = (e: Event) => {
+    const a = e.composedPath().find((n: any) => n instanceof HTMLAnchorElement) as HTMLAnchorElement | undefined;
+    const name = fileFromHref(a?.getAttribute("href"));
+    if (name) { e.preventDefault(); this.openFile(name); }
+  };
+  /** Dateikarten unter einem Werkzeugschritt: was der Schritt angelegt oder geändert hat. */
+  private stepFileCards(m: any) {
+    const fs = stepFiles(m);
+    return fs.length ? html`<div class="fcards">${fs.map(f => html`<button @click=${(e: Event) => { e.stopPropagation(); this.openFile(f.name); }}
+      title=${t("Datei öffnen")}>${icon("file", 16)}<span class="ellipsis">${f.name}</span><span class="fk">${kindLabel(f.aktion)}</span>${icon("download", 15)}</button>`)}</div>` : nothing;
+  }
+  /** Laienansicht: die Dateien, die in dieser Runde (Schritte nach der Anfrage) entstanden sind. */
+  private turnFileCards(steps: any[]) {
+    const seen = new Set<string>(), list: any[] = [];
+    for (const m of steps) for (const f of stepFiles(m)) if (!seen.has(f.name)) { seen.add(f.name); list.push(f); }
+    return list.length ? html`<div class="batt fcards-simple">${list.map(f => html`<button @click=${() => this.openFile(f.name)} title=${t("Datei öffnen")}>
+      ${icon("file", 15)}<span class="ellipsis">${f.name}</span><span class="fk">${kindLabel(f.aktion)}</span></button>`)}</div>` : nothing;
+  }
 
   /** „Als Teilaufgabe weiterarbeiten“: aus dieser Nachricht eine eigene Teilaufgabe machen und sie öffnen. */
   private async branch(m: any) {
@@ -513,6 +591,16 @@ export class ChatView extends LitElement {
   private subsOf(chat: any): any[] { return (store.data?.chats || []).filter((c: any) => c.parent_id === chat.id); }
 
   /** Kopfzeile des Hauptchats: wie viele Teilaufgaben, und was sie zusammen mit ihm verbraucht haben. */
+  /** Kopfzeile einer Code-Session: „Code“ und der Ort (Repo bzw. Zugang, Ordner, Branch); im Arbeitsbereich nur „Code“. */
+  private codeChip(chat: any) {
+    const cred = (store.data?.credentials || []).find((c: any) => c.id === chat.env?.zugang);
+    const p = placeOf(chat.env, cred?.name || "");
+    const loc = p.art === "arbeitsbereich" ? "" : `${p.name.split("/").pop()}${p.path === "/" ? "" : p.path}`;
+    return html`<span class="chip code" title=${loc ? folderDetails(chat.env, cred?.name || "", t) : t("Code-Session im Arbeitsbereich")}>
+      ${icon("code", 14)} ${t("Code")}${loc && !this.narrow ? html`<span class="sep">·</span><span class="loc">${loc}</span>
+        ${p.branch ? html`${icon(branchGone(chat.env) ? "alert" : "branch", 12)}<span class="loc" title=${branchGone(chat.env) ? t("Branch gelöscht") : ""}>${p.branch}</span>` : nothing}` : nothing}</span>`;
+  }
+
   private treeChip(chat: any) {
     const direct = this.subsOf(chat);
     if (!direct.length || chat.parent_id) return nothing;
@@ -632,33 +720,69 @@ export class ChatView extends LitElement {
     if (m.name === "unterchat_starten" || m.name === "unterchat_nachricht") return this.subCard(m);
     const open = this.openSteps.has(m.id);
     const a = m.args || {};
-    const argText = a.anfrage || a.url || a.pfad || a.name || a.entity_id || a.filter || a.typ || (a.domain ? `${a.domain}.${a.service}` : "") || "";
+    const argText = stepArg(m);
     // „Befehl ausführen“ allein sagt nichts: darunter die ersten Zeilen des Befehls (wie Claude Code es zeigt).
     const prev = !open && m.name === "shell" ? cmdPreview(a) : [];
     const st = m.status;
     const reply = store.data?.messages?.enabled === false ? null : mailContext(m, this.chatId);   // gelesene Mail: direkt antworten (Popup „Nachricht schreiben“)
+    const bef = isSimple() ? null : befund(m);   // Befundzeile: was herauskam, schon zugeklappt (toolview.ts)
     return html`<div class="step" data-step=${m.id} @click=${() => { const s = new Set(this.openSteps); open ? s.delete(m.id) : s.add(m.id); this.openSteps = s; }}>
         <div class="srow">${icon(m.icon || "tools", 18)}<span class="lbl">${tb(m.label) || m.name}</span>
-        ${!isSimple() && m.name === "web_search" && stepSummary(m.name, m.content) ? html`<span class="via" title=${stepTitle(m.content)}>${icon("search", 12)} ${stepSummary(m.name, m.content)}</span>` : nothing}
         ${m.connector ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: m.connector })}>${icon("share", 12)} ${m.connector}</span>` : nothing}
         ${m.automode ? html`<span class="via" title=${t("Automatisch erlaubt")}${m.automode.grund ? `: ${m.automode.grund}` : ""}>${icon("mdi:lightning-bolt-outline", 12)} ${t("Auto")}</span>` : nothing}
         ${st === "running" && m.note ? html`<span class="via">${icon("clock", 12)} ${tb(m.note)}</span>` : nothing}
         ${!isSimple() && m.ews ? html`<span class="via" title=${t("Exchange: {n} Anfragen, {s} s gewartet", { n: m.ews.aufrufe, s: m.ews.wartezeit || 0 })}>${icon("mdi:email-outline", 12)} ${m.ews.aufrufe}${m.ews.wartezeit ? html` · ${icon("clock", 12)} ${m.ews.wartezeit} s` : nothing}</span>` : nothing}
         <span class="arg ellipsis">${argText ? `· ${String(argText).slice(0, 80)}` : ""}</span>
         ${st === "error" && m.problem && reasonLabel(m.problem.kind) ? html`<span class="reason" title=${m.problem.cred || ""}>${reasonLabel(m.problem.kind)}</span>` : nothing}
-        <span class="st">${st === "running" ? html`<span class="spin"></span>` : st === "ok" ? html`<span class="ok">${icon("check", 16)}</span>`
+        <span class="st">${st === "running" ? html`<span class="spin"></span>` : st === "ok" ? okIcon(m, 16)
           : st === "denied" ? html`<span class="den">${icon("lock", 16)}</span>` : html`<span class="err">${icon("alert", 16)}</span>`}
           ${m.ms ? (m.ms > 1000 ? fmtSec(m.ms / 1000) : m.ms + " ms") : ""}${icon(open ? "down" : "right", 16)}</span>
         ${codeFile(m, this.chat) ? html`<button class="iconbtn reply" title=${t("Im Editor öffnen")} aria-label=${t("Im Editor öffnen")}
           @click=${(e: Event) => { e.stopPropagation(); openSide("editor", { pfad: codeFile(m, this.chat) }, this); }}>${icon("edit", 16)}</button>` : nothing}
         ${reply ? html`<button class="iconbtn reply" title=${t("Antworten")} aria-label=${t("Antworten")}
           @click=${(e: Event) => { e.stopPropagation(); openMessage(reply); }}>${icon("compose", 16)}</button>` : nothing}</div>
-        ${prev.length ? html`<div class="prev">${prev.map(l => html`<div>${l}</div>`)}</div>` : nothing}</div>
+        ${prev.length ? html`<div class="prev">${prev.map(l => html`<div>${l}</div>`)}</div>` : nothing}
+        ${bef ? befLine(bef, m.name === "web_search" ? stepTitle(m.content) : "") : nothing}</div>
+      ${this.stepFileCards(m)}
+      ${diffSet(m.diff) && !isSimple() ? html`<div class="chgd"><lm-diff mode="step" .set=${diffSet(m.diff)}></lm-diff></div>` : nothing}
       ${m.change ? html`<div class="chgd">${changeView(m.change, st)}</div>` : nothing}
       ${vorlageContext(m, this.chat) ? html`<div class="chgd"><button class="btn" @click=${() => openMessage(vorlageContext(m, this.chat))}>
         ${icon("compose", 16)} ${t("Entwurf öffnen und selbst senden")}</button></div>` : nothing}
-      ${open ? html`<div class="detail">${m.automode ? html`<div class="hint">${icon("mdi:lightning-bolt-outline", 14)} ${t("Automatisch erlaubt")}${m.automode.grund ? html`: ${m.automode.grund}` : nothing}</div>` : nothing}${m.change ? nothing : html`<b>${t("Eingabe")}</b><pre>${JSON.stringify(m.args || {}, null, 2)}</pre>`}
-        ${m.content ? html`<b>${t("Ergebnis")}</b><pre>${m.content.slice(0, 6000)}${m.content.length > 6000 ? "\n…" : ""}</pre>` : nothing}</div>` : nothing}`;
+      ${open ? html`<div class="detail">${m.automode ? html`<div class="hint">${icon("mdi:lightning-bolt-outline", 14)} ${t("Automatisch erlaubt")}${m.automode.grund ? html`: ${m.automode.grund}` : nothing}</div>` : nothing}${!isSimple() ? html`<lm-toolcard .m=${m}></lm-toolcard>` : html`${m.change ? nothing : html`<b>${t("Eingabe")}</b><pre>${JSON.stringify(m.args || {}, null, 2)}</pre>`}
+        ${m.content ? html`<b>${t("Ergebnis")}</b><pre>${m.content.slice(0, 6000)}${m.content.length > 6000 ? "\n…" : ""}</pre>` : nothing}`}</div>` : nothing}`;
+  }
+
+  /** Mehrere gleiche Werkzeugaufrufe hintereinander (toolgroups.ts): zugeklappt eine Zeile mit Anzahl, Ziel(en),
+   *  Status-Summe und Gesamtdauer; ein laufender Aufruf steht live darin. Aufgeklappt je Aufruf eine kompakte Zeile,
+   *  ein Klick darauf zeigt Eingabe und Ergebnis wie ein einzelner Schritt. */
+  private groupRow(g: ToolGroup) {
+    const s = summarize(g.calls);
+    const key = g.calls[0].id;
+    const open = this.openGroups.has(key);
+    const toggle = () => { const x = new Set(this.openGroups); open ? x.delete(key) : x.add(key); this.openGroups = x; };
+    const dur = (ms: number) => ms ? (ms > 1000 ? fmtSec(ms / 1000) : ms + " ms") : "";
+    const where = s.targets.length > 1 ? t("{n} Ziele: {list}", { n: s.targets.length, list: s.targets.slice(0, 3).join(", ") + (s.targets.length > 3 ? " …" : "") })
+      : s.targets[0] || "";
+    const gbef = (c: any) => { const f = isSimple() ? null : befund(c);
+      return f ? html`<span class="gb ${f.err ? "err" : ""}" title=${f.text}>${f.badge ? `${f.badge} · ` : ""}${f.text}</span>` : nothing; };
+    const rep = s.distinct === 1 && s.count > 1 ? t("immer dieselbe Anfrage") : s.distinct < s.count ? t("{k} verschiedene Anfragen", { k: s.distinct }) : "";
+    const stIcon = (c: any) => c.status === "running" ? html`<span class="spin"></span>` : c.status === "ok" ? okIcon(c, 14)
+      : c.status === "denied" ? html`<span class="den">${icon("lock", 14)}</span>` : html`<span class="err">${icon("alert", 14)}</span>`;
+    return html`<div class="step tgroup" data-group=${key} role="button" aria-expanded=${open ? "true" : "false"} @click=${toggle}>
+        <div class="srow">${icon(s.icon || "tools", 18)}<span class="lbl">${tb(s.label) || s.name}</span>
+        <span class="cnt" title=${t("{n} Aufrufe hintereinander", { n: s.count })}>${t("{n} Aufrufe", { n: s.count })}</span>
+        ${s.via ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: s.via })}>${icon("share", 12)} ${s.via}</span>` : nothing}
+        <span class="arg ellipsis">${s.running ? html`· <span class="spin"></span>${String(stepArg(s.running)).slice(0, 80)}`
+          : `· ${[where, rep].filter(Boolean).join(" · ")}`}</span>
+        <span class="st sum">${s.ok ? html`<span>${t("{n} ok", { n: s.ok })}${s.errors ? "," : ""}</span>` : nothing}
+          ${s.errors ? html`<span class="err">${t("{n} Fehler", { n: s.errors })}</span>` : nothing}
+          ${s.ms ? html`<span>· ${dur(s.ms)}</span>` : nothing}${icon(open ? "down" : "right", 16)}</span></div></div>
+      ${g.calls.map(c => this.stepFileCards(c))}
+      ${open ? html`<div class="glist">${g.calls.map(c => this.openSteps.has(c.id) ? this.stepRow(c)
+        : html`<div class="gi" role="button" @click=${() => { const x = new Set(this.openSteps); x.add(c.id); this.openSteps = x; }}>
+          ${stIcon(c)}<span class="arg ellipsis">${String(stepArg(c)).slice(0, 140)}</span>${gbef(c)}<span class="ms">${dur(c.ms)}</span></div>`)}
+        ${g.thoughts.length && store.data?.settings?.show_reasoning !== false ? html`<details class="think"><summary>${icon("brain", 16)} ${t("Gedanken")}</summary>
+          <div class="txt">${g.thoughts.join("\n\n")}</div></details>` : nothing}</div>` : nothing}`;
   }
 
   /** Angehängte Bilder einer Nachricht der Person als Miniaturen (Arbeitsbereich des Chats). */
@@ -682,9 +806,16 @@ export class ChatView extends LitElement {
     const showThink = store.data?.settings?.show_reasoning !== false;
     let i = 0;
     let imgs: Thumb[] = [];  // Bilder der Werkzeugschritte seit der letzten Antwort
+    const groups = findGroups(msgs);  // gleiche Aufrufe hintereinander (toolgroups.ts)
     const lastAsst = [...msgs].reverse().find((m: any) => m.role === "assistant" && (m.content || m.error));
     while (i < msgs.length) {
       const m = msgs[i];
+      const grp = groups.get(i);
+      if (grp) {
+        out.push(html`<div class="steps">${this.groupRow(grp)}</div>`);
+        imgs = [...imgs, ...this.stepThumbs(grp.calls)];
+        i = grp.end; continue;
+      }
       if (m.role === "user") {
         imgs = [];
         const other = this.otherAttachments(m), pics = this.promptThumbs(m);
@@ -698,7 +829,7 @@ export class ChatView extends LitElement {
       if (m.role === "tool") {
         const group: any[] = [];
         // Einordnen eines Zwischenprompts zeigt schon die graue Zeile darunter – kein eigener Schritt
-        while (i < msgs.length && msgs[i].role === "tool") { if (msgs[i].name !== "zwischenprompt_einordnen") group.push(msgs[i]); i++; }
+        while (i < msgs.length && msgs[i].role === "tool" && !groups.has(i)) { if (msgs[i].name !== "zwischenprompt_einordnen") group.push(msgs[i]); i++; }
         if (group.length) out.push(html`<div class="steps">${group.map(g => this.stepRow(g))}</div>`);
         imgs = [...imgs, ...this.stepThumbs(group)];
         continue;
@@ -713,11 +844,12 @@ export class ChatView extends LitElement {
         ${pics.length ? html`<lm-thumbs .items=${pics}></lm-thumbs>` : nothing}
         ${m.reasoning && showThink ? html`<details class="think" ?open=${streaming && !m.content}><summary>${icon("brain", 16)} ${streaming && !m.content ? html`<span class="shimmer">${t("Denkt nach …")}</span>` : t("Gedanken")}</summary>
           <div class="txt">${m.reasoning}</div></details>` : nothing}
-        ${m.content ? html`<div class="md">${md(m.content)}${streaming ? html`<span class="caret"></span>` : nothing}</div>` : nothing}
+        ${m.content ? html`<div class="md" ${this.mdLiveText(m, !!streaming)}></div>` : nothing}
         ${m.error ? html`<div class="error">${icon("alert")}<div class="grow"><b>${t("Das hat nicht geklappt.")}</b><div>${tb(m.error)}</div>
-            ${offerCard(chat.id, m.offer, false, last && !run)}</div>
+            ${m.offer?.lokal ? lokalCard(chat.id, m.offer, false, last && !run) : offerCard(chat.id, m.offer, false, last && !run)}</div>
           <button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Erneut versuchen")}</button></div>` : nothing}
         ${m.code_commit && !streaming ? this.commitLine(m.code_commit) : nothing}
+        ${diffSet(m.changes) && !streaming && !isSimple() ? html`<lm-diff class="changes" mode="answer" .set=${diffSet(m.changes)}></lm-diff>` : nothing}
         ${(m.content || m.error) && !streaming ? html`<div class="meta">
           ${m.content ? html`<button class="iconbtn" title=${t("Kopieren")} @click=${() => copyText(m.content)}>${icon("copy", 16)}</button>` : nothing}
           ${m.content && chat.kind !== "task_run" && store.data?.messages?.enabled !== false ? html`<button class="iconbtn" title=${t("Nachricht schreiben")} @click=${() => openMessage(chatContext(chat, m.content))}>${icon("compose", 16)}</button>` : nothing}
@@ -919,6 +1051,7 @@ export class ChatView extends LitElement {
   private permCards() {
     const answer = (p: any, decision: string) => store.api.ws("permission/answer", { permission_id: p.id, decision });
     return this.myPerms().map(p => p.connector_form ? this.connectorFormCard(p)
+    : isDateiFrage(p) ? dateiFrageCard(p, false, this.permFrom(p), d => answer(p, d))
     : p.popup ? this.sendCard(p, answer)
     : p.tool === "code_conflict" ? this.conflictCard(p, answer)
     : p.tool === "code_ordner" ? this.folderCard(p, answer)
@@ -1038,6 +1171,8 @@ export class ChatView extends LitElement {
         out.push(pics.length ? html`<div class="arow">${this.aiBubble(ans, live, isLast && !run)}<lm-thumbs .items=${pics}></lm-thumbs></div>`
           : this.aiBubble(ans, live, isLast && !run));
       }
+      const made = this.turnFileCards(tn.rest);
+      if (made !== nothing) out.push(made);
     });
     return out;
   }
@@ -1055,11 +1190,11 @@ export class ChatView extends LitElement {
     if (m.error) return html`<div class="bubble ai fail">
       <div><b>${t("Das hat leider nicht geklappt.")}</b> ${plainError(m.error)}</div>
       ${plainError(m.error) !== tb(m.error) ? html`<details class="why"><summary>${icon("info", 15)} ${t("Was genau ist passiert?")}</summary><pre>${tb(m.error)}</pre></details>` : nothing}
-      ${offerCard(this.chatId, m.offer, true, last)}
+      ${m.offer?.lokal ? lokalCard(this.chatId, m.offer, true, last) : offerCard(this.chatId, m.offer, true, last)}
       <div class="bfoot">${last ? html`<button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Noch einmal versuchen")}</button><span class="grow"></span>` : nothing}
         <span class="bt">${hm(m.created)}</span></div></div>`;
     return html`<div class="bubble ai">
-      <div class="md">${md(m.content)}${streaming ? html`<span class="caret"></span>` : nothing}</div>
+      <div class="md" ${this.mdLiveText(m, !!streaming)}></div>
       ${streaming ? nothing : html`<div class="bfoot">
         <button class="mini" title=${t("Kopieren")} @click=${() => copyText(m.content)}>${icon("copy", 15)}</button>
         ${last ? html`<button class="mini" title=${t("Neue Antwort")} @click=${() => this.retry()}>${icon("retry", 15)}</button>` : nothing}
@@ -1099,6 +1234,7 @@ export class ChatView extends LitElement {
     return this.myPerms().map(p => {
       const from = this.permFrom(p);   // aus welcher Teilaufgabe (Name mit Rücklink)
       if (p.connector_form) return html`<div class="bubble ai ask">${from}${this.connectorFormCard(p)}</div>`;
+      if (isDateiFrage(p)) return dateiFrageCard(p, true, from, d => answer(p, d));
       if (p.popup) {
         const ctx = permissionContext(p, this.chat?.title || "");
         return html`<div class="bubble ai ask">${from}
@@ -1166,10 +1302,12 @@ export class ChatView extends LitElement {
           : html`<span class="title ellipsis" @click=${() => (this.editTitle = true)}>${chat.title || t("Neuer Chat")}</span>`}
         ${chat.parent_id ? html`<span class="chip accent">${icon("subtask", 14)} ${t("Teilaufgabe")}</span>` : nothing}
         ${!simple && this.autoOn(chat) ? html`<span class="chip accent" title=${chat.automode?.paused ? t("Auto-Modus pausiert – LLMitMir fragt wieder") : t("Auto-Modus: handelt ohne zu fragen")}>${icon(chat.automode?.paused ? "mdi:pause-circle-outline" : "mdi:lightning-bolt-outline", 14)} ${t("Auto")}</span>` : nothing}
-        ${isWork && !chat.parent_id && !(simple && isCodeKind(chat.kind)) ? html`<span class="chip accent">${icon(chat.kind === "task_run" ? "task" : "code", 14)} ${chat.kind === "task_run" ? t("Aufgabe") : t("Code")}</span>` : nothing}
+        ${isWork && !chat.parent_id && !simple && isCodeKind(chat.kind) ? this.codeChip(chat)
+          : isWork && !chat.parent_id && !(simple && isCodeKind(chat.kind)) ? html`<span class="chip accent">${icon(chat.kind === "task_run" ? "task" : "code", 14)} ${chat.kind === "task_run" ? t("Aufgabe") : t("Code")}</span>` : nothing}
         ${simple ? nothing : this.treeChip(chat)}
         ${proj && !this.narrow ? html`<span class="chip" style="cursor:pointer" @click=${() => navigate(`/project/${proj.id}`)}>${icon("project", 14)} ${proj.name}</span>` : nothing}
-        ${isExternal(chat.model) ? html`<span class="chip ext" title=${runsAt(chat.model)}>${icon(isBilled(chat.model) ? "euro" : "external", 14)} ${simple && isBilled(chat.model) ? t("Ersatz-KI") : t("extern")}</span>` : nothing}
+        ${simple ? nothing : klassenChips(chat)}
+        ${isExternal(chat.model) ? html`<span class="chip ext" title=${runsAt(chat.model)}>${icon(isBilled(chat.model) ? "euro" : "external", 14)} ${simple && isBilled(chat.model) ? t("Ersatz-KI") : (!simple && ortText(modellOrt(modelById(chat.model)))) || t("extern")}</span>` : nothing}
         <span class="grow"></span>
         ${files.length ? html`<lm-menu direction="down" align="right"><button slot="trigger" class="btn ghost" title=${t("Dateien")}>${icon("file", 18)}${this.narrow ? "" : ` ${t("Dateien")}`} <span class="chip">${files.length}</span></button>
           <div class="mh">${t("Dateien in diesem Chat")}</div>
@@ -1203,12 +1341,13 @@ export class ChatView extends LitElement {
         <lm-composer .simple=${simple} .history=${chat.messages.length > 0} .chatId=${chat.id} .runSteps=${run?.steps || null} .mode=${chat.kind === "chat" ? "chat" : "code"} .model=${chat.model}
           .env=${chat.env || null} .envExtra=${chat.env_extra || []} @envextra=${(e: CustomEvent) => { chat.env_extra = e.detail; }} .envChat=${isCodeKind(chat.kind) && !chat.parent_id ? chat.id : ""} ?envFixed=${chat.kind === "task_run" || !!chat.parent_id} .busy=${!!run} .chatUsage=${chat.usage}
           .draftKey=${chat.id}
-          .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .effort=${chat.effort || ""} .lockText=${chatLock(chat)}
+          .tools=${chat.tools ?? null} .projectId=${chat.project_id} .noThinking=${!!chat.no_thinking} .effort=${chat.effort || ""} .lockText=${chatLock(chat)} .lockShort=${klassenKurz(chat)}
           .automode=${this.autoChoice(chat, simple)} .autoPaused=${!!chat.automode?.paused} @automode=${(e: CustomEvent) => this.setAutomode(chat, e.detail)}
           placeholder=${run ? t("Antwort läuft – du kannst schon weiterschreiben …") : t("Antworten …")}
           @send=${this.send} @stop=${this.stop} @nothinking=${this.setNoThinking} @effort=${this.setEffort}></lm-composer>
         <div class="note">${isExternal(chat.model) ? `${runsAt(chat.model)} – ${t("bitte keine sensiblen Daten eingeben.")}`
           : chat.kind === "task_run" ? t("Antworten in diesem Lauf laufen als normale Code-Session weiter.")
+          : ext().any_access && klassenKurz(chat) ? `${klassenKurz(chat)}.`
           : ext().any_access && chatLock(chat) ? t("Interne Daten im Chat – externe Modelle sind hier gesperrt.") : t("KI kann Fehler machen. Wichtiges bitte prüfen.")}</div>
       </div>
     </div>

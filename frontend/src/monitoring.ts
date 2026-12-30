@@ -5,6 +5,7 @@ import { StoreElement, base, icon, fmtTime, safeElement } from "./ui";
 import { store, navigate } from "./api";
 import { switchCss, switchEl } from "./switch";
 import { t, tb } from "./i18n";
+import { engineHealth } from "./websearchui";
 import { AGENT_KINDS, MODEL_CLASSES, RANGES, agentLabel, credsText, outcomeText, shortId, targetText, toCsv } from "./auditview";
 
 const styles = css`:host { display: block; height: 100%; overflow-y: auto; }
@@ -60,7 +61,7 @@ export class MonitoringPage extends StoreElement {
         const [admin, agents, anomalies] = await Promise.all([store.api.ws("admin/get"), store.api.ws("admin/audit_agents"), store.api.ws("admin/anomalies")]);
         this.agents = agents;
         this.ctl = { users: admin.users.filter((u: any) => u.is_active), export: admin.audit.export || {}, state: admin.audit.export_state || {},
-          anomalies: anomalies.items, creds: null };
+          anomalies: anomalies.items, creds: null, search: admin.search || {} };
         if (!this.retDirty) this.retention = admin.audit.retention_days;
       }
     } catch (e: any) { store.notify(e.message); }
@@ -201,6 +202,9 @@ export class MonitoringPage extends StoreElement {
           <label class="cb">${switchEl(!!this.rv.projects, (on) => { this.rv = { ...this.rv, projects: on }; })} ${t("auch Vorab-Freigaben in Projekten")}</label>
           <button class="btn danger" ?disabled=${!this.rv.user} @click=${() => this.revoke()}>${t("Entziehen")}</button></div>
         <div class="hint">${t("Die Zugangs-ID steht im Reiter „Agenten“ und in den Zugriffen (Filter „Zugang“ nimmt auch den Namen).")}</div></section>
+      ${c.search?.provider === "searxng" ? html`<section><h2>${icon("search", 18)} ${t("Websuche: Suchmaschinen")}</h2>
+        ${engineHealth(c.search.engine_health)}
+        <div class="hint" style="margin-top:8px">${c.search.engine_health?.length ? t("Seit dem letzten Neustart. Einstellungen und Test unter Weitere Dienste → Websuche.") : t("Einstellungen und Test unter Weitere Dienste → Websuche.")}</div></section>` : nothing}
       <section><h2>${icon("upload", 18)} ${t("Export in Drittsysteme")}</h2>
         <div class="hint" style="margin-bottom:8px">${t("Jedes Ereignis geht zusätzlich an die gewählten Ziele – dieselben Metadaten wie hier, nie Inhalte.")}</div>
         <div class="card" style="display:grid;gap:8px">

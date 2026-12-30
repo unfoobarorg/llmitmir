@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import posixpath
 
+from .. import chatfiles as CF
 from .. import skillcheck as SK
 from .. import wbsync as W
 from .. import credentials as C
@@ -88,9 +89,9 @@ async def fetch(ctx, a: dict):
     path = str(a.get("pfad") or "")
     data = await wb.get(ctx.files_id, path if path.startswith("/") else f"/workspace/{path}")
     name = a.get("speichern_als") or posixpath.basename(path)
-    info = await ctx.store.async_write_file("chat", ctx.files_id, name, data)
+    info = await CF.save(ctx, name, data)
     await ctx.emit_files()
-    return {"ok": True, "im_arbeitsbereich": info["name"], "groesse": info["size"]}
+    return {"ok": True, "im_arbeitsbereich": info["name"], "groesse": info["size"], "aktion": info["aktion"]}
 
 
 async def push(ctx, a: dict):

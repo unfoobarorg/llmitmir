@@ -29,6 +29,8 @@ import urllib.parse
 from datetime import datetime
 from typing import Any
 
+from . import gitlabprojects as GP
+
 ART_WORKSPACE = "arbeitsbereich"
 ART_GITLAB = "gitlab"
 ART_NEXTCLOUD = "nextcloud"
@@ -49,8 +51,9 @@ CONFLICT_TOOL = "code_conflict"
 REAPPLY, COPY, OVERWRITE = "reapply", "copy", "overwrite"
 CONFLICT_ANSWERS = (REAPPLY, COPY, OVERWRITE)
 
-# Schreibende Code-Werkzeuge: eine Freigabe „Im Ordner schreiben“ gilt für Schreiben, Ändern und Verschieben.
-WRITE_TOOLS = ("code_write", "code_edit", "code_move")
+# Schreibende Code-Werkzeuge: eine Freigabe „Im Ordner schreiben“ gilt für Schreiben, Ändern, Verschieben und das
+# Umstellen des Branches (``code_branch``, legt bei Bedarf einen Branch an).
+WRITE_TOOLS = ("code_write", "code_edit", "code_move", "code_branch")
 DELETE_TOOL = "code_delete"
 
 
@@ -90,10 +93,11 @@ def clean_path(value: Any) -> str:
     return "/".join(parts)
 
 
-def clean_env(value: Any, creds: dict | None = None) -> dict:
+def clean_env(value: Any, creds: dict | None = None, *, select: bool = True) -> dict:
     """Eine Umgebung aus der Oberfläche oder einer Aufgabe prüfen und auf die bekannten Felder kürzen.
 
-    ``creds`` (id → Zugang) prüft, ob der Zugang existiert und zur Art passt."""
+    ``creds`` (id → Zugang) prüft, ob der Zugang existiert und zur Art passt. ``select`` prüft bei GitLab zusätzlich die
+    Projektauswahl des Zugangs (gitlabprojects.py); nur die Ordnerwahl (Projekte listen) schaltet das ab."""
     if not value:
         return {"art": ART_WORKSPACE}
     if not isinstance(value, dict):
@@ -119,6 +123,8 @@ def clean_env(value: Any, creds: dict | None = None) -> dict:
         projekt = str(value.get("projekt") or "").strip().strip("/")
         if not projekt or not re.fullmatch(r"[A-Za-z0-9_.\-/]{1,255}", projekt):
             raise ValueError("GitLab-Projekt fehlt oder ist ungültig (Pfad wie gruppe/repo oder Nummer)")
+        if creds is not None and select and not GP.allows(creds[cred_id], projekt):
+            raise ValueError(GP.denied_message(creds[cred_id], projekt))
         env["projekt"] = projekt
         branch = str(value.get("branch") or "").strip()
         if branch and not re.fullmatch(r"[A-Za-z0-9_.\-/]{1,200}", branch):
@@ -231,7 +237,7 @@ def env_options(creds: dict, disabled: set[str] | None = None, read_only=None) -
             zs.append(z)
         item = {"art": art, "label": LABELS[art], "ok": bool(lst) and art not in disabled, "zugaenge": zs}
         if art in disabled:
-            item["grund"] = "Vom Admin für dich gesperrt."
+            item["grund"], item["gesperrt"] = "Vom Admin für dich gesperrt.", True
         elif not lst:
             item["grund"] = hint
         out.append(item)
@@ -364,8 +370,11 @@ def extras_of(chat: dict, parent: dict | None = None) -> list[dict]:
 
 
 def pick_folder(main: dict, extras: list[dict], name: Any) -> dict:
-    """Ordner für einen Werkzeugaufruf: ``ordner`` leer = Hauptordner, sonst der weitere Ordner mit diesem Namen."""
-    n = str(name or "").strip()
+    """Ordner für einen Werkzeugaufruf: ``ordner`` leer = Hauptordner, sonst der weitere Ordner mit diesem Namen.
+
+    Die Anzeige ``name@branch`` (``label``) gilt ebenfalls: Der Teil ab ``@`` wird ignoriert – der Kurzname bleibt
+    derselbe, wenn der Ordner den Branch wechselt."""
+    n = str(name or "").strip().split("@", 1)[0].strip()
     if not n or (active(main) and n in ("haupt", "hauptordner")):
         return main
     for x in extras:
@@ -378,6 +387,106 @@ def pick_folder(main: dict, extras: list[dict], name: Any) -> dict:
 def can_write(env: dict) -> bool:
     """Hauptordner und von der Person hinzugefügte Ordner: ja; per Rückfrage freigegebene nur mit Recht „schreiben“."""
     return env.get("quelle") != SOURCE_GRANT or env.get("recht") == RIGHT_WRITE
+
+
+# ------------------------------------------------------------------ Branch eines Ordners (Entscheidung 23.12.2026)
+# Ein Ordner darf seinen Branch wechseln, statt für jeden Feature-Branch einen weiteren Ordner anzufragen. Das Recht
+# bleibt dasselbe: Umstellen nur bei Ordnern mit Schreibrecht, nie auf einen geschützten Branch. Gelöschte Branches
+# (z. B. nach dem Merge) erkennt ``code_status`` und markiert den Ordner (``BRANCH_GONE``).
+BRANCH_TOOL = "code_branch"
+RETURN_TOOL = "code_ordner_zurueckgeben"
+BRANCH_GONE = "branch_fehlt"
+MAIN_NAME = "hauptordner"
+_BRANCH_RE = re.compile(r"[A-Za-z0-9_.\-/]{1,200}")
+
+
+def clean_branch(value: Any) -> str:
+    """Name eines Branches: die Zeichen wie in ``clean_env``, dazu die Regeln von Git, die hier leicht passieren
+    (kein ``..``, kein ``/`` am Anfang oder Ende, kein ``.lock``)."""
+    b = str(value or "").strip()
+    if not b:
+        raise ValueError("Branch fehlt")
+    if (not _BRANCH_RE.fullmatch(b) or ".." in b or "//" in b or b.startswith(("/", "-", ".")) or b.endswith(("/", "."))
+            or b.endswith(".lock")):
+        raise ValueError(f"Ungültiger Branch „{b}“ (Buchstaben, Ziffern, _ . - /)")
+    return b
+
+
+def label(env: dict, branch: str = "") -> str:
+    """Anzeige eines Ordners in Werkzeugausgaben und Oberfläche: ``homeassistant@feature/searxng``. Der Hauptordner
+    heißt „hauptordner“; ohne bekannten Branch (Standard-Branch) bleibt es beim Namen."""
+    name = str(env.get("name") or MAIN_NAME)
+    b = (branch or env.get("branch") or "") if env.get("art") == ART_GITLAB else ""
+    return f"{name}@{b}" if b else name
+
+
+def same_place(a: dict, b: dict) -> bool:
+    """Gleicher Ordner, Branch egal: gleiche Art, gleicher Zugang, gleiches Projekt, gleicher Pfad. So bleibt ein Pfad
+    im selben Projekt ein Eintrag (nicht ``name``, ``name-2`` je Feature-Branch)."""
+    return (a.get("art") == b.get("art") and a.get("zugang") == b.get("zugang")
+            and (a.get("projekt") or "") == (b.get("projekt") or "") and (a.get("ordner") or "") == (b.get("ordner") or ""))
+
+
+def with_branch(env: dict, branch: str) -> dict:
+    """Derselbe Ordner auf einem anderen Branch – eine neue Kopie (der alte Eintrag bleibt für den Commit am Ende der
+    Antwort unverändert). Recht, Quelle und Name bleiben; die Markierung „Branch gelöscht“ fällt weg."""
+    if env.get("art") != ART_GITLAB:
+        raise ValueError("Branches gibt es nur bei GitLab-Ordnern")
+    out = {k: v for k, v in env.items() if k != BRANCH_GONE}
+    out["branch"] = clean_branch(branch)
+    return out
+
+
+def branch_switch_check(target: dict, main: dict, extras: list[dict], current: dict) -> str | None:
+    """Darf ``current`` auf ``target`` (gleicher Ordner, neuer Branch) umgestellt werden? Liefert den Grund der
+    Ablehnung oder None. Abgelehnt wird, wenn ein anderer Ordner der Session genau das schon ist."""
+    for x in [main, *extras]:
+        if x is current or not active(x):
+            continue
+        if same_folder(x, target):
+            return (f"Diesen Ordner auf Branch „{target.get('branch')}“ hat die Session schon: "
+                    f"„{label(x)}“. Den nutzen (ordner=„{x.get('name') or MAIN_NAME}“).")
+    return None
+
+
+def mark_branch(env: dict, exists: bool) -> bool:
+    """Ergebnis des Abgleichs in ``code_status`` am Ordner merken. True, wenn sich etwas geändert hat."""
+    if exists and env.get(BRANCH_GONE):
+        env.pop(BRANCH_GONE, None)
+        return True
+    if not exists and not env.get(BRANCH_GONE):
+        env[BRANCH_GONE] = True
+        return True
+    return False
+
+
+def branch_gone_hint(env: dict) -> str:
+    who = env.get("name") or ""
+    give_back = (f" oder mit {RETURN_TOOL} (ordner=„{who}“) zurückgeben" if env.get("quelle") == SOURCE_GRANT else "")
+    return (f"Den Branch „{env.get('branch')}“ gibt es nicht mehr (gelöscht, z. B. nach dem Merge). Der Ordner ist so "
+            f"nicht nutzbar: mit {BRANCH_TOOL} auf einen bestehenden oder neuen Branch umstellen{give_back}.")
+
+
+def remove_extra(extras: list[dict], name: Any) -> dict:
+    """Einen weiteren Ordner zurückgeben (``code_ordner_zurueckgeben``): nur einen, den das Modell selbst angefragt hat
+    (Quelle ``freigabe``). Entfernt ihn aus ``extras`` und gibt ihn zurück; sonst ValueError mit Grund."""
+    n = str(name or "").strip().split("@", 1)[0].strip()
+    if not n or n in ("haupt", MAIN_NAME):
+        raise ValueError("Den Hauptordner gibt man nicht zurück – nur weitere Ordner, die du selbst angefragt hast.")
+    x = next((x for x in extras if x.get("name") == n), None)
+    if x is None:
+        names = ", ".join(f"„{x.get('name')}“" for x in extras) or "keine"
+        raise ValueError(f"Keinen weiteren Ordner „{n}“ – vorhanden: {names}.")
+    if x.get("quelle") != SOURCE_GRANT:
+        raise ValueError(f"„{n}“ hat die Person selbst hinzugefügt – nur sie kann ihn entfernen.")
+    extras.remove(x)
+    return x
+
+
+def cred_in_use(cred_id: str, folders: list[dict]) -> bool:
+    """Nutzt noch ein Ordner diesen Zugang? Sonst fällt beim Zurückgeben auch die Freigabe des Zugangs weg – sonst
+    wären Nextcloud/HTTP mit ihm danach nicht mehr auf Ordner begrenzt (``folder_guard``)."""
+    return any(active(f) and f.get("zugang") == cred_id for f in folders)
 
 
 def _within(path: str, base: str) -> bool:
@@ -414,13 +523,22 @@ def _nc_files_path(rel: str | None) -> str | None:
     return None
 
 
+def _dotdot_dav(folders: list[dict]) -> str:
+    """„..“ in dav_*/http_request: gesperrt, mit den Wurzeln der Ordner dieser Session als Hinweis."""
+    roots = ", ".join(f"„{label(f)}“ = " + (f"{f.get('projekt')} " if f.get("art") == ART_GITLAB else "")
+                      + "/" + (f.get("ordner") or "") for f in folders) or "keine"
+    return ("Pfade mit „..“ sind nicht erlaubt – den Pfad ohne „..“ ab der Wurzel angeben. Ordner dieser Code-Session: "
+            f"{roots}. Für Dateien in einem Ordner besser die code_*-Werkzeuge mit ordner nutzen; liegt das Ziel "
+            "außerhalb, mit code_ordner_anfragen um Zugriff bitten.")
+
+
 def _nc_path_guard(path: str | None, nc: list[dict]) -> str | None:
     if path is None:
         return None
     try:
         path = clean_path(path)
     except ValueError:
-        return "Pfade mit „..“ sind nicht erlaubt."
+        return _dotdot_dav(nc)
     if any(_within(path, f.get("ordner") or "") for f in nc):
         return None
     where = ", ".join(f"/{f.get('ordner') or ''}" for f in nc)
@@ -445,7 +563,7 @@ def folder_guard(tool: str, args: dict, cred_id: str, folders: list[dict]) -> st
     if tool in ("dav_request", "http_request"):
         raw = str(args.get("pfad") or args.get("url") or "")
         if _dot_segments(urllib.parse.urlparse(raw).path if "://" in raw else raw):
-            return "Pfade mit „..“ sind nicht erlaubt."
+            return _dotdot_dav(mine)
     if tool in ("dav_list", "dav_read", "dav_write") and nc:
         path = urllib.parse.unquote(str(args.get("pfad") or ""))
     elif tool in ("dav_request", "http_request") and nc:
@@ -471,6 +589,75 @@ def folder_guard(tool: str, args: dict, cred_id: str, folders: list[dict]) -> st
         return (f"Mit diesem GitLab-Zugang sind in dieser Code-Session nur die Projekte der Ordner erlaubt ({names}). "
                 "Für ein anderes Projekt mit code_ordner_anfragen um Zugriff bitten.")
     return None
+
+
+# ------------------------------------------------------------------ Pfade mit „..“ (Meldung ans Modell, 23.12.2026)
+# „..“ bleibt gesperrt (clean_path). Das Modell bekommt aber eine Meldung, die beim ersten Mal den richtigen Weg zeigt:
+# Wurzel des Ordners, wohin der Pfad zeigen würde, und den passenden Ausweg. Aufgelöst oder zugelassen wird nichts.
+def dotdot_target(env: dict, rel: Any) -> dict | None:
+    """Enthält ``rel`` ein ``..``? Dann ``{"pfad": Pfad ab der Wurzel}``, auf den es vom Ordner aus zeigen würde, bzw.
+    ``{"ausserhalb": True}``, wenn es über die Wurzel hinausgeht. None = kein ``..`` (dann gilt clean_path)."""
+    raw = str(rel or "").replace("\\", "/").strip()
+    parts = [p for p in raw.split("/") if p not in ("", ".")]
+    if ".." not in parts:
+        return None
+    stack = [p for p in (env.get("ordner") or "").split("/") if p]
+    for p in parts:
+        if p == "..":
+            if not stack:
+                return {"ausserhalb": True}
+            stack.pop()
+        else:
+            stack.append(p)
+    return {"pfad": "/".join(stack)}
+
+
+def _same_store(a: dict, b: dict) -> bool:
+    """Gleiches Repo bzw. gleiche Nextcloud (Branch egal) – dort lässt sich ein Pfad ab der Wurzel vergleichen."""
+    return (a.get("art") == b.get("art") and a.get("zugang") == b.get("zugang")
+            and (a.get("projekt") or "") == (b.get("projekt") or ""))
+
+
+def folder_for_path(env: dict, full: str, folders: list[dict]) -> dict | None:
+    """Ordner der Session (gleicher Speicher wie ``env``), in dem ``full`` (ab der Wurzel) liegt – der tiefste zuerst."""
+    hits = [f for f in folders if active(f) and _same_store(f, env) and _within(full, f.get("ordner") or "")]
+    return max(hits, key=lambda f: len(f.get("ordner") or ""), default=None)
+
+
+def dotdot_message(env: dict, rel: Any, folders: list[dict], *, write: bool = False, protected: bool = False) -> str:
+    """Meldung für einen Pfad mit ``..``: Pfade gelten relativ zum Ordner, der Ordner mit Wurzel, das gemeinte Ziel und
+    der Ausweg – ein anderer Ordner der Session (mit ``code_branch``, wenn dessen Branch geschützt ist und geschrieben
+    werden soll) oder ``code_ordner_anfragen`` mit dem passenden Pfad. ``protected``: der passende Ordner steht auf einem
+    geschützten Branch (der Aufrufer fragt GitLab)."""
+    tgt = dotdot_target(env, rel) or {}
+    root = "/" + (env.get("ordner") or "")
+    where = "das Repo" if env.get("art") == ART_GITLAB else "die Nextcloud"
+    out = (f"„{rel}“ geht nicht: Pfade gelten relativ zum Ordner, „..“ ist gesperrt. "
+           f"„{label(env)}“ umfasst nur {root}.")
+    if tgt.get("ausserhalb"):
+        return out + f" Der Pfad zeigt über die Wurzel hinaus aus {where} heraus – das geht in keinem Ordner."
+    full = tgt.get("pfad") or ""
+    out += f" Gemeint ist wohl /{full} (ab der Wurzel)."
+    f = folder_for_path(env, full, folders)
+    if f is env:
+        return out + f" Das liegt in diesem Ordner: pfad=„{outer_to_rel(env, full)}“ (ohne „..“)."
+    if f is not None:
+        name = f.get("name") or MAIN_NAME
+        inner = outer_to_rel(f, full)
+        out += f" Das liegt im Ordner „{label(f)}“: ordner=„{name}“, pfad=„{inner}“."
+        if write and not can_write(f):
+            return out + (" Dort darfst du nur lesen – zum Schreiben mit code_ordner_anfragen (recht „schreiben“, "
+                          f"pfad „{f.get('ordner') or ''}“) fragen.")
+        if write and f.get(BRANCH_GONE):
+            return out + f" Sein Branch ist gelöscht: erst mit {BRANCH_TOOL} umstellen."
+        if write and protected:
+            return out + (f" Er steht auf einem geschützten Branch: vor dem Schreiben mit {BRANCH_TOOL} (ordner=„{name}“, "
+                          "neu=true) einen eigenen Branch abzweigen.")
+        return out
+    ask = posixpath.dirname(full) if full and posixpath.splitext(full)[1] else full
+    proj = f", projekt „{env.get('projekt')}“" if env.get("art") == ART_GITLAB else ""
+    return out + (f" Kein Ordner dieser Session umfasst das. Mit code_ordner_anfragen (pfad „{ask}“{proj}, recht "
+                  f"„{RIGHT_WRITE if write else RIGHT_READ}“, kurzer Grund) um Zugriff bitten.")
 
 
 # ------------------------------------------------------------------ Pfade

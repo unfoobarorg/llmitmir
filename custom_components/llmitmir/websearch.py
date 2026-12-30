@@ -10,10 +10,15 @@ prüfen). Die Anfrage selbst stellt ``tools/web.py``.
 """
 from __future__ import annotations
 
+import asyncio
+import errno
 import re
+import socket
 import urllib.parse
 from html import unescape
 import time
+
+import aiohttp
 
 STAGES = ("schnell", "normal", "gruendlich")
 LABELS = {"schnell": "Schnell", "normal": "Normal", "gruendlich": "Gründlich"}
@@ -42,7 +47,17 @@ _ENGINE_RE = re.compile(r"^[\w .+\-]{1,40}$")
 
 PROVIDERS = ("duckduckgo", "searxng")
 DEFAULT: dict = {"provider": "duckduckgo", "searxng_url": "", "depth_default": "normal", "depth_max": "gruendlich",
-                 "ddg_fallback": True, "engines": {}}
+                 "ddg_fallback": True, "engines": {}, "query_clean": False, "relevance": True, "areas": {}}
+
+# Fachbereiche (Parameter `bereich` des Modells): Zusatz-Engines zur Liste der Stufe. Ohne Eintrag des Admins ist ein
+# Bereich aus – sonst ginge der Suchtext nach einem Update ungefragt an weitere Anbieter (ADR-0009). AREA_SUGGEST sind
+# nur Vorschläge für den Admin-Bereich: Namen wie in den Standard-Einstellungen von SearXNG, auf dem Server zu prüfen.
+AREAS = ("it", "wissenschaft", "wissen")
+AREA_SUGGEST: dict[str, list[str]] = {
+    "it": ["stackoverflow", "superuser", "askubuntu"],
+    "wissenschaft": ["wikipedia", "arxiv", "semantic scholar"],
+    "wissen": ["wikipedia"],
+}
 
 RANGES = {"day": "day", "tag": "day", "week": "week", "woche": "week", "month": "month", "monat": "month",
           "year": "year", "jahr": "year"}
@@ -87,9 +102,16 @@ def clean(cfg) -> dict:
         lst = parse_engines(raw.get(st))
         if lst and lst != DEFAULT_ENGINES[st]:
             engines[st] = lst
+    areas = {}
+    raw = cfg.get("areas") if isinstance(cfg.get("areas"), dict) else {}
+    for ar in AREAS:
+        if lst := parse_engines(raw.get(ar)):
+            areas[ar] = lst
     return {"provider": provider, "searxng_url": str(cfg.get("searxng_url") or "").strip(),
             "depth_default": df, "depth_max": mx,
-            "ddg_fallback": bool(cfg.get("ddg_fallback", DEFAULT["ddg_fallback"])), "engines": engines}
+            "ddg_fallback": bool(cfg.get("ddg_fallback", DEFAULT["ddg_fallback"])), "engines": engines,
+            "query_clean": bool(cfg.get("query_clean", DEFAULT["query_clean"])),
+            "relevance": bool(cfg.get("relevance", DEFAULT["relevance"])), "areas": areas}
 
 
 def engine_lists(cfg) -> dict[str, list[str]]:
@@ -102,7 +124,8 @@ def view(cfg) -> dict:
     """Einstellung für den Admin-Bereich: alle Werte gesetzt, Listen ausgefüllt, dazu die Vorgabe zum Zurücksetzen."""
     c = clean(cfg)
     return {**c, "engines": engine_lists(cfg), "engine_defaults": {k: list(v) for k, v in DEFAULT_ENGINES.items()},
-            "stages": list(STAGES), "ddg_block": DDG.report()}
+            "stages": list(STAGES), "ddg_block": DDG.report(), "area_list": list(AREAS),
+            "area_suggest": {k: list(v) for k, v in AREA_SUGGEST.items()}, "engine_health": HEALTH.report()}
 
 
 def reachable(cfg) -> list[str]:
@@ -112,6 +135,8 @@ def reachable(cfg) -> list[str]:
     out: list[str] = []
     for st in STAGES[: STAGES.index(c["depth_max"]) + 1]:
         out += [e for e in lists[st] if e not in out]
+    for ar in AREAS:
+        out += [e for e in c["areas"].get(ar, []) if e not in out]
     return out
 
 
@@ -129,6 +154,50 @@ def widened(old, new) -> list[str]:
         if more:
             out.append("die Websuche auf weitere Suchmaschinen ausdehnen: " + ", ".join(more))
     return out
+
+
+# ------------------------------------------------------------------------------------------- Warum es nicht ging
+FORBIDDEN_TEXT = "HTTP 403: SearXNG lehnt die Anfrage ab – meist fehlt „json“ unter search.formats in der settings.yml"
+NO_JSON_TEXT = ("Antwort ist kein JSON – unter search.formats in der settings.yml muss „json“ stehen, und die Adresse "
+                "muss auf SearXNG zeigen")
+
+
+def http_error(status: int) -> str:
+    return FORBIDDEN_TEXT if status == 403 else f"HTTP {status}"
+
+
+def _chain(exc: BaseException) -> list[BaseException]:
+    """Die Ausnahme und ihre Ursachen (aiohttp verpackt den Fehler des Betriebssystems)."""
+    out: list[BaseException] = []
+    todo = [exc]
+    while todo:
+        e = todo.pop(0)
+        if not isinstance(e, BaseException) or e in out:
+            continue
+        out.append(e)
+        todo += [getattr(e, "os_error", None), e.__cause__, e.__context__]
+    return out
+
+
+def connect_error(exc: BaseException, host: str = "") -> str:
+    """Fehlertext zu einer Anfrage, die gar keine Antwort bekam. ``host`` nur dort mitgeben, wo ihn die Person sehen
+    darf (Test im Admin-Bereich) – im Chat bleibt die Adresse geheim."""
+    chain = _chain(exc)
+    names = {type(e).__name__ for e in chain}
+    if isinstance(exc, asyncio.TimeoutError):
+        return f"Zeitüberschreitung – SearXNG hat nicht innerhalb von {TIMEOUT} s geantwortet"
+    if "ClientConnectorDNSError" in names or any(isinstance(e, socket.gaierror) for e in chain):
+        return (f"DNS-Auflösung fehlgeschlagen: Der Hostname „{host}“ ist nicht bekannt" if host
+                else "DNS-Auflösung des SearXNG-Hostnamens fehlgeschlagen")
+    if isinstance(exc, (aiohttp.InvalidURL, UnicodeError)):
+        return "Ungültige Adresse"
+    if isinstance(exc, aiohttp.ClientSSLError):
+        return "TLS-Fehler – das Zertifikat oder die verschlüsselte Verbindung wurde nicht akzeptiert"
+    # bei mehreren Adressen (IPv4 und IPv6) fasst asyncio die Fehler zu einem OSError ohne errno zusammen
+    if any(isinstance(e, ConnectionRefusedError) or getattr(e, "errno", None) == errno.ECONNREFUSED
+           or "Connect call failed" in str(e) and f"[Errno {errno.ECONNREFUSED}]" in str(e) for e in chain):
+        return "Verbindung abgelehnt – unter der Adresse nimmt kein Dienst an (läuft SearXNG, stimmt der Port?)"
+    return f"Nicht erreichbar ({type(exc).__name__})"
 
 
 # ------------------------------------------------------------------------------------------- Stufe wählen
@@ -200,6 +269,25 @@ def plan_engines(cfg, stage: str, paused: set[str]) -> dict:
             if e not in use and e not in paused and e not in base and e not in spare:
                 spare.append(e)
     return {"engines": use + spare, "paused": skipped, "spare": spare}
+
+
+def area_of(value) -> str:
+    """`bereich` des Modells: it, wissenschaft oder wissen (auch englisch); sonst leer (= allgemein)."""
+    v = str(value or "").strip().lower().replace("ü", "ue")
+    v = {"science": "wissenschaft", "wiss": "wissenschaft", "knowledge": "wissen", "lexikon": "wissen",
+         "fakten": "wissen", "technik": "it", "tech": "it", "programmierung": "it"}.get(v, v)
+    return v if v in AREAS else ""
+
+
+def add_area(cfg, plan: dict, area: str, paused: set[str]) -> tuple[dict, str]:
+    """Zusatz-Engines des Bereichs an den Plan hängen (ohne gesperrte und doppelte). Hinweis, wenn der Bereich aus ist."""
+    if not area:
+        return plan, ""
+    extra = clean(cfg)["areas"].get(area) or []
+    if not extra:
+        return plan, f"Fachbereich „{area}“ ist nicht eingerichtet – allgemein gesucht."
+    add = [e for e in extra if e not in plan["engines"] and e not in paused]
+    return {**plan, "engines": plan["engines"] + add, "area": add}, ""
 
 
 # ------------------------------------------------------------------------------------------- Antwort lesen
@@ -329,6 +417,162 @@ def cache_key(url: str, q: str, stage: str, lang: str, time_range: str, engines:
 def time_range_of(value) -> str:
     """`zeitraum` des Modells (Tag, Woche, Monat, Jahr – deutsch oder englisch) für SearXNG; sonst leer."""
     return RANGES.get(str(value or "").strip().lower(), "")
+
+
+# ------------------------------------------------------------------------------------------- Suchbegriff und Relevanz
+# Modelle schicken oft ganze Fragen. Bing trifft dann nur ein Fragewort („wie“ → Duden-Einträge); Yahoo kommt damit
+# zurecht. Zwei Hilfen im Admin-Bereich: Füllwörter aus Fragen entfernen (Standard aus – gemessen ohne Nutzen bei
+# Yahoo) und Treffer ohne jedes Wort der Frage aussortieren (Standard an). Die Wirkung misst `websuche_messen.py`
+# mit dem Testsatz `websuche_testsatz.json`.
+_FILL = set("""
+wie was wer wen wem wessen wo wann warum wieso weshalb welche welcher welches welchen welchem woher wohin wofuer
+womit worauf wozu kann koennen kannst koennte muss muessen musst soll sollte sollen darf duerfen ich man du wir es
+ist sind war waren wird werden wurde wurden hat haben habe hast gibt gab der die das den dem des ein eine einen
+einem einer eines und oder aber mit von vom zu zum zur im in an am auf aus bei fuer ueber nach bis mir mich mein
+meine meinen meinem dass damit denn eigentlich bitte genau gerade so auch noch dabei hier dort sich
+what which who whom whose where when why how is are was were be been do does did can could should would will
+i me my you your we our the a an of to in on at for with about from by and or but it its this that there please
+any some get
+""".split())
+
+
+def normalize(text: str) -> str:
+    """Klein, Umlaute als ae/oe/ue/ss, Bindestriche und Unterstriche als Leerzeichen (auch für Adressen)."""
+    t = str(text or "").lower()
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss"), ("-", " "), ("_", " ")):
+        t = t.replace(a, b)
+    return t
+
+
+def query_terms(q: str) -> list[str]:
+    """Die tragenden Wörter einer Suche: ohne Frage- und Füllwörter, mindestens 3 Zeichen – kürzere nur mit Ziffer
+    oder in Großbuchstaben (KI, EU, 5G)."""
+    caps = {normalize(w) for w in re.findall(r"\b[A-ZÄÖÜ0-9]{2}\b", str(q or ""))}
+    out: list[str] = []
+    for w in re.findall(r"[a-z0-9]+", normalize(q)):
+        if w in _FILL or w in out:
+            continue
+        if len(w) >= 3 or w in caps or (len(w) == 2 and any(ch.isdigit() for ch in w)):
+            out.append(w)
+    return out
+
+
+def clean_query(q: str) -> tuple[str, bool]:
+    """Ganze Frage → Stichwörter: Fragewort am Anfang und kleingeschriebene Füllwörter entfernen. Vorsichtig: nur bei
+    Fragen mit Fragezeichen am Ende – ein Fragewort vorn genügt nicht („Will Smith Filme“, „Wer wird Millionär“ sind
+    Titel und Namen) –, nie bei Anführungszeichen, groß geschriebene Wörter mitten im Satz
+    bleiben (Eigennamen, „Die Zeit“). Bleibt nichts übrig, gilt die Frage unverändert. Ergebnis: (Suchtext, geändert)."""
+    text = " ".join(str(q or "").split())
+    words = text.split(" ")
+    if not text or any(c in text for c in "\"„“”«»") or len(words) < 3:
+        return text, False
+    if not text.endswith("?"):
+        return text, False
+    out: list[str] = []
+    for i, w in enumerate(words):
+        core = w.strip(",;:.!?()¿")
+        n = normalize(core)
+        if not core or (n in _FILL and (i == 0 or core[:1].islower() or n == "i")):
+            continue
+        out.append(core)
+    if not out or len(out) == len(words) and out == words:
+        return text, False
+    return " ".join(out), True
+
+
+def _hit_text(r: dict) -> str:
+    return normalize(" ".join((str(r.get("titel") or ""), str(r.get("auszug") or ""),
+                               urllib.parse.unquote(str(r.get("url") or "")))))
+
+
+def term_matches(terms: list[str], text: str) -> int:
+    """Wie viele Wörter der Suche im (normalisierten) Text stehen. Lange Wörter auch gekürzt („öffnungszeiten“ passt
+    auf „Öffnungszeit“), kurze (unter 4 Zeichen) nur als ganzes Wort."""
+    n = 0
+    for t in terms:
+        if len(t) < 4:
+            n += bool(re.search(rf"(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])", text))
+        else:
+            n += (t[:-2] if len(t) >= 6 else t) in text
+    return n
+
+
+KEEP_RELEVANT = 3  # so viele passende Treffer müssen bleiben, damit Treffer ohne Bezug ganz wegfallen
+
+
+def rank_relevant(results: list[dict], q: str, keep: int = KEEP_RELEVANT) -> tuple[list[dict], int]:
+    """Treffer ohne jedes Wort der Suche nach hinten; bleiben mindestens `keep` passende, fallen sie ganz weg.
+    Nie alle Treffer weg: Passt keiner, bleibt die Liste, wie sie ist. Ergebnis: (Treffer, Zahl der weggelassenen)."""
+    terms = query_terms(q)
+    if not terms or not results:
+        return results, 0
+    rel = [r for r in results if term_matches(terms, _hit_text(r))]
+    if not rel:
+        return results, 0
+    rest = [r for r in results if r not in rel]
+    if len(rel) >= keep:
+        return rel, len(rest)
+    return rel + rest, 0
+
+
+# ------------------------------------------------------------------------------------------- Zustand der Engines
+HEALTH_HOURS = 24
+HEALTH_MAX = 40  # so viele Engines merken (Namen kommen aus der Einstellung und den Antworten von SearXNG)
+
+
+class EngineHealth:
+    """Je Engine: letzte Antwort, letzter Fehler mit Grund, Fehler der letzten 24 Stunden und die laufende Pause (wie
+    `Pauses`). Nur im Arbeitsspeicher, nach einem Neustart leer. Für Admin → Monitoring und den Admin-Bereich Websuche."""
+
+    def __init__(self) -> None:
+        self._d: dict[str, dict] = {}
+
+    def _e(self, engine: str) -> dict | None:
+        if engine not in self._d and len(self._d) >= HEALTH_MAX:
+            return None
+        return self._d.setdefault(engine, {"ok": 0.0, "err": 0.0, "reason": "", "until": 0.0, "errors": []})
+
+    def ok(self, engine: str, wall: float | None = None) -> None:
+        if (e := self._e(str(engine))) is not None:
+            e["ok"] = time.time() if wall is None else wall
+
+    def fail(self, engine: str, reason: str, wall: float | None = None) -> None:
+        if (e := self._e(str(engine))) is None:
+            return
+        w = time.time() if wall is None else wall
+        e.update(err=w, reason=str(reason or "ausgefallen")[:120], until=max(e["until"], w + pause_seconds(reason)))
+        e["errors"] = (e["errors"] + [w])[-200:]
+
+    def clear(self) -> None:
+        self._d.clear()
+
+    def report(self, wall: float | None = None) -> list[dict]:
+        """Zeilen nach Name: status ok | gesperrt | fehler, Minuten seit Antwort/Fehler, Grund, Fehler in 24 h, Pause."""
+        w = time.time() if wall is None else wall
+        mins = lambda t: int((w - t) // 60) if t else None  # noqa: E731
+        rows = []
+        for name in sorted(self._d):
+            e = self._d[name]
+            status = "gesperrt" if e["until"] > w else ("fehler" if e["err"] > e["ok"] else "ok")
+            rows.append({"engine": name, "status": status, "ok_min": mins(e["ok"]), "err_min": mins(e["err"]),
+                         "grund": e["reason"] if e["err"] else "",
+                         "fehler_24h": sum(1 for t in e["errors"] if w - t <= HEALTH_HOURS * 3600),
+                         "pause_min": -(-int(e["until"] - w) // 60) if e["until"] > w else 0})
+        return rows
+
+    def record(self, asked: list[str], failed: dict[str, str], wall: float | None = None) -> None:
+        """Eine Antwort von SearXNG eintragen: ausgefallene mit Grund, alle anderen befragten als „antwortet“."""
+        for e in asked:
+            if e in failed:
+                self.fail(e, failed[e], wall)
+            else:
+                self.ok(e, wall)
+        for e, r in failed.items():
+            if e not in asked:
+                self.fail(e, r, wall)
+
+
+HEALTH = EngineHealth()
 
 
 # ------------------------------------------------------------------------------------------- DuckDuckGo sperrt

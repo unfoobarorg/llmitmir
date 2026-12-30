@@ -1,5 +1,7 @@
 // Shared styles, icons, formatting, markdown and small reusable elements.
-import { LitElement, css, html, svg, nothing } from "lit";
+import { LitElement, css, html, svg, nothing, noChange } from "lit";
+import { Directive, directive, PartType, type ElementPart, type PartInfo } from "lit/directive.js";
+import { liveUpdate, type LiveState } from "./mdmorph";
 import { property, state } from "lit/decorators.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { marked } from "marked";
@@ -8,7 +10,8 @@ import * as mdi from "./icons";
 import { t, isDe, dateLocale } from "./i18n";
 import { store } from "./api";
 import { blockedImageLabel, linkable, loadsSafely } from "./safeurl";
-import { splitPcm, toPcm16k, wavBlob } from "./sttplan";
+import { encodeMs, splitPcm, toPcm16k, trimSilence, wavBlob } from "./sttplan";
+import { addOverlay, type OverlayHandle } from "./overlays";
 
 // ------------------------------------------------------------------ safe element registration
 /** Like Lit's @customElement, but skips names that are already defined (HA may load a newer panel module
@@ -146,7 +149,8 @@ function codeBlock(pre: HTMLElement) {
   const head = document.createElement("div");
   head.className = "md-code-h";
   head.innerHTML = `<span class="md-code-lang">${escapeHtml(lang || t("Code"))}</span>`
-    + (long ? `<span class="md-code-n">${escapeHtml(t("{n} Zeilen", { n: lines }))}</span>` : "")
+    // immer vorhanden (nur versteckt), damit beim Wachsen eines Blocks keine Knoten verschoben werden (mdmorph.ts)
+    + `<span class="md-code-n"${long ? "" : " hidden"}>${long ? escapeHtml(t("{n} Zeilen", { n: lines })) : ""}</span>`
     + `<button type="button" class="md-code-btn" data-lm-copy title="${escapeHtml(t("Kopieren"))}" aria-label="${escapeHtml(t("Code kopieren"))}">`
     + `${svgIcon("copy", "c")}${svgIcon("check", "k")}<span class="c">${escapeHtml(t("Kopieren"))}</span><span class="k">${escapeHtml(t("Kopiert"))}</span></button>`;
   pre.replaceWith(wrap);
@@ -192,10 +196,11 @@ function onCodeClick(e: Event) {
   if (!open) box.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 if (typeof document !== "undefined") document.addEventListener("click", onCodeClick);
-export function md(text: string, opts: { breaks?: boolean } = {}) {
+/** Markdown → gesäuberter HTML-Text (mit Zwischenspeicher). */
+function mdHtml(text: string, opts: { breaks?: boolean } = {}): string {
   const key = (opts.breaks === false ? "d" : "c") + "\u0000" + (text || "");
   const hit = mdCache.get(key);
-  if (hit !== undefined) return unsafeHTML(hit);
+  if (hit !== undefined) return hit;
   // chat messages keep single line breaks; documents (breaks: false) reflow wrapped lines
   let raw = marked.parse(text || "", { async: false, gfm: true, breaks: opts.breaks ?? true }) as string;
   // Tabellen in einen eigenen Scrollkasten setzen: sonst zieht eine breite Tabelle den
@@ -204,8 +209,36 @@ export function md(text: string, opts: { breaks?: boolean } = {}) {
   const out = sanitize(raw);
   if (mdCache.size > 300) mdCache.clear();
   mdCache.set(key, out);
-  return unsafeHTML(out);
+  return out;
 }
+export function md(text: string, opts: { breaks?: boolean } = {}) {
+  return unsafeHTML(mdHtml(text, opts));
+}
+
+/** Markdown in ein vorhandenes Element zeichnen, das während der Ausgabe wächst (Chatantworten). Statt den Inhalt bei
+ *  jedem Textstück zu ersetzen (wie unsafeHTML), wird der DOM-Baum abgeglichen (mdmorph.ts): fertige Teile und die
+ *  Knöpfe eines wachsenden Codeblocks bleiben dieselben Knoten. Der Text läuft durch dieselbe Säuberung wie bei md().
+ *  Als Element-Attribut: `<div class="md" ${mdLive(text, true)}></div>`; das Element bleibt sonst leer.
+ *  `caret`: Schreibmarke am Ende; sie gehört nicht zum Abgleich, sondern wird jedes Mal ans Ende gesetzt.
+ *  `id`: Kennung der Nachricht (Chat und Nachricht, bleibt bis zum Ende der Ausgabe gleich). Ändert sie sich, wird der Inhalt
+ *  neu aufgebaut, statt abgeglichen: lit verwendet das Element bei einem anderen Chat oder einer anderen Nachricht weiter. */
+class MdLive extends Directive {
+  private st: LiveState = {};
+  constructor(info: PartInfo) {
+    super(info);
+    if (info.type !== PartType.ELEMENT) throw new Error("mdLive: element binding only");
+  }
+  render(_text: string, _caret?: boolean, _id?: string) { return noChange; }
+  update(part: ElementPart, [text, caret, id]: [string, boolean?, string?]) {
+    liveUpdate(this.st, part.element, mdHtml(text), !!caret, id, out => {
+      const tpl = document.createElement("template");
+      tpl.innerHTML = out;          // schon gesäubert (sanitize), genau wie bei unsafeHTML
+      return tpl.content;
+    }, () => { const m = document.createElement("span"); m.className = "caret"; return m; });
+    return noChange;
+  }
+}
+export const mdLive = directive(MdLive);
 
 export function copyText(text: string) {
   navigator.clipboard?.writeText(text).then(() => store.notify(t("Kopiert")), () => {
@@ -221,6 +254,8 @@ export const tokens = css`
     --lm-faint: #9b9b9b; --lm-line: #dcdcdc; --lm-hover: rgba(0, 0, 0, 0.055); --lm-accent: #2d6a4f; --lm-accent-2: #3b8262;
     --lm-accent-soft: rgba(45, 106, 79, 0.12); --lm-on-accent: #ffffff; --lm-ok: #2f8a57; --lm-warn: #b98112; --lm-err: #c0433a;
     --lm-user: #e6e6e6; --lm-shadow: 0 1px 2px rgba(0,0,0,.05), 0 4px 18px rgba(0, 0, 0, .07); --lm-r: 14px;
+    /* Code (LLMitMir Code): eigener, ruhiger Ton neben dem Grün – Arbeitsumgebung statt Gespräch */
+    --lm-code: #3d5f86; --lm-code-soft: rgba(61, 95, 134, 0.10);
     --lm-head: "Inter", "Segoe UI Variable Display", "SF Pro Display", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --lm-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --lm-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -230,6 +265,7 @@ export const tokens = css`
     --lm-bg: #1c1c1c; --lm-side: #151515; --lm-panel: #252525; --lm-raise: #2b2b2b; --lm-text: #e8e8e8; --lm-muted: #a2a2a2;
     --lm-faint: #6f6f6f; --lm-line: #343434; --lm-hover: rgba(255, 255, 255, 0.06); --lm-accent: #5fae86; --lm-accent-2: #78c29c;
     --lm-accent-soft: rgba(95, 174, 134, 0.16); --lm-on-accent: #0d1a14; --lm-user: #2f2f2f;
+    --lm-code: #8db3dc; --lm-code-soft: rgba(141, 179, 220, 0.13);
     --lm-shadow: 0 1px 2px rgba(0,0,0,.35), 0 6px 22px rgba(0,0,0,.28);
   }
 
@@ -639,15 +675,15 @@ export const menuItemStyles = css`
 `;
 
 // ------------------------------------------------------------------ voice recorder (16 kHz mono WAV)
-/** Aufnahme (Float-Blöcke in der Abtastrate des Geräts) als WAV mit 16 kHz mono – so erwartet es die Spracherkennung. */
-export function encodeWav(chunks: Float32Array[], rate: number): Blob {
-  return wavBlob(toPcm16k(chunks, rate));
-}
-
-/** Wie `encodeWav`, aber lange Aufnahmen in Stücken von höchstens 4 Minuten (Home Assistant nimmt höchstens 16 MB
- *  je Anfrage an – vorher endete ein Diktat ab etwa 8,5 Minuten mit „HTTP 413“). */
+/** Wie `encodeWav` (sttplan.ts), aber für ein Diktat: Stille am Anfang und Ende abgeschnitten und lange Aufnahmen in Stücken von
+ *  höchstens 4 Minuten (Home Assistant nimmt höchstens 16 MB je Anfrage an – vorher endete ein Diktat ab etwa
+ *  8,5 Minuten mit „HTTP 413“). */
 export function encodeWavParts(chunks: Float32Array[], rate: number): Blob[] {
-  return splitPcm(toPcm16k(chunks, rate)).map(wavBlob);
+  const t0 = performance.now();
+  const parts = splitPcm(trimSilence(toPcm16k(chunks, rate))).map(wavBlob);
+  const ms = performance.now() - t0;
+  for (const p of parts) encodeMs.set(p, ms);
+  return parts;
 }
 
 export class VoiceRecorder {
@@ -712,14 +748,18 @@ export function confirmDialog(text: string, okLabel = t("Löschen"), cancelLabel
 export class Confirm extends LitElement {
   @property() text = ""; @property() ok = "OK"; @property() cancel = ""; @property({ type: Boolean, reflect: true }) dark = false;
   private finished = false;
+  private reg: OverlayHandle | null = null;
+  connectedCallback() { super.connectedCallback(); this.reg = addOverlay(() => this.done(false)); }  // Adresswechsel = Abbrechen
+  disconnectedCallback() { super.disconnectedCallback(); this.reg?.remove(); this.reg = null; }
   static styles = [tokens, base, modalBoxCss, css`
     .box { max-height: calc(100dvh - 32px); overflow-y: auto; background: var(--lm-panel); color: var(--lm-text); border-radius: 16px; padding: 20px; width: min(420px, calc(100vw - 32px));
       box-sizing: border-box; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
-    .box p { margin: 0 0 18px; line-height: 1.5; }
+    .box p { margin: 0 0 18px; line-height: 1.5; white-space: pre-line; }  /* mehrere Folgen: je Zeile eine */
   `];
   private done(v: boolean) {
     if (this.finished) return;
     this.finished = true;
+    this.reg?.remove(); this.reg = null;
     this.renderRoot.querySelector("dialog")?.close();
     this.dispatchEvent(new CustomEvent("done", { detail: v }));
   }

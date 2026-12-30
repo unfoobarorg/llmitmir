@@ -122,3 +122,20 @@ test("Modellmenü oben: meistgenutzte zuerst, nur wählbare, höchstens vier, so
   assert.deepEqual(favorites(ms, [], ["b", undefined, "b", "zz", "c"], 4, ok).map(m => m.id), ["b", "c"]);
   assert.deepEqual(favorites(ms, undefined, []), []);
 });
+
+test("Freigabe folgt der Einstufung des Admins, die Gruppe bleibt", () => {
+  const known = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d", external: true }];
+  const mg: Groups = { groups: [{ id: "g", name: "Lokal" } as any], assign: { a: "g", b: "g", c: "g", d: "g" }, order: [] };
+  const cat = catalog(known, [], {}, { a: "lokal", b: "extern", c: "unklar", d: "extern" });
+  assert.deepEqual(cat.map(m => [m.key, m.external, m.forwarded]), [["a", false, false], ["b", true, false], ["c", true, false], ["d", true, true]]);
+  // wie may_use_model: extern nur für gelistete Personen – der Schalter steht ohne Liste auf „aus“
+  assert.deepEqual(cat.map(m => allowed({}, m.key, "u1", m.external)), [true, false, false, false]);
+  assert.equal(adminView(mg, cat).groups[0].models.length, 4);
+  // „Wer darf?“: erst teilweise, nach dem Einschalten steht die Person bei jedem externen Modell in der Liste
+  assert.equal(accessState({}, cat, "u1"), "some");
+  const acc = groupAccess({}, cat, "u1", true, ["u1", "u2"]);
+  assert.deepEqual(acc, { b: ["u1"], c: ["u1"], d: ["u1"] });
+  assert.equal(accessState(acc, cat, "u1"), "all");
+  // ohne Angabe vom Server gilt wie bisher nur die Angabe des Anbieters
+  assert.deepEqual(catalog(known, []).map(m => m.external), [false, false, false, true]);
+});

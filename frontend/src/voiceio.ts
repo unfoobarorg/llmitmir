@@ -8,7 +8,10 @@
 // klingt auf jedem Gerät gleich und funktioniert auch in der Companion-App auf Android, deren Webansicht keine
 // eigene Sprachausgabe hat. Ist sie nicht eingerichtet, mit der Sprachausgabe von Home Assistant (die Stimme des
 // Sprachassistenten, z. B. Piper oder Home Assistant Cloud), sonst mit der Stimme des Browsers.
-import { encodeWav } from "./ui";
+// In Chats mit internen Daten liest bei eingeschalteter Gruppen-Policy nur eine Stimme des Geräts (geraetestimme.ts).
+import { encodeWav, latePeekDue } from "./sttplan";
+import { geraetestimme } from "./geraetestimme";
+import type { SttOrt } from "./sttort";
 
 type Hass = any;
 
@@ -29,10 +32,15 @@ export class Mic {
   maxMs = 120000;
   /** Nach so viel Stille gibt es schon einen Zwischenstand (`onPause`) – lange vor dem Ende der Äußerung. */
   peekMs = 450;
+  /** Wurde der Zwischenstand abgelehnt (`onPause` gibt `false` zurück, z. B. weil kurz vorher schon einer ging), kommt
+   *  er nach so viel Stille noch einmal – als „später Zwischenstand“. Das ist meist die letzte Pause der Äußerung:
+   *  Ihre Abschrift läuft dann schon, während die Pause noch abgewartet wird, und ersetzt die Abschrift am Ende. */
+  latePeekMs = 700;
   onStart?: () => void;
   /** Kurze Pause mitten in der Äußerung: das bisher Gesagte, damit schon mitgedacht werden kann.
-   *  `id` kennzeichnet den Zwischenstand; `onEnd` nennt ihn wieder, wenn danach nichts mehr gesagt wurde. */
-  onPause?: (wav: Blob, id: number) => void;
+   *  `id` kennzeichnet den Zwischenstand; `onEnd` nennt ihn wieder, wenn danach nichts mehr gesagt wurde.
+   *  `late`: der zweite Anlauf in derselben Pause. Rückgabe `false`: abgelehnt, später noch einmal anbieten. */
+  onPause?: (wav: Blob, id: number, late?: boolean) => boolean | void;
   /** Äußerung fertig; `null`, wenn es doch nur ein Geräusch war. `id` > 0: Sie ist dieselbe wie der
    *  Zwischenstand mit dieser Nummer (danach kam nur noch Stille) – dessen Abschrift gilt also weiter. */
   onEnd?: (wav: Blob | null, id: number) => void;
@@ -47,6 +55,7 @@ export class Mic {
   private peeked = false;   // für die laufende Pause gibt es schon einen Zwischenstand
   private snap = 0; private seq = 0;
   private cut = 0;          // für die laufende Pause gilt diese (kürzere oder längere) Wartezeit
+  private retry = false;    // der Zwischenstand dieser Pause wurde abgelehnt: nach latePeekMs noch einmal anbieten
 
   /** Die Abschrift des Zwischenstands `id` ist da: Die laufende Pause endet nach `ms` Stille statt nach
    *  `silenceMs` – kürzer, wenn der Satz fertig klingt, länger, wenn er mitten im Gedanken abbricht.
@@ -74,7 +83,7 @@ export class Mic {
   /** Mikrofon stumm (Pause): das Betriebssystem zeigt dann auch keine Aufnahme mehr an. */
   setMuted(m: boolean) { this.stream?.getAudioTracks().forEach(t => (t.enabled = !m)); if (m) { this.reset(); this.level = 0; } }
 
-  private reset() { this.hearing = false; this.chunks = []; this.pre = []; this.voiced = 0; this.silence = 0; this.total = 0; this.fresh = 0; this.peeked = false; this.snap = 0; this.cut = 0; }
+  private reset() { this.hearing = false; this.chunks = []; this.pre = []; this.voiced = 0; this.silence = 0; this.total = 0; this.fresh = 0; this.peeked = false; this.snap = 0; this.cut = 0; this.retry = false; }
 
   private block(d: Float32Array) {
     let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] * d[i];
@@ -97,13 +106,16 @@ export class Mic {
       return;
     }
     this.chunks.push(copy);
-    if (rms > thr * 0.65) { this.silence = 0; this.total += ms; this.fresh += ms; this.peeked = false; this.cut = 0; }
+    if (rms > thr * 0.65) { this.silence = 0; this.total += ms; this.fresh += ms; this.peeked = false; this.cut = 0; this.retry = false; }
     else this.silence += ms;
     const trimmed = (keepMs: number) => this.chunks.slice(0, Math.max(1, this.chunks.length - Math.floor(Math.max(0, this.silence - keepMs) / ms)));
     // kurze Pause: Zwischenstand herausgeben, damit schon abgeschrieben und mitgedacht werden kann
     if (!this.peeked && this.onPause && this.silence >= this.peekMs && this.fresh >= 250 && this.total >= 280) {
       this.peeked = true; this.fresh = 0; this.snap = ++this.seq;
-      this.onPause(encodeWav(trimmed(300), this.rate), this.snap);
+      this.retry = this.onPause(encodeWav(trimmed(300), this.rate), this.snap) === false;
+    } else if (this.onPause && latePeekDue({ retry: this.retry, fresh: this.fresh, silence: this.silence, lateMs: this.latePeekMs, endMs: this.cut || this.silenceMs })) {
+      this.retry = false;
+      this.onPause(encodeWav(trimmed(300), this.rate), this.snap, true);
     }
     if (this.silence >= (this.cut || this.silenceMs) || this.chunks.length * ms > this.maxMs) {
       const chunks = trimmed(350), enough = this.total >= 280;                // Stille am Ende kürzen
@@ -219,6 +231,15 @@ export class Speaker {
   /** Wenn die feste Stimme nicht erreichbar ist, liest diese hier (statt gar nichts). */
   fallback?: TtsChoice;
   lang = "de";
+  /** Zu welchem Chat der Text gehört – der Server prüft damit, ob er an die eingebaute Stimme darf. */
+  ort: () => SttOrt = () => ({});
+  /** Darf hier nur eine Stimme des Geräts lesen? Wird für jedes Stück neu gefragt: Ein Chat kann mittendrin intern werden. */
+  nurGeraet: () => boolean = () => false;
+  /** Stimmprobe: Der Server spricht seinen festen Text, nicht den mitgegebenen. */
+  probe = false;
+  /** Es dürfte nur eine Gerätestimme lesen, aber es gibt keine: Der Text steht nur im Bild. */
+  stumm = false;
+  onStumm?: () => void;
   /** Wird aufgerufen, wenn ein Stück beginnt (Untertitel) und wenn alles gesagt ist (`null`). */
   onSpeak?: (text: string | null) => void;
   private queue: Item[] = [];
@@ -231,6 +252,7 @@ export class Speaker {
   private fake = 0;           // Stimme ohne messbaren Pegel (Browser): Mundbewegung nachahmen
   private failed = false;
   private ready = new Map<string, Promise<AudioBuffer | null>>();   // vorab erzeugte Sätze (Überbrückung)
+  private abgelehnt = new Set<string>();   // hat der Server nicht an die eingebaute Stimme gelassen
   private _hold = false;
   /** Die Stimme ist gerade zu hören (nicht nur vorgemerkt). */
   sounding = false;
@@ -254,7 +276,7 @@ export class Speaker {
     const gen = this.gen, c = this.choice;
     if (c.kind !== "ha" && c.kind !== "robot") return;
     for (const text of texts) {
-      if (gen !== this.gen || this.choice !== c) return;
+      if (gen !== this.gen || this.choice !== c || this.nurGeraet()) return;
       if (this.ready.has(text)) continue;
       const p = this.synth(text, c).catch(() => null);
       this.ready.set(text, p);
@@ -265,7 +287,7 @@ export class Speaker {
   say(text: string) {
     if (!text.trim()) return;
     const item: Item = { text };
-    if (this.choice.kind === "ha" || this.choice.kind === "robot") item.audio = this.ready.get(text) || this.synth(text, this.choice).catch(() => null);
+    if ((this.choice.kind === "ha" || this.choice.kind === "robot") && !this.nurGeraet()) item.audio = this.ready.get(text) || this.synth(text, this.choice).catch(() => null);
     this.queue.push(item);
     this.pump();
   }
@@ -300,7 +322,8 @@ export class Speaker {
       // Die feste Stimme von LLMitMir: auf dem Server gesprochen, damit sie auf jedem Gerät gleich klingt
       res = await this.hass.fetchWithAuth("/api/llmitmir/speak", { method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, lang: this.lang, voice: c.voice }) });
+        body: JSON.stringify({ text, lang: this.lang, voice: c.voice, ...this.ort(), ...(this.probe ? { probe: true } : {}) }) });
+      if (res.status === 403 && (await res.clone().json().catch(() => ({}))).gesperrt) this.abgelehnt.add(text);
     } else {
       // cache: false – einmalige Sätze sollen nicht dauerhaft im TTS-Ordner von Home Assistant landen
       const r = await this.hass.callApi("POST", "tts_get_url", { engine_id: c.engine, message: text, cache: false,
@@ -341,10 +364,13 @@ export class Speaker {
       this.playing = false; this.fake = 0; this.sounding = false; this.lastSound = performance.now(); this.pump();
     };
     let buf: AudioBuffer | null = null;
+    const nurGeraet = () => this.nurGeraet() || this.abgelehnt.has(item.text);
     if (item.audio) {
       buf = await item.audio;
       if (gen !== this.gen) return;
-      if (!buf && this.choice.kind === "robot" && this.fallback && this.fallback.kind !== "none") {
+      if (!buf && nurGeraet()) {
+        // keine Ersatzstimme: Auch die von Home Assistant und vom Browser können den Text hinausschicken
+      } else if (!buf && this.choice.kind === "robot" && this.fallback && this.fallback.kind !== "none") {
         // die feste Stimme ist nicht erreichbar: für dieses und alle weiteren Stücke die Ersatzstimme nehmen
         this.choice = this.fallback;
         if (!this.failed) { this.failed = true; console.warn("LLMitMir: die feste Stimme ist nicht erreichbar – es liest die Sprachausgabe von Home Assistant oder der Browser."); }  // i18n-ok: Konsole
@@ -355,6 +381,14 @@ export class Speaker {
         console.warn("LLMitMir: die Stimme ist nicht nutzbar – es liest die Sprachausgabe von Home Assistant oder der Browser.");  // i18n-ok: Konsole
       }
     }
+    let geraet: SpeechSynthesisVoice | null = null;
+    const frei = !!buf || this.choice.kind === "none" || !nurGeraet();
+    if (!frei) {
+      geraet = await geraetestimme(browserTts() ? speechSynthesis : undefined, this.lang);
+      if (gen !== this.gen) return;
+    }
+    this.stumm = !frei && !geraet;
+    if (this.stumm) this.onStumm?.();
     this.sounding = true;
     this.onSpeak?.(item.text);
     if (buf) {
@@ -366,12 +400,12 @@ export class Speaker {
       return;
     }
     this.fake = 1;
-    if (this.choice.kind !== "none" && browserTts()) {
+    if (this.choice.kind !== "none" && browserTts() && !this.stumm) {
       const u = new SpeechSynthesisUtterance(item.text);
-      u.lang = this.lang;
+      u.lang = geraet?.lang || this.lang;
       const l = this.lang.toLowerCase().slice(0, 2);
       const voices = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith(l));
-      const voice = voices.find(v => v.default) || voices.find(v => v.localService) || voices[0];
+      const voice = geraet || voices.find(v => v.default) || voices.find(v => v.localService) || voices[0];
       if (voice) u.voice = voice;
       // manche Browser melden das Ende nie: nach großzügiger Zeit geht es trotzdem weiter
       const guard = setTimeout(() => { try { speechSynthesis.cancel(); } catch { /* egal */ } next(); }, 6000 + item.text.length * 130);

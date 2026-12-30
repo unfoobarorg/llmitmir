@@ -1,6 +1,7 @@
 // LLMitMir panel root: layout, sidebar, routing, event subscription.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
+import { meldeBadge } from "./meldelogik";
 import { Api, store, navigate, isSimple, codeVisible, hassBus, permHere } from "./api";
 import { tokens, base, icon, fmtTime, menuItemStyles, confirmDialog, safeElement } from "./ui";
 import { pageSkeleton, skeletonStyles } from "./skeleton";
@@ -124,6 +125,9 @@ export class LLMitMirPanel extends LitElement {
     .ni.new { color: var(--lm-accent); font-weight: 560; }
     .ni.new .plus { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--lm-accent); color: var(--lm-on-accent); margin: -2px; }
     .ni .kbd { margin-left: auto; font-size: 11px; color: var(--lm-faint); border: 1px solid var(--lm-line); border-radius: 6px; padding: 0 5px; }
+    .foot .iconbtn { position: relative; }
+    .abadge { position: absolute; top: 0; right: 0; min-width: 15px; box-sizing: border-box; padding: 0 4px; border-radius: 999px; font-size: 10px; line-height: 15px;
+      text-align: center; background: var(--lm-accent); color: var(--lm-on-accent); }
     .ni .badge { margin-left: auto; font-size: 11px; background: var(--lm-accent-soft); color: var(--lm-accent); border-radius: 999px; padding: 1px 7px; }
     .recents { flex: 1; overflow-y: auto; padding: 6px 8px; min-height: 0; }
     .rh { font-size: 11.5px; color: var(--lm-faint); padding: 12px 10px 4px; font-weight: 550; }
@@ -183,7 +187,7 @@ export class LLMitMirPanel extends LitElement {
     .small nav { position: absolute; z-index: 16; left: 0; top: 0; bottom: 0; transform: translateX(-100%); width: min(300px, 86vw); box-shadow: 10px 0 40px rgba(0,0,0,.18); }
     .small nav.open { transform: none; }
     .toast { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--lm-text); color: var(--lm-bg);
-      padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 50; box-shadow: 0 10px 30px rgba(0,0,0,.25); animation: fadeIn .2s; max-width: 90vw; }
+      padding: 10px 16px; border-radius: 12px; font-size: 14px; z-index: 50; box-shadow: 0 10px 30px rgba(0,0,0,.25); animation: fadeIn .2s; max-width: 90vw; white-space: pre-line; }   /* mehrzeilig: Ordner-Angaben beim Tippen */
     .update { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 60; width: min(560px, calc(100% - 20px));
       background: var(--lm-raise); color: var(--lm-text); border: 1px solid var(--lm-accent); border-radius: 14px; padding: 10px 12px;
       display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.25); animation: fadeIn .2s; }
@@ -234,6 +238,13 @@ export class LLMitMirPanel extends LitElement {
     .modesw .wdot { position: absolute; top: 1px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--lm-warn);
       border: 1.5px solid var(--lm-side); box-sizing: content-box; }
     .col .modesw { display: none; }
+    /* Code: Die Leiste nimmt einen Hauch des Code-Tons an, „Neue Code-Session“ und der Schalter tragen ihn ganz – man sieht,
+       in welchem Raum man ist. Die Liste ist etwas dichter (Sessions sind Arbeitsstände, keine Gespräche). */
+    nav.code { background: color-mix(in srgb, var(--lm-code) 6%, var(--lm-side)); }
+    nav.code .ni.new { color: var(--lm-code); }
+    nav.code .ni.new .plus { background: var(--lm-code); }
+    nav.code .modesw button.on { background: var(--lm-code-soft); color: var(--lm-code); }
+    nav.code .rc { height: 29px; }
   `];
 
   /** Chat oder Code: welche Chats und Bereiche die Seitenleiste zeigt. Ohne Code (einfache Ansicht) immer „Chat“. */
@@ -1117,9 +1128,10 @@ export class LLMitMirPanel extends LitElement {
     const ni = (route: string, ic: string, label: string, active: boolean, badge?: any) =>
       html`<button class="ni ${active ? "on" : ""}" title=${label} @click=${() => navigate(route)}>${icon(ic)}<span class="lbl">${label}</span>${badge ? html`<span class="badge">${badge}</span>` : nothing}</button>`;
     const waiting = modeWaiting(d?.chats || [], store.permissions);
+    const melde = meldeBadge(d?.meldungen);   // offene Meldungen für Admins (meldestelle.ts)
     const modeBtn = (m: SideMode, ic: string, label: string) => html`<button class=${mode === m ? "on" : ""} aria-pressed=${mode === m} title=${label} aria-label=${waiting[m] ? `${label} – ${t("Wartet auf deine Freigabe")}` : label}
           @click=${() => this.setMode(m)}>${icon(ic, 18)}${waiting[m] ? html`<span class="wdot"></span>` : nothing}</button>`;
-    return html`<nav class="${this.collapsed && !this.small ? "col" : ""} ${this.drawer ? "open" : ""} ${this.drag ? "dragging" : ""} ${this.sizing ? "sizing" : ""}" style="--nav-w:${this.navW}px">
+    return html`<nav class="${mode === "code" ? "code" : ""} ${this.collapsed && !this.small ? "col" : ""} ${this.drawer ? "open" : ""} ${this.drag ? "dragging" : ""} ${this.sizing ? "sizing" : ""}" style="--nav-w:${this.navW}px">
       <div class="grip" role="separator" aria-orientation="vertical" tabindex="0" aria-label=${t("Breite der Seitenleiste")} title=${t("Zum Ändern der Breite ziehen, Doppelklick setzt sie zurück")}
         aria-valuemin=${NAV_MIN} aria-valuemax=${NAV_MAX} aria-valuenow=${this.navW}
         @pointerdown=${this.gripDown} @keydown=${this.gripKey} @dblclick=${this.gripReset}></div>
@@ -1145,7 +1157,8 @@ export class LLMitMirPanel extends LitElement {
       <div class="recents">${this.selecting ? nothing : html`${this.pinnedBlock()}${this.sectionTree()}${this.projectTree()}`}${this.recents()}</div>
       <div class="foot"><span class="avatar">${(d?.user?.name || "?").slice(0, 1).toUpperCase()}</span>
         <span class="name grow ellipsis" style="font-size:13.5px">${d?.user?.name}</span>
-        ${d?.user?.is_admin ? html`<button class="iconbtn ${pop === "admin" ? "on" : ""}" title=${t("Admin")} @click=${() => navigate("/admin")}>${icon("admin")}</button>` : nothing}
+        ${d?.user?.is_admin ? html`<button class="iconbtn ${pop === "admin" ? "on" : ""}" title=${melde ? t("Admin – Meldungen: {n}", { n: melde }) : t("Admin")}
+          @click=${() => navigate("/admin")}>${icon("admin")}${melde ? html`<span class="abadge">${melde}</span>` : nothing}</button>` : nothing}
         <button class="iconbtn ${pop === "settings" ? "on" : ""}" title=${t("Einstellungen")} @click=${() => navigate("/settings")}>${icon("settings")}</button></div>
     </nav>`;
   }

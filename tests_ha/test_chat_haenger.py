@@ -20,6 +20,14 @@ async def _ws(client, typ: str, **kw) -> dict:
     return await client.receive_json()
 
 
+async def _run_ended(m, run_id: str) -> None:
+    """Auf das Ende des Laufs warten. Endet er sofort (der Anbieter lehnt gleich ab), ist sein Eintrag schon weg,
+    bevor der Test ihn nachschlägt – dann ist er eben schon fertig."""
+    run = m.runs.get(run_id)
+    if run is not None:
+        await run.task
+
+
 def _with_models(m) -> None:
     from custom_components.llmitmir import models as MS
 
@@ -52,7 +60,7 @@ async def test_a_provider_error_reaches_the_open_view_and_the_chat_takes_the_nex
     admin = await hass_ws_client(hass)
     msg = await _ws(admin, "chat/send", chat_id=chat["id"], text="Hallo", tools=[])
     assert msg["success"], msg
-    await m.runs[msg["result"]["run_id"]].task
+    await _run_ended(m, msg["result"]["run_id"])
 
     # die Fehlermeldung kommt als Nachricht in der Ansicht an, nicht nur im gespeicherten Verlauf
     shown = [e["message"] for e in events if e.get("type") == "message" and e["message"].get("error")]
@@ -68,7 +76,7 @@ async def test_a_provider_error_reaches_the_open_view_and_the_chat_takes_the_nex
     # die nächste Nachricht wird ganz normal beantwortet (nicht eingereiht)
     msg = await _ws(admin, "chat/send", chat_id=chat["id"], text="Noch einmal", tools=[])
     assert msg["success"] and msg["result"]["run_id"], msg
-    await m.runs[msg["result"]["run_id"]].task
+    await _run_ended(m, msg["result"]["run_id"])
     saved = await st.async_get_chat(chat["id"])
     assert saved["messages"][-1]["content"] == "Fertig" and saved["status"] == "idle" and not saved.get("queued")
     unsub()

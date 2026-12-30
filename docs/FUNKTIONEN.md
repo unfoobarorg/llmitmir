@@ -12,7 +12,7 @@
   oder „Automatisch“ (folgt der Sprache ihres Profils in Home Assistant; eine Sprache, die LLMitMir nicht kennt, wird
   Englisch). Nach dem Speichern lädt die Seite einmal neu. Die Wahl gilt für die ganze Oberfläche samt Datum und Zahlen,
   für Fehlermeldungen und Hinweise des Servers, Push-Nachrichten (Freigaben, Ergebnisse geplanter Aufgaben) und die
-  Stimme im Sprachgespräch, außerdem für Chat-Titel und Berichte geplanter Aufgaben. Im Chat antworten die Modelle
+  Stimme im Sprachgespräch, außerdem für Berichte geplanter Aufgaben. Im Chat antworten die Modelle (und Chat-Titel)
   dagegen immer in der Sprache der letzten Nachricht der Person: Eine deutsche Frage bekommt eine deutsche Antwort,
   auch bei englischer Oberfläche (`i18n.answer_language_prompt`). Das gilt auch für Code-Sessions, Teilaufgaben (in der
   Sprache des Auftrags) und nach einem Modellwechsel. **Sprache beim Sprechen** ist eine eigene Einstellung daneben, unabhängig von der Oberfläche:
@@ -28,7 +28,7 @@
   *Datenschutz & Freigaben* (Lebensdauer, Freigaben, erlaubte Server), *Nutzung*, *API-Schlüssel* (nur wenn der Admin
   eigene Schlüssel vorsieht) und *Import aus Claude*. Admin: *Personen* (Zugriff, Kontingente, Ansicht, AD/LDAP),
   *Anbieter & Schlüssel*, *Modelle*, *Externe Modelle & Kosten*, *Zugänge & Konnektoren*, *Skills*, *Werkbank*,
-  *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche), *Monitoring* und
+  *Meldungen* (Meldestelle für Admins), *Benachrichtigungen* (Geräte je Person), *Weitere Dienste* (Websuche, Sprachausgabe, Dashboards, Chatsuche), *Monitoring* und
   *Kontextauslastung* (auch lange Chats zusammenfassen).
   Jede Änderung speichert automatisch (siehe *Auto-Save*).
 - **Auto-Save mit „Rückgängig“** (`frontend/src/autosave.ts`, `configrev.py`): Im Admin-Portal, in den persönlichen
@@ -88,6 +88,19 @@
   Server-IP dorthin). *Websuche testen* zeigt je Engine „ok“, „CAPTCHA“ oder „too many requests“. Die Expertenansicht zeigt Stufe und
   Engines an der Werkzeugkarte, die einfache Ansicht nichts außer einem Alltagssatz bei eingeschränkter Suche. Die Engine-Listen
   sind Startwerte aus einem Heimtest; welche Engines von der Server-IP aus laufen, zeigt erst ein Lauf auf dem Zielserver.
+  Antwortet SearXNG selbst nicht brauchbar, nennen Test und Suche den Grund (DNS, Zeitüberschreitung, Verbindung abgelehnt,
+  TLS, HTTP-Status, kein JSON bzw. 403: `search.formats: json` fehlt).
+- **Suchqualität**: Die Werkzeugbeschreibung lenkt das Modell zu Stichwörtern statt ganzer Fragen. Auf Wunsch entfernt
+  LLMitMir aus Fragen Frage- und Füllwörter (nur mit Fragezeichen am Ende, nie in Anführungszeichen, Eigennamen bleiben; das
+  Ergebnis nennt den gesendeten `suchtext`). Treffer ohne jedes Wort der Suche rutschen nach hinten und fallen weg, wenn
+  mindestens drei passende bleiben – nie alle. Beides stellt der Admin unter *Weitere Dienste → Websuche* ein (Standard:
+  Kürzen aus, weil es bei Yahoo gemessen nichts brachte; Filter an). *Fachsuchmaschinen*: Für die Bereiche
+  `it`, `wissenschaft` und `wissen` trägt der Admin Zusatz-Engines ein (Vorschläge per Klick, leer = aus); das Modell wählt den
+  Bereich je Suche mit `bereich`. Neue Fach-Engines fragen wie jede Ausweitung nach. *Zustand der Suchmaschinen* (Websuche und
+  *Admin → Monitoring → Kontrolle*) zeigt seit dem letzten Neustart je Engine: antwortet, gesperrt mit Restzeit oder zuletzt Fehler,
+  dazu Grund und Fehler in 24 Stunden. Messen lässt sich die Wirkung mit `tests/websuche_messen.py` und dem Testsatz
+  `tests/fixtures/websuche_testsatz.json` (keine eigenen Zusatzpakete, nur was `websearch.py` importiert; läuft im Container
+  von Home Assistant auf dem Server).
 - **Versionsnummer**: In jeder Ansicht, einfach und Experte, steht die Version von LLMitMir dezent grau unten links im Hauptfenster (rechts neben der Seitenleiste).
 - **Herkunft der Modelle**: Unter *Admin → Modelle* steht der Anbieter als Marke an jedem Modell und im Modell-Popup (Name des Hauptanbieters;
   bei Modellen, die er an kommerzielle Anbieter weiterleitet, mit Hinweis). Unter *Admin → Externe Modelle & Kosten*
@@ -113,6 +126,27 @@
   hält Herkunft, Lizenz, Hosting-Ort und Modellkarte fest. Mit der eingeschalteten **Zulassungsliste** sind nur
   zugelassene Modelle wählbar – von Hand, für die Automatik, als Notfall- oder Ersatzmodell und beim Wechsel mitten
   im Lauf. Zum Einschalten muss mindestens ein angebotenes Modell zugelassen sein. Änderungen stehen im Zugriffsprotokoll.
+- **Neue Modelle erst nach Freigabe** (`modellfreigabe.py`, nur bei aktiver Gruppen-Policy,
+  [ADR-0030](adr/0030-neue-modelle-erst-nach-freigabe.md)): Die Zulassungsliste gilt dann immer, ihr eigener Schalter lässt
+  sich nicht ausschalten. Ein neues Modell ist für alle gesperrt, bis ein Admin es einstuft und freigibt; die Admins bekommen
+  eine Meldung. Ein fest gewähltes gesperrtes Modell wird mit Grund abgelehnt und protokolliert, nie still ersetzt; die
+  Automatik wählt nur unter freigegebenen. „Modelle einstufen“ zeigt die offenen Modelle mit Vorschlägen und Sammelauswahl.
+  Externe Modelle brauchen zusätzlich die Freigabe je Person unter *Modelle*. War die Policy beim Update schon an, laufen
+  vorhandene Modelle weiter (Kennzeichen „läuft übergangsweise“), bis ein Admin entscheidet.
+  Einschalten geht erst mit einem freigegebenen Chatmodell, und das letzte lässt sich nicht sperren. „Unklar“ genügt nicht für
+  eine Freigabe. **Spracherkennung:** Das eingetragene Modell steht mit in der Liste und braucht Einstufung und Freigabe. Läuft es
+  extern, geht in Chats mit internen Daten keine Spracheingabe, auch keine Abschrift von Tonaufnahmen; der Hinweis kommt vor der
+  Aufnahme. Die Spracherkennung des Browsers bleibt bei eingeschalteter Gruppen-Policy aus.
+- **Gruppen-Policy** (*Admin → Gruppen-Policy*, `policyadmin.py`): Vorgaben für alle (Standard-Policy) und je Einheit aus
+  *Rollen & Teams*, dazu die Rechte-Rollen „Erweitert“, „Freigabe“ und „Datenschutz/Audit“. Standard: aus. Vor dem
+  Einschalten kommt die Liste zum Einstufen der Modelle, dann eine Rückfrage mit den Folgen. Eingeschaltet
+  antworten ab der Datenklasse „intern“ nur noch lokale Modelle (ohne Angabe gilt „intern“). Bevor in einem Chat ohne
+  Projekt eine hochgeladene Datei an ein externes Modell geht, fragt LLMitMir, ob sie interne Daten enthält; ebenso
+  bevor eine Tondatei an eine externe Spracherkennung geht, auch mit lokalem Chatmodell. Außerdem brauchen
+  Code-Sessions, geplante Aufgaben und die Werkbank die Rolle „Erweitert“, neue Konnektoren eine Datenklasse.
+  Die einzelnen Vorgaben (Modelle, Werkzeuge, Domains, Fristen, Mengen) werden gespeichert und angezeigt, aber noch nicht
+  durchgesetzt; die Oberfläche kennzeichnet das. Jede Person sieht unter *Einstellungen → Datenschutz & Freigaben*, was für
+  sie gilt.
 - **Dateien ansehen statt nur herunterladen**: Erzeugte Dateien und Anhänge öffnen sich in einem eigenen Betrachter im
   Panel – Bilder, PDFs (seitenweise, als Bild gerendert), Texte, Ton, Video sowie **Word- und Excel-Dateien** (Absätze
   und Tabellen als lesbarer Ausschnitt, ohne Makros und ohne Formeln). Das funktioniert im Browser und in den mobilen
@@ -122,9 +156,10 @@
   Zeilen eingeklappt und aufklappbar), Anhängen (Bilder, PDFs, Texte, **Tonaufnahmen** –
   sie werden mit derselben Spracherkennung wie die Spracheingabe abgeschrieben; zwei Anhänge mit demselben Namen
   bleiben beide erhalten, der zweite heißt dann `image (2).png`) und **Spracheingabe**
-  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; lange Diktate gehen in Stücken von
-  höchstens 4 Minuten an den Anbieter, ein kurzes Limit des Anbieters wird abgewartet; das Mikrofon bleibt auch während
-  einer Antwort neben dem Stopp-Knopf). Das **„+“** links im Eingabefeld fügt Dateien oder Fotos hinzu, wählt in Code
+  (über `/audio/transcriptions` des Anbieters, Fallback Browser-Spracherkennung; Stille am Anfang und Ende wird abgeschnitten,
+  lange Diktate gehen in Stücken von höchstens 4 Minuten an den Anbieter, je zwei gleichzeitig, ein kurzes Limit des Anbieters wird abgewartet; das Mikrofon bleibt auch während
+  einer Antwort neben dem Stopp-Knopf und neben „Senden“, wenn schon Text im Feld steht – ein weiteres Diktat hängt seinen
+  Text hinten an). Das **„+“** links im Eingabefeld fügt Dateien oder Fotos hinzu, wählt in Code
   den Ordner und schaltet im Chat die Werkzeuge (einfache Ansicht: nur Dateien). Stehen in der Seitenleiste mehr als
   zehn Chats, bietet sie *Chats auswählen* an: mehrere Chats markieren (einzeln oder alle) und in einem Zug löschen.
 - **Globale Suche** (ersetzt die frühere Seite *Chats*): *Suchen* in der Seitenleiste oder **Strg+K** (am Mac ⌘K) öffnet ein
@@ -145,10 +180,10 @@
   als Text gesucht. Die alte Adresse `/llmitmir/chats` öffnet das Popup über der Startseite.
   **Suchindex**: Damit die Suche im Inhalt schnell ist, hält LLMitMir die Chattexte (vereinfacht, nur zum Vergleichen) im
   Arbeitsspeicher, je Person; geänderte Chats werden beim nächsten Suchen neu gelesen, wer 30 Minuten nicht gesucht hat,
-  fällt heraus. Der Admin legt unter *Admin → Weitere Dienste → Chatsuche* die Höchstzahl für alle Personen zusammen fest
-  (Standard 5000, 0 = kein Index: jede Suche liest dann die jüngsten 400 Chats) und sieht die Belegung; *Jetzt aufräumen*
+  fällt heraus. Der Admin legt unter *Admin → Weitere Dienste → Chatsuche* die Höchstzahl der Chats im Arbeitsspeicher fest (für alle Personen
+  zusammen gezählt; ist sie zu klein, werden nur die jüngsten Chats der suchenden Person durchsucht; Standard 5000, 0 = kein Index: jede Suche liest dann die jüngsten 400 Chats) und sieht die Belegung; *Jetzt aufräumen*
   kürzt sofort auf die Einstellung.
-- **Farbmarken**: Chats (Menü → *Farbe*) und Projekte (Projektseite → *Farbe*) bekommen eine von zwölf Grundfarben. Sie
+- **Farbmarken**: Chats (Menü → *Farbe*) und Projekte (Projektseite → *Einstellungen* → *Allgemein*) bekommen eine von zwölf Grundfarben. Sie
   erscheint als Punkt in der Seitenleiste und in der Suche, die danach filtert (`/farbe`) und sortiert. Gespeichert wird nur
   der Name der Farbe; spätere Hintergründe hängen sich an diese Grundfarbe.
 - **Nachricht schreiben** (Expertenansicht): An jeder Antwort im Chat und an gelesenen Mails (*Antworten*) öffnet das
@@ -216,7 +251,8 @@
 - **Chat-Titel aus dem Inhalt**: Beim Absenden steht zunächst der Anfang der Nachricht in der Seitenleiste. Ist die erste
   Antwort fertig, schreibt ein sparsames Modell (Rolle „Teilaufgabe“, ohne Denkphase, im Hintergrund) einen kurzen Titel
   aus dem Verlauf – 2 bis 5 Wörter, das konkrete Thema wie eine Überschrift („Kündigung Fitnessstudio“ statt „Kannst du
-  mir bei einem Brief helfen“), in der Sprache des Gesprächs. Nach der vierten Nachricht wird der Titel einmal
+  mir bei einem Brief helfen“), in der Sprache, in der die Person schreibt – nicht in der Sprache der Oberfläche; die
+  gilt nur, wenn die Nachrichten keine Sprache erkennen lassen. Nach der vierten Nachricht wird der Titel einmal
   nachgeschärft, weil sich das Thema oft erst dann zeigt. Selbst umbenannte Chats, geplante Aufgaben, Einrichtungs-Chats
   und Teilaufgaben behalten ihren Titel. Ältere Chats, deren Titel noch der Anfang der ersten Nachricht ist, bekommen
   beim nächsten Lauf einen neuen. Schlägt der Aufruf fehl, bleibt der bisherige Titel stehen. Ein internes Titelmodell
@@ -263,6 +299,9 @@
   oder die **weibliche Stimme** (natürlich, ohne Klangbearbeitung).
   Gesprochen wird über den Vorlesedienst von Microsoft Edge (Paket `edge-tts`) – der vorgelesene Text geht also dorthin;
   der Admin kann die eigene Stimme unter *Admin → Sprachausgabe* ausschalten.
+  Bei eingeschalteter Gruppen-Policy gilt das nicht für Chats mit internen Daten: Dort liest nur eine Stimme vor, die auf dem
+  Gerät läuft, sonst steht der Text nur im Bild ([ADR-0031](adr/0031-vorlesen-in-internen-chats.md)). Neue Gespräche zählen
+  ohne Angabe am Projekt „Gespräche“ als intern.
   Ist die Stimme nicht erreichbar oder ausgeschaltet, liest die **Sprachausgabe von Home Assistant** (die Stimme des bevorzugten
   Sprachassistenten, z. B. Piper oder Home Assistant Cloud), sonst die Stimme des Browsers oder nur als Untertitel. Es ist ein ganz normaler Chat: Open-Weight-Modelle wie
   kostenpflichtige externe Modelle (Expertenansicht: Modellwahl in den Einstellungen der Ansicht), Werkzeuge und
@@ -375,6 +414,12 @@
     Der nächste Schritt arbeitet schon mit den neuen Ordnern. Braucht das Modell unterwegs einen anderen Ordner, fragt es mit einer Karte: *Lesen erlauben*,
     *Lesen und schreiben* oder *Ablehnen* (immer, auch im Auto-Modus; geplante Aufgaben fragen nie). Nextcloud- und
     HTTP-Werkzeuge bleiben mit dem Zugang eines Ordners in den Ordnern der Session (bei GitLab in deren Projekten).
+  - **Diffs** (nur Expertenansicht): Unter jedem Werkzeugschritt, der Dateien geändert hat, steht je Datei eine Zeile
+    mit Pfad und Zeilen +/−, aufklappbar zum Diff mit Zeilennummern (kleine Änderungen sind gleich offen). An der Antwort
+    fasst eine Karte „n Dateien geändert +x −y“ alle Dateien der Antwort zusammen (erste gegen letzte Fassung), je Datei
+    aufklappbar. Erfasst werden die Code-Werkzeuge in GitLab und Nextcloud (auch Verschieben, Löschen, Konfliktkopien)
+    und Textdateien im Arbeitsbereich. Text bis 300 KB je Fassung, höchstens 400 Diff-Zeilen je Datei und 2000 je
+    Antwort; Binärdateien zeigen nur die Größen. Die Diffs liegen an der Nachricht im Chat und gehen nie an ein Modell.
   - **Konflikte**: Eine vorhandene Datei überschreibt das Modell nur, wenn es sie gelesen hat. Hat sie sich seitdem
     geändert, fragt eine Karte: *Neu lesen und Änderung neu anwenden*, *Als Kopie speichern* oder *Überschreiben*.
     Geplante Aufgaben speichern immer eine Kopie (`Name (Konflikt LLMitMir JJJJ-MM-TT HH-MM).ext`).
@@ -383,8 +428,8 @@
     Nextcloud ein oder aus – wer Code nicht nutzen darf, sieht den Schalter Chat | Code nicht.
   - **Projekte und Aufgaben**: Ein Projekt kann einen Standard-Ordner haben (`code_env`), eine geplante Aufgabe einen
     Ordner (`env`, nur die Eigentümerin bzw. der Eigentümer; Schreiben braucht die Freigabe `code_write`, bei GitLab ein
-    Commit je Lauf). Auf der Aufgabenseite heißt das Feld *Ordner (Code)*, auf der Projektseite *Standard-Ordner für
-    Code*; beide speichern automatisch. Im Chat legt `task_save` den Ordner mit `ordner` fest.
+    Commit je Lauf). Auf der Aufgabenseite heißt das Feld *Ordner (Code)*, in den Projekt-Einstellungen *Standard-Ordner
+    für Code*; beide speichern automatisch. Im Chat legt `task_save` den Ordner mit `ordner` fest.
   Schreibende Aktionen fragen nach („Einmal erlauben“, „Immer erlauben“, „Ablehnen“, „Ohne sie weitermachen“). Braucht das Modell ein Werkzeug,
   das im Chat oder Projekt nicht eingeschaltet ist, fragt es ebenfalls („Einmal erlauben“, „Für diesen Chat einschalten“),
   statt die Aufgabe abzulehnen. Ein **Zugang fragt einmal je Art der Nutzung** („Darf ich mit „Exchange“: Kontakte
@@ -493,10 +538,14 @@
     freigegeben sind. Modell-Kacheln laufen mit den Zugängen der Eigentümer*in – „für alle“ geht bei ihnen nur als
     *ansehen*, und ändert jemand anderes die Beschreibung, läuft die Kachel erst wieder, wenn die Eigentümer*in bestätigt.
 - **Projekte**: Anweisungen, Dateien, Zugänge (dem Projekt zugeordnete Zugänge sind darin vorab erlaubt), Skills, Modelle und Freigaben als Kontext für Chats, Code-Sessions und Aufgaben.
+  Die Projektseite zeigt links das Eingabefeld und die Chats des Projekts (angeheftete zuerst, dann die zuletzt benutzten), rechts drei
+  Karten: *Anweisungen* (Vorschau, Bearbeiten im Dialog), *Dateien* (die zuletzt geänderten, Hochladen) und *Einstellungen* (nur, was vom
+  Standard abweicht). Alles Weitere steht im Dialog *Projekt-Einstellungen* (Zahnrad) mit den Bereichen *Allgemein*, *Zugänge & Skills*,
+  *Werkzeuge & Freigaben* und *Datenschutz*; Änderungen speichern sofort.
   In Chats und Code-Sessions eines Projekts sind die **Werkzeuge seiner Zugänge gleich eingeschaltet** (z. B. „Nextcloud / WebDAV / CalDAV“ für
   einen Nextcloud-Zugang, „HTTP-Anfragen“ für einen Token, „E-Mail“ und „Exchange (EWS)“ je nach Dienst, „Konnektoren (MCP)“ für einen
   MCP-Konnektor) – kein neuer Chat fragt dafür erneut. **„Immer erlauben“** für eine Werkzeuggruppe gilt in einem Projekt-Chat für das
-  ganze Projekt (Teilaufgaben: nur für sich); die Projektseite zeigt diese Gruppen unter *Werkzeuge & Freigaben* und nimmt sie mit einem
+  ganze Projekt (Teilaufgaben: nur für sich); die Projekt-Einstellungen zeigen diese Gruppen unter *Werkzeuge & Freigaben* und nehmen sie mit einem
   Klick zurück. Was das Projekt dort ausgeschaltet hat, bleibt aus; schreibende Aktionen fragen weiter wie eingestellt.
 - **Auto-Modus** (Expertenansicht, ADR 0012): Unten neben dem Modell wählt man je Chat oder Code-Session *Fragen* oder *Auto*,
   wenn der Admin es der Person erlaubt hat (*Admin → Personen → Auto-Modus*, Standard: niemand; Erlauben fragt nach).
@@ -622,7 +671,10 @@
   Der Admin legt Typ, feste Felder (z. B. die Adresse der Nextcloud), weitere erlaubte Server, bei GWDG/EWS die Dienste,
   die Anmeldeart, eine **Einrichtungsanleitung für den geführten Chat** und optional eine Anleitung für das Modell fest.
   Jede Person verbindet nur ihr eigenes Konto – **auch mehrfach** (z. B. GitLab mit je einem Token für verschiedene
-  Projekte, bis zu 10 Verbindungen je Konnektor); jede Verbindung ist ein eigener Zugang mit eigenem Namen.
+  Projekte, beliebig viele Verbindungen je Konnektor); jede Verbindung ist ein eigener Zugang mit eigenem Namen.
+  Ab fünf Verbindungen zeigt die Karte die ersten drei und *Alle N anzeigen* (Warnungen und offene Formulare bleiben
+  sichtbar, der Browser merkt sich den Zustand); unter *Zugänge* stehen Konnektor-Zugänge je Konnektor als Gruppe
+  (`conngroups.ts`, `conngroupview.ts`).
   - **Felder je Konnektor:** Jedes Feld des Typs hat im Admin-Editor eine Kachel mit Schalter. *Fester Wert* gilt für
     alle, *leer* trägt jede Person selbst ein, *ausgeschaltet* heißt „wird nicht gebraucht“: Die Person sieht das Feld
     nicht, ein vorhandener Wert fliegt aus ihrem Zugang, und die automatische Prüfung verlangt es nicht (fehlt ihr dadurch
@@ -686,6 +738,11 @@
   ändern. Eigene Zugänge und Projekte bekommen sie in ihrem Formular; ein neues Projekt beginnt mit „intern“, seine
   geplanten Aufgaben erben die Klasse. Ohne Angabe gilt „intern“. Die Klasse ist die Grundlage für spätere
   Regeln der Gruppen-Policy; sie sperrt selbst noch nichts.
+- **Datenklasse lockern** (`klassenantrag.py`, nur bei aktiver Gruppen-Policy): Strenger stellt jede Person selbst, eine
+  niedrigere Klasse legt nur ein Admin fest. Die Person wählt sie am Projekt oder eigenen Zugang aus, begründet kurz und
+  sieht dort den Stand des Antrags. Der Admin entscheidet unter *Admin → Gruppen-Policy* und sieht dabei keine Inhalte.
+  Kopie, Import und ein neuer Server am Zugang beginnen wieder mindestens bei „intern“. Ein Chat behält die Klasse, die
+  er in einem Projekt hatte, auch nach Verschieben, Löschen des Projekts oder einer Genehmigung.
 - **Rechte-Rollen** (`rechte.py`, Admin-Oberfläche folgt): Nutzung, Erweitert, Freigabe, Admin, Datenschutz/Audit – je
   Person, Einheit oder als Standard. Sie wirken nur bei eingeschalteter Gruppen-Policy: Ohne „Erweitert“ sind dann
   Code-Sessions, geplante Aufgaben und die Werkbank gesperrt (mit Hinweis). Die Rolle Datenschutz/Audit kann sich
@@ -891,6 +948,22 @@
   Home Assistant weiß, welche Person die App auf einem Gerät eingerichtet hat; jede Person wählt in den Einstellungen nur
   noch unter **ihren eigenen Geräten** (mit ihren lesbaren Namen, nie mit Kennungen). Unter *Admin → Benachrichtigungsgeräte*
   sieht der Admin, welches Gerät mit welcher Person verknüpft ist, und kann es korrigieren.
+- **Meldestelle für Admins** (*Admin → Meldungen*, `meldestelle.py`, [ADR-0029](adr/0029-meldestelle-fuer-admins.md)): Offene
+  Meldungen sehen alle Admins, bis jemand sie abhakt; die Zahl steht an „Admin“ in der Seitenleiste. Gleiches wird
+  zusammengefasst, Erledigtes bleibt 30 Tage sichtbar und lässt sich wieder öffnen.
+  - **Auslöser:** neues Modell beim Hauptanbieter (gesammelt), bei aktiver Gruppen-Policy auch bei externen Anbietern und mit
+    Link zur Modellzulassung; vorhandene Modelle sind nach einem Update noch einzustufen; Anbieter lehnt den Schlüssel ab oder ist nicht erreichbar
+    (dringend, erst nach drei gleichen Befunden über mindestens zehn Minuten). Ist der Anbieter wieder da, steht das dabei.
+  - **Versand per E-Mail**, Standard aus: Ein Admin trägt Mailserver, Port, Verschlüsselung, Absender (ein Funktionspostfach),
+    Benutzer, Passwort, Basisadresse und je Admin einen Empfänger ein und prüft das mit „Testnachricht an mich“. Dringendes geht
+    sofort hinaus (höchstens eine Nachricht je Person in 15 Minuten), alles andere einmal am Tag zur eingestellten Uhrzeit.
+    Wer kein Admin mehr ist, bekommt nichts mehr.
+  - **Nach außen gehen nur ein fester Text und der Link.** Welcher Anbieter oder welches Modell gemeint ist, steht nur im
+    Admin-Bereich. Kein KI-Modell schreibt den Text.
+  - **Störungen des Versands** stehen über der Liste. LLMitMir versucht es höchstens fünfmal und dann erst wieder zur nächsten
+    Sammelzeit; die Meldungen bleiben erhalten.
+  - **Push über Home Assistant** ist ein Zusatz mit demselben festen Text, an das Gerät, das dem Admin zugeordnet ist.
+  - Einstellungen, Testnachricht und Abhaken stehen ohne Werte im Zugriffsprotokoll. Passwort: nie in der Oberfläche oder im Log.
 - **Benachrichtigungen auf der Startseite** (für Umgebungen ohne Push): Ergebnisse geplanter Aufgaben erscheinen als
   Karten auf der Startseite – im Stil der Benachrichtigungen eines Smartphones, mit kurzem Ton, wenn die Startseite
   gerade offen ist. Kurz tippen öffnet den Quellchat, lange drücken schaltet dessen Benachrichtigungen stumm, „×“ oder
@@ -918,6 +991,11 @@
   Verteilung in 10-%-Stufen und die Anteile ab der Schwelle „wird dümmer“ (50/60/70 %, Standard 60) und ab 80 %, lokale
   Modelle des Hauptanbieters getrennt von externen. Gespeichert werden nur Zähler je Tag, Modell und Art – keine
   Personen, keine Chats, keine Inhalte; 400 Tage, abschaltbar, löschbar.
+- **Tempo der Spracherkennung** (*Admin → Monitoring*, nur für Admins): je Abschrift Gesamtzeit in Home Assistant,
+  Zeit beim Anbieter, Wartezeit in der eigenen Drossel und auf ein Limit des Anbieters, Empfang der Aufnahme, Aufbereiten
+  im Browser, Länge und Größe; als Median und 95-%-Wert, filterbar nach Art (Diktat, Zwischenabschrift, Lauschen, Teil
+  eines langen Diktats), mit Einschätzung, ob die Zeit beim Anbieter oder bei LLMitMir bleibt. Nur Zahlen der letzten
+  200 Abschriften, nur im Arbeitsspeicher; im Log auf Stufe „debug“ eine Zeile je Abschrift (ohne Text).
 - **Agenten-Identitäten und Zugriffsprotokoll** (*Admin → Monitoring*, nur für Admins): Jeder Lauf gehört zu einem
   Agenten mit fester ID – ein Chat, eine Code-Session, ein Sprachgespräch oder eine Teilaufgabe ist `agt-<Chat-ID>`, eine geplante
   Aufgabe oder Kachel ist über alle ihre Läufe derselbe Agent `agt-<Aufgaben-ID>`; Teilaufgaben nennen ihren Eltern-Agenten.

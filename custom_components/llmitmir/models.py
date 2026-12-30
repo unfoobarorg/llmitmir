@@ -100,6 +100,11 @@ def _can(info: dict, role: str) -> bool:
     return "text" in inp
 
 
+def can_chat(info: dict) -> bool:
+    """Antwortet das Modell in einem Chat? (nicht: Bilder erzeugen, Sprache erkennen, Einbettungen)"""
+    return _can(info, "chat")
+
+
 def quality(model_id: str, role: str, info: dict | None = None) -> int:
     """Quality of a model for a role; estimated for models that are not in the table."""
     info = info or {"id": model_id}

@@ -73,6 +73,18 @@ def test_locked_free_and_names():
     assert CN.unique_name(creds, "Nextcloud") == "Nextcloud (2)" and CN.unique_name(creds, "Nextcloud", "a") == "Nextcloud"
 
 
+def test_unique_name_counts_on_instead_of_doubling_and_has_no_limit():
+    """Befund 21.12.2026: vorgeschlagener Name schon vergeben → „GitLab (2) (2)“; ab „(99)“ war Schluss."""
+    creds = {str(i): {"id": str(i), "name": n} for i, n in enumerate(["GitLab", "GitLab (2)", "gitlab (4)"])}
+    assert CN.unique_name(creds, "GitLab (2)") == "GitLab (3)"
+    assert CN.unique_name(creds, "GitLab") == "GitLab (3)"
+    assert CN.unique_name(creds, "GitLab (3)") == "GitLab (3)"
+    assert CN.unique_name(creds, "GitLab (2)", "1") == "GitLab (2)"  # eigener Name bleibt
+    assert CN.unique_name({"a": {"id": "a", "name": "(2)"}}, "(2)") == "(2) (2)"  # nur eine Nummer, kein Stamm
+    many = {str(i): {"id": str(i), "name": "Wetter" if i == 1 else f"Wetter ({i})"} for i in range(1, 150)}
+    assert CN.unique_name(many, "Wetter") == "Wetter (150)"
+
+
 def test_prompt_section_and_public_view():
     cfg = {"connectors": CN.clean([NC])}
     k = cfg["connectors"][0]

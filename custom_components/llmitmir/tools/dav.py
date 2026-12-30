@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import aiohttp
 
+from .. import chatfiles as CF
 from .. import credentials as C
 from . import Tool, obj, read_body, register
 
@@ -147,7 +148,7 @@ async def dav_read(ctx, a: dict):
         data, _ = await read_body(r, 30_000_000)
         ctype = r.headers.get("content-type", "")
     if a.get("speichern_als"):
-        info = await ctx.store.async_write_file("chat", ctx.files_id, a["speichern_als"], data)
+        info = await CF.save(ctx, a["speichern_als"], data)
         await ctx.emit_files()
         return {"ok": True, "gespeichert": info}
     from .files import extract_document
@@ -279,7 +280,7 @@ async def dav_request(ctx, a: dict):
         return f"Fehler: Keine Verbindung zu {root_host} ({type(e).__name__}: {e})"
     if a.get("speichern_als"):
         # Große multistatus-Antworten gehören in den Arbeitsbereich, nicht in den Chat: dort mit jq/grep auswerten
-        info = await ctx.store.async_write_file("chat", ctx.files_id, a["speichern_als"], raw)
+        info = await CF.save(ctx, a["speichern_als"], raw)
         await ctx.emit_files()
         return {"status": status, "etag": etag, "gespeichert": info, "bytes": len(raw),
                 **({"fehler": http_hint(status, text)} if status >= 400 else {}),

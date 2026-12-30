@@ -13,7 +13,11 @@ import { fmtPct, showAbsolute } from "./limits";
 import { extraCss, werkbankInfo } from "./settings";
 import { settingsLayout, settingsCss, centerActiveNav, group, row, pad, toggle, switchRow, choices, more, empty, itemCard, type NavItem } from "./setui";
 import "./monitoring";
+import "./sttmonitor";
 import "./modellzulassung";
+import "./policyadmin";
+import "./meldestelle";
+import { meldeBadge } from "./meldelogik";
 import { CTX_DEFAULT } from "./ctxmonitor";
 import { inSecretField } from "./secretfield";
 import { AutoSave, confirmText, focusInfo, same, type SaveOpts } from "./autosave";
@@ -27,7 +31,7 @@ import { orgSection, orgUiStart, rolePicker, type OrgHost, type OrgUi } from "./
 import { adminCode } from "./admincode";
 import { klasseChip, klasseLabel, klasseSelect, klassenHinweis, pbSwitch } from "./datenklasse";
 import "./popup";
-import { accessState, addGroup, adminView, allowed, catalog, groupAccess, moveGroup, moveModel, patchGroup, placeModel, removeGroup, setAccess,
+import { accessState, addGroup, adminView, allowed, catalog, groupAccess, isExternal, moveGroup, moveModel, patchGroup, placeModel, removeGroup, setAccess,
   type Groups } from "./modelgroups";
 
 /** Geheimnisfeld: zeigt „•••“ für gespeicherte Werte; gespeichert wird erst mit „Übernehmen“ (mit Rückfrage). */
@@ -58,6 +62,7 @@ export function adminSection(k: string, v: any): [string, any] {
 export class AdminPage extends StoreElement {
   @property() tab = "";
   @state() private a: any = null;
+  @state() private antraege = 0;   // offene Anträge auf eine niedrigere Datenklasse (klassenantrag.py)
   @state() private loading = false;
   @state() private wbTest: any = null;
   @state() private guide = false;
@@ -158,6 +163,8 @@ export class AdminPage extends StoreElement {
   private async load(keepPending = false) {
     const keep = keepPending && this.a ? Object.fromEntries(this.saver.dirtyKeys.map(x => [x, this.a[x]])) : {};
     try { this.a = { ...(await store.api.ws("admin/get")), ...keep }; } catch (e: any) { store.notify(e.message); }
+    // nur für die Zahl an „Gruppen-Policy“ – ohne sie geht alles andere trotzdem
+    try { this.antraege = (await store.api.ws("governance/klasse/antraege")).length; } catch { this.antraege = 0; }
   }
   /** Ändern und automatisch speichern. `now`: ohne Tipp-Pause (z. B. „Übernehmen“), `later`: mit Pause (Ziehen),
    *  `confirmed`: schon nachgefragt (Löschen). */
@@ -362,6 +369,15 @@ export class AdminPage extends StoreElement {
     catch (e: any) { store.notify(e.message); }
     this.provBusy = "";
   }
+  private async removeProv(pid: string, label: string) {
+    if (!(await this.saved())) return;
+    const n = (this.a.providers.find((p: any) => p.id === pid)?.models || []).length;
+    if (!(await confirmDialog(t("„{n}“ wirklich löschen? Zugang, Schlüssel und {c} abgerufene Modelle werden entfernt, ebenso ihre Freigaben, Preise und Gruppenzuordnungen. Bestehende Chats mit diesen Modellen lassen sich danach nicht mehr mit ihnen fortsetzen. Das kann nicht rückgängig gemacht werden.", { n: label, c: String(n) }), t("Löschen")))) return;
+    this.provBusy = pid;
+    try { this.a = await store.api.ws("admin/provider_remove", { provider_id: pid }); store.notify(t("Anbieter gelöscht")); if (store.data) await store.load(); }
+    catch (e: any) { store.notify(e.message); }
+    this.provBusy = "";
+  }
   private providersGroup() {
     const a = this.a; const info = a.provider_info || {};
     const f = (lbl: string, el: any) => html`<label class="f"><span>${lbl}</span>${el}</label>`;
@@ -371,6 +387,7 @@ export class AdminPage extends StoreElement {
         return itemCard(html`<span class="step keep">${i + 1}</span><b class="grow">${ext ? tb(info[p.id]?.label) : `${a.provider.name || t("Hauptanbieter")} (${t("Hauptanbieter")})`}</b>
             <button class="iconbtn keep" title=${t("Nach oben")} ?disabled=${i === 0} @click=${() => this.moveProv(i, -1)}>${icon("up", 18)}</button>
             <button class="iconbtn keep" title=${t("Nach unten")} ?disabled=${i === a.providers.length - 1} @click=${() => this.moveProv(i, 1)}>${icon("arrowDown", 18)}</button>
+            ${ext ? html`<button class="iconbtn keep" title=${t("Anbieter löschen")} ?disabled=${this.provBusy === p.id} @click=${() => this.removeProv(p.id, tb(info[p.id]?.label))}>${icon("trash", 18)}</button>` : nothing}
             ${ext ? html`<span class="keep">${toggle(!!p.enabled, (on) => this.setProv(p.id, { enabled: on }), { label: t("eingeschaltet") })}</span>` : nothing}`,
           !ext ? html`<div class="hint">${t("Einstellungen oben unter „Hauptanbieter“ und „API-Schlüssel“.")}</div>` : !p.enabled ? nothing : html`
           <div class="two">${f(t("Verfügbarkeit"), html`<select @change=${(e: any) => this.setProv(p.id, { mode: e.target.value })}>
@@ -405,7 +422,7 @@ export class AdminPage extends StoreElement {
       ${group(t("Standardmodelle"), html`
         ${roles.map(([r, l, h]) => row(l, h, html`<select @change=${(e: any) => this.set("models", { ...a.models, defaults: { ...defs, [r]: e.target.value } })}>
           <option value="" ?selected=${!defs[r] || defs[r] === "auto"}>${t("Automatisch (derzeit {m})", { m: live[a.auto_models?.[r]]?.name || a.auto_models?.[r] || "–" })}</option>
-          ${known.filter((m: any) => !m.external).map((m: any) => html`<option value=${m.id} ?selected=${defs[r] === m.id}>${m.name}</option>`)}</select>`))}
+          ${known.filter((m: any) => !isExternal(m, a.model_klassen)).map((m: any) => html`<option value=${m.id} ?selected=${defs[r] === m.id}>${m.name}</option>`)}</select>`))}
         ${switchRow(t("Neue Modelle automatisch freigeben"), t("Sobald der Anbieter ein neues Modell anbietet, steht es allen zur Verfügung."),
           a.models.auto_enable_new !== false, (on) => this.set("models", { ...a.models, auto_enable_new: on }))}
         ${pad(more(t("„Automatisch“ nimmt das am besten geeignete freigegebene Modell, das gerade nicht überlastet ist: Die Liste samt Auslastung wird alle drei Minuten neu geladen (zählt bei SAIA nicht zum Limit), neu erschienene Modelle werden anhand ihrer Vorgänger eingeschätzt. Hängt ein Modell im Chat, empfiehlt LLMitMir einen Wechsel; geplante Aufgaben mit automatischem Modell wechseln selbst.")))}`,
@@ -458,7 +475,12 @@ export class AdminPage extends StoreElement {
   private mg(): Groups { const g = this.a.model_groups || {}; return { groups: g.groups || [], assign: g.assign || {}, order: g.order || [] }; }
   private catalog() {
     const live: Record<string, any> = Object.fromEntries((this.a.models_live || []).map((m: any) => [m.id, m]));
-    return catalog(this.a.models?.known || [], this.a.ext_models || [], live);
+    return catalog(this.a.models?.known || [], this.a.ext_models || [], live, this.a.model_klassen);
+  }
+  /** Warum ein Modell des Hauptanbieters als extern gilt: Angabe des Anbieters oder Einstufung unter „Modellzulassung“. */
+  private externGrund(forwarded: boolean, klasse?: string) {
+    return forwarded ? t("leitet an einen kommerziellen Anbieter weiter")
+      : klasse === "unklar" ? t("Klasse „unklar“ laut Modellzulassung, gilt wie extern") : t("in der Modellzulassung als extern eingestuft");
   }
   private unassignedCount() { return this.a ? adminView(this.mg(), this.catalog()).unassigned.length : 0; }
   private setMg(next: Groups, o: { later?: boolean; confirmed?: boolean } = {}) { this.set("model_groups", next, o); }
@@ -496,7 +518,7 @@ export class AdminPage extends StoreElement {
       ${m.billed ? icon("euro", 14) : m.external ? icon("external", 14) : loadDot(m)}<span class="nm">${m.name}</span>
       ${m.new ? html`<span class="chip accent">${t("neu")}</span>` : nothing}
       ${m.billed ? html`<span class="chip">${m.provider_name}</span>` : html`<span class="chip" title=${a.provider?.base_url || ""}>${a.provider?.name || t("Hauptanbieter")}</span>`}
-      ${!m.billed && m.external ? html`<span class="chip warn" title=${t("leitet an einen kommerziellen Anbieter weiter")}>${t("extern")}</span>` : nothing}
+      ${!m.billed && m.external ? html`<span class="chip warn" title=${this.externGrund(m.forwarded, m.klasse)}>${m.klasse === "unklar" ? t("unklar") : t("extern")}</span>` : nothing}
       ${off ? html`<span class="chip">${t("aus")}</span>` : nothing}
       ${a.models?.defaults && Object.values(a.models.defaults).includes(m.key) ? html`<span class="chip">${t("Standard")}</span>` : nothing}</button>`;
   }
@@ -546,7 +568,7 @@ export class AdminPage extends StoreElement {
     const dirty = this.modelDirty();
     return html`<lm-popup open closable place="center" label=${m.name} width="620px" height="fit-content" @close=${() => this.closeModel()}><div class="mpop">
       <div class="mph"><h3>${m.name}</h3></div>
-      <div class="hint"><span class="chip">${origin}</span> ${m.key}${m.billed ? ` · ${t("extern, kostenpflichtig")}` : m.external ? ` · ${t("leitet an einen kommerziellen Anbieter weiter")}` : ""}</div>
+      <div class="hint"><span class="chip">${origin}</span> ${m.key}${m.billed ? ` · ${t("extern, kostenpflichtig")}` : m.external ? ` · ${this.externGrund(m.forwarded, m.klasse)}` : ""}</div>
       ${m.billed ? nothing : switchRow(t("Freigegeben"), t("Ausgeschaltet bietet LLMitMir das Modell niemandem an."), enabled.has(m.key),
         (on) => { const s2 = new Set(enabled); on ? s2.add(m.key) : s2.delete(m.key); set("models", { ...a.models, enabled: [...s2] }); })}
       ${row(t("Gruppe"), null, html`<select @change=${(e: any) => set("model_groups", { ...a.model_groups, ...moveModel(mg, m.key, e.target.value || null) })}>
@@ -637,7 +659,8 @@ export class AdminPage extends StoreElement {
   /** Models the main provider marks as external (SAIA forwards them to commercial vendors): released per person, like
    *  the billed external models – but without prices, LLMitMir cannot know them. */
   private mainExtGroup(users: any[], known: any[]) {
-    const models = known.filter((m: any) => m.external && !m.gone);
+    const klassen = this.a.model_klassen || {};
+    const models = known.filter((m: any) => isExternal(m, klassen) && !m.gone);
     if (!models.length) return nothing;
     const acc = this.a.model_access || {};
     const setAcc = (key: string, uid: string, on: boolean) => {
@@ -645,10 +668,10 @@ export class AdminPage extends StoreElement {
       this.set("model_access", { ...acc, [key]: [...cur] });
     };
     return group(t("Externe Modelle des Hauptanbieters"), html`<div class="tw"><table class="matrix"><tr><th>${t("Modell")}</th>${users.map((u: any) => html`<th>${u.name}</th>`)}</tr>
-        ${models.map((m: any) => html`<tr><td>${m.name}<div class="hint">${m.id}</div></td>
+        ${models.map((m: any) => html`<tr><td>${m.name}<div class="hint">${m.id}${m.external ? nothing : ` · ${this.externGrund(false, klassen[m.id])}`}</div></td>
           ${users.map((u: any) => html`<td>${toggle((acc[m.id] || []).includes(u.id), (on) => setAcc(m.id, u.id, on), { label: `${u.name}: ${m.name}` })}</td>`)}</tr>`)}</table></div>
       ${pad(more(t("LLMitMir behandelt sie wie die kostenpflichtigen externen Modelle: nie automatisch gewählt, nur für hier angehakte Personen, erst nach deren Zustimmung, Zugänge nur mit Freigabe für externe Modelle, Projekte lassen sich sperren. Kosten bucht LLMitMir für sie nicht – wie und zu welchem Preis der Anbieter sie einkauft, ist nicht bekannt; sie zählen zum normalen Kontingent.")))}`,
-      { desc: t("Laufen nicht im Rechenzentrum des Anbieters, sondern werden an kommerzielle Anbieter weitergeleitet. Wer darf sie nutzen?") });
+      { desc: t("Vom Anbieter weitergeleitet oder unter „Modellzulassung“ als extern oder unklar eingestuft. Nur angehakte Personen dürfen sie nutzen.") });
   }
 
   // ================================================================ Externe Modelle & Kosten
@@ -1122,10 +1145,10 @@ export class AdminPage extends StoreElement {
     const si = this.a.search_index || {};
     const mb = ((si.bytes || 0) / 1e6).toLocaleString(undefined, { maximumFractionDigits: 1 });
     return group(t("Chatsuche"), html`
-      ${row(t("Suchindex: höchstens so viele Chats im Arbeitsspeicher"),
-        t("Für alle Personen zusammen. Der Index macht die Suche in Chatinhalten schnell, braucht aber Arbeitsspeicher. 0 = kein Index: Jede Suche liest dann die jüngsten 400 Chats von der Platte (langsamer, ältere Chats werden nicht durchsucht)."),
+      ${row(t("Suchindex: Höchstzahl Chats im Arbeitsspeicher"),
+        t("Gezählt werden Chats (nicht Zeichen oder Treffer), für alle Personen zusammen. So viele Chat-Texte hält LLMitMir im Arbeitsspeicher, damit die Suche im Inhalt schnell ist. Ist die Zahl zu klein, kommen nur die jüngsten Chats der suchenden Person in den Index, ältere werden nicht durchsucht, und die Indizes anderer Personen werden verworfen und beim nächsten Suchen neu aufgebaut (langsamer). Höher: mehr ältere Chats auffindbar, mehr Arbeitsspeicher (siehe Belegung). Sinnvoll: etwas mehr als alle Chats zusammen, 5000 reicht meist. 0 = kein Index: Jede Suche liest dann die jüngsten 400 Chats von der Platte (langsamer, ältere Chats werden nicht durchsucht)."),
         html`<input class="short" type="number" min="0" max="100000" step="500" .value=${String(si.limit ?? 5000)}
-          @input=${(e: any) => this.set("search_index", { ...si, limit: Number(e.target.value) })}>`)}
+          @input=${(e: any) => this.set("search_index", { ...si, limit: Number(e.target.value) })}> <span class="hint">${t("Chats")}</span>`)}
       ${row(t("Belegung"), t("Wer {m} Minuten nicht gesucht hat, fällt von selbst heraus. „Jetzt aufräumen“ kürzt sofort auf die gespeicherte Höchstzahl – die am längsten nicht Suchenden zuerst.", { m: si.idle_minutes ?? 30 }),
         html`<div class="row" style="gap:10px;flex-wrap:wrap"><span class="hint">${t("Chats im Index: {n} · Personen: {p} · etwa {mb} MB", { n: si.chats ?? 0, p: si.people ?? 0, mb })}</span>
           <button class="btn" @click=${() => this.trimIndex()}>${icon("trash", 16)} ${t("Jetzt aufräumen")}</button></div>`)}`);
@@ -1164,8 +1187,10 @@ export class AdminPage extends StoreElement {
       { id: "credentials", label: t("Zugänge & Konnektoren"), icon: "key", sep: true },
       { id: "skills", label: t("Skills"), icon: "skill" },
       { id: "org", label: t("Rollen & Teams"), icon: "mdi:sitemap-outline", badge: a.org?.enabled && a.org_info?.warnings?.length ? "!" : null },
+      { id: "policy", label: t("Gruppen-Policy"), icon: "mdi:shield-account-outline", badge: this.antraege ? String(this.antraege) : null },  // policyadmin.ts (KI-Strategie P0.22)
       { id: "code", label: t("Code"), icon: "code" },
       { id: "werkbank", label: t("Werkbank"), icon: "mdi:console" },
+      { id: "meldungen", label: t("Meldungen"), icon: "mdi:bell-ring-outline", badge: meldeBadge(store.data?.meldungen) },  // meldestelle.ts (ADR-0029)
       { id: "notifications", label: t("Benachrichtigungen"), icon: "bell" },
       { id: "services", label: t("Weitere Dienste"), icon: "mdi:application-cog-outline" },
       { id: "monitoring", label: t("Monitoring"), icon: "shield", sep: true },
@@ -1188,18 +1213,20 @@ export class AdminPage extends StoreElement {
       providers: [t("Anbieter & Schlüssel"), t("Woher die KI kommt und mit welchen Schlüsseln die Anfragen laufen."), () => this.providers()],
       models: [t("Modelle"), t("Welche Modelle freigegeben sind und welche LLMitMir standardmäßig nimmt."), () => this.models()],
       costs: [t("Externe Modelle & Kosten"), t("Kostenpflichtige Modelle: Preise, wer sie nutzen darf und wie viel."), () => this.costs()],
-      zulassung: [t("Modellzulassung"), t("Ob ein Modell lokal oder extern läuft und welche Modelle überhaupt genutzt werden dürfen."), () => html`<lm-modellzulassung></lm-modellzulassung>`],
+      zulassung: [t("Modellzulassung"), t("Ob ein Modell lokal oder extern läuft und welche Modelle überhaupt genutzt werden dürfen."), () => html`<lm-modellzulassung @klassen=${() => void this.load(true)}></lm-modellzulassung>`],
       credentials: [t("Zugänge & Konnektoren"), t("Wie Personen andere Systeme anbinden und was mit ihren Daten passieren darf."), () => this.credentials()],
       skills: [t("Skills"), t("Vorgaben für alle und Prüfregeln für eigene Skills."), () => this.skills()],
       org: [t("Rollen & Teams"), t("Wer in welchem Team arbeitet, wer leitet – und welche Vorgaben für welche Rolle gelten."), () => orgSection(this.orgHost())],
+      policy: [t("Gruppen-Policy"), t("Welche Grenzen für welches Team gelten und wer erweiterte Funktionen nutzen darf."), () => html`<lm-policyadmin @antraege=${(e: CustomEvent) => { this.antraege = e.detail; }}></lm-policyadmin>`],
       code: [t("Code"), t("Arbeit in GitLab- und Nextcloud-Ordnern: wie groß eine Datei sein darf und wer Code nutzt."),
         () => adminCode(this.a.code, this.users(), (v) => this.set("code", v))],
       werkbank: [t("Werkbank"), t("Ein abgeschotteter Rechner, auf dem die Modelle Programme ausführen."), () => this.werkbank()],
+      meldungen: [t("Meldungen"), t("Was Admins wissen müssen, und wie sie es außerhalb von LLMitMir erfahren."), () => html`<lm-meldestelle></lm-meldestelle>`],
       notifications: [t("Benachrichtigungen"), t("Welches Handy zu welcher Person gehört."), () => this.notifications()],
       services: [t("Weitere Dienste"), t("Websuche, Sprachausgabe, Dashboards und Chatsuche."), () => this.services()],
       context: [t("Kontextauslastung"), t("Wie voll der Kontext der Modelle im Alltag ist, wie oft LLMitMir kürzen oder verdichten muss – je Modell, ohne Personen und ohne Inhalte."),
         () => html`<lm-ctx-monitor .cfg=${{ ...CTX_DEFAULT, ...(this.a.ctx_monitor || {}) }} .change=${(v: any) => this.set("ctx_monitor", v)}></lm-ctx-monitor>`],
-      monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jede Code-Session und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<lm-monitoring embedded></lm-monitoring>`],
+      monitoring: [t("Monitoring"), t("Welcher Agent mit welchem Zugang worauf zugegriffen hat – nur Metadaten (Werkzeug, Zugang, Server und Pfad, Entitäten, Modell, Ergebnis, wer freigegeben hat), nie Inhalte. Jeder Chat, jede Code-Session und jede Teilaufgabe ist ein eigener Agent; eine geplante Aufgabe oder Kachel ist über alle Läufe derselbe Agent."), () => html`<div class="hint" style="margin-bottom:12px">${t("Wie voll der Kontext der Modelle im Alltag ist und wie oft gekürzt wird, steht unter")} ${this.tabLink("context", t("Kontextauslastung"))}.</div><lm-stt-monitor></lm-stt-monitor><lm-monitoring embedded></lm-monitoring>`],
     };
     const [heading, lead, body] = meta[active];
     return settingsLayout({ title: t("Admin"), items, active, pick: (id) => this.pick(id), heading, lead, body: body(),

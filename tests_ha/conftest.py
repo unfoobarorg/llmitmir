@@ -59,6 +59,16 @@ def autosave_without_timers():
         yield
 
 
+@pytest.fixture(autouse=True)
+def isolated_config_dir(hass, tmp_path):
+    """Jeder Test bekommt einen eigenen, leeren Konfigurationsordner. Der des Harness ist einer für alle Tests (und
+    Läufe): LLMitMir legt darin je Person einen Ordner unter ``.storage/llmitmir`` an und lädt beim Start und beim
+    Entladen alle vorhandenen. Mit jedem Test wurden es mehr – lokal nach einigen Läufen über 4000, jeder Test
+    schrieb sie alle neu (mehrere Sekunden je Test, in der CI wächst es innerhalb eines Laufs)."""
+    hass.config.config_dir = str(tmp_path / "config")
+    yield
+
+
 @pytest.fixture
 async def llmitmir(hass, hass_admin_user, tmp_path):
     """LLMitMir eingerichtet wie nach dem Einrichtungsdialog (SAIA, ein gemeinsamer Schlüssel, noch keiner gesetzt).

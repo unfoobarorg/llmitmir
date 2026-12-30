@@ -1,0 +1,6 @@
+# Versionsgrenzen für die Integrationstests (tests_ha/), siehe requirements_test_ha.txt und .gitlab-ci.yml.
+# habluetooth 10.0.0 hat recover_adapter in habluetooth.util in recover_adapter_with_result umbenannt. Der Harness
+# pytest-homeassistant-custom-component (0.13.375 und 0.13.205) patcht noch den alten Namen, alle Tests scheitern
+# dann beim Setup. LLMitMir nutzt kein Bluetooth, es geht nur um die Testumgebung.
+# Entfernen, sobald ein Harness erscheint, der habluetooth 10 verträgt, und beide Varianten ohne diese Datei laufen.
+habluetooth<10

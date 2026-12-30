@@ -8,7 +8,16 @@ import { icon } from "./ui";
 import { store } from "./api";
 import { t } from "./i18n";
 import { group, row, switchRow } from "./setui";
-import { STAGES, enginesText, probeStatus, sameEngines, stageHint, stageName, withDefault, withEngines, withMax } from "./websearch";
+import { AREAS, STAGES, areaName, enginesText, healthText, healthTitle, probeStatus, sameEngines, stageHint, stageName, withArea, withDefault, withEngines, withMax } from "./websearch";
+
+/** Zustand der Suchmaschinen seit dem letzten Neustart (aus admin/get → search.engine_health). Auch im Monitoring. */
+export function engineHealth(rows: any[] | undefined) {
+  if (!rows?.length) return html`<span class="hint">${t("Noch keine Suche seit dem letzten Neustart.")}</span>`;
+  return html`<div class="row" style="gap:6px;flex-wrap:wrap">${rows.map((r: any) => {
+    const s = healthText(r);
+    return html`<span class="chip ${s.kind}" title=${healthTitle(r)}><b>${r.engine}</b> · ${s.text}${r.fehler_24h ? html` · ${t("{n} Fehler/24 h", { n: r.fehler_24h })}` : nothing}</span>`;
+  })}</div>`;
+}
 
 /** Was die Admin-Seite dem Modul gibt. */
 export interface WebsearchHost {
@@ -36,7 +45,7 @@ function probeView(h: WebsearchHost) {
   if (probe.error) return html`<span class="chip err">${probe.error}</span>`;
   const r = probe.res;
   if (!r) return nothing;
-  if (r.error) return html`<span class="chip err">${r.error}</span>`;
+  if (r.error) return html`<span class="chip err" style="white-space:normal;height:auto;line-height:1.4">${r.error}</span>`;
   return html`<div class="row" style="gap:6px;flex-wrap:wrap">${(r.engines || []).map((e: any) => {
     const s = probeStatus(e.status);
     return html`<span class="chip ${s.kind}" title=${e.status}><b>${e.engine}</b> · ${s.text}</span>`;
@@ -75,8 +84,12 @@ export function websuche(h: WebsearchHost) {
       ${row(t("Höchste Recherche"), t("Das Modell wählt je Suche eine Tiefe bis hierher, bei dünnen Treffern oder auf Wunsch der Person eine höhere. Mehr Tiefe heißt mehr Anbieter, die den Suchtext sehen, mehr Wartezeit und eher Sperren. Höchstens drei gründliche Suchen je Antwort."),
         stageSelect(s.depth_max, (v) => set(withMax(s, v))))}
       ${switchRow(t("Bei Ausfall DuckDuckGo versuchen"), t("Antwortet SearXNG nicht oder sind alle Suchmaschinen gesperrt, geht der Suchtext von der Server-IP an DuckDuckGo. Aus: Die Suche meldet dann nur einen Fehler."),
-        s.ddg_fallback !== false, (on) => set({ ...s, ddg_fallback: on }))}`
-      : nothing}`,
+        s.ddg_fallback !== false, (on) => set({ ...s, ddg_fallback: on }))}
+      ${switchRow(t("Ganze Fragen auf Stichwörter kürzen"), t("Schickt das Modell eine Frage mit Fragezeichen, entfernt LLMitMir Frage- und Füllwörter („Wie sind die Öffnungszeiten der Stadtbibliothek?“ → „Öffnungszeiten Stadtbibliothek“). Hilft nur bei Suchmaschinen, die sonst das Fragewort treffen; Yahoo braucht es nicht. Standard aus."),
+        s.query_clean === true, (on) => set({ ...s, query_clean: on }))}`
+      : nothing}
+    ${switchRow(t("Treffer ohne Bezug aussortieren"), t("Treffer, in denen kein Wort der Suche vorkommt, rutschen nach hinten; bleiben genug passende, fallen sie weg. Nie alle."),
+      s.relevance !== false, (on) => set({ ...s, relevance: on }))}`,
     { desc: searx ? t("Jeder Suchtext geht von der IP dieses Servers an die Suchmaschinen der gewählten Tiefe; deine Personen und ihre Chats bleiben für die Anbieter unsichtbar.") : undefined });
   if (!searx) return main;
   const engines = group(t("Suchmaschinen je Tiefe"), html`
@@ -85,5 +98,19 @@ export function websuche(h: WebsearchHost) {
       html`<button class="btn" ?disabled=${probe.busy} @click=${() => { void runProbe(h); }}>${icon("search", 16)} ${t("Testen")}</button>`)}
     ${probe.busy || probe.error || probe.res ? html`<div class="pad">${probeView(h)}</div>` : nothing}`,
     { desc: t("Das sind Startwerte. Welche Suchmaschinen von der IP deines Servers aus nicht sperren, zeigt erst der Test. Eine Suchmaschine, die hier in keiner Liste steht, wird nie gefragt. Namen wie in SearXNG, mit Komma getrennt.") });
-  return html`${main}${engines}`;
+  const areaRow = (area: string) => {
+    const list: string[] = s.areas?.[area] || [];
+    const sug: string[] = s.area_suggest?.[area] || [];
+    return row(areaName(area), list.length ? null : t("Aus. Vorschlag: {liste}", { liste: enginesText(sug) }),
+      html`<div class="row" style="gap:8px;align-items:center;width:100%">
+        <input class="code" style="flex:1;min-width:0;width:100%" .value=${enginesText(list)} placeholder=${t("aus")}
+          @change=${(e: any) => set(withArea(s, area, e.target.value))}>
+        ${!list.length && sug.length ? html`<button class="btn ghost tiny" style="flex:none" @click=${() => set(withArea(s, area, enginesText(sug)))}>${t("Vorschlag übernehmen")}</button>` : nothing}</div>`,
+      { stack: true });
+  };
+  const areas = group(t("Fachsuchmaschinen"), html`${AREAS.map(areaRow)}`,
+    { desc: t("Das Modell kann je Suche einen Bereich wählen; dann fragt LLMitMir diese Suchmaschinen zusätzlich. Leer heißt: Bereich aus. Der Test oben prüft sie mit. Mehr Suchmaschinen heißt: mehr Anbieter sehen den Suchtext.") });
+  const health = group(t("Zustand der Suchmaschinen"), html`<div class="pad">${engineHealth(s.engine_health)}</div>`,
+    { desc: t("Seit dem letzten Neustart: welche Suchmaschinen antworten, welche gerade gesperrt sind und wie oft sie in 24 Stunden ausfielen. Gesperrte lässt LLMitMir bis zum Ende der Pause aus.") });
+  return html`${main}${engines}${areas}${health}`;
 }

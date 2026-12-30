@@ -5,6 +5,7 @@ import { StoreElement, base, icon, tokens, safeElement } from "./ui";
 import { store } from "./api";
 import { t } from "./i18n";
 import { outcome, type Level } from "./credresult";
+import { addOverlay, type OverlayHandle } from "./overlays";
 
 /**
  * Öffnet das Popup zu einem Zugang. Ohne ``result`` zeigt es „Prüfe …“, bis das neue Ergebnis da ist (Ergebnis des Servers,
@@ -41,6 +42,9 @@ export class CheckResult extends StoreElement {
     .warn .next { background: rgba(197,138,22,.12); }
   `];
   private finished = false; private openedAt = 0;
+  private reg: OverlayHandle | null = null;
+  connectedCallback() { super.connectedCallback(); this.reg = addOverlay(() => this.close(true)); }  // Adresswechsel schließt es
+  disconnectedCallback() { super.disconnectedCallback(); this.reg?.remove(); this.reg = null; }
   private open() {
     const d = this.renderRoot.querySelector("dialog");
     if (d && !d.open) { try { d.showModal(); } catch { d.setAttribute("open", ""); } }  // ohne Unterstützung wenigstens sichtbar
@@ -51,11 +55,12 @@ export class CheckResult extends StoreElement {
   }
   /** Das Fenster geht nur durch „Schließen“, Escape oder Klick daneben zu – nicht von selbst. Schließt es etwas anderes, öffnet es wieder. */
   private reopen() { if (!this.finished) this.open(); }
-  private close() {
+  private close(force = false) {
     if (this.finished) return;
     // Ein Rest von der vorigen Handlung (Enter im Feld, Klick auf „Bestätigen“) schließt das neue Fenster nicht gleich wieder
-    if (Date.now() - this.openedAt < 600) return;
+    if (!force && Date.now() - this.openedAt < 600) return;
     this.finished = true;
+    this.reg?.remove(); this.reg = null;
     this.renderRoot.querySelector("dialog")?.close();
     this.dispatchEvent(new CustomEvent("done", { detail: this.level }));
   }

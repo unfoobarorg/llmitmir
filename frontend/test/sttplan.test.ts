@@ -1,7 +1,7 @@
 // Spracherkennung: lange Aufnahmen teilen, Zwischenabschriften und Bereitschaft sparsam planen.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PART_SECONDS, STT_RATE, peekGap, speechLocale, splitPcm, standbyGap, toPcm16k, wavBlob } from "../src/sttplan";
+import { PART_SECONDS, STT_RATE, inParallel, latePeekDue, peekGap, speechLocale, splitPcm, standbyGap, toPcm16k, trimSilence, wavBlob } from "../src/sttplan";
 
 test("Sprache beim Sprechen ist unabhängig von der Oberfläche", () => {
   assert.equal(speechLocale("de", "en-GB"), "de");
@@ -54,4 +54,61 @@ test("Bereitschaft prüft seltener, solange niemand den Rufnamen sagt", () => {
   assert.equal(standbyGap(0), 2500);
   assert.ok(standbyGap(2) > standbyGap(1));
   assert.equal(standbyGap(50), 8000);
+});
+
+// ------------------------------------------------------------------ Tempo (fix/stt-tempo)
+/** Rauschen der Stärke `noise`, dazwischen „Sprache“ (Sinus mit `amp`) von `from` bis `to` Sekunden. */
+function rec(seconds: number, from: number, to: number, amp = 6000, noise = 40): Int16Array {
+  const pcm = new Int16Array(Math.round(seconds * STT_RATE));
+  for (let i = 0; i < pcm.length; i++) {
+    const s = i / STT_RATE;
+    pcm[i] = Math.round((s >= from && s < to ? amp * Math.sin(i / 7) : 0) + noise * Math.sin(i * 1.3));
+  }
+  return pcm;
+}
+
+test("Stille am Anfang und Ende wird abgeschnitten, ein Rand von 0,4 s bleibt", () => {
+  const out = trimSilence(rec(10, 3, 6));
+  const secs = out.length / STT_RATE;
+  assert.ok(secs > 3.7 && secs < 3.9, `Länge ${secs}`);
+  assert.ok(out.length < rec(10, 3, 6).length);
+});
+
+test("ohne Pausen, ganz leise oder kurz: Aufnahme bleibt, wie sie ist", () => {
+  const talk = rec(5, 0, 5);
+  assert.equal(trimSilence(talk).length, talk.length);
+  const quiet = rec(5, 0, 0);
+  assert.equal(trimSilence(quiet).length, quiet.length);
+  const edge = rec(4, 0.2, 3.8);                         // weniger als 0,3 s zu holen: nichts ändern
+  assert.equal(trimSilence(edge).length, edge.length);
+});
+
+test("leiser Anfang einer sonst lauten Aufnahme bleibt erhalten", () => {
+  // 2 s Stille, 0,3 s leise (800), dann laut (8000) bis 6 s, danach Stille
+  const pcm = rec(8, 2.3, 6, 8000);
+  for (let i = Math.round(2 * STT_RATE); i < Math.round(2.3 * STT_RATE); i++) pcm[i] = Math.round(800 * Math.sin(i / 5));
+  const out = trimSilence(pcm);
+  const start = (pcm.length - out.length) / STT_RATE;   // grob: abgeschnitten vorne + hinten
+  assert.ok(out.length / STT_RATE >= 4.0 + 0.3, `zu viel abgeschnitten (${start} s)`);
+});
+
+test("inParallel: höchstens n gleichzeitig, Reihenfolge bleibt", async () => {
+  let running = 0, peak = 0;
+  const jobs = [30, 5, 20, 1, 10].map((ms, i) => async () => {
+    running++; peak = Math.max(peak, running);
+    await new Promise(r => setTimeout(r, ms));
+    running--; return i;
+  });
+  assert.deepEqual(await inParallel(jobs, 2), [0, 1, 2, 3, 4]);
+  assert.equal(peak, 2);
+  assert.deepEqual(await inParallel([], 2), []);
+});
+
+test("später Zwischenstand: nur nach Ablehnung, in Stille, vor dem Ende der Pause", () => {
+  const o = { retry: true, fresh: 0, silence: 750, lateMs: 700, endMs: 1200 };
+  assert.equal(latePeekDue(o), true);
+  assert.equal(latePeekDue({ ...o, retry: false }), false);
+  assert.equal(latePeekDue({ ...o, fresh: 100 }), false);     // inzwischen wieder gesprochen
+  assert.equal(latePeekDue({ ...o, silence: 600 }), false);   // noch zu früh
+  assert.equal(latePeekDue({ ...o, silence: 1200 }), false);  // Pause schon vorbei: dann zählt die Abschrift am Ende
 });

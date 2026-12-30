@@ -2,7 +2,7 @@
 # Vorlage nach MADR (Markdown Architectural Decision Records), deutsch.
 status: vorgeschlagen
 datum: 2026-12-14
-entscheidung: Abstimmung am 16.12.2026 (Geltungsbereich); Bestandsdaten offen; Freigabe mit dem Merge Request
+entscheidung: Abstimmung am 16.12.2026 (Geltungsbereich) und 23.12.2026 (Bestand ohne Datenklasse); Schreibrechte und Dauerfreigaben offen; Freigabe mit dem Merge Request
 ---
 
 # 0023: Geltungsbereich der Richtlinien-Funktionen und Umgang mit Bestandsdaten
@@ -10,8 +10,9 @@ entscheidung: Abstimmung am 16.12.2026 (Geltungsbereich); Bestandsdaten offen; F
 ## Status der Abstimmung
 
 Status bleibt `vorgeschlagen`; angenommen wird mit der Freigabe des Merge Requests. Am 16.12.2026 abgestimmt:
-der **Geltungsbereich** (nur bei aktiver Gruppen-Policy, Option 2). **Noch offen:** der Umgang mit Bestandsdaten
-(Entscheidung Punkt 3) und die Changelog-Regel.
+der **Geltungsbereich** (nur bei aktiver Gruppen-Policy, Option 2). Am 23.12.2026 abgestimmt: der **Bestand ohne
+Datenklasse** (Entscheidung Punkt 3). **Noch offen:** bestehende Schreibrechte und Dauerfreigaben (ebenfalls Punkt 3)
+und die Changelog-Regel.
 
 ## Ausgangslage
 
@@ -54,9 +55,16 @@ unverändert lässt und trotzdem einen klaren Zustand „Richtlinie gilt“ lief
 2. **Fähigkeiten ohne Policy bleiben nutzbar.** Was unabhängig von der Richtlinie sinnvoll ist (Scanner als
    Werkzeug, Hash-Kette im Protokoll, Zulassungsliste als Option), darf der Admin einzeln einschalten. Es gilt nie
    „aus Versehen strenger“.
-3. **Bestandsdaten bei Aktivierung** (**offen, noch nicht abgestimmt**; die Punkte sind ein Vorschlag):
-   - Was **keine Datenklasse** hat (Projekte, Zugänge, Konnektoren), gilt als `intern`. Das ist die vorsichtige Lesart;
-     der Admin kann herabstufen.
+3. **Bestandsdaten bei Aktivierung** (Datenklasse am 23.12.2026 abgestimmt; Schreibrechte, Dauerfreigaben und laufende
+   Chats sind weiter ein Vorschlag):
+   - Was **keine Datenklasse** hat (Projekte, Zugänge, Konnektoren), gilt als `intern`.
+   - **Strenger** stellt jede Person ihre Projekte und eigenen Zugänge selbst. **Lockerer** stellt nur ein Admin;
+     Ausgangspunkt ist die wirksame Klasse, also auch `intern` ohne Angabe und bei neuen Einträgen.
+   - Die Person **beantragt** die Lockerung mit kurzer Begründung. Bis zur Genehmigung gilt die bisherige Klasse. Der Admin
+     sieht Name, Person, gewünschte Klasse und Begründung, keine Inhalte.
+   - Antrag, Entscheidung und jede Änderung stehen im Zugriffsprotokoll, ohne die Begründung. Die Klasse, die ein Chat
+     sich gemerkt hat, hebt eine Genehmigung nicht auf.
+   - Verworfen: die Daten aller Personen automatisch einstufen (unsicher, Datenschutz, nur einmal von Nutzen).
    - **Bestehende Schreibrechte bleiben**, bis ein Admin sie geprüft hat. Sie erscheinen in der Admin-Liste
      „Schreibrechte und Dauerfreigaben“ (Wirksamkeitsanzeige, ADR-0025). Neue Zugänge starten dagegen auf „nur lesen“.
    - **Bestehende Dauerfreigaben** („Immer erlauben“) bekommen beim Aktivieren ein Ablaufdatum, gerechnet ab
@@ -104,8 +112,8 @@ unverändert lässt und trotzdem einen klaren Zustand „Richtlinie gilt“ lief
 
 ## Offene Fragen
 
-- **Offen:** Bestandsdaten (Entscheidung Punkt 3): Was gilt für Projekte, Zugänge und Konnektoren ohne Klasse, für
-  bestehende Schreibrechte und Dauerfreigaben? Die Antwort steht noch aus.
+- **Offen:** Bestandsdaten (Entscheidung Punkt 3): Was gilt für bestehende Schreibrechte und Dauerfreigaben? Die Antwort
+  steht noch aus. (Projekte, Zugänge und Konnektoren ohne Klasse: entschieden am 23.12.2026.)
 - **Offen:** Gilt die Aktivierung je Installation oder je Gruppe (eine Installation mit einer Arbeitsgruppe und anderen
   Personen ohne Policy)? Annahme hier: je Installation; Personen ohne Gruppe fallen unter eine Standard-Policy.
 - **Offen:** Die Changelog-Regel für parallele Arbeit (Feature-MRs ohne Versionssprung, Abschnitt „Unveröffentlicht“)

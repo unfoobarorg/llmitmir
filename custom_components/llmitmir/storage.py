@@ -31,8 +31,8 @@ from . import policy as P
 from . import codeenv as CE
 from . import connectors as CN
 from . import sections as SEC
-from .const import (BILLING_STORE_KEY, CONFIG_STORE_KEY, CTXSTATS_STORE_KEY, EWS_STORE_KEY, KEY_SHARED, STORAGE_VERSION,
-                    TASK_KEY_SAME, TILE_PARALLEL, TILE_RUN_BUDGET)
+from .const import (BILLING_STORE_KEY, CONFIG_STORE_KEY, CTXSTATS_STORE_KEY, EWS_STORE_KEY, KEY_SHARED, MELDUNGEN_STORE_KEY,
+                    STORAGE_VERSION, TASK_KEY_SAME, TILE_PARALLEL, TILE_RUN_BUDGET)
 
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -58,6 +58,11 @@ def safe_name(name: str) -> str:
     if not name or name in (".", ".."):
         name = "datei"
     return name[:180]
+
+
+def rel_name(name: str) -> str:
+    """Name einer Datei, wie er in ihrem Ordner liegt (auch in Unterordnern)."""
+    return "/".join(safe_name(p) for p in str(name).replace("\\", "/").split("/") if p not in ("", ".", ".."))
 
 
 def _write_unique(directory: str, name: str, data: bytes) -> str:
@@ -122,6 +127,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Rollen & Teams (org.py) und Pflichtaufgaben je Rolle (roletasks.py) – Vorgabe aus (ADR-0013)
     "org": {},
     "role_tasks": [],
+    # Meldestelle für Admins (meldestelle.py): Absender, Empfänger, Uhrzeit; leer = nichts geht nach außen
+    "meldestelle": {},
 }
 
 
@@ -230,6 +237,19 @@ class CtxStatsStore:
 
     def schedule_save(self, delay: float = 30.0) -> None:
         self._store.async_delay_save(lambda: self.data, delay)
+
+
+class MeldungenStore:
+    """Meldestelle (meldestelle.py): Meldungen und was davon schon verschickt ist. Wird immer sofort geschrieben."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._store = Store(hass, STORAGE_VERSION, MELDUNGEN_STORE_KEY, private=True)
+
+    async def async_load(self) -> dict | None:
+        return await self._store.async_load()
+
+    async def async_save(self, stand: dict) -> None:
+        await self._store.async_save(stand)
 
 
 class UserStore:
@@ -375,11 +395,13 @@ class UserStore:
         return {k: chat.get(k) for k in ("id", "kind", "title", "project_id", "task_id", "model", "model_auto", "created",
                                         "updated", "pinned", "status", "usage", "tools", "last_seen", "voice",
                                         "no_thinking", "effort", "tile_id", "connector_setup", "task_setup", "color", "section_id", "bg",
-                                        "env", "env_extra", "skills_loaded")} | SC.summary_fields(chat) | {
+                                        "env", "env_extra", "skills_loaded",
+                                        # Titel vom Modell oder selbst benannt? (chattitle.similar_titles liest den Index)
+                                        "title_auto", "title_gen")} | SC.summary_fields(chat) | {
             "messages": len(chat.get("messages") or []), "queued": len(chat.get("queued") or []),
             "automode": AM.summary(chat),  # Auto-Modus des Chats (automode.py)
             # interne Daten im Verlauf: externe Modelle gesperrt (datalock.py)
-            DL.KEY: DL.summary(chat)}
+            DL.KEY: DL.summary(chat)} | DL.klasse_summary(chat)  # höchste berührte Datenklasse (modellgate.py)
 
     async def async_save_chat(self, chat: dict, keep_updated: bool = False) -> str:
         """Speichern; zurück kommt die Kennung genau dieses Stands (``chat_rev``), auch wenn während des Schreibens
@@ -460,8 +482,7 @@ class UserStore:
 
     def file_path(self, scope: str, owner: str, name: str) -> str:
         d = self.file_dir(scope, owner)
-        rel = "/".join(safe_name(p) for p in str(name).replace("\\", "/").split("/") if p not in ("", ".", ".."))
-        path = os.path.normpath(os.path.join(d, rel))
+        path = os.path.normpath(os.path.join(d, rel_name(name)))
         if not path.startswith(d + os.sep):
             raise ValueError("invalid path")
         return path

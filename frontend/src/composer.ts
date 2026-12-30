@@ -9,15 +9,18 @@ import { contextLimit, stepsLimit, fmtInt, fmtPct, limitRow, limitWarning, limit
 import { t, tb, dateLocale, lang } from "./i18n";
 import { speechLocale } from "./sttplan";
 import { alternative, load, loadDot, type Role } from "./modelpick";
+import { ortText } from "./chatklasse";
+import { modellOrt } from "./klassenlogik";
 import { confirmExternal, ext, fmtEur, isExternal, priceText, stepCost } from "./external";
 import { confirmSwitch } from "./switchdialog";
 import { tooSmall } from "./modelswitch";
 import "./envpick";
 import { favorites, menuSections, type Section } from "./modelgroups";
-import { hasFolder } from "./codemode";
+import { branchGone, folderDetails, folderLabel, hasFolder } from "./codemode";
 import { MAX_FILE, UploadTask, tooLarge, tooLargeText } from "./uploadtask";
 import "./uploadui";
 import { isIncomplete, newChatSkills, parse as parseSlash, suggest as suggestSlash, type SlashCtx, type Suggestion } from "./slash";
+import { browserErlaubt, sttOrt, type SttOrt } from "./sttort";
 
 // Status lines while speech is transcribed, rotating every few seconds (English via i18n).
 const TX_VERBS = ["Hört genau hin", "Sortiert Silben", "Fügt Wörter zusammen", "Entziffert Genuschel", "Setzt Satzzeichen",
@@ -86,6 +89,8 @@ export class Composer extends LitElement {
   @property() effort = "";
   /** Interne Daten im Verlauf: Grund, warum externe Modelle gesperrt sind (leer = frei, external.chatLock). */
   @property() lockText = "";
+  /** Kurzer Grund an gesperrten Modellen im Menü, wenn die Datenklasse sperrt (chatklasse.klassenKurz). */
+  @property() lockShort = "";
   /** Auto-Modus: "" = nicht verfügbar (keine Moduswahl), sonst "ask" oder "auto" (automode.py). */
   @property() automode: "" | "ask" | "auto" = "";
   @property({ type: Boolean }) autoPaused = false;
@@ -113,6 +118,7 @@ export class Composer extends LitElement {
   private _raf = 0;
   private _txTimer = 0;
   private _txRun = 0;
+  private recCheck = false;   // fragt gerade nach, ob hier gesprochen werden darf
 
   static styles = [base, menuItemStyles, limitsCss, css`
     :host { display: block; container-type: inline-size; position: relative; }
@@ -139,10 +145,12 @@ export class Composer extends LitElement {
     .send.mic { background: var(--lm-hover); color: var(--lm-text); }
     .envmain { flex: 0 1 auto; min-width: 44px; }   /* Ordner-Chip schrumpft zuerst, Modell und Mikrofon bleiben sichtbar */
     .xlist { display: contents; } .xmenu { display: none; } .xcount { cursor: pointer; padding: 2px 8px; background: transparent; }
-    .xchip { display: inline-flex; align-items: center; gap: 4px; max-width: 160px; border: 1px dashed var(--lm-line); border-radius: 999px;
+    .xchip { display: inline-flex; align-items: center; gap: 4px; max-width: 220px; border: 1px dashed var(--lm-line); border-radius: 999px;
       padding: 2px 4px 2px 9px; font-size: 12.5px; color: var(--lm-muted); flex: none; }
     .xchip button { border: 0; background: none; color: inherit; cursor: pointer; display: grid; padding: 1px; border-radius: 50%; }
     .xchip button:hover { background: var(--lm-hover); color: var(--lm-text); }
+    .xchip { cursor: default; } .hint.pre { white-space: pre-line; }
+    .xchip.gone { border-style: solid; border-color: var(--lm-err); color: var(--lm-err); }   /* Branch gelöscht (code_status) */
     .send + .send { margin-left: 4px; }
     .seg { display: inline-flex; background: var(--lm-hover); border-radius: 10px; padding: 3px; gap: 2px; }
     .seg button { border: 0; background: none; padding: 5px 10px; border-radius: 8px; cursor: pointer; font-size: 13px; color: var(--lm-muted);
@@ -230,6 +238,12 @@ export class Composer extends LitElement {
       .model { max-width: 96px; padding: 6px 4px; } .hide-s { display: none; }
       .bar { gap: 1px; } .iconbtn { width: 32px; } .seg button { padding: 5px 7px; } .meter { padding: 4px; }
       .xlist { display: none; } .xmenu { display: inline-block; }   /* schmal: weitere Ordner als „+N“ mit Liste */
+    }
+    /* Handy: Platz für Senden und Mikrofon nebeneinander – der Modellname wird kürzer, sein Pfeil entfällt */
+    @container (max-width: 400px) {
+      .mmenu .model { max-width: 56px; } .mmenu .model > svg:last-child { display: none; }
+      .send + .send { margin-left: 1px; }
+      .bar.many { flex-wrap: wrap; row-gap: 4px; } .bar.many .mmenu { margin-left: auto; }   /* mit „+N“ zweizeilig */
     }
   `];
 
@@ -366,8 +380,15 @@ export class Composer extends LitElement {
     this.files = [...this.files, ...all.filter(f => f.size <= MAX_FILE)].slice(0, 10);
   }
 
+  /** Wohin diktiert wird – danach richtet sich mit Gruppen-Policy, ob die Aufnahme zur Spracherkennung darf. */
+  private sttOrt(): SttOrt { return sttOrt(this.chatId, this.projectId, [this.env, ...(this.envExtra || [])]); }
+
   private async toggleRec() {
     if (this.rec) return this.stopRec(true);
+    if (this.recCheck) return;
+    this.recCheck = true;
+    const grund = await store.api.sttGrund(this.sttOrt()).finally(() => { this.recCheck = false; });
+    if (grund) { store.notify(grund); return; }   // schon vor der Aufnahme sagen, nicht erst danach
     if (!VoiceRecorder.supported()) return this.webSpeech();
     try {
       const r = new VoiceRecorder(); await r.start();
@@ -394,7 +415,7 @@ export class Composer extends LitElement {
       const parts = await r.stop();
       if (run !== this._txRun) return;
       if (parts.length === 1 && parts[0].size < 8000) { this.endTranscribing(); return; }
-      const txt = await store.api.transcribeParts(parts);
+      const txt = await store.api.transcribeParts(parts, this.sttOrt());
       if (run !== this._txRun) return;  // cancelled meanwhile
       this.endTranscribing();
       if (txt) this.setText((this.text ? this.text.trimEnd() + " " : "") + txt);
@@ -445,6 +466,7 @@ export class Composer extends LitElement {
   }
 
   private webSpeech() {
+    if (!browserErlaubt(store.data?.stt)) { store.notify(t("Dieser Browser kann hier nicht aufnehmen. Seine eigene Spracherkennung ist bei eingeschalteter Gruppen-Policy nicht erlaubt.")); return; }
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     if (!SR) { store.notify(t("Spracheingabe wird von diesem Browser nicht unterstützt.")); return; }
     const r = new SR(); r.lang = speechLocale(store.data?.settings?.speech_lang, dateLocale()); r.interimResults = false;
@@ -525,12 +547,14 @@ export class Composer extends LitElement {
     const groups = d?.model_groups || [];
     const { sections } = menuSections(this.models, groups, "", role, groups.length ? t("Weitere") : t("Modelle"));
     // interne Daten im Verlauf: kein externes Modell mehr (das aktuelle bleibt sichtbar, falls der Chat noch darauf steht)
+    // lokal/extern/unklar nennt nur die Expertenansicht (P0.5); „extern“ steht wie bisher überall
+    const ort = (m: any) => (this.simple ? "" : ortText(modellOrt(m))) || (m.external ? t("extern") : "");
     const sealed = (m: any) => !!this.lockText && m.external && m.id !== this.model;
     // Modellwechsel (modelswitch.ts, Q10): Modelle, in die der bisherige Verlauf nicht passt, nur markieren
     const used = this.history && !this.simple ? Number(this.chatUsage?.context) || 0 : 0;
     const small = (m: any) => m.id !== this.model && tooSmall(used, Number(m.context) || 0);
     const row = (m: any) => { const l = load(m); const off = sealed(m) || (m.billed && (m.locked || !m.usable));
-      const why = sealed(m) ? t("Gesperrt: interne Daten im Chat") : tb(m.why);
+      const why = sealed(m) ? this.lockShort || t("Gesperrt: interne Daten im Chat") : tb(m.why);
       return html`<button class="mi mm ${m.id === this.model ? "sel" : ""}" ?data-close=${!off} ?disabled=${off} style=${off ? "opacity:.55;cursor:default" : ""}
         title=${off ? why : ""} @click=${() => { if (!off) this.pickModel(m.id); }}>
         <div class="grow"><div class="row">${sealed(m) ? icon("lock", 14) : m.billed ? icon(off ? "lock" : "euro", 14) : m.external ? html`<span title=${t("Läuft bei einem kommerziellen Anbieter – keine sensiblen Daten eingeben")}>${icon("external", 14)}</span>` : html`<span title=${dotTip}>${loadDot(m)}</span>`}<span class="ellipsis">${m.name}</span>${m.id === def ? html`<span class="badge">${t("Standard")}</span>` : nothing}
@@ -540,7 +564,7 @@ export class Composer extends LitElement {
           ${m.status === "unavailable" ? html`<span class="badge" style="color:var(--lm-err)">${t("nicht verfügbar")}</span>` : nothing}
           ${small(m) ? html`<span class="badge" style="color:var(--lm-warn)" title=${t("Der bisherige Verlauf passt nicht ganz hinein – beim Wechsel schlägt LLMitMir passende Modelle vor oder fasst zusammen.")}>${t("zu klein für diesen Chat")}</span>` : nothing}</div>
           <div class="sub">${m.billed ? html`${m.provider_name} · ~${fmtEur(stepCost(m.price), 3)} ${t("je Modellaufruf")}${off && why ? html` · ${why}` : nothing}`
-            : html`${m.external ? `${t("extern")} · ` : ""}${l && l.level ? html`<span style="color:${l.color}">${l.text}</span> · ` : nothing}${(m.input || []).includes("image") ? `${t("Bilder")} · ` : ""}${(m.output || []).includes("thought") ? `${t("denkt nach")} · ` : ""}${fmtNum(m.context)} ${t("Kontext")}`}</div></div>
+            : html`${sealed(m) && this.lockShort ? `${this.lockShort} · ` : ""}${ort(m) ? `${ort(m)} · ` : ""}${l && l.level ? html`<span style="color:${l.color}">${l.text}</span> · ` : nothing}${(m.input || []).includes("image") ? `${t("Bilder")} · ` : ""}${(m.output || []).includes("thought") ? `${t("denkt nach")} · ` : ""}${fmtNum(m.context)} ${t("Kontext")}`}</div></div>
         ${m.id === this.model ? icon("check", 18) : nothing}</button>`; };
     const anyExt = this.models.some(m => m.external);
     const lockNote = this.lockText && anyExt
@@ -643,19 +667,19 @@ export class Composer extends LitElement {
         : html`<textarea rows="1" .value=${this.text} placeholder=${this.placeholder}
           @input=${(e: any) => { this.text = e.target.value; this.slashSel = 0; if (!this.text.startsWith("/")) this.slashOff = false; this.autosize(); }} @keydown=${this.key}
           @paste=${(e: ClipboardEvent) => { const f = e.clipboardData?.files; if (f?.length) { e.preventDefault(); this.addFiles(f); } }}></textarea>`}
-      <div class="bar">
+      <div class="bar ${this.mode === "code" && this.envExtra.length ? "many" : ""}">
         <input class="pick" type="file" multiple hidden @change=${(e: any) => { this.addFiles(e.target.files); e.target.value = ""; }}>
         ${this.plusMenu()}
         ${this.mode === "code" && !this.simple ? html`<lm-env-pick class="envmain" .env=${this.env} .chatId=${this.envChat} ?disabled=${this.envFixed}
           @env=${(e: CustomEvent) => { this.env = e.detail; this.dispatchEvent(new CustomEvent("env", { detail: e.detail })); }}></lm-env-pick>
-          <span class="xlist">${this.envExtra.map(x => html`<span class="xchip" title=${this.extraTitle(x)}>
-            ${icon(x.art === "gitlab" ? "gitlab" : "cloud", 13)}<span class="ellipsis">${x.name}</span>
+          <span class="xlist">${this.envExtra.map(x => html`<span class="xchip ${branchGone(x) ? "gone" : ""}" title=${this.extraTitle(x)} @click=${(e: Event) => this.showExtra(e, x)}>
+            ${icon(branchGone(x) ? "alert" : x.art === "gitlab" ? "gitlab" : "cloud", 13)}<span class="ellipsis">${folderLabel(x)}</span>
             ${this.envFixed ? nothing : html`<button title=${t("Ordner entfernen")} @click=${() => this.removeExtra(x.name)}>${icon("close", 13)}</button>`}</span>`)}</span>
-          ${this.envExtra.length ? html`<lm-menu class="xmenu" direction="up"><button slot="trigger" class="xchip xcount" title=${this.envExtra.map(x => x.name).join(", ")}>
+          ${this.envExtra.length ? html`<lm-menu class="xmenu" direction="up"><button slot="trigger" class="xchip xcount" title=${this.envExtra.map(x => folderLabel(x)).join(", ")}>
               ${icon("folder", 13)}+${this.envExtra.length}</button>
             <div class="mh">${t("Weitere Ordner")}</div>
-            ${this.envExtra.map(x => html`<div class="mi">${icon(x.art === "gitlab" ? "gitlab" : "cloud", 18)}<span class="grow ellipsis">${x.name}
-                <div class="hint">${this.extraTitle(x)}</div></span>
+            ${this.envExtra.map(x => html`<div class="mi">${icon(branchGone(x) ? "alert" : x.art === "gitlab" ? "gitlab" : "cloud", 18)}<span class="grow ellipsis">${folderLabel(x)}
+                <div class="hint pre">${this.extraTitle(x).split("\n").slice(1).join("\n")}</div></span>
               ${this.envFixed ? nothing : html`<button class="iconbtn" title=${t("Ordner entfernen")} @click=${() => this.removeExtra(x.name)}>${icon("close", 16)}</button>`}</div>`)}
           </lm-menu>` : nothing}
           <lm-env-pick addMode .chatId=${this.envChat} @extra=${(e: CustomEvent) => this.setExtra(e.detail)}
@@ -671,8 +695,6 @@ export class Composer extends LitElement {
       </div></div>`;
   }
 
-  /** Rechts unten: Senden, Stopp und Spracheingabe. Läuft eine Antwort, steht das Mikrofon rechts neben dem Stopp-
-   *  bzw. Senden-Knopf – so lässt sich die nächste Nachricht schon diktieren. */
   private uploadRow() {
     const u = this.upload;
     if (!this.uploadNote && (!u || u.state === "ok")) return nothing;
@@ -680,11 +702,13 @@ export class Composer extends LitElement {
       @close=${this.closeUpload}></lm-upload-status>`;
   }
 
+  /** Rechts unten: Senden, Stopp und Spracheingabe. Das Mikrofon steht immer ganz rechts, auch neben Stopp (die nächste
+   *  Nachricht schon diktieren) und neben Senden (weitersprechen – der neue Text kommt hinten an den vorhandenen). */
   private actionButtons() {
     if (this.uploading) {
       return html`<button class="send" disabled title=${t("Lädt hoch – Senden geht danach wieder")}>${icon("upload")}</button>`;
     }
-    const mic = html`<button class="send mic" title=${t("Spracheingabe")} @click=${this.toggleRec}
+    const mic = html`<button class="send mic" title=${tb(store.data?.stt?.gesperrt) || t("Spracheingabe")} @click=${this.toggleRec}
       ?disabled=${this.transcribing}>${icon("mic")}</button>`;
     const sendBtn = html`<button class="send" title=${this.busy ? t("Senden – kommt nach der laufenden Antwort dran") : t("Senden")}
       @click=${this.send}>${icon("send")}</button>`;
@@ -694,7 +718,7 @@ export class Composer extends LitElement {
       return html`${first}${this.rec ? nothing : mic}`;
     }
     if (this.rec) return nothing;
-    return this.transcribing || (!this.text.trim() && !this.files.length) ? mic : sendBtn;
+    return this.transcribing || (!this.text.trim() && !this.files.length) ? mic : html`${sendBtn}${mic}`;
   }
 
   private pickFiles() { (this.renderRoot.querySelector("input.pick") as HTMLInputElement | null)?.click(); }
@@ -822,12 +846,21 @@ export class Composer extends LitElement {
     } catch (e: any) { store.notify(tb(String(e?.message || e))); }
   }
 
-  private openEnv() { (this.renderRoot.querySelector("lm-env-pick:not([addMode])") as any)?.show?.(); }
+  private openEnv() { this.pickEnv(); }
+  /** Ordnerwahl öffnen – auch von außen (Ortszeile und Einführung auf der Code-Startseite), mit `art` gleich bei dieser Art. */
+  pickEnv(art = "") { (this.renderRoot.querySelector("lm-env-pick:not([addMode])") as any)?.show?.(art); }
   private openExtra() { (this.renderRoot.querySelector("lm-env-pick[addMode]") as any)?.show?.(); }
 
+  /** Tooltip und Hinweis beim Tippen: Kurzname@Branch, Projekt, Pfad, Branch, Recht, Zugang (codemode.folderDetails). */
   private extraTitle(x: any): string {
-    const where = `${x.art === "gitlab" ? `${x.projekt} ` : ""}/${x.ordner || ""}`;
-    return `${x.name}: ${where}${x.recht === "lesen" && x.quelle === "freigabe" ? ` · ${t("nur lesen")}` : ""}`;
+    const cred = (store.data?.credentials || []).find((c: any) => c.id === x.zugang);
+    return folderDetails(x, cred?.name || "", t);
+  }
+
+  /** Touch hat kein Hover: Tippen auf den Ordner-Chip zeigt dieselben Angaben als Hinweis. */
+  private showExtra(e: Event, x: any) {
+    if ((e.target as HTMLElement).closest("button")) return;   // Entfernen-Knopf
+    store.notify(this.extraTitle(x));
   }
 
   private setExtra(list: any[]) {

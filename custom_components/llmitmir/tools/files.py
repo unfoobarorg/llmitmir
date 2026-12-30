@@ -5,7 +5,10 @@ import base64
 import io
 import logging
 
+from .. import chatfiles as CF
 from .. import imagethumbs as IT
+from .. import modellfreigabe as MF
+from .. import modellgate as KG
 from . import Tool, obj, register
 
 _LOGGER = logging.getLogger(__name__)
@@ -84,19 +87,35 @@ async def vision_read(ctx, images: list[bytes], hint: str = "") -> str:
     return f"[Abschrift durch Bildmodell {model}]\n{text}"
 
 
-async def transcribe_audio(ctx, name: str, data: bytes) -> str:
+async def transcribe_audio(ctx, name: str, data: bytes, source: dict | None = None) -> str:
     """Eine Tonaufnahme in Text wandeln – mit derselben Spracherkennung wie die Spracheingabe.
 
     Damit lassen sich Sprachnotizen und Aufnahmen aus Terminen als Anhang lesen, ohne sie vorher
-    abzutippen. Die Aufnahme geht dabei an den Anbieter der Spracherkennung.
+    abzutippen. Die Aufnahme geht dabei an den Anbieter der Spracherkennung. Liegt sie im Arbeitsbereich (``source``) und
+    läuft die Erkennung extern, wird vorher gefragt, ob sie interne Daten enthält (dateifrage.py, nur mit Gruppen-Policy).
     """
     if len(data) > AUDIO_MAX:
         return (f"Fehler: Die Tonaufnahme ist zu groß ({len(data) // (1024 * 1024)} MB). "
                 f"Höchstens {AUDIO_MAX // (1024 * 1024)} MB lassen sich transkribieren.")
-    model = (ctx.manager.config.data.get("provider") or {}).get("transcription_model") or ""
+    model = MF.sprachmodell(ctx.manager.config.data)
     if not model:
         return ("Fehler: Für diesen Anbieter ist keine Spracherkennung eingerichtet – die Tonaufnahme lässt sich "
                 "deshalb nicht in Text wandeln (Admin → Anbieter & Schlüssel).")
+
+    def grund() -> str | None:
+        return MF.sprache_grund(ctx.manager, ctx.user_id, ctx.store, ctx.chat, KG.laufender_aufruf(ctx))
+
+    why = grund()
+    if not why and source and source["scope"] == "chat":
+        try:
+            await ctx.datei_frage(model, ton=source["name"])
+        except ValueError as e:  # QuotaError: keine Antwort
+            return f"Fehler: {e}"
+        if model != MF.sprachmodell(ctx.manager.config.data):
+            return "Fehler: Die Spracherkennung wurde gerade umgestellt. Die Tonaufnahme wurde nicht übertragen."
+        why = grund()  # „Ja“ oder „Unsicher“: Der Chat ist jetzt intern
+    if why:
+        return f"Fehler: {why} Die Tonaufnahme wurde nicht übertragen."
     key = ctx.manager.key_for(ctx.user_id, ctx.store)
     if not key:
         return "Fehler: Kein Schlüssel für die Spracherkennung vorhanden."
@@ -114,7 +133,8 @@ async def transcribe_audio(ctx, name: str, data: bytes) -> str:
 
 async def extract_document(ctx, name: str, data: bytes, ctype: str = "", frage: str | None = None,
                            bild: bool | None = None, source: dict | None = None) -> str:
-    """Text aus einer Datei. ``source``: wo die Datei liegt (Arbeitsbereich oder Projekt) – für die Miniatur."""
+    """Text aus einer Datei. ``source``: wo die Datei liegt (Arbeitsbereich oder Projekt) – für die Miniatur und
+    die Frage nach internen Daten vor der Spracherkennung."""
     ext = name.lower().rsplit(".", 1)[-1] if "." in name else ""
     if ext in TEXT_EXT or ctype.startswith("text/") or "json" in ctype:
         return data.decode("utf-8", "ignore")[:200_000]
@@ -138,7 +158,7 @@ async def extract_document(ctx, name: str, data: bytes, ctype: str = "", frage: 
         await _note_image(ctx, name, jpg, source)
         return await vision_read(ctx, [jpg], frage or "")
     if ext in AUDIO_EXT or ctype.startswith("audio/"):
-        return await transcribe_audio(ctx, name, data)
+        return await transcribe_audio(ctx, name, data, source)
     if ext == "docx":
         import re
         import zipfile
@@ -189,9 +209,9 @@ async def file_write(ctx, a: dict):
     content = a.get("inhalt")
     if content is None:
         return "Fehler: inhalt fehlt"
-    info = await ctx.store.async_write_file("chat", ctx.files_id, name, str(content).encode("utf-8"))
+    info = await CF.save(ctx, name, str(content).encode("utf-8"))
     await ctx.emit_files()
-    return {"ok": True, "datei": info["name"], "groesse": info["size"]}
+    return {"ok": True, "datei": info["name"], "groesse": info["size"], "aktion": info["aktion"]}
 
 
 register(Tool("file_list", "files", "Listet die Dateien im Arbeitsbereich dieses Chats (Anhänge, Ergebnisse) und im Projekt.",

@@ -11,6 +11,7 @@ import re
 
 import aiohttp
 
+from .. import chatfiles as CF
 from .. import credentials as C
 from . import Tool, obj, register
 
@@ -77,7 +78,7 @@ async def http_request(ctx, a: dict):
         extra["weiterleitung"] = res["redirect_not_followed"]
         extra["hinweis"] = "Weiterleitung auf einen anderen Server nicht gefolgt – dorthin gehen keine Zugangsdaten."
     if a.get("speichern_als"):
-        info = await ctx.store.async_write_file("chat", ctx.files_id, a["speichern_als"], raw)
+        info = await CF.save(ctx, a["speichern_als"], raw)
         await ctx.emit_files()
         return {"status": status, "gespeichert": info, **({"gekuerzt": "nach 5 MB abgeschnitten"} if cut else {}), **extra}
     if "json" in ctype:

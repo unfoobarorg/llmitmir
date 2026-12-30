@@ -15,6 +15,7 @@ import asyncio
 import imaplib
 import smtplib
 
+from .. import chatfiles as CF
 from .. import credentials as C
 from .. import mailbox as MB
 from . import Tool, obj, register
@@ -204,7 +205,7 @@ async def mail_read(ctx, a: dict):
             if len(att["data"]) > MAX_ATTACH:
                 saved.append({"name": att["name"], "fehler": "größer als 25 MB"})
                 continue
-            saved.append(await ctx.store.async_write_file("chat", ctx.files_id, att["name"], att["data"], unique=True))
+            saved.append(await CF.save(ctx, att["name"], att["data"], unique=True))
         await ctx.emit_files()
         out["gespeichert"] = saved
     return out

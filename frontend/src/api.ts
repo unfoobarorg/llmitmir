@@ -1,7 +1,9 @@
 // Websocket/HTTP access and the shared client-side state.
+import { ortAnhaengen, sttGrund, type SttOrt } from "./sttort";
 import { builtVersion, isStale } from "./version";
 import { lang, setLang, t, tb } from "./i18n";
 import { replaceInPopup } from "./popuproute";
+import { PART_PARALLEL, encodeMs, inParallel, type SttKind } from "./sttplan";
 import { CHUNK, MAX_FILE, PARALLEL, abortError, isAbort, partCount, sendParts, tooLarge, tooLargeText, type UploadOptions } from "./uploadtask";
 
 // Version, mit der dieses Skript geladen wurde (aus seiner eigenen Adresse)
@@ -14,12 +16,18 @@ export class SttLimit extends Error {
   constructor(message: string, public retryAfter: number) { super(message); this.name = "SttLimit"; }
 }
 
+/** Die Spracherkennung ist hier gesperrt (Gruppen-Policy, ADR-0030): Es wurde nichts übertragen. */
+export class SttGesperrt extends Error {
+  constructor(message: string) { super(message); this.name = "SttGesperrt"; }
+}
+
 export class Api {
   constructor(public hass: Hass) {}
   ws<T = any>(type: string, data: Record<string, any> = {}): Promise<T> {
-    // Fehlermeldungen des Servers sind deutsch – hier einmal zentral in die Sprache der Oberfläche
+    // Fehlermeldungen des Servers sind deutsch – hier einmal zentral in die Sprache der Oberfläche. Rückfragen („confirm“)
+    // bleiben deutsch: confirmText und punkte teilen sie erst auf und übersetzen dann jeden Punkt.
     return this.hass.connection.sendMessagePromise({ type: `llmitmir/${type}`, ...data }).catch((e: any) => {
-      if (e && typeof e.message === "string") e.message = tb(e.message);
+      if (e && typeof e.message === "string" && e.code !== "confirm") e.message = tb(e.message);
       throw e;
     });
   }
@@ -99,27 +107,40 @@ export class Api {
   async fileUrl(scope: string, owner: string, name: string): Promise<string> {
     return URL.createObjectURL((await this.fileBlob(scope, owner, name)).blob);
   }
-  /** Aufnahme abschreiben. `interim`: Zwischenabschrift im Gespräch – der Server lässt sie aus, wenn der Schlüssel
-   *  gerade ausgelastet ist, statt sie anzustellen. Am Limit kommt ein `SttLimit` mit der Wartezeit. */
-  async transcribe(wav: Blob, interim = false): Promise<string> {
-    const r = await this.hass.fetchWithAuth(`/api/llmitmir/transcribe${interim ? "?interim=1" : ""}`,
+  /** Aufnahme abschreiben. `kind` „interim“/„check“: Zwischenabschrift bzw. Lauschen im Gespräch – der Server lässt
+   *  sie aus, wenn der Schlüssel gerade ausgelastet ist, statt sie anzustellen. Am Limit kommt ein `SttLimit` mit der
+   *  Wartezeit. Art und Zeit fürs Aufbereiten gehen für die Zeitmessung mit (Admin → Monitoring). */
+  async transcribe(wav: Blob, kind: SttKind = "final", ort?: SttOrt): Promise<string> {
+    const q = ortAnhaengen(new URLSearchParams({ kind }), ort);
+    if (kind === "interim" || kind === "check") q.set("interim", "1");
+    const enc = encodeMs.get(wav);
+    if (enc !== undefined) q.set("enc_ms", enc.toFixed(1));
+    const r = await this.hass.fetchWithAuth(`/api/llmitmir/transcribe?${q}`,
       { method: "POST", body: wav, headers: { "Content-Type": "audio/wav" } });
     const j = await r.json().catch(() => ({}));
     if (r.status === 429) throw new SttLimit(tb(j.message) || t("Die Spracherkennung ist gerade ausgelastet."), Number(j.retry_after) || 5);
+    if (r.status === 403 && j.gesperrt) throw new SttGesperrt(tb(j.message));
     if (r.status === 413) throw new Error(t("Die Aufnahme ist zu lang für einen Durchgang."));
     if (!r.ok) throw new Error(tb(j.message) || `HTTP ${r.status}`);
     return j.text || "";
   }
 
-  /** Lange Aufnahmen in Stücken abschreiben (Home Assistant nimmt höchstens 16 MB je Anfrage an). */
-  async transcribeParts(parts: Blob[], onPart?: (done: number, total: number) => void): Promise<string> {
-    const out: string[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      onPart?.(i, parts.length);
-      const txt = await this.transcribe(parts[i]);
-      if (txt) out.push(txt.trim());
-    }
-    return out.join(" ");
+  /** Vor der Aufnahme: Grund, aus dem hier nicht gesprochen werden kann, sonst leer (sttort.ts). */
+  async sttGrund(ort: SttOrt): Promise<string> {
+    return tb(await sttGrund(store.data?.stt, ort, o => this.ws("transcribe/check", o)));
+  }
+
+  /** Lange Aufnahmen in Stücken abschreiben (Home Assistant nimmt höchstens 16 MB je Anfrage an). Zwei Stücke
+   *  gleichzeitig statt nacheinander – das Limit des Anbieters (10 je 10 s) lässt dafür reichlich Luft. */
+  async transcribeParts(parts: Blob[], ort?: SttOrt, onPart?: (done: number, total: number) => void): Promise<string> {
+    let done = 0;
+    const kind: SttKind = parts.length > 1 ? "part" : "final";
+    const out = await inParallel(parts.map(p => async () => {
+      const txt = await this.transcribe(p, kind, ort);
+      onPart?.(++done, parts.length);
+      return txt.trim();
+    }), PART_PARALLEL);
+    return out.filter(Boolean).join(" ");
   }
 }
 
@@ -258,7 +279,7 @@ export class Store extends EventTarget {
         d.chats.sort((a: any, b: any) => (b.updated || 0) - (a.updated || 0));
         const full = this.chats.get(e.chat.id);
         if (full) {
-          Object.assign(full, { title: e.chat.title, status: e.chat.status, model: e.chat.model, model_auto: e.chat.model_auto, pinned: e.chat.pinned, project_id: e.chat.project_id, tools: e.chat.tools, internal_only: e.chat.internal_only, env: e.chat.env, env_extra: e.chat.env_extra });
+          Object.assign(full, { title: e.chat.title, status: e.chat.status, model: e.chat.model, model_auto: e.chat.model_auto, pinned: e.chat.pinned, project_id: e.chat.project_id, tools: e.chat.tools, internal_only: e.chat.internal_only, klassenmarke: e.chat.klassenmarke, env: e.chat.env, env_extra: e.chat.env_extra });
           if (e.chat.automode) full.automode = { ...(full.automode || {}), on: e.chat.automode.mode === "auto", paused: !!e.chat.automode.paused };
           // Teilaufgabe: ihr Stand kommt mit der Zusammenfassung (die Karte im Hauptchat und die Leiste lesen ihn)
           if (full.sub && e.chat.sub_status) full.sub.status = e.chat.sub_status;
@@ -351,6 +372,7 @@ export class Store extends EventTarget {
       }
       case "tasks_queue": d.queue = e.queue; break;
       case "maintenance": d.maintenance = e.state; break;  // Wartung vor einem Neustart (maintenance.py)
+      case "meldungen": d.meldungen = { offen: e.offen, stoerung: e.stoerung }; break;  // Meldestelle für Admins (meldestelle.py)
       case "inbox": {
         // neue Karten von geplanten Aufgaben – die Startseite zeigt sie und spielt einen kurzen Ton
         const before = new Set(this.inbox.map((x: any) => x.id));
