@@ -31,7 +31,8 @@ import { placeOf } from "./codeintro";
 import { credCardTexts, quoted, quotedList } from "./credcard";
 import { autoOpen, chatContext, mailContext, permissionContext, vorlageContext } from "./messagelogic";
 import { openSide } from "./splitview";
-import { findGroups, stepArg, summarize, type ToolGroup } from "./toolgroups";  // gleiche Aufrufe als eine Zeile
+import { findBlocks, stepArg, stepTarget, summarize, type ToolBlock, type ToolRow } from "./toolgroups";  // Aufrufe zwischen zwei Texten als eine Zeile
+import { firstNew } from "./newline";  // „Neu“-Linie
 import { befund, exitWarn, type Befund } from "./toolview";  // Befundzeile und gelber Haken (Werkzeugkarten, Entwurf D)
 import "./toolcard";
 
@@ -162,7 +163,8 @@ export class ChatView extends LitElement {
   @property() chatId = "";
   @property({ type: Boolean }) narrow = false;
   @state() private openSteps = new Set<string>();
-  @state() private openGroups = new Set<string>();  // aufgeklappte Werkzeuggruppen (Schlüssel: erster Aufruf)
+  @state() private openSections = new Set<string>();  // aufgeklappte Abschnitte (Schlüssel: erster Aufruf)
+  @state() private newFrom = "";                      // „Neu“-Linie steht vor diesem Eintrag ("" = keine)
   @state() private editTitle = false;
   @state() private now = Date.now();
   @state() private hideHint = "";
@@ -173,6 +175,7 @@ export class ChatView extends LitElement {
   private _selfScroll = false;
   private _jumping = false;
   private _tick: any;
+  private _hidden: { at: number; seen: number } | null = null;   // Fenster verdeckt: seit wann (Gerät), gelesen bis (Server)
   private _pending = false;
   /** Beim Schreiben kommen viele kleine Ereignisse: hoechstens alle 16 ms neu zeichnen,
    *  sonst haengt das Scrollen hinterher. setTimeout statt requestAnimationFrame, damit
@@ -266,21 +269,27 @@ export class ChatView extends LitElement {
     .step .bef .badge { flex: none; font-family: var(--lm-mono); font-size: 11px; font-weight: 500; padding: 0 6px; border-radius: 5px; text-transform: none; letter-spacing: 0; background: var(--lm-hover); color: var(--lm-muted); }
     .step .bef .badge.ok { background: color-mix(in srgb, var(--lm-ok) 15%, transparent); color: var(--lm-ok); }
     .step .bef .badge.err { background: color-mix(in srgb, var(--lm-err) 15%, transparent); color: var(--lm-err); }
-    .glist .gi .gb { color: var(--lm-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; flex: 0 1 auto; min-width: 0; }
-    .glist .gi .gb.err { color: var(--lm-err); }
-    @media (max-width: 560px) { .glist .gi .gb { display: none; } }
-    /* Gleiche Werkzeugaufrufe hintereinander als eine Zeile (toolgroups.ts); aufgeklappt eine kompakte Liste */
-    .step.tgroup .cnt { flex: none; font-size: 11.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--lm-hover); color: var(--lm-muted); }
-    .step.tgroup .arg .spin { display: inline-block; vertical-align: -2px; margin-right: 4px; }
-    .step.tgroup .sum .err { font-weight: 500; }
-    .glist { background: var(--lm-side); border-top: 1px solid var(--lm-line); }
-    .glist .gi { display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 40px; font-size: 12.5px; cursor: pointer; min-width: 0; }
-    .glist .gi:hover { background: var(--lm-hover); }
-    .glist .gi + .gi { border-top: 1px dashed var(--lm-line); }
-    .glist .gi .arg { color: var(--lm-muted); min-width: 0; flex: 1 1 0; font-family: var(--lm-mono); font-size: 11.5px; }
-    .glist .gi .ms { color: var(--lm-faint); font-size: 12px; flex: none; }
-    .glist .step { background: var(--lm-panel); border-top: 1px solid var(--lm-line); }
-    .glist .think { padding: 6px 12px 8px 40px; border-top: 1px dashed var(--lm-line); }
+    /* Abschnitt: alle Aufrufe zwischen zwei Texten als eine ruhige Zeile (toolgroups.ts); aufgeklappt die bekannten Karten */
+    .tools { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .asst.mid { margin-bottom: -12px; }   /* Zwischenansage und ihre Schritte gehören zusammen */
+    .sect { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .sect > .sline { font: inherit; border: 0; background: none; text-align: left; color: var(--lm-muted); font-size: 13.5px; line-height: 1.4; cursor: pointer;
+      display: grid; gap: 3px; padding: 5px 8px; margin: 0 -8px; border-radius: 8px; min-width: 0; }
+    .sect > .sline:hover { background: var(--lm-hover); color: var(--lm-text); }
+    .sect > .sline:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: -2px; }
+    .sline .sl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .sline svg { flex: none; }
+    .sline .txt { min-width: 0; }
+    .sline .tgt { color: var(--lm-faint); min-width: 0; flex: 0 1 auto; }
+    .sline .ms { color: var(--lm-faint); font-size: 12px; flex: none; }
+    .sline .spin { width: 13px; height: 13px; margin: 0 1px; }
+    @media (max-width: 560px) { .sline .txt { white-space: normal; } }   /* Telefon: umbrechen statt abschneiden */
+    .steps > .think { border-left: 0; padding: 8px 13px; }
+    .steps > * + .think, .steps > .think + * { border-top: 1px solid var(--lm-line); }
+    /* „Neu“: ab hier seit dem letzten Blick dazugekommen */
+    .neu { display: flex; align-items: center; gap: 10px; color: var(--lm-accent); font-size: 12px; font-weight: 560; line-height: 1; }
+    .neu::before, .neu::after { content: ""; height: 1px; background: color-mix(in srgb, var(--lm-accent) 40%, transparent); flex: 1; }
+    .neu::after { flex: 0 0 14px; }
     .detail { padding: 10px 12px 12px 40px; font-size: 12.5px; background: var(--lm-side); }
     @media (max-width: 560px) { .detail { padding-left: 12px; } }   /* Telefon: Platz für Tabelle und Terminal */
     .detail pre { margin: 4px 0 8px; white-space: pre-wrap; word-break: break-word; font-family: var(--lm-mono); font-size: 12px;
@@ -437,9 +446,13 @@ export class ChatView extends LitElement {
     store.addEventListener("change", this._onChange);
     store.addEventListener(DELTA, this._onChange);   // laufender Text
     this.addEventListener("click", this._onLink);
+    document.addEventListener("visibilitychange", this._onVisible);
+    // Home Assistant hängt das Panel aus einem länger verborgenen Tab aus und erst beim Zurückkommen wieder ein: Das
+    // Ereignis dazu ist dann schon vorbei
+    if (this._hidden && !document.hidden) void this._onVisible();
     this._tick = setInterval(() => { if (store.runs[this.chatId]) this.now = Date.now(); }, 1000);
   }
-  disconnectedCallback() { super.disconnectedCallback(); this.removeEventListener("click", this._onLink); store.removeEventListener("change", this._onChange); store.removeEventListener(DELTA, this._onChange); clearInterval(this._tick); }
+  disconnectedCallback() { super.disconnectedCallback(); this.leaveChat(this.chatId); document.removeEventListener("visibilitychange", this._onVisible); this.removeEventListener("click", this._onLink); store.removeEventListener("change", this._onChange); store.removeEventListener(DELTA, this._onChange); clearInterval(this._tick); }
 
   updated(ch: Map<string, any>) {
     // Das Modell will senden (ADR 0020): Popup „Nachricht schreiben“ öffnet sich von selbst – nur dort wird gesendet
@@ -450,11 +463,58 @@ export class ChatView extends LitElement {
       if (ctx) openMessage(ctx);
     }
     if (ch.has("chatId") && this.chatId) {
+      this.leaveChat(ch.get("chatId"));
       this.stick = true;
-      store.loadChat(this.chatId, true).then(() => this.updateComplete.then(() => this.autoscroll(true))).catch(e => store.notify(String(e.message || e)));
+      this.newFrom = ""; this._hidden = null;
+      const id = this.chatId;
+      // bis wohin gelesen war: jetzt merken, markSeen überschreibt es gleich
+      const seen = (store.data?.chats || []).find((c: any) => c.id === id)?.last_seen;
+      store.loadChat(id, true).then(() => { this.markNew(id, seen); return this.updateComplete.then(() => this.showNew()); }).catch(e => store.notify(String(e.message || e)));
       // geöffnet heißt gelesen: der Punkt in der Seitenleiste verschwindet
       store.markSeen(this.chatId).catch(() => undefined);
     }
+  }
+
+  /** Chat verlassen: Was bis hierher zu sehen war, ist gelesen – auch was kam, während er offen war. */
+  private leaveChat(id: string | undefined) {
+    if (id && !document.hidden) store.markSeen(id).catch(() => undefined);
+  }
+
+  /** „Neu“-Linie setzen: nur nach dem, was beim Öffnen schon da ist; was danach live kommt, sieht man ja. */
+  private markNew(id: string, seen: number | undefined) {
+    if (id !== this.chatId || isSimple()) return;
+    const from = firstNew(this.chat?.messages || [], seen);
+    if (from) this.newFrom = from;
+  }
+
+  /** Fenster verdeckt (anderer Tab, Handy gesperrt): Der Chat bleibt offen, aber niemand liest mit. */
+  private _onVisible = async () => {
+    const id = this.chatId; if (!id) return;
+    if (document.hidden) {
+      const h = this._hidden = { at: Date.now(), seen: 0 };
+      h.seen = await store.markSeen(id).catch(() => 0) || 0;
+      return;
+    }
+    const h = this._hidden; this._hidden = null;
+    if (!h?.seen || Date.now() - h.at < 10_000) return;   // kurz weg: keine Linie
+    // nach langer Pause baut Home Assistant die Verbindung gerade erst wieder auf: ein paar Mal versuchen
+    for (let i = 0; i < 6; i++) {
+      if (await store.loadChat(id, true).then(() => true, () => false)) break;
+      await new Promise(r => setTimeout(r, 1000));
+      if (id !== this.chatId || document.hidden || !this.isConnected) return;
+    }
+    this.markNew(id, h.seen);
+    if (id === this.chatId && this.stick) this.updateComplete.then(() => this.showNew());   // wer hochgescrollt las, bleibt an seiner Stelle
+  };
+
+  /** Beim Öffnen: passt alles Neue auf den Bildschirm, ganz nach unten – sonst an die „Neu“-Linie, um dort weiterzulesen. */
+  private showNew() {
+    const s = this.scroller, line = this.newFrom ? this.renderRoot.querySelector<HTMLElement>(".neu") : null;
+    if (!s || !line) { this.autoscroll(true); return; }
+    const top = line.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop;
+    if (s.scrollHeight - top <= s.clientHeight) { this.autoscroll(true); return; }
+    this.stick = false;
+    s.scrollTop = Math.max(0, top - 16);
   }
 
   /** Nachziehen nur, wenn die Person unten ist – und ohne Animation: bei schnell aufeinander
@@ -495,6 +555,7 @@ export class ChatView extends LitElement {
       if (d.files.length) names = (await store.api.upload("chat", this.fileOwner, d.files, d.upload)).files.map((f: any) => f.name);
       d.upload?.finish();
       this.stick = true;
+      this.newFrom = "";   // wer antwortet, hat gelesen
       await store.api.ws("chat/send", { chat_id: chat.id, text: d.text || "(siehe Anhang)", attachments: names, model: d.model,
         ...(chat.kind === "chat" ? { tools: d.tools } : {}) });
     } catch (err: any) {
@@ -752,37 +813,45 @@ export class ChatView extends LitElement {
         ${m.content ? html`<b>${t("Ergebnis")}</b><pre>${m.content.slice(0, 6000)}${m.content.length > 6000 ? "\n…" : ""}</pre>` : nothing}`}</div>` : nothing}`;
   }
 
-  /** Mehrere gleiche Werkzeugaufrufe hintereinander (toolgroups.ts): zugeklappt eine Zeile mit Anzahl, Ziel(en),
-   *  Status-Summe und Gesamtdauer; ein laufender Aufruf steht live darin. Aufgeklappt je Aufruf eine kompakte Zeile,
-   *  ein Klick darauf zeigt Eingabe und Ergebnis wie ein einzelner Schritt. */
-  private groupRow(g: ToolGroup) {
-    const s = summarize(g.calls);
-    const key = g.calls[0].id;
-    const open = this.openGroups.has(key);
-    const toggle = () => { const x = new Set(this.openGroups); open ? x.delete(key) : x.add(key); this.openGroups = x; };
-    const dur = (ms: number) => ms ? (ms > 1000 ? fmtSec(ms / 1000) : ms + " ms") : "";
-    const where = s.targets.length > 1 ? t("{n} Ziele: {list}", { n: s.targets.length, list: s.targets.slice(0, 3).join(", ") + (s.targets.length > 3 ? " …" : "") })
-      : s.targets[0] || "";
-    const gbef = (c: any) => { const f = isSimple() ? null : befund(c);
-      return f ? html`<span class="gb ${f.err ? "err" : ""}" title=${f.text}>${f.badge ? `${f.badge} · ` : ""}${f.text}</span>` : nothing; };
-    const rep = s.distinct === 1 && s.count > 1 ? t("immer dieselbe Anfrage") : s.distinct < s.count ? t("{k} verschiedene Anfragen", { k: s.distinct }) : "";
-    const stIcon = (c: any) => c.status === "running" ? html`<span class="spin"></span>` : c.status === "ok" ? okIcon(c, 14)
-      : c.status === "denied" ? html`<span class="den">${icon("lock", 14)}</span>` : html`<span class="err">${icon("alert", 14)}</span>`;
-    return html`<div class="step tgroup" data-group=${key} role="button" aria-expanded=${open ? "true" : "false"} @click=${toggle}>
-        <div class="srow">${icon(s.icon || "tools", 18)}<span class="lbl">${tb(s.label) || s.name}</span>
-        <span class="cnt" title=${t("{n} Aufrufe hintereinander", { n: s.count })}>${t("{n} Aufrufe", { n: s.count })}</span>
-        ${s.via ? html`<span class="via" title=${t("Läuft über den Konnektor {name}", { name: s.via })}>${icon("share", 12)} ${s.via}</span>` : nothing}
-        <span class="arg ellipsis">${s.running ? html`· <span class="spin"></span>${String(stepArg(s.running)).slice(0, 80)}`
-          : `· ${[where, rep].filter(Boolean).join(" · ")}`}</span>
-        <span class="st sum">${s.ok ? html`<span>${t("{n} ok", { n: s.ok })}${s.errors ? "," : ""}</span>` : nothing}
-          ${s.errors ? html`<span class="err">${t("{n} Fehler", { n: s.errors })}</span>` : nothing}
-          ${s.ms ? html`<span>· ${dur(s.ms)}</span>` : nothing}${icon(open ? "down" : "right", 16)}</span></div></div>
-      ${g.calls.map(c => this.stepFileCards(c))}
-      ${open ? html`<div class="glist">${g.calls.map(c => this.openSteps.has(c.id) ? this.stepRow(c)
-        : html`<div class="gi" role="button" @click=${() => { const x = new Set(this.openSteps); x.add(c.id); this.openSteps = x; }}>
-          ${stIcon(c)}<span class="arg ellipsis">${String(stepArg(c)).slice(0, 140)}</span>${gbef(c)}<span class="ms">${dur(c.ms)}</span></div>`)}
-        ${g.thoughts.length && store.data?.settings?.show_reasoning !== false ? html`<details class="think"><summary>${icon("brain", 16)} ${t("Gedanken")}</summary>
-          <div class="txt">${g.thoughts.join("\n\n")}</div></details>` : nothing}</div>` : nothing}`;
+  /** Abschnitt: alle Werkzeugaufrufe zwischen zwei Texten als eine Zeile (toolgroups.ts). Zugeklappt steht da, was
+   *  passiert ist, darunter live der laufende Aufruf; aufgeklappt die bekannten Schrittkarten samt Gedanken. */
+  private sectionRow(r: ToolRow & { kind: "section" }, showThink: boolean) {
+    const s = summarize(r.calls);
+    const open = this.openSections.has(r.key);
+    // Bei einem einzigen Aufruf gleich dessen Eingabe und Ergebnis zeigen: sonst wären es zwei Klicks bis zum Inhalt
+    const toggle = () => {
+      const x = new Set(this.openSections); open ? x.delete(r.key) : x.add(r.key); this.openSections = x;
+      if (!open && r.calls.length === 1) this.openSteps = new Set([...this.openSteps, r.key]);
+    };
+    const run = s.running;
+    return html`<div class="sect">
+      <button class="sline" data-section=${r.key} aria-expanded=${open ? "true" : "false"} @click=${toggle}>
+        ${s.text ? html`<span class="sl">${icon(s.icon, 16)}<span class="txt ellipsis">${s.text.replace(/(\d)-mal/g, "$1\u2011mal")}</span>
+          ${s.target ? html`<span class="tgt ellipsis">${s.target}</span>` : nothing}
+          ${s.ms > 1000 ? html`<span class="ms">${fmtSec(s.ms / 1000)}</span>` : nothing}${icon(open ? "down" : "right", 15)}</span>` : nothing}
+        ${run ? html`<span class="sl"><span class="spin"></span><span class="txt shimmer">${tb(run.label) || run.name}</span>
+          <span class="tgt ellipsis">${(stepArg(run) || stepTarget(run)).slice(0, 120)}</span>${s.text ? nothing : icon(open ? "down" : "right", 15)}</span>` : nothing}
+      </button>
+      ${open ? html`<div class="steps">${r.items.map(x => "call" in x ? this.stepRow(x.call) : showThink ? this.thoughtRow(x.thought) : nothing)}</div>` : nothing}
+    </div>`;
+  }
+
+  private thoughtRow(text: string) {
+    return html`<details class="think"><summary>${icon("brain", 16)} ${t("Gedanken")}</summary><div class="txt">${text}</div></details>`;
+  }
+
+  /** Alles zwischen zwei sichtbaren Nachrichten: Abschnitte, dazwischen einzeln, was man sehen soll, ohne aufzuklappen. */
+  private toolBlock(b: ToolBlock, showThink: boolean) {
+    const isNew = (r: ToolRow) => r.kind === "section" ? r.calls.some(c => c.id === this.newFrom) : r.kind === "single" && r.m.id === this.newFrom;
+    const rows = b.rows.filter(r => r.kind !== "thought" || showThink);
+    if (!rows.length) return nothing;
+    return html`<div class="tools">${rows.map(r => html`${this.newFrom && isNew(r) ? this.newLine() : nothing}${
+      r.kind === "section" ? this.sectionRow(r, showThink)
+        : r.kind === "single" ? html`<div class="steps">${this.stepRow(r.m)}</div>` : this.thoughtRow(r.text)}`)}</div>`;
+  }
+
+  private newLine() {
+    return html`<div class="neu" role="separator" title=${t("Neu seit deinem letzten Blick")}>${t("Neu")}</div>`;
   }
 
   /** Angehängte Bilder einer Nachricht der Person als Miniaturen (Arbeitsbereich des Chats). */
@@ -806,16 +875,17 @@ export class ChatView extends LitElement {
     const showThink = store.data?.settings?.show_reasoning !== false;
     let i = 0;
     let imgs: Thumb[] = [];  // Bilder der Werkzeugschritte seit der letzten Antwort
-    const groups = findGroups(msgs);  // gleiche Aufrufe hintereinander (toolgroups.ts)
+    const blocks = findBlocks(msgs);  // Werkzeugaufrufe zwischen zwei Texten (toolgroups.ts)
     const lastAsst = [...msgs].reverse().find((m: any) => m.role === "assistant" && (m.content || m.error));
     while (i < msgs.length) {
       const m = msgs[i];
-      const grp = groups.get(i);
-      if (grp) {
-        out.push(html`<div class="steps">${this.groupRow(grp)}</div>`);
-        imgs = [...imgs, ...this.stepThumbs(grp.calls)];
-        i = grp.end; continue;
+      const b = blocks.get(i);
+      if (b) {
+        out.push(this.toolBlock(b, showThink));
+        imgs = [...imgs, ...this.stepThumbs(b.steps)];
+        i = b.end; continue;
       }
+      if (this.newFrom && m.id === this.newFrom) out.push(this.newLine());
       if (m.role === "user") {
         imgs = [];
         const other = this.otherAttachments(m), pics = this.promptThumbs(m);
@@ -826,23 +896,17 @@ export class ChatView extends LitElement {
       }
       if (m.role === "sub_result") { out.push(html`${this.subResult(m)}${this.zwischenLine(m)}`); i++; continue; }
       if (m.role === "summary") { out.push(this.summaryRow(m)); i++; continue; }
-      if (m.role === "tool") {
-        const group: any[] = [];
-        // Einordnen eines Zwischenprompts zeigt schon die graue Zeile darunter – kein eigener Schritt
-        while (i < msgs.length && msgs[i].role === "tool" && !groups.has(i)) { if (msgs[i].name !== "zwischenprompt_einordnen") group.push(msgs[i]); i++; }
-        if (group.length) out.push(html`<div class="steps">${group.map(g => this.stepRow(g))}</div>`);
-        imgs = [...imgs, ...this.stepThumbs(group)];
-        continue;
-      }
       // assistant
       const streaming = m.streaming && run;
       const last = m === lastAsst;
+      if (streaming && !m.content && !(m.reasoning && showThink)) { i++; continue; }   // noch nichts zu sehen: die Anzeige unten sagt, was läuft
+      const mid = !!m.tool_calls?.length && !m.error;   // Zwischenansage: der Lauf geht mit Werkzeugen weiter
       // die Antwort des Schritts (kein weiterer Werkzeugaufruf) zeigt die Bilder, die bis hierher gelesen wurden
       const pics = !streaming && (m.content || m.error) && !m.tool_calls?.length ? imgs : [];
       if (pics.length) imgs = [];
-      out.push(html`<div class="asst ${last ? "last" : ""} ${pics.length ? "img" : ""}">
+      out.push(html`<div class="asst ${last ? "last" : ""} ${mid ? "mid" : ""} ${pics.length ? "img" : ""}">
         ${pics.length ? html`<lm-thumbs .items=${pics}></lm-thumbs>` : nothing}
-        ${m.reasoning && showThink ? html`<details class="think" ?open=${streaming && !m.content}><summary>${icon("brain", 16)} ${streaming && !m.content ? html`<span class="shimmer">${t("Denkt nach …")}</span>` : t("Gedanken")}</summary>
+        ${m.reasoning && showThink ? html`<details class="think"><summary>${icon("brain", 16)} ${streaming && !m.content ? html`<span class="shimmer">${t("Denkt nach …")}</span>` : t("Gedanken")}</summary>
           <div class="txt">${m.reasoning}</div></details>` : nothing}
         ${m.content ? html`<div class="md" ${this.mdLiveText(m, !!streaming)}></div>` : nothing}
         ${m.error ? html`<div class="error">${icon("alert")}<div class="grow"><b>${t("Das hat nicht geklappt.")}</b><div>${tb(m.error)}</div>
@@ -850,7 +914,7 @@ export class ChatView extends LitElement {
           <button class="btn" @click=${() => this.retry()}>${icon("retry", 16)} ${t("Erneut versuchen")}</button></div>` : nothing}
         ${m.code_commit && !streaming ? this.commitLine(m.code_commit) : nothing}
         ${diffSet(m.changes) && !streaming && !isSimple() ? html`<lm-diff class="changes" mode="answer" .set=${diffSet(m.changes)}></lm-diff>` : nothing}
-        ${(m.content || m.error) && !streaming ? html`<div class="meta">
+        ${(m.content || m.error) && !streaming && !(mid && (run || !last) && m.content.length < 400) ? html`<div class="meta">
           ${m.content ? html`<button class="iconbtn" title=${t("Kopieren")} @click=${() => copyText(m.content)}>${icon("copy", 16)}</button>` : nothing}
           ${m.content && chat.kind !== "task_run" && store.data?.messages?.enabled !== false ? html`<button class="iconbtn" title=${t("Nachricht schreiben")} @click=${() => openMessage(chatContext(chat, m.content))}>${icon("compose", 16)}</button>` : nothing}
           ${last && !run ? html`<button class="iconbtn" title=${t("Erneut versuchen")} @click=${() => this.retry()}>${icon("retry", 16)}</button>` : nothing}
@@ -896,7 +960,8 @@ export class ChatView extends LitElement {
       <span>${t("Teilaufgabe")} ${this.subLink(run.detail?.sub_id, run.detail?.sub_title)} ${t("wartet auf dich")}</span></div>`;
     const d = run.detail || {};
     let text = t(STATUS_TEXT[run.status] || "Arbeitet …");
-    if (run.status === "tool") text = (tb(d.label) || t("Werkzeug")) + " …";
+    // Der laufende Aufruf steht mit Ziel schon in seiner Zeile darüber – hier nur, dass (und wie lange) gearbeitet wird
+    if (run.status === "tool" && lastMsg?.status !== "running") text = (tb(d.label) || t("Werkzeug")) + " …";
     if (run.status === "tool" && String(d.tool || "").startsWith("unterchat_")) text = t("Wartet auf Teilaufgaben …");
     if (run.status === "retry") text = t("Modell ausgelastet – neuer Versuch in {s} s (Versuch {n})", { s: d.seconds, n: d.attempt });
     if (run.status === "summarizing") text = d.why === "auto" || d.why === "manual" ? t("Verdichtet den älteren Verlauf …")
@@ -954,6 +1019,10 @@ export class ChatView extends LitElement {
   private showStep(id: string) {
     if (!id) return;
     this.openSteps = new Set([...this.openSteps, id]);
+    // steckt der Schritt in einem Abschnitt, muss auch der aufgehen
+    for (const b of findBlocks(this.chat?.messages || []).values()) for (const r of b.rows) {
+      if (r.kind === "section" && r.calls.some(c => c.id === id)) this.openSections = new Set([...this.openSections, r.key]);
+    }
     this.updateComplete.then(() => this.renderRoot.querySelector(`[data-step="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
   }
 

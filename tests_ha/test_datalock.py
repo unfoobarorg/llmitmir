@@ -313,3 +313,25 @@ async def test_a_pinned_skill_in_a_subtask_locks_the_main_chat(hass, llmitmir, h
     other = await m.create_sub(uid, root["id"], "Schreiben", title="Schreiben")
     with pytest.raises(QuotaError):
         m._check_chat_external(uid, st, other, EXT)
+
+
+@pytest.mark.parametrize("policy", [False, True])
+async def test_the_inventory_leaves_the_chat_free_but_details_lock_it(hass, llmitmir, hass_ws_client, hass_admin_user, policy):
+    """``llmitmir_info``: Die Bestandsliste sperrt nicht, die Einzelheiten eines internen Skills schon – auch zusammen mit der
+    Einstufung eingebauter Quellen (quellenklasse.py), die interne Skills in der Liste nur mit Namen zeigt."""
+    m, admin, st, intern = await _setup(hass, llmitmir, hass_ws_client, hass_admin_user)
+    if policy:
+        m.config.data["governance"] = {"gruppenpolicy": {"aktiv": True}, "modellzulassung": {"modelle": {  # sonst gilt es als extern
+            "glm-5.3": {"klasse": "lokal", "zugelassen": True, "herkunft": "H", "hosting": "O"}}}}
+    skill = await _ok(admin, "skill/save", skill={"name": "Personalakte", "description": "BESCHREIBUNG", "body": "GEHEIMER ABLAUF",
+                                                  "internal_only": True})
+    chat = await m.create_chat(hass_admin_user.id, "chat", None)
+    ctx = _ctx(m, hass_admin_user, st, chat)
+    for args in ({}, {"teil": "skill", "name": "gibt es nicht"}):
+        res = await ctx.execute(_call("llmitmir_info", args))
+        assert "Personalakte" in res["content"] and "GEHEIMER ABLAUF" not in res["content"]
+        assert ("BESCHREIBUNG" in res["content"]) is not policy
+        assert "skill_ids" not in res and not m.chat_lock(st, chat), args
+    res = await ctx.execute(_call("llmitmir_info", {"teil": "skill", "name": "akte"}, "t2"))
+    assert "GEHEIMER ABLAUF" in res["content"] and res["skill_ids"] == [skill["id"]]
+    assert ("skill", "Personalakte") in [(r["kind"], r["name"]) for r in m.chat_lock(st, chat)]

@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 from .. import access as A
 from .. import changes as CH
 from .. import dashboards as D
+from .. import modellgate as KG
 from ..boards import DEFAULT_SIZE
 from ..cron import describe
 from . import Tool, obj, register
@@ -147,9 +148,10 @@ async def dashboard_list(ctx, a: dict):
                        "rechte": "alles" if r["owner"] else "bearbeiten" if r["edit"] else "ansehen",
                        "kacheln": [tile_names.get(D.key(p["tile_owner"], p["tile_id"]), "(nicht freigegeben)")
                                    for p in d.get("placements") or []]})
-    tiles = []
+    tiles, gelesen, stores = [], [], await b.stores()
     for o, t, r in await b.visible_tiles(ctx.user_id):
         rec = await b.record(o, t["id"]) or {}
+        gelesen.append((t, stores[o].meta, rec))
         tiles.append({"name": t.get("name"), "typ": t.get("kind"), "quelle": _source_text(t.get("source") or {}),
                       "gehoert": "dir" if o == ctx.user_id else names.get(o),
                       "rechte": "alles" if r["owner"] else "bearbeiten" if r["edit"] else "ansehen",
@@ -157,6 +159,7 @@ async def dashboard_list(ctx, a: dict):
                       "fehler": rec.get("error") or "",
                       "aktualisiert": dt_util.as_local(dt_util.utc_from_timestamp(rec["updated"])).strftime("%d.%m. %H:%M")
                       if rec.get("updated") else ""})
+    await KG.kacheln_beruehrt(ctx, gelesen)
     return {"dashboards": dashes, "kacheln": tiles} if dashes or tiles else "Noch keine Dashboards oder Kacheln."
 
 
@@ -165,6 +168,7 @@ async def dashboard_get(ctx, a: dict):
     o, d, r = await _find_dash(ctx, a.get("name"))
     out = {"name": d.get("name"), "beschreibung": d.get("description"), "farbwelt": d.get("palette"),
            "rechte": "alles" if r["owner"] else "bearbeiten" if r["edit"] else "ansehen", "kacheln": []}
+    gelesen, stores = [], await b.stores()
     for p in d.get("placements") or []:
         t = await b.tile(p["tile_owner"], p["tile_id"])
         tr = b.rights(p["tile_owner"], t, ctx.user_id) if t else {"view": False}
@@ -173,16 +177,17 @@ async def dashboard_get(ctx, a: dict):
             entry["kachel"] = "(nicht für dich freigegeben)" if t else "(gelöscht)"
         else:
             rec = await b.record(p["tile_owner"], p["tile_id"]) or {}
+            gelesen.append((t, stores[p["tile_owner"]].meta, rec))
             data = json.dumps(rec.get("data"), ensure_ascii=False, default=str) if rec.get("data") is not None else ""
             entry.update(kachel=t.get("name"), typ=t.get("kind"), beschreibung=t.get("description"),
                          quelle=_source_text(t.get("source") or {}), status=rec.get("status"), headline=rec.get("headline"),
                          fehler=rec.get("error"), daten=data[:3000] + (" …" if len(data) > 3000 else ""))
             if (t.get("source") or {}).get("type") == "model":
-                st = (await b.stores()).get(p["tile_owner"])
-                task = st.meta["tasks"].get(t["source"].get("task_id") or "") if st else None
+                task = stores[p["tile_owner"]].meta["tasks"].get(t["source"].get("task_id") or "")
                 if task:
                     entry["zeitplan"] = describe(task.get("schedule") or {})
         out["kacheln"].append(entry)
+    await KG.kacheln_beruehrt(ctx, gelesen)
     return out
 
 
@@ -415,7 +420,8 @@ async def dashboard_update(ctx, a: dict):
         if fails >= 3:
             return "Fehler: Drei ungültige Versuche – keine weiteren. Beschreibe im Bericht, was nicht gepasst hat."
         try:
-            rec = await b.write_data(owner, tile, payload, by="run", run_chat_id=ctx.chat_id)
+            rec = await b.write_data(owner, tile, payload, by="run", run_chat_id=ctx.chat_id,
+                                     klasse=KG.klasse_zum_merken(ctx.manager.config.data, ctx.store, ctx.chat))
         except ValueError as e:
             ctx.chat["tile_fails"] = fails + 1
             return f"Fehler: {e} (Versuch {fails + 1} von 3)"
@@ -429,7 +435,8 @@ async def dashboard_update(ctx, a: dict):
             return "Fehler: `kachel` fehlt (Name der Kachel)."
         owner, tile, _r = await _find_tile(ctx, a["kachel"], "edit")
         try:
-            rec = await b.write_data(owner, tile, payload, by="chat")
+            rec = await b.write_data(owner, tile, payload, by="chat",
+                                     klasse=KG.klasse_zum_merken(ctx.manager.config.data, ctx.store, ctx.chat))
         except ValueError as e:
             return f"Fehler: {e}"
     return f"Kachel „{tile.get('name')}“ aktualisiert: {rec.get('headline') or '(ohne Überschrift)'} ({rec.get('status')})."

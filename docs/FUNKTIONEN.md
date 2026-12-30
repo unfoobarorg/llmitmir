@@ -382,6 +382,14 @@
   findet den Text wieder vor (im Browser, nicht über ein Neuladen der Seite hinweg).
 - **Ungelesen-Punkt**: Hat ein Chat ein neues Ergebnis bekommen, seit er zuletzt offen war, steht in der Seitenleiste ein
   Punkt neben dem Titel – auch bei Läufen geplanter Aufgaben. Öffnen nimmt ihn weg.
+- **Lange Läufe mitlesen** (Expertenansicht): Vor einem neuen Arbeitsabschnitt sagt das Modell in ein, zwei Sätzen, was es
+  gefunden hat und was es als Nächstes tut (`ansagen.py`; nicht in Kachel-Läufen und im Gespräch). Alle Werkzeugaufrufe
+  zwischen zwei Texten stehen als eine Zeile da („3 Dateien gelesen, 2-mal im Web gesucht“), der laufende Aufruf live
+  darunter; ein Klick zeigt die einzelnen Schritte samt Gedanken. Befehle der Werkbank zählen mit, wenn sie
+  ohne Freigabe liefen und mit Exit-Code 0 endeten. Einzeln sichtbar bleiben Schreibendes, neu entstandene
+  Dateien, Freigaben, Rückfragen, Abgelehntes und Fehler. Eine Linie **Neu** steht vor dem ersten Eintrag, der seit dem
+  letzten Blick dazukam – auch wenn der Chat offen, das Fenster aber länger als zehn Sekunden verdeckt war. Passt das
+  Neue nicht auf den Bildschirm, geht der Chat an der Linie auf statt ganz unten.
 - **Weiterschreiben während einer Antwort** (wie bei Claude): Läuft schon eine Antwort, lässt sich die nächste Nachricht
   trotzdem abschicken – mit Enter oder dem Senden-Knopf. Sie erscheint blass unter der laufenden Antwort („Kommt als
   Nächstes dran“) und wird beantwortet, sobald der laufende Schritt fertig ist; das Modell sieht sie nicht mitten im Lauf.
@@ -424,7 +432,7 @@
     geändert, fragt eine Karte: *Neu lesen und Änderung neu anwenden*, *Als Kopie speichern* oder *Überschreiben*.
     Geplante Aufgaben speichern immer eine Kopie (`Name (Konflikt LLMitMir JJJJ-MM-TT HH-MM).ext`).
   - **Grenzen**: höchstens 50 MB je Datei, in GitLab- und Nextcloud-Ordnern gleich; größere Dateien bleiben im Chat
-    zum Herunterladen (kein Verweis auf einen lokalen Klon). Unter *Admin → Code* stellt der Admin die Grenze ein (0–300 MB; ganz aufheben fragt nach) und schaltet je Person Code, GitLab und
+    zum Herunterladen (kein Verweis auf einen lokalen Klon). Gelesen wird bis zur selben Grenze, mindestens bis 30 MB und höchstens bis 300 MB; größere Dateien lehnt LLMitMir ab, abgeschnitten wird nie. Unter *Admin → Code* stellt der Admin die Grenze ein (0–300 MB; ganz aufheben fragt nach) und schaltet je Person Code, GitLab und
     Nextcloud ein oder aus – wer Code nicht nutzen darf, sieht den Schalter Chat | Code nicht.
   - **Projekte und Aufgaben**: Ein Projekt kann einen Standard-Ordner haben (`code_env`), eine geplante Aufgabe einen
     Ordner (`env`, nur die Eigentümerin bzw. der Eigentümer; Schreiben braucht die Freigabe `code_write`, bei GitLab ein
@@ -739,6 +747,15 @@
   ändern. Eigene Zugänge und Projekte bekommen sie in ihrem Formular; ein neues Projekt beginnt mit „intern“, seine
   geplanten Aufgaben erben die Klasse. Ohne Angabe gilt „intern“. Die Klasse ist die Grundlage für spätere
   Regeln der Gruppen-Policy; sie sperrt selbst noch nichts.
+- **Quellen ohne eigene Datenklasse** (`quellenklasse.py`, nur bei aktiver Gruppen-Policy): Es zählt, woher die Daten kommen.
+  Seiten und HTTP-Adressen im eigenen Netz, Home Assistant und Kacheln ohne Projekt gelten als „intern“, Kacheln mit Projekt
+  haben dessen Klasse. Websuche, öffentliche Seiten und Werkbank heben nichts an. Den Grund nennt ein
+  Klick auf die Datenklasse im Chatkopf.
+  Fragt jemand „Welche Projekte habe ich?“, bleibt der Chat, wie er ist: Interne Einträge stehen in der Liste nur mit Namen,
+  vertrauliche nur als Anzahl. Einzelheiten eines Eintrags bringen dessen Klasse mit.
+  Ein Admin kann die drei internen Quellen unter *Admin → Gruppen-Policy* für alle lockern. **Bekannte Lücke:** Ein Befehl in der
+  Werkbank kann selbst etwas aus dem eigenen Netz holen, ohne dass der Chat intern wird
+  ([ADR-0032](adr/0032-datenklasse-eingebauter-quellen.md)).
 - **Datenklasse lockern** (`klassenantrag.py`, nur bei aktiver Gruppen-Policy): Strenger stellt jede Person selbst, eine
   niedrigere Klasse legt nur ein Admin fest. Die Person wählt sie am Projekt oder eigenen Zugang aus, begründet kurz und
   sieht dort den Stand des Antrags. Der Admin entscheidet unter *Admin → Gruppen-Policy* und sieht dabei keine Inhalte.

@@ -206,7 +206,8 @@ class _Session:
 def _http_ctx(cred=None, redirects=None, internal_url=None):
     hass = types.SimpleNamespace(config=types.SimpleNamespace(internal_url=internal_url, external_url=None))
     return types.SimpleNamespace(creds={"k1": cred or _cred()}, allowed_creds=None, session=_Session(redirects),
-                                 hass=hass, approved_hosts=set())
+                                 hass=hass, approved_hosts=set(),
+                                 manager=types.SimpleNamespace(config=types.SimpleNamespace(data={})))
 
 
 def _leaked(ctx) -> bool:

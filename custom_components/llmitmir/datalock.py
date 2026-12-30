@@ -50,7 +50,9 @@ SCAN_VERSION = 2
 KLASSE_KEY = "klassenmarke"
 KIND_KLASSE = "klasse"   # Grund aus modellgate.py; steht nie in den gespeicherten Gründen (KINDS)
 Q_PROJEKT, Q_ZUGANG, Q_AUFGABE, Q_DATEI = "projekt", "zugang", "aufgabe", "datei"  # datei: ohne Namen (dateifrage.py)
-_Q_LABELS = {Q_PROJEKT: "Projekt", Q_ZUGANG: "Zugang", Q_AUFGABE: "Aufgabe", Q_DATEI: "hochgeladene Datei"}
+Q_NETZ, Q_KACHEL, Q_HA, Q_WERKZEUG = "netz", "kachel", "homeassistant", "werkzeug"  # eingebaute Quellen (quellenklasse.py)
+_Q_LABELS = {Q_PROJEKT: "Projekt", Q_ZUGANG: "Zugang", Q_AUFGABE: "Aufgabe", Q_DATEI: "hochgeladene Datei",
+             Q_NETZ: "Seite im eigenen Netz", Q_KACHEL: "Kachel", Q_HA: "Home Assistant", Q_WERKZEUG: "Werkzeug"}
 
 _LABELS = {KIND_CRED: "Zugang", KIND_RULE: "Datenregel", KIND_SKILL: "Skill", KIND_SUB: "Teilaufgabe"}
 

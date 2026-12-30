@@ -51,7 +51,8 @@ export function outcomeText(ev: any): string {
   if (ev?.kind === "run") return t("Lauf gestartet");
   // Datenklasse lockern (klassenantrag.py): Antrag der Person, Entscheidung des Admins, Änderung
   const klasse = ({ klasse_beantragt: t("Lockerung beantragt"), klasse_genehmigt: t("Lockerung genehmigt"), klasse_abgelehnt: t("Lockerung abgelehnt"),
-    klasse_geaendert: ev?.outcome === "denied" ? t("Lockern nur mit Admin – abgelehnt") : t("Datenklasse geändert") } as Record<string, string>)[ev?.tool || ""];
+    klasse_geaendert: ev?.outcome === "denied" ? t("Lockern nur mit Admin – abgelehnt") : t("Datenklasse geändert"),
+    quelle_gelockert: t("Quelle gelockert"), quelle_intern: t("Quelle gilt als intern") } as Record<string, string>)[ev?.tool || ""];
   if (klasse) return klasse;
   if (ev?.kind === "admin_action") return ({ revoke: t("Freigaben entzogen"), agent_stop: t("Agent angehalten"), export_test: t("Export-Test") } as any)[ev.tool] || t("Admin-Eingriff");
   if (ev?.tool === "datei_frage") return ev.outcome === "denied" ? t("nicht an ein externes Modell") : t("externes Modell erlaubt");  // dateifrage.py

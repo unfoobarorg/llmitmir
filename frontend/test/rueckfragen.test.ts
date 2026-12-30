@@ -31,6 +31,12 @@ test("Rückfrage mit mehreren Punkten: jeder Punkt ganz auf Englisch", async () 
     const frage = confirmText(e.message);
     assert.match(frage, /^Really .*, .*\?$/);
     assert.doesNotMatch(frage, /[äöüß„]|Zugang/);
+    // ganze Fragen bleiben ganze Fragen, ohne „Really“ davor
+    const ganz = async (x: string) => confirmText((await fehler("confirm", "Bitte bestätigen: " + x)).message);
+    assert.equal(await ganz("Seiten im eigenen Netz lockern? Danach dürfen auch externe Modelle diese Daten verarbeiten."),
+      "Relax “Pages in your own network”? After that, external models may process this data too.");
+    assert.equal(await ganz("Zulassungsliste einschalten? Danach sind 3 nicht zugelassene Modelle nicht mehr wählbar."),
+      "Turn on the approval list? After that, 3 unapproved models can no longer be chosen.");
     // andere Fehler übersetzt weiter api.ts
     assert.equal((await fehler("invalid", "Die Vorgaben gelten dann für niemanden mehr")).message, "The limits then no longer apply to anyone");
   } finally { setLang("de"); }

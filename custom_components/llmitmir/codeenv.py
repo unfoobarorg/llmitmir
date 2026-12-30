@@ -744,6 +744,23 @@ def too_big(size: int, max_mb: Any, werkbank: bool = False) -> str:
     return ""
 
 
+READ_MIN_MB = 30   # so viel liest LLMitMir immer, auch wenn die Admin-Grenze (gilt fürs Schreiben) darunter liegt
+
+
+def read_limit(max_mb: float) -> int:
+    """Größte Datei in Bytes, die ganz gelesen wird: die Admin-Grenze, bei „keine Grenze“ (0) ``MAX_FILE_MB_LIMIT``."""
+    return int(max(max_mb if max_mb > 0 else MAX_FILE_MB_LIMIT, READ_MIN_MB) * 1024 * 1024)
+
+
+def read_too_big(name: str, size: int | None, limit: int) -> str:
+    """Meldung für eine Datei, die nicht ganz gelesen werden kann (``size`` None = Größe unbekannt)."""
+    top = f"{limit / 1024 / 1024:g} MB"
+    if size is None or size <= limit:
+        return f"„{name}“ ist größer als {top}. Mehr liest LLMitMir je Datei nicht, deshalb wurde sie nicht geladen."
+    mb = f"{size / 1024 / 1024:.1f}".removesuffix(".0").replace(".", ",")
+    return f"„{name}“ ist {mb} MB groß, LLMitMir liest höchstens {top} je Datei. Sie wurde nicht geladen."
+
+
 def is_text(data: bytes) -> bool:
     """Grobe Erkennung: UTF-8 ohne Nullbytes gilt als Text."""
     if b"\0" in data[:8192]:

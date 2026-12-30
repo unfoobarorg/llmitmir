@@ -21,10 +21,12 @@ type Pending = { value: any; prev: any; field: string; label: string; timer: any
 export const DELAY = 1000;   // Tipp-Pause, nach der gespeichert wird
 export const KEEP = 8000;    // so lange steht „Rückgängig“ da
 
-/** Text der Rückfrage aus der Meldung des Servers („Bitte bestätigen: a; b“) – jeder Punkt einzeln übersetzt. */
+/** Text der Rückfrage aus der Meldung des Servers („Bitte bestätigen: a; b“) – jeder Punkt einzeln übersetzt.
+ *  Ein Punkt, der schon eine ganze Frage ist („X lockern? Danach …“), bleibt, wie er ist. */
 export function confirmText(msg: string): string {
   const m = /^Bitte bestätigen: (.*)$/s.exec(msg || "");
   if (!m) return tb(msg);
+  if (/\? .*\.$/s.test(m[1])) return tb(m[1]);
   const what = m[1].split("; ").map(x => tb(x)).join(", ");
   return t("Wirklich {what}?", { what });
 }

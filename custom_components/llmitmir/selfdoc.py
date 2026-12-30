@@ -361,33 +361,70 @@ def _project_name(projects: dict, pid) -> str:
     return (projects.get(pid or "") or {}).get("name") or ""
 
 
-def overview(meta: dict, allowed_skills: set | None = None, allowed_creds: set | None = None) -> str:
-    """Inventory of the person's LLMitMir: projects, skills, scheduled tasks and credentials (no secrets)."""
+# Was die Bestandsliste von einem Eintrag zeigt (quellenklasse.Sicht)
+VOLL, NAME, ANZAHL = "voll", "name", "anzahl"
+
+
+def _names(ids, creds: dict, sicht=None) -> str:
+    """Namen von Zugängen; was ``sicht`` nur als Anzahl zeigt, steht ohne Namen."""
+    found = {c.get("id"): c for c in creds.values()}
+    names, hidden = [], 0
+    for cid in ids or []:
+        c = found.get(cid)
+        if sicht and c and sicht.zugang(c) == ANZAHL:
+            hidden += 1
+        else:
+            names.append((c or {}).get("name") or cid)
+    return ", ".join(names + ([f"{hidden} vertraulich"] if hidden else []))
+
+
+def _hint(levels: set) -> str:
+    """Warum in der Liste etwas fehlt."""
+    what = [text for level, text in ((NAME, "interne Einträge nur mit Namen"), (ANZAHL, "vertrauliche nur als Anzahl"))
+            if level in levels]
+    return (f"Hier fehlen Einzelheiten: Diese Liste zeigt {' und '.join(what)}, damit der Chat seine Datenklasse behält. Fragt "
+            "die Person nach einem bestimmten Eintrag, ruf ihn mit teil und name ab. Der Chat übernimmt dann dessen "
+            "Datenklasse, und danach antworten nur noch lokale Modelle.")
+
+
+def overview(meta: dict, allowed_skills: set | None = None, allowed_creds: set | None = None, sicht=None) -> str:
+    """Inventory of the person's LLMitMir: projects, skills, scheduled tasks and credentials (no secrets).
+
+    ``sicht`` (quellenklasse.Sicht, only with an active Gruppen-Policy) decides per entry: everything, name only, or
+    just counted. None: everything."""
     projects = meta.get("projects") or {}
     skills = [s for s in (meta.get("skills") or {}).values() if allowed_skills is None or s.get("id") in allowed_skills]
-    tasks = list((meta.get("tasks") or {}).values())
-    creds = [c for c in (meta.get("credentials") or {}).values() if allowed_creds is None or c.get("id") in allowed_creds]
-    cred_names = {c.get("id"): c.get("name") for c in (meta.get("credentials") or {}).values()}
-    out = ["# Bestand"]
-    out.append(f"## Projekte ({len(projects)})")
-    out += [f"- {p.get('name')} (Chats und Code-Sessions: {_days(p.get('retention_days'))})"
-            + (f": {str(p.get('description'))[:200]}" if p.get("description") else "")
-            for p in projects.values()] or ["- keine"]
-    out.append(f"## Skills ({len(skills)})")
-    out += [f"- {s.get('name')}" + ("" if s.get("enabled", True) else " (deaktiviert)")
-            + (f" [Zugänge: {', '.join(cred_names.get(c) or c for c in s['credentials'])}]" if s.get("credentials") else "")
-            + f": {str(s.get('description') or '')[:300]}" for s in skills] or ["- keine"]
+    tasks = [t for t in (meta.get("tasks") or {}).values() if t.get("origin") != "dashboard"]
+    all_creds = meta.get("credentials") or {}
+    creds = [c for c in all_creds.values() if allowed_creds is None or c.get("id") in allowed_creds]
     tiles = list((meta.get("tiles") or {}).values())
     dashes = list((meta.get("dashboards") or {}).values())
-    tasks = [t for t in tasks if t.get("origin") != "dashboard"]
-    out.append(f"## Dashboards ({len(dashes)}) und eigene Kacheln ({len(tiles)})")
-    out += [f"- Dashboard {d.get('name')}: {len(d.get('placements') or [])} Kacheln" for d in dashes]
-    out += [f"- Kachel {t.get('name')} ({t.get('kind')}, "
-            + ("Home Assistant" if (t.get("source") or {}).get("type") == "ha" else "Modell") + ")" for t in tiles]
-    if not dashes and not tiles:
-        out.append("- keine (geteilte siehst du mit `dashboard_list`)")
-    out.append(f"## Geplante Aufgaben ({len(tasks)})")
-    for t in tasks:
+    levels: set[str] = set()
+
+    def lines(items: list, art: str, full, prefix: str = "", plural: str = "") -> list[str]:
+        out, hidden = [], 0
+        for x in items:
+            level = getattr(sicht, art)(x) if sicht else VOLL
+            levels.add(level)
+            if level == ANZAHL:
+                hidden += 1
+            else:
+                out.append(f"- {prefix}{x.get('name')}" + (full(x) if level == VOLL else ""))
+        return out + ([f"- Vertraulich, ohne Namen: {hidden}{plural}"] if hidden else [])
+
+    def project(p: dict) -> str:
+        return (f" (Chats und Code-Sessions: {_days(p.get('retention_days'))})"
+                + (f": {str(p.get('description'))[:200]}" if p.get("description") else ""))
+
+    def skill(s: dict) -> str:
+        return (("" if s.get("enabled", True) else " (deaktiviert)")
+                + (f" [Zugänge: {_names(s['credentials'], all_creds, sicht)}]" if s.get("credentials") else "")
+                + f": {str(s.get('description') or '')[:300]}")
+
+    def tile(t: dict) -> str:
+        return f" ({t.get('kind')}, " + ("Home Assistant" if (t.get("source") or {}).get("type") == "ha" else "Modell") + ")"
+
+    def task(t: dict) -> str:
         bits = [describe(t.get("schedule") or {}), "aktiv" if t.get("enabled", True) else "pausiert"]
         if t.get("project_id"):
             bits.append(f"Projekt {_project_name(projects, t['project_id'])}")
@@ -398,12 +435,24 @@ def overview(meta: dict, allowed_skills: set | None = None, allowed_creds: set |
             bits.append("geteilt")
         if last.get("status"):
             bits.append(f"letzter Lauf {_ts(last.get('started'))} {last['status']}".replace("  ", " "))
-        out.append(f"- {t.get('name')} ({'; '.join(b for b in bits if b)}): {str(t.get('prompt') or '')[:200]}")
-    if not tasks:
-        out.append("- keine")
+        return f" ({'; '.join(b for b in bits if b)}): {str(t.get('prompt') or '')[:200]}"
+
+    out = ["# Bestand", f"## Projekte ({len(projects)})"]
+    out += lines(list(projects.values()), "projekt", project) or ["- keine"]
+    out.append(f"## Skills ({len(skills)})")
+    out += lines(skills, "skill", skill) or ["- keine"]
+    out.append(f"## Dashboards ({len(dashes)}) und eigene Kacheln ({len(tiles)})")
+    out += lines(dashes, "dashboard", lambda d: f": {len(d.get('placements') or [])} Kacheln", "Dashboard ", " (Dashboards)")
+    out += lines(tiles, "kachel", tile, "Kachel ", " (Kacheln)")
+    if not dashes and not tiles:
+        out.append("- keine (geteilte siehst du mit `dashboard_list`)")
+    out.append(f"## Geplante Aufgaben ({len(tasks)})")
+    out += lines(tasks, "aufgabe", task) or ["- keine"]
     out.append(f"## Zugänge ({len(creds)})")
-    out += [f"- {c.get('name')} ({c.get('type')})" for c in creds] or ["- keine"]
+    out += lines(creds, "zugang", lambda c: f" ({c.get('type')})") or ["- keine"]
     out.append("Einzelheiten: llmitmir_info mit teil (skill/aufgabe/projekt) und name.")
+    if levels - {VOLL}:
+        out.append(_hint(levels))
     return "\n".join(out)
 
 
@@ -435,11 +484,10 @@ def find(meta: dict, teil: str, name: str, allowed_skills: set | None = None) ->
     return (section, hit) if hit else None
 
 
-def detail(meta: dict, section: str, hit: dict, files: list[str] | None = None) -> str:
-    """All fields of one skill, task or project (as found by `find`)."""
+def detail(meta: dict, section: str, hit: dict, files: list[str] | None = None, sicht=None) -> str:
+    """All fields of one skill, task or project (as found by `find`). ``sicht``: see `overview` (names of Zugänge)."""
     projects = meta.get("projects") or {}
-    cred_names = {c.get("id"): c.get("name") for c in (meta.get("credentials") or {}).values()}
-    creds = ", ".join(cred_names.get(c) or c for c in hit.get("credentials") or []) or "keine"
+    creds = _names(hit.get("credentials"), meta.get("credentials") or {}, sicht) or "keine"
     if section == "skills":
         return (f"# Skill: {hit.get('name')} ({'aktiv' if hit.get('enabled', True) else 'deaktiviert'})\n"
                 f"## Beschreibung\n{hit.get('description') or ''}\n## Anleitung\n{hit.get('body') or ''}\n"
