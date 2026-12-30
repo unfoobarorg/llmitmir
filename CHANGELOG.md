@@ -4,6 +4,19 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Eingebaute Quellen zählen danach, woher ihre Daten kommen (nur bei aktiver Gruppen-Policy)
+- Daten aus Home Assistant, von Seiten im eigenen Netz und aus Kacheln ohne Projekt gelten als „intern“. Danach antworten in
+  dem Chat nur noch lokale Modelle, und der Chatkopf nennt die Quelle.
+- Gehört eine Kachel zu einem Projekt, gilt dessen Datenklasse. Schreibt ein interner Chat in eine Kachel, bleiben ihre Daten
+  intern, bis sie gelöscht werden.
+- Websuche, öffentliche Seiten und Werkbank heben die Datenklasse nicht an. Bekannte Lücke: Ein Befehl in der Werkbank kann
+  selbst etwas aus dem eigenen Netz holen.
+- Ein Admin kann die drei internen Quellen unter *Admin → Gruppen-Policy* für alle lockern, mit Rückfrage und Eintrag im
+  Zugriffsprotokoll.
+- **Nach dem Update bei schon eingeschalteter Gruppen-Policy** gilt das sofort. Wer Home Assistant oder Dashboards weiter mit
+  externen Modellen nutzen will, muss die Quelle lockern.
+- Ohne Gruppen-Policy bleibt alles, wie es ist.
+
 ### Nachfrage auch vor Tondateien (nur bei aktiver Gruppen-Policy)
 - Soll in einem Chat ohne Projekt eine Tondatei aus dem Arbeitsbereich an eine externe Spracherkennung gehen, fragt LLMitMir
   zuerst: „Enthält diese Datei interne Daten?“ Das gilt auch mit lokalem Chatmodell.
