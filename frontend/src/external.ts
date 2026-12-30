@@ -3,7 +3,8 @@
 // locked Zugänge; prices only exist for the billed ones.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { base, icon, tokens, safeElement, confirmDialog, modalBoxCss, showModal } from "./ui";
+import { base, icon, tokens, safeElement, confirmDialog, modalBoxCss } from "./ui";
+import { StayModal, showModal } from "./modal";
 import { store } from "./api";
 import { t, tb, dateLocale } from "./i18n";
 import { klassenSperre } from "./chatklasse";
@@ -131,6 +132,7 @@ export class ExtInfo extends LitElement {
     this.renderRoot.querySelector("dialog")?.close();
     this.dispatchEvent(new CustomEvent("done", { detail: v }));
   }
+  private stay = new StayModal(this);
   firstUpdated() { showModal(this.renderRoot.querySelector("dialog")); }
   render() {
     return html`<dialog class="mbox" aria-label=${ext().has_access ? t("Kostenpflichtige externe KI-Modelle") : t("Externe KI-Modelle")}

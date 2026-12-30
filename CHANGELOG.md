@@ -16,6 +16,15 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Ältere Chats werden beim nächsten Öffnen einmal darauf geprüft und bei einem Treffer nachträglich gesperrt. Bei fest
   geladenen Skills lässt sich nur die letzte Antwort beurteilen; ohne sicheren Beleg bleibt der Chat offen.
 
+### Behoben: Fenster verrutschen nicht mehr und stehen nicht mehr doppelt da
+- Ein Prüf-Ergebnis, eine Rückfrage oder ein Popup konnte unter die Seite rutschen: Die Seite wurde länger, scrollte weg, und
+  beim nächsten Klick stand ein zweites Fenster darüber. Das geschah, wenn der Browser das offene Fenster umhängen musste,
+  etwa weil ein Passwortmanager sein Menü einfügt oder Home Assistant das Panel in einem länger verborgenen Tab pausiert.
+  Alle Fenster kommen danach an ihren Platz zurück; eine Rückfrage bleibt über dem Popup, aus dem sie kam.
+- Je Zugang gibt es nur ein Prüf-Fenster. Läuft eine zweite Prüfung, zeigt das offene Fenster das neue Ergebnis.
+- Wechselt man während einer Prüfung zu einem anderen Zugang, landet das Ergebnis nicht mehr bei diesem.
+- Auswahl-Dialog: Angehakte Einträge bleiben erhalten, wenn das Fenster umgehängt wird.
+
 ### Nachfrage auch vor Tondateien (nur bei aktiver Gruppen-Policy)
 - Soll in einem Chat ohne Projekt eine Tondatei aus dem Arbeitsbereich an eine externe Spracherkennung gehen, fragt LLMitMir
   zuerst: „Enthält diese Datei interne Daten?“ Das gilt auch mit lokalem Chatmodell.

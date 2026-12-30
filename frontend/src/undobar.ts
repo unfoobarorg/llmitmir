@@ -8,6 +8,7 @@ import { property } from "lit/decorators.js";
 import { safeElement, tokens, base } from "./ui";
 import { store, isSimple } from "./api";
 import { t } from "./i18n";
+import { isModal } from "./modal";
 import type { AutoSave, SaveState } from "./autosave";
 
 const modals: Element[] = [];
@@ -29,7 +30,6 @@ export function topModal(): Element | null {
   }
   return found;
 }
-const isModal = (d: Element) => { try { return d.matches(":modal"); } catch { return true; } };
 
 @safeElement("lm-undobar")
 export class UndoBar extends LitElement {
