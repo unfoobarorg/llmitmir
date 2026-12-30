@@ -691,7 +691,8 @@ async def ws_code_file_get(hass, conn, msg, m, user, st):
 
     _chat, env, cred = await _chat_folder(m, user, st, msg["chat_id"])
     try:
-        return await CODE.ui_read(m.session, cred, env, msg["pfad"])
+        return await CODE.ui_read(m.session, cred, env, msg["pfad"],
+                                  CE.rules(m.config.data, user.id)["max_file_mb"])
     except CODE.CodeError as e:
         raise ValueError(str(e)) from e
 

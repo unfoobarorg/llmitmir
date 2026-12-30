@@ -4,6 +4,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Behoben: Große Dateien kommen vollständig an oder gar nicht
+- In Code-Ordnern las LLMitMir höchstens 30 MB je Datei und schnitt den Rest ohne Meldung ab. Eine größere Datei aus der
+  Nextcloud lag dann unvollständig im Chat, und beim Bearbeiten einer großen Textdatei ging der Rest in der Nextcloud verloren.
+- Jetzt liest LLMitMir jede Datei bis zur Grenze unter *Admin → Code* vollständig, mindestens bis 30 MB und auch ohne
+  Grenze höchstens bis 300 MB. Größere Dateien lehnt es ab und nennt Datei, Größe und Grenze.
+- Auch außerhalb von Code speichert LLMitMir keine abgeschnittenen Nextcloud-Dateien mehr (`dav_read`, Grenze 30 MB).
+  Kürzt `dav_request` eine Antwort beim Speichern, steht das jetzt dabei.
+
 ### Behoben: Fenster verrutschen nicht mehr und stehen nicht mehr doppelt da
 - Ein Prüf-Ergebnis, eine Rückfrage oder ein Popup konnte unter die Seite rutschen: Die Seite wurde länger, scrollte weg, und
   beim nächsten Klick stand ein zweites Fenster darüber. Das geschah, wenn der Browser das offene Fenster umhängen musste,
