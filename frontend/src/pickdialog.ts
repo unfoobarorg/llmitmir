@@ -10,6 +10,7 @@ import { StoreElement, base, icon, safeElement, tokens } from "./ui";
 import { store } from "./api";
 import { t, tb } from "./i18n";
 import { addOverlay, type OverlayHandle } from "./overlays";
+import { StayModal, showModal } from "./modal";
 import { appendUnique, changed, loadView, outsideList, searchTerm, toSelection, toggled, type PickItem, type PickPage, type Selection } from "./picklogic";
 
 export interface PickConfig {
@@ -61,6 +62,7 @@ export class PickDialog extends StoreElement {
   private ticket = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closed = false;
+  private begun = false;
   private reg: OverlayHandle | null = null;
   static styles = [tokens, base, css`
     dialog { padding: 0; border: 0; background: transparent; color: var(--lm-text); max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); overflow: visible; }
@@ -88,14 +90,13 @@ export class PickDialog extends StoreElement {
   connectedCallback() {
     super.connectedCallback();
     this.reg = addOverlay(() => this.close(false), this.owner);
-    this.sel = toSelection(this.cfg.selected); this.start = toSelection(this.cfg.selected);
+    // nur beim ersten Mal: Wird das Fenster umgehängt (modal.ts), bleibt die getroffene Auswahl; die Liste lädt neu
+    if (!this.begun) { this.begun = true; this.sel = toSelection(this.cfg.selected); this.start = toSelection(this.cfg.selected); }
     void this.fetch(1, true);
   }
   disconnectedCallback() { super.disconnectedCallback(); this.reg?.remove(); this.reg = null; clearTimeout(this.timer); this.ticket++; }
-  firstUpdated() {
-    const d = this.renderRoot.querySelector("dialog");
-    if (d && !d.open) { try { d.showModal(); } catch { d.setAttribute("open", ""); } }
-  }
+  private stay = new StayModal(this);
+  firstUpdated() { showModal(this.renderRoot.querySelector("dialog")); }
   willUpdate() { if (store.data?.__dark !== undefined) this.dark = !!store.data.__dark; }
 
   private close(saved: boolean) {

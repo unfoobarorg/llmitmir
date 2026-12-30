@@ -12,6 +12,7 @@ import { store } from "./api";
 import { blockedImageLabel, linkable, loadsSafely } from "./safeurl";
 import { encodeMs, splitPcm, toPcm16k, trimSilence, wavBlob } from "./sttplan";
 import { addOverlay, type OverlayHandle } from "./overlays";
+import { StayModal, showModal } from "./modal";
 
 // ------------------------------------------------------------------ safe element registration
 /** Like Lit's @customElement, but skips names that are already defined (HA may load a newer panel module
@@ -242,7 +243,9 @@ export const mdLive = directive(MdLive);
 
 export function copyText(text: string) {
   navigator.clipboard?.writeText(text).then(() => store.notify(t("Kopiert")), () => {
-    const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+    const ta = document.createElement("textarea"); ta.value = text;
+    ta.style.cssText = "position:fixed;top:0;left:0;opacity:0";  // sonst verlängert das Hilfsfeld die Seite und der Fokus scrollt dorthin
+    document.body.appendChild(ta); ta.select();
     document.execCommand("copy"); ta.remove(); store.notify(t("Kopiert"));
   });
 }
@@ -271,7 +274,11 @@ export const tokens = css`
 
 `;
 
+/** Jedes <dialog> steht fest im Bild. Fällt eins aus dem Top-Layer (modal.ts), verlängert es so wenigstens nie die Seite. */
+export const dialogCss = css`dialog { position: fixed; inset: 0; margin: auto; z-index: 9999; }`;
+
 export const base = css`
+  ${dialogCss}
   :host { color: var(--lm-text); font-family: var(--lm-sans); -webkit-font-smoothing: antialiased; }
   * { box-sizing: border-box; }
   .i { flex: none; display: inline-block; vertical-align: middle; }
@@ -737,12 +744,6 @@ export const modalBoxCss = css`
   dialog.mbox[open] { animation: fadeIn .15s; }
   dialog.mbox::backdrop { background: rgba(0,0,0,.35); }`;
 
-/** Ein <dialog> als Modal öffnen (Top-Layer); ohne Unterstützung wenigstens sichtbar. */
-export function showModal(d: HTMLDialogElement | null) {
-  if (!d || d.open) return;
-  try { d.showModal(); } catch { d.setAttribute("open", ""); }
-}
-
 export function confirmDialog(text: string, okLabel = t("Löschen"), cancelLabel = t("Abbrechen")): Promise<boolean> {
   return new Promise(resolve => {
     const el = document.createElement("lm-confirm") as Confirm;
@@ -757,6 +758,7 @@ export class Confirm extends LitElement {
   @property() text = ""; @property() ok = "OK"; @property() cancel = ""; @property({ type: Boolean, reflect: true }) dark = false;
   private finished = false;
   private reg: OverlayHandle | null = null;
+  private stay = new StayModal(this);
   connectedCallback() { super.connectedCallback(); this.reg = addOverlay(() => this.done(false)); }  // Adresswechsel = Abbrechen
   disconnectedCallback() { super.disconnectedCallback(); this.reg?.remove(); this.reg = null; }
   static styles = [tokens, base, modalBoxCss, css`

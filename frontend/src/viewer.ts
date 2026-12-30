@@ -103,6 +103,7 @@ export class Viewer extends LitElement {
     this._io?.disconnect();
     this._urls.forEach(u => URL.revokeObjectURL(u));
     this._urls = [];
+    this.pageUrls = []; this._loading.clear();  // umgehängt statt geschlossen: load() holt die Seiten neu
   }
 
   private async load() {
