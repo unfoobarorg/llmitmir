@@ -335,6 +335,7 @@ async def _bootstrap(hass, m, user, st) -> dict:
         "runs": runs,
         "permissions": perms,
         "transcription": bool((m.config.data.get("provider") or {}).get("transcription_model")),
+        "stt": MF.sprache_stand(m),   # Sperre der Spracherkennung, nur mit Gruppen-Policy (modellfreigabe.py)
         # Die feste Stimme des Roboters (eigene Sprachausgabe, auf jedem Gerät gleich)
         "speech": _speech_view(m),
         # Lebensdauer: Standard (aus), Vorschlag beim Einschalten und Obergrenze für Projekt und Einstellungen
@@ -2559,6 +2560,15 @@ async def ws_admin_get(hass, conn, msg, m, user, st):
     return _admin_view(m, await _users(hass), await _devices(hass, m))
 
 
+@command(_t("transcribe/check") | {vol.Optional("chat"): str, vol.Optional("projekt"): str, vol.Optional("neu"): bool,
+                                    vol.Optional("zugaenge"): [str], vol.Optional("gespraech"): bool})
+async def ws_transcribe_check(hass, conn, msg, m, user, st):
+    """Vor der Aufnahme: Darf hier gesprochen werden? Dieselbe Prüfung wie beim Abschreiben (http.TranscribeView)."""
+    chat, zusatz, bekannt = await MF.ort(m, st, msg.get("chat") or "", msg.get("projekt") or "", bool(msg.get("neu")),
+                                         msg.get("zugaenge") or [], bool(msg.get("gespraech")))
+    return {"grund": MF.sprache_grund(m, user.id, st, chat, zusatz, bekannt, notieren=False) or ""}
+
+
 @command(_t("admin/save") | {vol.Required("config"): dict, vol.Optional("base"): dict, vol.Optional("confirmed"): bool,
                               vol.Optional("undo"): bool}, admin=True)
 async def ws_admin_save(hass, conn, msg, m, user, st):
@@ -2738,6 +2748,9 @@ async def ws_admin_save(hass, conn, msg, m, user, st):
             mm["effort"] = EF.clean_defaults(c["models"]["effort"])
         cfg["models"] = mm
     changed = [k for k in AU.changed_sections(cfg_before, cfg) if k != CR.REVISIONS]
+    if "provider" in changed:  # ein neues Modell für die Spracherkennung ist gesperrt: die Admins erfahren es
+        await m.modelle_melden()
+        await m.modelle_entschieden()
     if changed:
         cfg[CR.REVISIONS] = CR.bump(cfg.get(CR.REVISIONS), changed, user.id)
     await m.config.async_save()

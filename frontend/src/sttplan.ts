@@ -132,3 +132,11 @@ export function peekGap(spokenMs: number, base = 1200): number {
 export function standbyGap(misses: number, base = 2500): number {
   return Math.min(8000, base * Math.pow(1.5, Math.max(0, Math.min(misses, 6))));
 }
+
+/** Aufnahme (Float-Blöcke in der Abtastrate des Geräts) als WAV mit 16 kHz mono – so erwartet es die Spracherkennung. */
+export function encodeWav(chunks: Float32Array[], rate: number): Blob {
+  const t0 = performance.now();
+  const wav = wavBlob(toPcm16k(chunks, rate));
+  encodeMs.set(wav, performance.now() - t0);
+  return wav;
+}

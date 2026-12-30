@@ -20,9 +20,19 @@ def _protokoll(m) -> list[tuple[str, str]]:
     return [(e.get("tool"), (e.get("target") or {}).get("object")) for e in m.audit._buffer if e.get("kind") == "admin_action"]
 
 
+FREI = {"klasse": "lokal", "zugelassen": True, "herkunft": "H", "hosting": "O"}
+
+
+def _chatmodell(m) -> None:
+    """Ohne freigegebenes Chatmodell lässt sich die Gruppen-Policy nicht einschalten (ADR-0030)."""
+    m.config.data["models"] = {"known": [{"id": "haus", "name": "Haus"}]}
+    m.config.data["governance"] = {"modellzulassung": {"modelle": {"haus": FREI}}}
+
+
 async def test_offene_fenster_erfahren_vom_umschalten(hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user):
     """Sperre und Abzeichen im Chat hängen an ``external.nur_lokal_ab``: Jedes offene Panel bekommt den neuen Stand."""
     m = llmitmir["manager"]
+    _chatmodell(m)
     m.config.data["allowed_users"] = [hass_admin_user.id, hass_read_only_user.id]
     admin = await hass_ws_client(hass)
     gesehen: list[dict] = []
@@ -54,22 +64,25 @@ async def test_rueckfrage_warnt_ohne_lokales_modell(hass, llmitmir, hass_ws_clie
         return (await _ws(admin, "gruppenpolicy/schalten", aktiv=True))["error"]["message"]
 
     m.config.data["models"] = {"known": [{"id": "haus", "name": "Haus"}, {"id": "fern", "name": "Fern", "external": True}]}
-    frei = {"klasse": "lokal", "zugelassen": True, "herkunft": "H", "hosting": "O"}
-    m.config.data["governance"] = {"modellzulassung": {"modelle": {"haus": frei}}}
+    m.config.data["governance"] = {"modellzulassung": {"modelle": {"haus": FREI}}}
     text = await frage()
     assert "nur noch lokale Modelle" in text and "Achtung" not in text
     # nur eine Person darf das lokale Modell benutzen
     m.config.data["model_access"] = {"haus": [hass_admin_user.id]}
     assert "Achtung: 1 von 2 Personen haben kein nutzbares lokales Modell" in await frage()
-    # vom Admin als „unklar“ eingestuft: zählt wie extern
+    # nur ein externes Modell freigegeben: Warnung, aber es geht
     m.config.data["model_access"] = {}
-    m.config.data["governance"] = {"modellzulassung": {"aktiv": False, "modelle": {"haus": {**frei, "klasse": "unklar"}}}}
+    m.config.data["governance"] = {"modellzulassung": {"aktiv": False, "modelle": {"haus": {**FREI, "klasse": "extern"}}}}
     assert "Achtung: Es gibt kein freigegebenes lokales Modell" in await frage()
+    # „unklar“ zählt nicht als Freigabe: Ohne ein Chatmodell geht es gar nicht
+    m.config.data["governance"] = {"modellzulassung": {"aktiv": False, "modelle": {"haus": {**FREI, "klasse": "unklar"}}}}
+    assert "mindestens ein Chatmodell" in await frage()
 
 
 async def test_policy_pflegen(hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user,
                               hass_read_only_access_token):
     m = llmitmir["manager"]
+    _chatmodell(m)
     m.config.data["allowed_users"] = [hass_admin_user.id, hass_read_only_user.id]
     admin = await hass_ws_client(hass)
     person = await hass_ws_client(hass, hass_read_only_access_token)

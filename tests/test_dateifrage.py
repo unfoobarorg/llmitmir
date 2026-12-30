@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import asyncio
+import importlib
 import types
 
 import pytest
@@ -16,6 +17,7 @@ from _lm import BASE
 from test_modellgate import A, DL, EXT, KG, LOKAL, UNKLAR
 
 FR = A.FR
+TF = importlib.import_module(A.__name__.rsplit(".", 1)[0] + ".tools.files")
 BILLED = "foundry:claude"
 
 
@@ -355,3 +357,136 @@ def test_beschaedigter_vermerk_gilt_als_unbeantwortet():
     for kaputt in ("x", {"beantwortet": "a.pdf"}, {"beantwortet": None}, []):
         assert FR.offen({"messages": [_msg("a.pdf")], FR.KEY: kaputt}) == ["a.pdf"]
     assert FR.offen({"messages": 3}) == []  # Zusammenfassung aus dem Index
+
+
+# ----------------------------------------------------------------- Tondateien vor der Spracherkennung
+
+STT = "whisper-large-v3"
+
+
+def _ton(*att, klasse="extern", policy=True, antworten=(), **kw):
+    """Lokales Chatmodell, freigegebene Spracherkennung. ``ctx.lesen(name)`` geht den Weg von ``file_read``."""
+    m, st, c, ctx = _welt(*att, model=kw.pop("model", LOKAL), policy=policy, antworten=antworten, **kw)
+    m.config.data["provider"] = {"transcription_model": STT}
+    m.config.data["governance"]["modellzulassung"]["modelle"][STT] = {"klasse": klasse, "zugelassen": True}
+    m.gesendet = []
+
+    async def transcribe(key, data, name, model, lang):
+        m.gesendet.append((name, model))
+        return "Hallo"
+
+    anbieter = types.SimpleNamespace(transcribe=transcribe)
+    m.__class__ = type("Manager", (m.__class__,), {"provider": property(lambda self: anbieter)})
+    m.key_for, m.speech_lang, m.usage_snapshot = lambda uid, st: "k", lambda uid: "de", lambda uid: {}
+    st.add_usage = lambda *a, **k: None
+
+    async def lesen(name, scope="chat", mit_quelle=True):
+        KG._vor_werkzeug(None, "file_read", {"name": name})
+        return await TF.transcribe_audio(ctx, name, b"x", {"scope": scope, "owner": "c1", "name": name} if mit_quelle else None)
+
+    ctx.lesen = lesen
+    return m, st, c, ctx
+
+
+def test_ton_nein_sendet_und_fragt_auf_keinem_weg_noch_einmal():
+    async def ablauf():
+        m, st, c, ctx = _ton("notiz.m4a", "plan.pdf", antworten=[FR.NEIN, FR.NEIN])
+        assert "Hallo" in await ctx.lesen("notiz.m4a")
+        assert "Hallo" in await ctx.lesen("./notiz.m4a")                 # dieselbe Datei, anders geschrieben
+        assert [k["dateien"] for k in m.karten] == [["notiz.m4a"]]       # nur die betroffene Tondatei
+        assert m.karten[0]["ton"] is True and m.karten[0]["label"] == FR.FRAGE
+        assert len(m.gesendet) == 2 and DL.klasse_von(c) is None and "c1" in st.saved
+        assert _antworten(m) == ["Interne Daten in der Datei: nein"] and "notiz" not in str(m.audit.events)
+        c["model"] = EXT                                                 # Wechsel: nur noch die andere Datei ist offen
+        await _tor(ctx)
+        assert m.karten[1]["dateien"] == ["plan.pdf"] and "ton" not in m.karten[1]
+    asyncio.run(ablauf())
+
+
+def test_ton_antwort_vor_dem_chatmodell_gilt_auch_fuer_die_spracherkennung():
+    async def ablauf():
+        m, _st, _c, ctx = _ton("notiz.m4a", model=EXT, antworten=[FR.NEIN])
+        await _tor(ctx)
+        assert "Hallo" in await ctx.lesen("notiz.m4a") and len(m.karten) == 1
+    asyncio.run(ablauf())
+
+
+@pytest.mark.parametrize("antwort", [FR.JA, FR.UNSICHER])
+def test_ton_ja_und_unsicher_senden_nicht_und_der_chat_bleibt_intern(antwort):
+    async def ablauf():
+        m, _st, c, ctx = _ton("notiz.m4a", "b.mp3", antworten=[antwort])
+        assert "nicht übertragen" in await ctx.lesen("notiz.m4a")
+        assert DL.klasse_von(c) == "intern" and m.gesendet == []
+        assert "nicht übertragen" in await ctx.lesen("b.mp3") and len(m.karten) == 1 and m.gesendet == []
+        await _tor(ctx)                                                  # mit dem lokalen Modell geht der Lauf weiter
+        assert not ctx.run.datei_offen
+    asyncio.run(ablauf())
+
+
+@pytest.mark.parametrize("antwort", ["deny", "once", "always"])
+def test_ton_ohne_antwort_geht_nichts_hinaus(antwort):
+    async def ablauf():
+        m, _st, c, ctx = _ton("notiz.m4a", antworten=[antwort, FR.NEIN])
+        text = await ctx.lesen("notiz.m4a")
+        assert text == f"Fehler: {FR.OHNE_ANTWORT_TON}" and m.gesendet == [] and DL.klasse_von(c) is None
+        assert not ctx.run.datei_offen and _antworten(m) == ["Interne Daten in der Datei: keine Antwort"]
+        assert "Hallo" in await ctx.lesen("notiz.m4a")                   # die Frage bleibt offen und kommt wieder
+    asyncio.run(ablauf())
+
+
+def test_ton_ohne_person_am_bildschirm_fragt_nicht_und_sendet_nicht():
+    async def ablauf():
+        m, _st, _c, ctx = _ton("notiz.m4a", task={"id": "t1", "name": "Bericht"})
+        assert "Ohne Antwort" in await ctx.lesen("notiz.m4a")
+        assert m.karten == [] and m.gesendet == []
+    asyncio.run(ablauf())
+
+
+def test_ton_teilaufgabe_fragt_und_die_antwort_steht_am_hauptchat():
+    async def ablauf():
+        m, _st, a, _b, _c, cb, _cc = _familie([FR.NEIN])
+        await cb.datei_frage(EXT, ton="a.pdf")
+        assert len(m.karten) == 1 and FR.offen(a) == []
+    asyncio.run(ablauf())
+
+
+@pytest.mark.parametrize("kw", [{"klasse": "lokal"}, {"policy": False}, {"policy": None}, {"project_id": "offen"}])
+def test_ton_keine_frage_lokal_ohne_policy_und_in_projekten(kw):
+    async def ablauf():
+        m, _st, _c, ctx = _ton("notiz.m4a", **kw)
+        assert "Hallo" in await ctx.lesen("notiz.m4a")
+        assert m.karten == [] and len(m.gesendet) == 1
+    asyncio.run(ablauf())
+
+
+def test_ton_nicht_hochgeladen_zaehlt_die_klasse_der_quelle():
+    async def ablauf():
+        # aus einem öffentlichen Zugang: Die Klasse steht am Chat, keine Frage. Eine hochgeladene fragt trotzdem
+        m, _st, c, ctx = _ton("notiz.m4a", antworten=[FR.NEIN])
+        DL.klasse_merken(c, "oeffentlich", DL.Q_ZUGANG, "Web", 1.0)
+        assert "Hallo" in await ctx.lesen("abgelegt.mp3") and m.karten == []
+        assert "Hallo" in await ctx.lesen("notiz.m4a") and len(m.karten) == 1
+        # im Arbeitsbereich entstanden, Herkunft unklar (z. B. umgewandelt): fragen
+        m, _st, _c, ctx = _ton("notiz.m4a", antworten=[FR.NEIN])
+        assert "Hallo" in await ctx.lesen("notiz.wav") and m.karten[0]["dateien"] == ["notiz.wav"]
+        # nicht aus dem Arbeitsbereich (Webseite, Ordner eines Zugangs): Dort entscheidet allein die Klasse
+        m, _st, _c, ctx = _ton()
+        assert "Hallo" in await ctx.lesen("folge.mp3", mit_quelle=False) and m.karten == []
+    asyncio.run(ablauf())
+
+
+def test_ton_spracherkennung_waehrend_der_frage_umgestellt():
+    async def ablauf():
+        def umstellen(_karte):
+            m.config.data["provider"]["transcription_model"] = "anderes"
+            return FR.NEIN
+        m, _st, _c, ctx = _ton("notiz.m4a", antworten=[umstellen])
+        assert "umgestellt" in await ctx.lesen("notiz.m4a") and m.gesendet == []
+    asyncio.run(ablauf())
+
+
+def test_ton_nur_beim_lesen_von_dateien_nicht_beim_diktat():
+    http = (BASE / "http.py").read_text(encoding="utf-8")
+    assert "datei_frage" not in http
+    for datei in ("files.py", "style.py"):                               # beide lesen aus dem Arbeitsbereich
+        assert '"scope"' in (BASE / "tools" / datei).read_text(encoding="utf-8")

@@ -32,3 +32,4 @@ Diese Übersicht führt die ADRs, die in diesem Ordner liegen.
 | [0028](0028-konnektor-vorlagen.md) | Konnektor-Vorlagen statt vieler fest eingebauter Zugangsarten | vorgeschlagen |
 | [0029](0029-meldestelle-fuer-admins.md) | Meldestelle für Admins – fester Text und Link nach außen, eigener Absender | vorgeschlagen |
 | [0030](0030-neue-modelle-erst-nach-freigabe.md) | Neue Modelle erst nach Einstufung und Freigabe (bei aktiver Gruppen-Policy) | vorgeschlagen |
+| [0031](0031-vorlesen-in-internen-chats.md) | Interne Chats liest nur eine Stimme des Geräts vor (bei aktiver Gruppen-Policy) | vorgeschlagen |

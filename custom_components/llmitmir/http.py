@@ -21,6 +21,7 @@ from . import uploadparts as UP
 from . import skillcheck as SK
 from . import datenklasse as DK
 from . import klassenantrag as KA
+from . import modellfreigabe as MF
 from . import sttstats as STT
 from .const import DOMAIN, KIND_CHAT
 from .provider import QuotaExhausted, TranscribeLimit
@@ -244,6 +245,12 @@ class TranscribeView(_Base):
                   enc_ms=STT.clean_ms(q.get("enc_ms")))
         if len(data) > 25 * 1024 * 1024:
             return self.json_message("Aufnahme zu lang", HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        # Gruppen-Policy (ADR-0030): Freigabe des Modells und Datenklasse des Chats, bevor etwas hinausgeht
+        chat, zusatz, bekannt = await MF.ort(m, st, q.get("chat") or "", q.get("projekt") or "", q.get("neu") == "1",
+                                             q.getall("zugang", []), q.get("gespraech") == "1")
+        if why := MF.sprache_grund(m, user.id, st, chat, zusatz, bekannt):
+            self._timed(m, timer, "skipped")
+            return self.json({"message": why, "gesperrt": True}, HTTPStatus.FORBIDDEN)
         key = m.key_for(user.id, st)
         model = (m.config.data.get("provider") or {}).get("transcription_model") or "whisper-1"
         # Zwischenabschrift im Sprachgespräch: nur, wenn der Schlüssel gerade Luft hat, und ohne zu warten –
@@ -288,7 +295,10 @@ class TranscribeView(_Base):
 
 
 class SpeakView(_Base):
-    """Die feste Stimme des Roboters: Text hinein, MP3 heraus (dieselbe Stimme auf jedem Gerät)."""
+    """Die feste Stimme des Roboters: Text hinein, MP3 heraus (dieselbe Stimme auf jedem Gerät).
+
+    Mit Gruppen-Policy geht aus Chats mit internen Daten nichts hinaus (ADR-0031): ``chat`` oder ``neu`` mit ``projekt``
+    bzw. ``gespraech`` sagen, wozu der Text gehört. ``probe``: die Stimmprobe, ihr Text steht in speech.py."""
 
     url = "/api/llmitmir/speak"
     name = "api:llmitmir:speak"
@@ -301,11 +311,17 @@ class SpeakView(_Base):
             body = await request.json()
         except ValueError:
             return self.json_message("Ungültige Anfrage", HTTPStatus.BAD_REQUEST)
-        text = str(body.get("text") or "")
+        probe = body.get("probe") is True
+        text = SP.PROBE if probe else str(body.get("text") or "")
         lang = str(body.get("lang") or "de")
         voice = str(body.get("voice") or "")
         if not text.strip():
             return self.json_message("Kein Text", HTTPStatus.BAD_REQUEST)
+        if not probe:
+            chat, zusatz, bekannt = await MF.ort(m, st, str(body.get("chat") or ""), str(body.get("projekt") or ""),
+                                                 body.get("neu") is True, gespraech=body.get("gespraech") is True)
+            if why := MF.vorlesen_grund(m, user.id, st, chat, zusatz, bekannt):
+                return self.json({"message": why, "gesperrt": True}, HTTPStatus.FORBIDDEN)
         try:
             audio = await SP.synthesize(text, lang, voice)
         except ValueError as e:
