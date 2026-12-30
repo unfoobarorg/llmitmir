@@ -1092,7 +1092,7 @@
   durchsucht LLMitMir beim Öffnen oder beim nächsten Lauf einmal nach denselben Spuren. Der Admin kann die Sperre unter
   *Admin → Zugänge* abschalten (Standard: an); dann gilt nur das Herausfiltern. Unabhängig davon merkt sich jeder
   Werkzeug-Aufruf die IDs der benutzten Zugänge (`cred_ids`), damit das Herausfiltern auch nach dem Umbenennen oder Löschen
-  eines Zugangs greift. Skills „nur für interne Modelle“ sehen externe Modelle nicht (weder in der Liste noch über
+  eines Zugangs greift, und die IDs gelesener Skills (`skill_ids`), nach denen sich die Markierung richtet. Skills „nur für interne Modelle“ sehen externe Modelle nicht (weder in der Liste noch über
   `skill_load`, `skill_file` oder `llmitmir_info`), können sie nicht ändern, und ihre Dateien kommen erst in die Sandbox,
   wenn der Chat markiert ist. **Nicht abgedeckt:** was die Person selbst in den Chat schreibt oder hochlädt, und
   Home-Assistant-Daten (Zustände, Verlauf), die nicht über Zugänge laufen.

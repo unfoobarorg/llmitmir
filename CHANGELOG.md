@@ -4,6 +4,12 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 
 ## Unveröffentlicht
 
+### Interne Skills sperren den Chat jetzt auf jedem Weg
+- Fragte das Modell über das Handbuch von LLMitMir (`llmitmir_info`) nach einem Skill „Nur für interne Modelle“, blieb der
+  Chat je nach Schreibweise für externe Modelle offen, zum Beispiel bei einem Teil des Namens. Jetzt ist er danach immer
+  gesperrt, wie nach dem Laden des Skills.
+- Ältere Chats werden beim nächsten Öffnen einmal darauf geprüft und bei einem Treffer nachträglich gesperrt.
+
 ### Nachfrage auch vor Tondateien (nur bei aktiver Gruppen-Policy)
 - Soll in einem Chat ohne Projekt eine Tondatei aus dem Arbeitsbereich an eine externe Spracherkennung gehen, fragt LLMitMir
   zuerst: „Enthält diese Datei interne Daten?“ Das gilt auch mit lokalem Chatmodell.

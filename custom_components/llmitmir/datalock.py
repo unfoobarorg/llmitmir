@@ -33,6 +33,7 @@ from typing import Any, Iterable
 
 from . import credentials as C
 from . import datenklasse as DK
+from . import selfdoc
 
 KEY = "internal_only"
 KIND_CRED, KIND_RULE, KIND_SKILL, KIND_SUB = "cred", "rule", "skill", "sub"
@@ -40,8 +41,9 @@ KINDS = (KIND_CRED, KIND_RULE, KIND_SKILL, KIND_SUB)
 MAX_REASONS = 20
 # Werkzeuge, die den Inhalt eines eigenen Skills liefern
 SKILL_TOOLS = {"skill_load", "skill_file"}
-# Version der Prüfung alter Verläufe: steigt sie, werden Chats ohne Markierung noch einmal durchsucht
-SCAN_VERSION = 1
+# Version der Prüfung alter Verläufe: steigt sie, werden Chats ohne Markierung noch einmal durchsucht.
+# 2: ``llmitmir_info`` lieferte Skills auch über „skills“ und Teilnamen, ohne den Chat zu markieren
+SCAN_VERSION = 2
 
 # Dauerhafte Datenklasse eines Chats: {"klasse", "personenbezogen", "seit", "quellen": [{"art", "name", "klasse"}]}
 KLASSE_KEY = "klassenmarke"
@@ -161,14 +163,27 @@ def closed_creds(msg: dict, creds: dict[str, dict]) -> list[dict]:
 
 
 def internal_skill(msg: dict, skills: dict[str, dict]) -> dict | None:
-    """Der eigene Skill „nur für interne Modelle“, dessen Inhalt ein Aufruf geliefert hat (oder None)."""
-    name = msg.get("name") or ""
-    args = msg.get("args") if isinstance(msg.get("args"), dict) else {}
-    if name in SKILL_TOOLS or (name == "llmitmir_info" and args.get("teil") == "skill"):
-        s = _find(skills, str(args.get("name") or ""))
-        if s and s.get("internal_only"):
-            return s
-    return None
+    """Der eigene Skill „nur für interne Modelle“, dessen Inhalt ein Aufruf geliefert hat (oder None).
+
+    Bevorzugt die beim Aufruf festgehaltenen IDs (``skill_ids``). Ältere Aufrufe über den Namen in den Argumenten,
+    gesucht wie im Werkzeug; passen mehrere, entscheidet die Überschrift des Ergebnisses, im Zweifel gilt der interne."""
+    ids = msg.get("skill_ids")
+    if isinstance(ids, list):
+        found = [skills[i] for i in ids if i in skills]
+    else:
+        tool = msg.get("name") or ""
+        args = msg.get("args") if isinstance(msg.get("args"), dict) else {}
+        want = str(args.get("name") or "")
+        if tool in SKILL_TOOLS:  # nur genauer Name oder ID
+            low = want.strip().casefold()
+            found = [s for s in skills.values() if low and (str(s.get("name") or "").casefold() == low or s.get("id") == want)]
+        elif tool == "llmitmir_info" and selfdoc.section_of(args.get("teil")) == "skills":
+            found = selfdoc.matches(skills.values(), want)
+            text = str(msg.get("content") or "")
+            found = [s for s in found if text.startswith(f"# Skill: {s.get('name')} (")] or found
+        else:
+            found = []
+    return next((s for s in found if s.get("internal_only")), None)
 
 
 def hits(msg: dict, creds: dict[str, dict], skills: dict[str, dict]) -> list[tuple[str, str]]:
@@ -184,16 +199,25 @@ def hits(msg: dict, creds: dict[str, dict], skills: dict[str, dict]) -> list[tup
     return out
 
 
+def scanned(chat: dict) -> bool:
+    """Ist an diesem Chat nichts mehr zu suchen (schon markiert oder mit der aktuellen Version durchsucht)?"""
+    return locked(chat) or (chat.get(KEY) or {}).get("scanned", 0) >= SCAN_VERSION
+
+
 def scan(chat: dict, creds: dict[str, dict], skills: dict[str, dict], ts: float) -> bool:
     """Einen alten Verlauf (ohne Markierung) nach internen Daten durchsuchen und den Chat markieren.
 
-    Läuft je Chat einmal (``SCAN_VERSION``). True, wenn sich am Chat etwas geändert hat."""
-    if locked(chat) or (chat.get(KEY) or {}).get("scanned", 0) >= SCAN_VERSION:
+    Läuft je Chat und ``SCAN_VERSION`` einmal. Wurde der Chat schon von einer älteren Version durchsucht, zählen nur noch
+    Skills: Zugänge und Datenregeln waren da schon bewertet, und ein seither gelöschter oder geschlossener Zugang soll
+    nicht nachträglich sperren. True, wenn sich am Chat etwas geändert hat."""
+    if scanned(chat):
         return False
+    again = bool((chat.get(KEY) or {}).get("scanned"))
     changed = False
     for m in chat.get("messages") or []:
         for kind, name in hits(m, creds, skills):
-            changed = mark(chat, kind, name, ts) or changed
+            if kind == KIND_SKILL or not again:
+                changed = mark(chat, kind, name, ts) or changed
     if not changed:
         chat[KEY] = fresh()
     return True

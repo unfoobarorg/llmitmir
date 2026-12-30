@@ -56,6 +56,12 @@ def _skill(ctx, name: str) -> dict | None:
     return None
 
 
+def _seen(ctx, skill: dict) -> None:
+    """Festhalten, wessen Inhalt dieser Aufruf liefert: danach richtet sich die Sperre für externe Modelle (datalock.py)."""
+    if (seen := getattr(ctx, "skills_seen", None)) is not None:
+        seen.append(skill["id"])
+
+
 async def skill_load(ctx, a: dict):
     z = SK.find_central(ctx.manager.config.data, a.get("name"), SK.MODE_ON_DEMAND, getattr(ctx, "roles", None),
                         getattr(ctx, "role_skill_id", None))
@@ -77,6 +83,7 @@ async def skill_load(ctx, a: dict):
             [z["name"] for z in SK.on_demand(ctx.manager.config.data, getattr(ctx, "roles", None))]
             + [x["name"] for x in ctx.store.meta["skills"].values()
                if (ctx.allowed_skills is None or x["id"] in ctx.allowed_skills) and SK.usable(x)])
+    _seen(ctx, s)
     files = await ctx.store.async_list_files("skill", s["id"])
     creds = [ctx.creds[c]["name"] for c in s.get("credentials") or [] if c in ctx.creds]
     body = str(s.get("body", ""))
@@ -94,6 +101,7 @@ async def skill_file(ctx, a: dict):
     s = _skill(ctx, a.get("name"))
     if not s:
         return "Fehler: Skill nicht gefunden"
+    _seen(ctx, s)
     try:
         data = await ctx.store.async_read_file("skill", s["id"], a.get("datei") or "")
     except FileNotFoundError:
@@ -151,6 +159,8 @@ async def llmitmir_info(ctx, a: dict):
                 + selfdoc.overview(meta, ctx.allowed_skills, ctx.allowed_creds))
     section, item = found
     scope = {"skills": "skill", "projects": "project"}.get(section)
+    if section == "skills":
+        _seen(ctx, item)
     files = [f["name"] for f in await ctx.store.async_list_files(scope, item["id"])] if scope else None
     return selfdoc.detail(meta, section, item, files)
 

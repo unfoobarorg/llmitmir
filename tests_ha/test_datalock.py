@@ -166,6 +166,38 @@ async def test_skills_for_internal_models_only(hass, llmitmir, hass_ws_client, h
     assert saved["internal_only"]
 
 
+async def test_reading_an_internal_skill_over_llmitmir_info_locks_the_chat(hass, llmitmir, hass_ws_client, hass_admin_user):
+    """„skills“ und ein Teil des Namens liefern den vollen Text – und sperren den Chat genauso wie ``skill_load``."""
+    m, admin, st, intern = await _setup(hass, llmitmir, hass_ws_client, hass_admin_user)
+    uid = hass_admin_user.id
+    skill = await _ok(admin, "skill/save", skill={"name": "Personalakte", "description": "Abläufe", "body": "GEHEIMER ABLAUF",
+                                                  "internal_only": True})
+    for args in ({"teil": "skills", "name": "Personalakte"}, {"teil": "skill", "name": "akte"}):
+        chat = await m.create_chat(uid, "cowork", None)
+        ctx = _ctx(m, hass_admin_user, st, chat)
+        res = await ctx.execute(_call("llmitmir_info", args))
+        assert "GEHEIMER ABLAUF" in res["content"] and res["skill_ids"] == [skill["id"]]
+        assert m.chat_lock(st, chat), args
+        # der nächste Aufruf im selben Lauf erbt nichts
+        res = await ctx.execute(_call("llmitmir_info", {}, "t2"))
+        assert res["status"] == "ok" and "skill_ids" not in res
+
+
+async def test_chats_scanned_before_are_scanned_again_for_skills(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m, admin, st, intern = await _setup(hass, llmitmir, hass_ws_client, hass_admin_user)
+    uid = hass_admin_user.id
+    await _ok(admin, "skill/save", skill={"name": "Personalakte", "description": "Abläufe", "body": "GEHEIMER ABLAUF",
+                                          "internal_only": True})
+    chat = await m.create_chat(uid, "chat", None)
+    chat["internal_only"] = {"scanned": 1}  # angelegt, bevor llmitmir_info mit „skills“ gesperrt hat
+    chat["messages"] = [{"id": "m1", "role": "tool", "name": "llmitmir_info", "status": "ok", "tool_call_id": "t1",
+                         "args": {"teil": "skills", "name": "akte"}, "content": "# Skill: Personalakte (aktiv)"}]
+    await st.async_save_chat(chat)
+    got = await _ok(admin, "chat/get", chat_id=chat["id"])
+    assert got["chat"]["internal_only"]["reasons"][0]["name"] == "Personalakte"
+    assert m.chat_lock(st, chat)
+
+
 async def test_old_chats_are_scanned_when_opened(hass, llmitmir, hass_ws_client, hass_admin_user):
     m, admin, st, intern = await _setup(hass, llmitmir, hass_ws_client, hass_admin_user)
     uid = hass_admin_user.id

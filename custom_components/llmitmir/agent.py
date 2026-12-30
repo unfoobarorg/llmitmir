@@ -1108,10 +1108,10 @@ class Manager:
                 self.emit(st.user_id, {"type": "chat", "chat": st.chat_summary(root)})
 
     async def ensure_lock(self, st: UserStore, chat: dict) -> None:
-        """Chats von vor der Sperre tragen keine Markierung: den Verlauf des Chats, seines Hauptchats und der
-        Teilaufgaben einmal nach internen Daten durchsuchen (datalock.scan)."""
+        """Chats von vor der Sperre (oder einer älteren Prüfung) tragen keine Markierung: den Verlauf
+        des Chats, seines Hauptchats und der Teilaufgaben einmal nach internen Daten durchsuchen (datalock.scan)."""
         root = chat if not chat.get("parent_id") else (await st.async_get_chat(SC.root_id(chat)) or chat)
-        if chat.get(DL.KEY) and root.get(DL.KEY):
+        if DL.scanned(chat) and DL.scanned(root):
             return  # schon markiert oder schon durchsucht
         family = [root]
         for cid in SC.descendants(st.meta["chats"], root["id"]):
@@ -3552,6 +3552,7 @@ class ToolContext:
         # Datenregeln (datarules.py): Entscheidungen des Wächters in diesem Lauf und die Markierung des laufenden Aufrufs
         self._guard_cache: dict[str, tuple[bool, str]] = {}
         self._ext_block = ""
+        self.skills_seen: list[str] = []  # IDs eigener Skills, deren Inhalt der laufende Werkzeugaufruf geliefert hat
         # Auto-Modus (automode.py): Urteile des Wächters in diesem Lauf, Angaben fürs Protokoll, Grund für die Karte
         self._auto_cache: dict[str, tuple[bool, str]] = {}
         self._auto_info: dict = {}
@@ -4394,6 +4395,7 @@ class ToolContext:
         """Einen Werkzeugaufruf ausführen und im Zugriffsprotokoll festhalten (nur Ziel und Ergebnis, nie Inhalte)."""
         self._decision = "auto"
         self._ext_block = ""
+        self.skills_seen = []
         self._auto_info = {}
         self._asks0 = self.run.asks
         self.images_seen = []  # Bilder, die dieser Aufruf gelesen hat (Miniaturen, imagethumbs.py)
@@ -4417,6 +4419,8 @@ class ToolContext:
         ids = [c["id"] for c in (C.find(allc, n) for n in sorted(_creds_in_args(msg.get("args") or {}))) if c]
         if ids:
             msg["cred_ids"] = ids  # übersteht Umbenennen und Löschen des Zugangs (Herausfiltern, Markierung)
+        if self.skills_seen:
+            msg["skill_ids"] = list(self.skills_seen)  # welcher Skill es wirklich war, nicht aus den Argumenten erraten
         try:
             # der Chat selbst ist danach sicher markiert; scheitern kann nur das Nachziehen des Hauptchats
             found = DL.hits(msg, allc, self.store.meta["skills"])

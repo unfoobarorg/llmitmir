@@ -410,16 +410,28 @@ def overview(meta: dict, allowed_skills: set | None = None, allowed_creds: set |
 SECTIONS = {"skill": "skills", "aufgabe": "tasks", "task": "tasks", "projekt": "projects", "project": "projects"}
 
 
+def section_of(teil) -> str | None:
+    """Bereich zu ``teil`` („skill“, „Skills“, „aufgaben“ …) oder None."""
+    return SECTIONS.get(str(teil or "").strip().casefold().rstrip("ns"))
+
+
+def matches(items, name) -> list[dict]:
+    """Einträge mit genau diesem Namen oder dieser ID, sonst alle mit diesem Teil im Namen. `find` nimmt den ersten;
+    die Sperre für interne Skills (datalock.py) sucht hier mit, damit beide dasselbe finden."""
+    items = list(items)
+    low = str(name or "").strip().casefold()
+    return [x for x in items if str(x.get("name") or "").casefold() == low or x.get("id") == name] \
+        or [x for x in items if low and low in str(x.get("name") or "").casefold()]
+
+
 def find(meta: dict, teil: str, name: str, allowed_skills: set | None = None) -> tuple[str, dict] | None:
     """(section, item) for a skill/aufgabe/projekt by exact name or id, else by part of the name."""
-    section = SECTIONS.get(str(teil or "").strip().casefold().rstrip("ns"))
+    section = section_of(teil)
     if not section:
         return None
-    low = str(name or "").strip().casefold()
     items = [x for x in (meta.get(section) or {}).values()
              if section != "skills" or allowed_skills is None or x.get("id") in allowed_skills]
-    hit = next((x for x in items if str(x.get("name") or "").casefold() == low or x.get("id") == name), None) \
-        or next((x for x in items if low and low in str(x.get("name") or "").casefold()), None)
+    hit = next(iter(matches(items, name)), None)
     return (section, hit) if hit else None
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 from _lm import load
 
 DL = load("datalock")
+SD = load("selfdoc")
 
 CREDS = {"c1": {"id": "c1", "name": "Nextcloud"}, "c2": {"id": "c2", "name": "Wetter", "external": True}}
 SKILLS = {"s1": {"id": "s1", "name": "Personalakte", "internal_only": True}, "s2": {"id": "s2", "name": "Stil"}}
@@ -101,6 +102,47 @@ def test_hits_for_data_rules_and_internal_skills():
     assert DL.hits(_tool("llmitmir_info", {"teil": "skill", "name": "Personalakte"}), CREDS, SKILLS) == [("skill", "Personalakte")]
     assert DL.hits(_tool("llmitmir_info", {"teil": "projekt", "name": "Personalakte"}), CREDS, SKILLS) == []
     assert DL.hits(_tool("skill_load", {"name": "Stil"}), CREDS, SKILLS) == []
+
+
+def test_reading_a_skill_over_llmitmir_info_locks_like_it_is_found():
+    """``llmitmir_info`` findet Skills auch über „skills“ und einen Teil des Namens – dann muss auch die Sperre greifen."""
+    want = [("skill", "Personalakte")]
+    for args in ({"teil": "skills", "name": "Personalakte"}, {"teil": " Skill ", "name": " personalakte "},
+                 {"teil": "skill", "name": "akte"}, {"teil": "SKILLS", "name": "PERSONAL"}, {"teil": "skill", "name": "s1"}):
+        assert SD.find({"skills": SKILLS}, args["teil"], args["name"])[1]["id"] == "s1", args
+        assert DL.hits(_tool("llmitmir_info", args), CREDS, SKILLS) == want, args
+    for args in ({}, {"teil": "skills"}, {"teil": "skills", "name": "Stil"}, {"teil": "projekte", "name": "akte"}):
+        assert DL.hits(_tool("llmitmir_info", args), CREDS, SKILLS) == [], args
+    assert DL.hits(_tool("skill_load", {"name": "akte"}), CREDS, SKILLS) == []  # skill_load kennt keine Teilnamen
+
+
+def test_the_recorded_skill_id_decides():
+    """Beim Aufruf festgehalten (``skill_ids``): übersteht Umbenennen und gleiche Namen, und rät nicht über Teilnamen."""
+    skills = {"s1": {"id": "s1", "name": "Umbenannt", "internal_only": True}, "s2": SKILLS["s2"]}
+    assert DL.hits(_tool("skill_load", {"name": "Personalakte"}, skill_ids=["s1"]), CREDS, skills) == [("skill", "Umbenannt")]
+    assert DL.hits(_tool("llmitmir_info", {"teil": "skill", "name": "Umbenannt"}, skill_ids=["s2"]), CREDS, skills) == []
+
+
+def test_ambiguous_old_calls_go_by_the_heading_of_the_result():
+    skills = {"a": {"id": "a", "name": "Stil Presse"}, "b": {"id": "b", "name": "Stil Personal", "internal_only": True}}
+    msg = _tool("llmitmir_info", {"teil": "skill", "name": "stil"})
+    assert DL.hits(msg, CREDS, skills) == [("skill", "Stil Personal")]  # nicht zu erkennen: im Zweifel gesperrt
+    assert DL.hits(dict(msg, content="# Skill: Stil Presse (aktiv)\n…"), CREDS, skills) == []
+    assert DL.hits(dict(msg, content="# Skill: Stil Personal (aktiv)\n…"), CREDS, skills) == [("skill", "Stil Personal")]
+    # zwei eigene Skills mit gleichem Namen, nur einer intern
+    twins = {"a": {"id": "a", "name": "Plan"}, "b": {"id": "b", "name": "Plan", "internal_only": True}}
+    assert DL.hits(_tool("skill_load", {"name": "Plan"}), CREDS, twins) == [("skill", "Plan")]
+
+
+def test_chats_scanned_by_an_older_version_are_scanned_again_for_skills_only():
+    info = _tool("llmitmir_info", {"teil": "skills", "name": "akte"})
+    chat = {DL.KEY: {"scanned": 1}, "messages": [info]}
+    assert not DL.scanned(chat)
+    assert DL.scan(chat, CREDS, SKILLS, 3.0) and DL.reasons(chat) == [{"kind": "skill", "name": "Personalakte", "ts": 3.0}]
+    assert DL.scanned(chat) and DL.scanned({DL.KEY: DL.fresh()}) and not DL.scanned({})
+    # Zugänge wurden schon beim Aufruf bewertet: ein später gelöschter oder geschlossener sperrt nicht nachträglich
+    chat = {DL.KEY: {"scanned": 1}, "messages": [_tool("dav_read", {"zugang": "Weg"}, cred_ids=["weg"])]}
+    assert DL.scan(chat, CREDS, SKILLS, 3.0) and not DL.locked(chat) and chat[DL.KEY] == DL.fresh()
 
 
 def test_old_histories_are_scanned_once():
