@@ -22,6 +22,14 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   externen Modellen nutzen will, muss die Quelle lockern.
 - Ohne Gruppen-Policy bleibt alles, wie es ist.
 
+### Behoben: Große Dateien kommen vollständig an oder gar nicht
+- In Code-Ordnern las LLMitMir höchstens 30 MB je Datei und schnitt den Rest ohne Meldung ab. Eine größere Datei aus der
+  Nextcloud lag dann unvollständig im Chat, und beim Bearbeiten einer großen Textdatei ging der Rest in der Nextcloud verloren.
+- Jetzt liest LLMitMir jede Datei bis zur Grenze unter *Admin → Code* vollständig, mindestens bis 30 MB und auch ohne
+  Grenze höchstens bis 300 MB. Größere Dateien lehnt es ab und nennt Datei, Größe und Grenze.
+- Auch außerhalb von Code speichert LLMitMir keine abgeschnittenen Nextcloud-Dateien mehr (`dav_read`, Grenze 30 MB).
+  Kürzt `dav_request` eine Antwort beim Speichern, steht das jetzt dabei.
+
 ### Chat: lange Läufe mitlesen (Expertenansicht)
 - Das Modell sagt vor einem neuen Arbeitsabschnitt in ein, zwei Sätzen, was es gefunden hat und was es als Nächstes tut.
   Einfache Ansicht, Kachel-Läufe und Sprachgespräche bleiben, wie sie sind.

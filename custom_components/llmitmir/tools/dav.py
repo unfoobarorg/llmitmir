@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 import aiohttp
 
 from .. import chatfiles as CF
+from .. import codeenv as CE
 from .. import credentials as C
 from . import Tool, obj, read_body, register
 
@@ -145,7 +146,11 @@ async def dav_read(ctx, a: dict):
     async with ctx.session.get(url, auth=_auth(cred), timeout=aiohttp.ClientTimeout(total=120)) as r:
         if r.status >= 400:
             return f"Fehler: HTTP {r.status}"
-        data, _ = await read_body(r, 30_000_000)
+        limit = CE.read_limit(CE.READ_MIN_MB)
+        data, cut = await read_body(r, limit)
+        if cut:
+            size = str(r.headers.get("Content-Length") or "")
+            return "Fehler: " + CE.read_too_big(pfad.rsplit("/", 1)[-1], int(size) if size.isdigit() else None, limit)
         ctype = r.headers.get("content-type", "")
     if a.get("speichern_als"):
         info = await CF.save(ctx, a["speichern_als"], data)
@@ -284,6 +289,7 @@ async def dav_request(ctx, a: dict):
         await ctx.emit_files()
         return {"status": status, "etag": etag, "gespeichert": info, "bytes": len(raw),
                 **({"fehler": http_hint(status, text)} if status >= 400 else {}),
+                **({"gekuerzt": "nach 5 MB abgeschnitten"} if cut else {}),
                 "hinweis": "Die Antwort liegt im Arbeitsbereich (Werkbank: /workspace) – dort mit grep, xmllint oder "
                            "jq auswerten, statt sie im Chat zu lesen."}
     out = {"status": status, "etag": etag}
