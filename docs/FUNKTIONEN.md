@@ -432,7 +432,7 @@
     geändert, fragt eine Karte: *Neu lesen und Änderung neu anwenden*, *Als Kopie speichern* oder *Überschreiben*.
     Geplante Aufgaben speichern immer eine Kopie (`Name (Konflikt LLMitMir JJJJ-MM-TT HH-MM).ext`).
   - **Grenzen**: höchstens 50 MB je Datei, in GitLab- und Nextcloud-Ordnern gleich; größere Dateien bleiben im Chat
-    zum Herunterladen (kein Verweis auf einen lokalen Klon). Unter *Admin → Code* stellt der Admin die Grenze ein (0–300 MB; ganz aufheben fragt nach) und schaltet je Person Code, GitLab und
+    zum Herunterladen (kein Verweis auf einen lokalen Klon). Gelesen wird bis zur selben Grenze, mindestens bis 30 MB und höchstens bis 300 MB; größere Dateien lehnt LLMitMir ab, abgeschnitten wird nie. Unter *Admin → Code* stellt der Admin die Grenze ein (0–300 MB; ganz aufheben fragt nach) und schaltet je Person Code, GitLab und
     Nextcloud ein oder aus – wer Code nicht nutzen darf, sieht den Schalter Chat | Code nicht.
   - **Projekte und Aufgaben**: Ein Projekt kann einen Standard-Ordner haben (`code_env`), eine geplante Aufgabe einen
     Ordner (`env`, nur die Eigentümerin bzw. der Eigentümer; Schreiben braucht die Freigabe `code_write`, bei GitLab ein

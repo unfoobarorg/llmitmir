@@ -47,6 +47,18 @@ class CodeError(Exception):
     pass
 
 
+class TooLarge(CodeError):
+    """Eine Antwort passte nicht unter die Lesegrenze. Abgeschnittenes wird nie weitergegeben."""
+
+    def __init__(self, text: str, size: int | None = None) -> None:
+        super().__init__(text)
+        self.size = size
+
+
+def _size(headers, *names: str) -> int | None:
+    return next((int(v) for n in names if (v := str(headers.get(n) or "")).isdigit()), None)
+
+
 # ------------------------------------------------------------------ Zustand je Lauf
 # Ordner des laufenden Werkzeugaufrufs (None = Hauptordner). Eine ContextVar, weil mehrere Aufrufe parallel laufen können.
 _CUR: contextvars.ContextVar[dict | None] = contextvars.ContextVar("llmitmir_code_folder", default=None)
@@ -208,9 +220,12 @@ class GitLab:
         try:
             async with self.ctx.session.request(method, url, headers=self.h, params=params, json=js, timeout=TIMEOUT,
                                                 allow_redirects=False) as r:
-                body, _cut = await read_body(r, limit) if method != "HEAD" else (b"", False)
+                body, cut = await read_body(r, limit) if method != "HEAD" else (b"", False)
                 if 300 <= r.status < 400:
                     raise CodeError(f"GitLab leitet weiter (HTTP {r.status}) – Adresse des Zugangs prüfen.")
+                if cut and r.status < 400:
+                    raise TooLarge("Die Antwort von GitLab ist zu groß und kam nicht vollständig an.",
+                                   _size(r.headers, "X-Gitlab-Size"))
                 return r.status, CIMultiDict(r.headers), body  # Groß-/Kleinschreibung egal (ETag, Etag, etag)
         except aiohttp.ClientError as e:
             raise CodeError(f"Keine Verbindung zu GitLab ({type(e).__name__}: {e})") from e
@@ -298,13 +313,21 @@ class GitLab:
             if pend.get("data") is not None:
                 return pend["data"], pend.get("last_commit_id") or ""
         ref = await self.branch()
-        s, _h, body = await self._req("GET", f"/repository/files/{urllib.parse.quote(full, safe='')}", params={"ref": ref})
+        limit = _read_limit(self.ctx)
+        try:  # der Inhalt kommt als Base64 (4/3 der Größe) in JSON
+            s, _h, body = await self._req("GET", f"/repository/files/{urllib.parse.quote(full, safe='')}",
+                                          params={"ref": ref}, limit=limit * 4 // 3 + 100_000)
+        except TooLarge as e:
+            raise TooLarge(CE.read_too_big(posixpath.basename(full), e.size, limit), e.size) from e
         if s == 404:
             return None
         if s >= 400:
             raise CodeError(self._err(s, body))
         js = json.loads(body)
-        return base64.b64decode(js.get("content") or ""), js.get("last_commit_id") or ""
+        data = base64.b64decode(js.get("content") or "")
+        if len(data) > limit:
+            raise TooLarge(CE.read_too_big(posixpath.basename(full), len(data), limit), len(data))
+        return data, js.get("last_commit_id") or ""
 
     async def version(self, full: str) -> str | None:
         """Aktuelle ``last_commit_id`` der Datei (None = gibt es nicht)."""
@@ -345,7 +368,10 @@ class Nextcloud:
         try:
             async with self.ctx.session.request(method, self.url(full), data=data, auth=self.auth, headers=headers or {},
                                                 timeout=TIMEOUT, allow_redirects=False) as r:
-                body, _cut = await read_body(r, limit) if method not in ("HEAD", "PUT", "DELETE", "MOVE", "MKCOL") else (b"", False)
+                body, cut = await read_body(r, limit) if method not in ("HEAD", "PUT", "DELETE", "MOVE", "MKCOL") else (b"", False)
+                if cut and r.status < 400:
+                    raise TooLarge("Die Antwort der Nextcloud ist zu groß und kam nicht vollständig an.",
+                                   _size(r.headers, "Content-Length"))
                 return r.status, CIMultiDict(r.headers), body  # Groß-/Kleinschreibung egal (ETag, Etag, etag)
         except aiohttp.ClientError as e:
             raise CodeError(f"Keine Verbindung zur Nextcloud ({type(e).__name__}: {e})") from e
@@ -376,7 +402,11 @@ class Nextcloud:
         return out[:MAX_LIST]
 
     async def get(self, full: str) -> tuple[bytes, str] | None:
-        s, h, body = await self._req("GET", full)
+        limit = _read_limit(self.ctx)
+        try:
+            s, h, body = await self._req("GET", full, limit=limit)
+        except TooLarge as e:
+            raise TooLarge(CE.read_too_big(posixpath.basename(full), e.size, limit), e.size) from e
         if s == 404:
             return None
         if s >= 400:
@@ -453,7 +483,13 @@ async def _conflict(ctx, rel: str) -> str:
 
 
 def _max_mb(ctx) -> float:
+    if hasattr(ctx, "max_mb"):  # Seitenbereich (_ui)
+        return ctx.max_mb
     return CE.rules(ctx.manager.config.data, ctx.user_id)["max_file_mb"]
+
+
+def _read_limit(ctx) -> int:
+    return CE.read_limit(_max_mb(ctx))
 
 
 async def _data_from(ctx, a: dict) -> bytes:
@@ -545,16 +581,19 @@ def _folder_label(ctx) -> str:
     return str(e.get("name") or path or CE.LABELS.get(e.get("art"), ""))
 
 
-async def _before(be, full: str) -> bytes | None:
-    """Inhalt vor der Änderung (GitLab: auch noch nicht committete Änderungen dieses Laufs); None = gibt es nicht."""
+async def _before(be, full: str) -> bytes | int | None:
+    """Inhalt vor der Änderung (GitLab: auch noch nicht committete Änderungen dieses Laufs); None = gibt es nicht,
+    eine Zahl = zu groß zum Lesen, nur die Größe."""
     try:
         got = await be.get(full)
+    except TooLarge as e:
+        return e.size or _read_limit(be.ctx)
     except CodeError:
         return None
     return got[0] if got else None
 
 
-def _note_write(ctx, res: Any, full: str, before: bytes | None, data: bytes) -> None:
+def _note_write(ctx, res: Any, full: str, before: bytes | int | None, data: bytes) -> None:
     """Geschrieben: im Diff vormerken. Eine Konfliktkopie ist eine neue Datei neben der alten."""
     if not isinstance(res, dict) or not res.get("ok") or not res.get("pfad"):
         return
@@ -1205,13 +1244,13 @@ class Conflict(CodeError):
     """Die Datei hat sich geändert, seit der Editor sie geöffnet hat."""
 
 
-def _ui(session, cred: dict, env: dict):
+def _ui(session, cred: dict, env: dict, max_mb: float = CE.DEFAULT_MAX_FILE_MB):
     class _Ctx:
         pass
 
     c = _Ctx()
     c.session, c.chat, c.task = session, {}, None
-    c.code_env = env
+    c.code_env, c.max_mb = env, max_mb
     return GitLab(c, env, cred) if env["art"] == CE.ART_GITLAB else Nextcloud(c, env, cred)
 
 
@@ -1238,9 +1277,9 @@ async def ui_list(session, cred: dict, env: dict, rel: str = "") -> dict:
             "web": web_url(cred, env, branch, rel) if branch else ""}
 
 
-async def ui_read(session, cred: dict, env: dict, rel: str) -> dict:
+async def ui_read(session, cred: dict, env: dict, rel: str, max_mb: float = CE.DEFAULT_MAX_FILE_MB) -> dict:
     """Editor: eine Datei öffnen. Text bis UI_TEXT_MAX kommt mit Inhalt, sonst nur die Angaben."""
-    be = _ui(session, cred, env)
+    be = _ui(session, cred, env, max_mb)
     full = CE.inner_path(env, rel)
     got = await be.get(full)
     if got is None:
