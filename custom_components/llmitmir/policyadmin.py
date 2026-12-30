@@ -22,6 +22,7 @@ from . import datenklasse as DK
 from . import gruppenpolicy as GP
 from . import modellgate as KG
 from . import org as ORG
+from . import quellenklasse as QK
 from . import rechte as RE
 from .const import GOVERNANCE_KEY
 
@@ -238,6 +239,9 @@ def folgen(cfg: dict | None, personen: Iterable[str], admin: str, bestand: dict[
     out.append("Neue Modelle bleiben gesperrt, bis ein Admin sie einstuft und freigibt")
     out.append(f"Ab der Datenklasse „{DK.label(KG.GRENZE)}“ antworten nur noch lokale Modelle, externe werden abgelehnt")
     out.append(f"Projekte, Zugänge und Konnektoren ohne Datenklasse gelten als „{DK.label(DK.OHNE_KLASSE)}“")
+    out.append("Daten aus Home Assistant, von Seiten im eigenen Netz und aus Kacheln ohne Projekt gelten als „intern“")
+    if locker := QK.gelockert(cfg):
+        out.append(f"Davon hat ein Admin {len(locker)} für alle gelockert")
     out.append("Eine niedrigere Datenklasse legt dann nur noch ein Admin fest, auf Antrag der Person")
     if any(bestand.values()):
         out.append(f"Heute ohne Datenklasse: Projekte {bestand['projekte']}, eigene Zugänge {bestand['zugaenge']}, "

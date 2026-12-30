@@ -10,7 +10,10 @@ Von selbst gewechselt wird nie, auch nicht, wenn ein Anbieter ausfällt.
 - dem Projekt, in dem er gerade liegt,
 - den Zugängen der Ordner einer Code-Session (deren ``CLAUDE.md`` liest der Lauf schon vor dem ersten Schritt),
 - bei Läufen geplanter Aufgaben und Kacheln: der Klasse der Aufgabe (vom Projekt; ohne Projekt ``OHNE_KLASSE``),
-- den Zugängen, die ein Werkzeug erfolgreich benutzt hat (Prüfpunkt ``nach_werkzeug``).
+- den Zugängen, die ein Werkzeug erfolgreich benutzt hat (Prüfpunkt ``nach_werkzeug``),
+- eingebauten Quellen ohne eigene Klasse nach der Regel in quellenklasse.py (derselbe Prüfpunkt; Seitenabruf, Dashboards und
+  das Nachschlagen melden sich über ``beruehrt``, noch bevor sie etwas zurückgeben),
+- bei Läufen von Aufgaben und Kacheln: dem Ergebnis früherer Läufe, das im Auftrag steht (``aus_frueheren_laeufen``).
 
 Ein Chat **ohne Projekt**, der noch nichts davon berührt hat, trägt
 keine Klasse und ist frei. Die Regel steht nur in ``_live``. Hochgeladene Dateien fragt der Lauf vorher ab (dateifrage.py).
@@ -32,14 +35,15 @@ from . import codeenv as CE
 from . import credentials as C
 from . import datalock as DL
 from . import datenklasse as DK
+from . import quellenklasse as QK
 from . import subchats as SC
 from .const import KIND_TASK_RUN
 
 NAME = "datenklasse"      # Name der Prüfung (Zugriffsprotokoll)
 GRENZE = DK.INTERN        # ab dieser Klasse nur lokale Modelle
 
-# Argumente des laufenden Werkzeugaufrufs: ``nach_werkzeug`` bekommt sie nicht. Parallele Aufrufe laufen in eigenen
-# asyncio-Tasks und damit in eigenen Kontexten, sie überschreiben sich also nicht.
+# Laufender Werkzeugaufruf {"werkzeug", "args", "ordner", "gemeldet"}: ``nach_werkzeug`` bekommt die Argumente nicht. Parallele
+# Aufrufe laufen in eigenen asyncio-Tasks und damit in eigenen Kontexten, sie überschreiben sich also nicht.
 _AUFRUF: ContextVar[dict | None] = ContextVar("llmitmir_modellgate_aufruf", default=None)
 
 
@@ -74,12 +78,13 @@ def _live(cfg: dict, meta: dict, chat: dict, root: dict | None) -> list[dict]:
         out.append(_quelle(DL.Q_PROJEKT, p.get("name"), DK.projekt_klasse(p)))
     elif chat.get("kind") == KIND_TASK_RUN:
         out.append(_quelle(DL.Q_AUFGABE, chat.get("title"), DK.aufgabe_klasse({}, projekte)))
-    creds = meta.get("credentials") or {}
+    return out + aus_ordnern(cfg, meta, chat, root)
+
+
+def aus_ordnern(cfg: dict, meta: dict, chat: dict, root: dict | None) -> list[dict]:
+    """Klassen der Ordner einer Code-Session; eine Teilaufgabe arbeitet in denen ihres Hauptchats."""
     ordner = [CE.env_of(chat, root), *CE.extras_of(chat, root)]
-    for zid in dict.fromkeys(str((e or {}).get("zugang") or "") for e in ordner):
-        if zid in creds:
-            out.append(_zugang(creds[zid], cfg))
-    return out
+    return aus_zugaengen(cfg, meta, [str((e or {}).get("zugang") or "") for e in ordner])
 
 
 def aus_argumenten(cfg: dict, meta: dict, args: dict | None) -> list[dict]:
@@ -150,10 +155,105 @@ async def datei_ist_intern(m: Any, st: Any, chat: dict) -> None:
     await merken(m, st, chat, [_quelle(DL.Q_DATEI, "", DK.INTERN)])
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Eingebaute Quellen (quellenklasse.py)
+
+
+def aus_aufruf(cfg: dict, meta: dict, werkzeug: str, args: dict | None, gemeldet: bool = True,
+               ordner: list[dict] | None = None) -> list[dict]:
+    """Klassen, die ein Aufruf berührt: benutzte Zugänge und die Regel des Werkzeugs. ``gemeldet``: Ein Werkzeug, das seine
+    Quelle selbst nennt, hat das getan (sonst zählt es als ``intern``). ``ordner``: Ordner der Code-Session vor dem Aufruf."""
+    zugaenge = aus_argumenten(cfg, meta, args)
+    r = QK.regel(werkzeug)
+    if r.art == QK.ORDNER and ordner:
+        return [*zugaenge, *ordner]
+    if r.art == QK.FREI or (r.art == QK.ZUGANG and zugaenge) or (r.art == QK.SELBST and gemeldet):
+        return zugaenge
+    if r.art == QK.INTERN and r.quelle:
+        klasse = QK.klasse(cfg, r.quelle)
+        return [*zugaenge, _quelle(DL.Q_HA, "", klasse)] if klasse else zugaenge
+    return [*zugaenge, _quelle(DL.Q_WERKZEUG, werkzeug, DK.INTERN)]
+
+
 def laufender_aufruf(ctx: Any) -> list[dict]:
-    """Klassen der Zugänge des gerade laufenden Werkzeugaufrufs – für Modellaufrufe mitten im Werkzeug (Bild lesen)."""
+    """Klassen des gerade laufenden Werkzeugaufrufs – für Modellaufrufe mitten im Werkzeug (Bild lesen)."""
+    cfg, a = _cfg(ctx), _AUFRUF.get()
+    return aus_aufruf(cfg, ctx.store.meta, a["werkzeug"], a["args"], ordner=a["ordner"]) if a and DK.policy_aktiv(cfg) else []
+
+
+async def beruehrt(ctx: Any, quellen: list[dict]) -> None:
+    """Ein Werkzeug meldet, was es gleich zurückgibt (leer: nichts Eingestuftes). Der Chat trägt die Klasse damit schon,
+    bevor das Ergebnis irgendein Modell erreicht, auch wenn der Aufruf danach mit einem Fehler endet."""
+    if a := _AUFRUF.get():
+        a["gemeldet"] = True
+    if quellen and DK.policy_aktiv(_cfg(ctx)):
+        await merken(ctx.manager, ctx.store, ctx.chat, quellen)
+
+
+def netz_zaehlt(ctx: Any) -> bool:
+    """Muss der Seitenabruf klären, wo ein Server steht? Ohne Policy oder gelockert nicht."""
     cfg = _cfg(ctx)
-    return aus_argumenten(cfg, ctx.store.meta, _AUFRUF.get()) if DK.policy_aktiv(cfg) else []
+    return DK.policy_aktiv(cfg) and QK.klasse(cfg, QK.NETZ) is not None
+
+
+async def netz_beruehrt(ctx: Any, host: str | None) -> None:
+    """Ein Server hat geantwortet. ``host``: Er steht im eigenen Netz (oder seine Lage ist unklar)."""
+    await beruehrt(ctx, [_quelle(DL.Q_NETZ, host, DK.INTERN)] if host else [])
+
+
+async def kacheln_beruehrt(ctx: Any, kacheln: list[tuple[dict, dict, dict | None]]) -> None:
+    """Gelesene Kacheln: (Kachel, Daten ihrer Eigentümerin oder ihres Eigentümers, Datensatz)."""
+    cfg = _cfg(ctx)
+    out = []
+    for t, meta, satz in kacheln:
+        aufgabe = (meta.get("tasks") or {}).get((t.get("source") or {}).get("task_id") or "")
+        if klasse := QK.kachel_klasse(cfg, t, aufgabe, meta.get("projects") or {}, satz):
+            out.append(_quelle(DL.Q_KACHEL, t.get("name"), klasse))
+    await beruehrt(ctx, out)
+
+
+async def eintraege_beruehrt(ctx: Any, projekte: Any, aufgaben: Any) -> None:
+    """Nachgeschlagene Projekte und Aufgaben der Person (``llmitmir_info``)."""
+    alle = ctx.store.meta.get("projects") or {}
+    await beruehrt(ctx, [aus_projekt(p) for p in projekte]
+                   + [_quelle(DL.Q_AUFGABE, a.get("name"), DK.aufgabe_klasse(a, alle)) for a in aufgaben])
+
+
+async def sicht(ctx: Any) -> QK.Sicht | None:
+    """Was die Bestandsliste in diesem Chat zeigen darf. ``None`` ohne Gruppen-Policy: alles wie immer."""
+    cfg = _cfg(ctx)
+    if not DK.policy_aktiv(cfg):
+        return None
+    meta, b = ctx.store.meta, getattr(ctx.manager, "boards", None)
+    stores = await b.stores() if b else {}
+    orte = {(ctx.user_id, tid) for tid in meta.get("tiles") or {}}
+    orte |= {(p.get("tile_owner") or "", p.get("tile_id") or "")
+             for d in (meta.get("dashboards") or {}).values() for p in d.get("placements") or []}
+    kacheln = {}
+    for wem, tid in orte:
+        m = stores[wem].meta if wem in stores else {}
+        if t := (m.get("tiles") or {}).get(tid):
+            aufgabe = (m.get("tasks") or {}).get((t.get("source") or {}).get("task_id") or "")
+            kacheln[wem, tid] = QK.kachel_klasse(cfg, t, aufgabe, m.get("projects") or {}, await b.record(wem, tid))
+    # zuletzt: Beim Laden der Kacheln kann ein anderer Aufruf den Chat schon eingestuft haben
+    return QK.Sicht(cfg, meta, stand(cfg, ctx.store, ctx.chat).klasse, ctx.user_id, kacheln)
+
+
+def klasse_zum_merken(cfg: dict, st: Any, chat: dict) -> str | None:
+    """Klasse, die ein Ergebnis dieses Chats behält, wenn es ihn verlässt (Kachel, Meldung einer Aufgabe). Nur ab der Grenze."""
+    if not DK.policy_aktiv(cfg):
+        return None
+    s = stand(cfg, st, chat)
+    return s.klasse if s.nur_lokal else None
+
+
+async def aus_frueheren_laeufen(ctx: Any) -> None:
+    """Vor dem ersten Schritt: Der Auftrag enthält den letzten Datensatz der Kachel bzw. die letzte Meldung der Aufgabe."""
+    if ctx.task is None:
+        return
+    vorher = ctx.tile_record if ctx.is_tile_run else ctx.task.get("_prev_result")
+    if klasse := (vorher or {}).get("klasse"):
+        await beruehrt(ctx, [_quelle(DL.Q_KACHEL if ctx.is_tile_run else DL.Q_AUFGABE, ctx.task.get("name"), klasse)])
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -183,15 +283,21 @@ async def _vor_modell(lauf, modell: str, nachrichten: list[dict]):
 
 
 def _vor_werkzeug(lauf, werkzeug: str, argumente: dict):
-    _AUFRUF.set(argumente)
+    ordner: list[dict] = []
+    if QK.regel(werkzeug).art == QK.ORDNER and lauf is not None and DK.policy_aktiv(cfg := _cfg(ctx := lauf.kontext)):
+        # jetzt festhalten: ``code_ordner_zurueckgeben`` nimmt den Ordner aus der Session
+        ordner = aus_ordnern(cfg, ctx.store.meta, ctx.chat, wurzel(ctx.store, ctx.chat))
+    _AUFRUF.set({"werkzeug": werkzeug, "args": argumente, "ordner": ordner, "gemeldet": False})
     return None
 
 
 async def _nach_werkzeug(lauf, werkzeug: str, ergebnis: str):
     ctx = lauf.kontext
     cfg = _cfg(ctx)
-    if DK.policy_aktiv(cfg) and (quellen := aus_argumenten(cfg, ctx.store.meta, _AUFRUF.get())):
-        await merken(ctx.manager, ctx.store, ctx.chat, quellen)
+    if DK.policy_aktiv(cfg):
+        a = _AUFRUF.get() or {}
+        if quellen := aus_aufruf(cfg, ctx.store.meta, werkzeug, a.get("args"), bool(a.get("gemeldet")), a.get("ordner")):
+            await merken(ctx.manager, ctx.store, ctx.chat, quellen)
     return None
 
 

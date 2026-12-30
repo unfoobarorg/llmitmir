@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from . import i18n as I18N
 from . import inbox as IB
+from . import modellgate as KG
 from . import roletasks as RTK
 from . import sharing as SH
 from . import tasknotify as TN
@@ -343,6 +344,8 @@ class Scheduler:
         text = res.get("text") or ""
         prev = task.get("_prev_result") or {}
         task["_prev_result"] = {"art": art, "text": text}
+        if text and (klasse := KG.klasse_zum_merken(self.m.config.data, st, chat)):
+            task["_prev_result"]["klasse"] = klasse  # der nächste Lauf liest den Text (modellgate.aus_frueheren_laeufen)
         # compared against what the person was last told, so a standing state does not ring again
         told = task.get("_last_notified") or {}
         if not told and prev.get("text"):
