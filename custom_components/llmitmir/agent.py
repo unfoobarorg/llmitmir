@@ -18,6 +18,7 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.util import dt as dt_util
 
 from . import anbieterwacht as AW
+from . import ansagen as AN
 from . import audit as AU
 from . import automode as AM
 from . import chattitle as CT
@@ -2513,6 +2514,7 @@ class Manager:
                 content = re.sub(r"<think>(.*?)</think>", "", acc.content, flags=re.S).strip()
                 think = acc.reasoning or "".join(re.findall(r"<think>(.*?)</think>", acc.content, flags=re.S))
                 amsg.update({"content": content, "reasoning": think.strip(), "streaming": False,
+                             "ended": now(),  # „Neu“-Linie: fertig nach dem letzten Blick, auch wenn sie davor begann
                              "usage": {"prompt": usage.get("prompt_tokens"), "completion": usage.get("completion_tokens"),
                                        "reasoning": (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")},
                              "model": chat["model"] if ext else (acc.model or chat["model"])})
@@ -3944,6 +3946,10 @@ class ToolContext:
             parts.append(VO.voice_prompt(self.store.meta["settings"].get("voice_name"))
                          + "\nDiese Regeln gehen den Regeln zu Markdown und Antwortlänge weiter oben "
                          "vor, solange das Gespräch gesprochen wird.")
+        ansage = AN.prompt(simple=self.manager.simple(self.user.id), tile=self.is_tile_run,
+                           voice=self.task is None and VO.is_voice_turn(self.chat.get("messages")))
+        if ansage:
+            parts.append(ansage)
         if self.is_tile_run:
             parts.append(
                 "## Arbeitsweise (Kachel)\nArbeite zielstrebig und sparsam: nur die Werkzeugaufrufe, die du für die Daten "
