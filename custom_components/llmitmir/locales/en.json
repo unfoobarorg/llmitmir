@@ -4396,6 +4396,8 @@
   "{n} Skills geladen": "loaded {n} skills",
   "Schrittliste aktualisiert": "updated the step list",
   "Umgebung geprüft": "checked the environment",
+  "1 Befehl ausgeführt": "ran 1 command",
+  "{n} Befehle ausgeführt": "ran {n} commands",
   "Mails gesucht": "searched emails",
   "Matrix gelesen": "read Matrix",
   "{name} ({n}-mal)": "{name} ({n} times)",

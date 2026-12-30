@@ -31,7 +31,7 @@ test("Schreibendes, Freigaben, Abgelehntes und Fehler bleiben einzeln, an ihrer 
   assert.deepEqual(shape([web("a"), tool("http_request", { freigabe: true })]), [[1, "http_request"]]);
   assert.equal(groupable(tool("x", { status: "denied" })), false);
   assert.equal(groupable(tool("mail_list", { change: { x: 1 } })), false);
-  for (const x of ["unterchat_starten", "rueckfrage_stellen", "code_ordner_anfragen", "connect_form", "shell", "file_write"]) {
+  for (const x of ["unterchat_starten", "rueckfrage_stellen", "code_ordner_anfragen", "connect_form", "file_write"]) {
     assert.equal(groupable(tool(x)), false, x);
   }
 });
@@ -39,6 +39,17 @@ test("Schreibendes, Freigaben, Abgelehntes und Fehler bleiben einzeln, an ihrer 
 test("neu entstandene Dateien bleiben sichtbar", () => {
   assert.equal(groupable(tool("werkbank_fetch", { files: [{ name: "bericht.pdf", aktion: "erstellt" }] })), false);
   assert.equal(groupable(tool("werkbank_fetch", { files: [] })), true);
+});
+
+test("Befehle kommen mit in die Zeile, außer mit Exit-Code ≠ 0, Freigabe oder Fehler", () => {
+  const sh = (code: number, x: any = {}) => tool("shell", { schreibend: true, args: { befehl: "ls -la\npwd" }, content: `Exit-Code: ${code} · 0.2 s\n--- stdout ---\nok\n`, ...x });
+  assert.deepEqual(shape([read("a"), sh(0), sh(0), sh(1), sh(0)]), [[3, "shell", 1]]);
+  assert.equal(groupable(sh(0, { freigabe: true })), false);
+  assert.equal(groupable(sh(0, { status: "error" })), false);
+  assert.equal(groupable(sh(0, { automode: { grund: "ok" } })), true);
+  assert.equal(groupable(sh(0, { status: "running", content: "" })), true);
+  assert.equal(sectionText([sh(0), sh(0)]), "2 Befehle ausgeführt");
+  assert.equal(summarize([sh(0)]).target, "ls -la");
 });
 
 test("laufender Aufruf steht im Abschnitt; scheitert er, wird er eine eigene Karte", () => {

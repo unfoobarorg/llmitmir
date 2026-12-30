@@ -31,7 +31,7 @@ import { placeOf } from "./codeintro";
 import { credCardTexts, quoted, quotedList } from "./credcard";
 import { autoOpen, chatContext, mailContext, permissionContext, vorlageContext } from "./messagelogic";
 import { openSide } from "./splitview";
-import { findBlocks, stepArg, summarize, type ToolBlock, type ToolRow } from "./toolgroups";  // Aufrufe zwischen zwei Texten als eine Zeile
+import { findBlocks, stepArg, stepTarget, summarize, type ToolBlock, type ToolRow } from "./toolgroups";  // Aufrufe zwischen zwei Texten als eine Zeile
 import { firstNew } from "./newline";  // „Neu“-Linie
 import { befund, exitWarn, type Befund } from "./toolview";  // Befundzeile und gelber Haken (Werkzeugkarten, Entwurf D)
 import "./toolcard";
@@ -466,7 +466,7 @@ export class ChatView extends LitElement {
       const id = this.chatId;
       // bis wohin gelesen war: jetzt merken, markSeen überschreibt es gleich
       const seen = (store.data?.chats || []).find((c: any) => c.id === id)?.last_seen;
-      store.loadChat(id, true).then(() => { this.markNew(id, seen); return this.updateComplete.then(() => this.autoscroll(true)); }).catch(e => store.notify(String(e.message || e)));
+      store.loadChat(id, true).then(() => { this.markNew(id, seen); return this.updateComplete.then(() => this.showNew()); }).catch(e => store.notify(String(e.message || e)));
       // geöffnet heißt gelesen: der Punkt in der Seitenleiste verschwindet
       store.markSeen(this.chatId).catch(() => undefined);
     }
@@ -496,7 +496,18 @@ export class ChatView extends LitElement {
     if (!h?.seen || Date.now() - h.at < 10_000) return;   // kurz weg: keine Linie
     await store.loadChat(id, true).catch(() => undefined);
     this.markNew(id, h.seen);
+    if (this.stick) this.updateComplete.then(() => this.showNew());   // wer hochgescrollt las, bleibt an seiner Stelle
   };
+
+  /** Beim Öffnen: passt alles Neue auf den Bildschirm, ganz nach unten – sonst an die „Neu“-Linie, um dort weiterzulesen. */
+  private showNew() {
+    const s = this.scroller, line = this.newFrom ? this.renderRoot.querySelector<HTMLElement>(".neu") : null;
+    if (!s || !line) { this.autoscroll(true); return; }
+    const top = line.getBoundingClientRect().top - s.getBoundingClientRect().top + s.scrollTop;
+    if (s.scrollHeight - top <= s.clientHeight) { this.autoscroll(true); return; }
+    this.stick = false;
+    s.scrollTop = Math.max(0, top - 16);
+  }
 
   /** Nachziehen nur, wenn die Person unten ist – und ohne Animation: bei schnell aufeinander
    *  folgenden Nachrichten bleibt eine weiche Animation hinterher und ruckelt. */
@@ -811,7 +822,7 @@ export class ChatView extends LitElement {
           ${s.target ? html`<span class="tgt ellipsis">${s.target}</span>` : nothing}
           ${s.ms > 1000 ? html`<span class="ms">${fmtSec(s.ms / 1000)}</span>` : nothing}${icon(open ? "down" : "right", 15)}</span>` : nothing}
         ${run ? html`<span class="sl"><span class="spin"></span><span class="txt shimmer">${tb(run.label) || run.name}</span>
-          <span class="tgt ellipsis">${stepArg(run).slice(0, 120)}</span>${s.text ? nothing : icon(open ? "down" : "right", 15)}</span>` : nothing}
+          <span class="tgt ellipsis">${(stepArg(run) || stepTarget(run)).slice(0, 120)}</span>${s.text ? nothing : icon(open ? "down" : "right", 15)}</span>` : nothing}
       </button>
       ${open ? html`<div class="steps">${r.items.map(x => "call" in x ? this.stepRow(x.call) : showThink ? this.thoughtRow(x.thought) : nothing)}</div>` : nothing}
     </div>`;

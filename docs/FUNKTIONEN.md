@@ -377,9 +377,11 @@
 - **Lange Läufe mitlesen** (Expertenansicht): Vor einem neuen Arbeitsabschnitt sagt das Modell in ein, zwei Sätzen, was es
   gefunden hat und was es als Nächstes tut (`ansagen.py`; nicht in Kachel-Läufen und im Gespräch). Alle Werkzeugaufrufe
   zwischen zwei Texten stehen als eine Zeile da („3 Dateien gelesen, 2-mal im Web gesucht“), der laufende Aufruf live
-  darunter; ein Klick zeigt die einzelnen Schritte samt Gedanken. Einzeln sichtbar bleiben Schreibendes, neu entstandene
+  darunter; ein Klick zeigt die einzelnen Schritte samt Gedanken. Befehle der Werkbank zählen mit, wenn sie
+  ohne Freigabe liefen und mit Exit-Code 0 endeten. Einzeln sichtbar bleiben Schreibendes, neu entstandene
   Dateien, Freigaben, Rückfragen, Abgelehntes und Fehler. Eine Linie **Neu** steht vor dem ersten Eintrag, der seit dem
-  letzten Blick dazukam – auch wenn der Chat offen, das Fenster aber länger als zehn Sekunden verdeckt war.
+  letzten Blick dazukam – auch wenn der Chat offen, das Fenster aber länger als zehn Sekunden verdeckt war. Passt das
+  Neue nicht auf den Bildschirm, geht der Chat an der Linie auf statt ganz unten.
 - **Weiterschreiben während einer Antwort** (wie bei Claude): Läuft schon eine Antwort, lässt sich die nächste Nachricht
   trotzdem abschicken – mit Enter oder dem Senden-Knopf. Sie erscheint blass unter der laufenden Antwort („Kommt als
   Nächstes dran“) und wird beantwortet, sobald der laufende Schritt fertig ist; das Modell sieht sie nicht mitten im Lauf.

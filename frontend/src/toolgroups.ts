@@ -5,9 +5,12 @@
 // - alle Aufrufe zwischen zwei sichtbaren Texten bilden einen Abschnitt und stehen als eine Zeile da, auch verschiedene;
 // - einzeln sichtbar bleiben Schreibendes, Freigaben, Rückfragen, Abgelehntes und Fehler. Sie stehen an ihrer Stelle im
 //   Ablauf, danach beginnt eine neue Zeile;
+// - Befehle der Werkbank (Sandbox) kommen mit in die Zeile, solange sie ohne Freigabe liefen und mit Exit-Code 0 endeten
+//   (30.12.2026) – technisch gelten sie als schreibend, in Code-Sessions wären sonst fast alle Schritte einzeln;
 // - Gedanken trennen nicht, sie stehen im aufgeklappten Abschnitt an ihrer Stelle.
 import { stepFiles } from "./chatfiles";
 import { t, tb } from "./i18n";
+import { exitWarn } from "./toolview";
 
 /** Teilaufgaben haben eine eigene Karte; Rückfragen, Anträge und Meldungen gehen die Person direkt an. */
 const SINGLE = new Set(["unterchat_starten", "unterchat_nachricht", "rueckfrage_stellen", "code_ordner_anfragen",
@@ -25,13 +28,13 @@ export function stepArg(m: any): string {
   return String(a.anfrage || a.url || a.pfad || a.name || a.entity_id || a.filter || a.typ || (a.domain ? `${a.domain}.${a.service}` : "") || "");
 }
 
-/** Ziel eines Aufrufs für die zugeklappte Zeile: bei URLs nur der Host, sonst der Text aus stepArg. */
+/** Ziel eines Aufrufs für die zugeklappte Zeile: bei URLs nur der Host, bei Befehlen ihre erste Zeile, sonst stepArg. */
 export function stepTarget(m: any): string {
   const arg = stepArg(m);
   if (/^https?:\/\//i.test(arg)) {
     try { return new URL(arg).host; } catch { /* kaputte URL: wie sie ist */ }
   }
-  return arg;
+  return arg || String(m?.args?.befehl || "").trim().split("\n")[0];
 }
 
 /** Schreibend? Neuere Schritte tragen das Merkmal vom Server (agent.py _mark_step); für ältere Chats eine Schätzung. */
@@ -48,6 +51,7 @@ export function groupable(m: any): boolean {
   if (!m || m.role !== "tool" || SINGLE.has(m.name) || HIDDEN.has(m.name)) return false;
   if (m.status && m.status !== "ok" && m.status !== "running") return false;   // Fehler, abgelehnt
   if (m.freigabe || m.change || m.vorlage || m.diff?.length || stepFiles(m).length) return false;
+  if (m.name === "shell") return !exitWarn(m);
   return !isWrite(m);
 }
 
@@ -124,11 +128,12 @@ const events: Phrase = () => t("Termine gelesen");
 const ha: Phrase = n => n === 1 ? t("Home Assistant abgefragt") : t("{n}-mal Home Assistant abgefragt", { n });
 const mails: Phrase = n => n === 1 ? t("1 Mail gelesen") : t("{n} Mails gelesen", { n });
 const skills: Phrase = (_n, c) => { const n = distinct(c); return n === 1 ? t("1 Skill geladen") : t("{n} Skills geladen", { n }); };
+const commands: Phrase = n => n === 1 ? t("1 Befehl ausgeführt") : t("{n} Befehle ausgeführt", { n });
 const plan: Phrase = () => t("Schrittliste aktualisiert");
 const PHRASES: Record<string, Phrase> = {
   code_read: files, file_read: files, dav_read: files, skill_file: files,
   code_list: folders, file_list: folders, dav_list: folders, werkbank_files: folders,
-  web_search: search, web_fetch: pages, http_request: requests, dav_request: requests,
+  shell: commands, web_search: search, web_fetch: pages, http_request: requests, dav_request: requests,
   caldav_events: events, ews_events: events, ha_states: ha, ha_history: ha, ha_ws: ha, ha_service: ha,
   mail_list: () => t("Mails gesucht"), mail_read: mails, matrix_read: () => t("Matrix gelesen"), skill_load: skills,
   code_status: () => t("Umgebung geprüft"), progress_update: plan,
