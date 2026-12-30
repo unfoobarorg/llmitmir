@@ -2,7 +2,13 @@
 und Protokoll; die Klasse an den Daten einer Kachel."""
 from __future__ import annotations
 
+import json
+from unittest.mock import AsyncMock, patch
+
+from custom_components.llmitmir import datalock as DL
 from custom_components.llmitmir import quellenklasse as QK
+from custom_components.llmitmir.agent import Run, ToolContext
+from custom_components.llmitmir.tools import REGISTRY
 
 DOMAIN = "llmitmir"
 
@@ -63,3 +69,31 @@ async def test_daten_einer_kachel_behalten_die_hoechste_klasse(hass, llmitmir, h
     assert (await m.boards.write_data(uid, kachel, daten, by="chat"))["klasse"] == "intern"
     await m.boards.clear_data(hass_admin_user, uid, kachel["id"])
     assert "klasse" not in await m.boards.write_data(uid, kachel, daten, by="chat")
+
+
+async def test_code_werkzeuge_auf_dem_echten_weg(hass, llmitmir, hass_admin_user):
+    """``ToolContext.execute`` samt echtem Zurückgeben: Der öffentliche Ordner macht nichts intern, ein interner weiterer Ordner
+    zählt auch noch, wenn er nicht mehr zur Session gehört."""
+    m, uid = llmitmir["manager"], hass_admin_user.id
+    m.config.data["governance"] = {"gruppenpolicy": {"aktiv": True}, "rechte": {"standard": ["erweitert"]}}
+    st = await m.user_store(uid)
+    for zid, name, klasse in (("z1", "Ablage", "intern"), ("z2", "Wetter", "oeffentlich")):
+        st.meta["credentials"][zid] = {"id": zid, "name": name, "type": "webdav", "datenklasse": klasse, "fields": {
+            "url": f"https://{name.lower()}.example.org", "username": "u", "password": "app-pw-123456"}}
+    st.meta["projects"]["p1"] = {"id": "p1", "name": "Offen", "datenklasse": "oeffentlich", "credentials": ["z1", "z2"]}
+    chat = await m.create_chat(uid, "code", "p1")
+    chat["env"] = {"art": "nextcloud", "zugang": "z2", "ordner": "wetter"}
+
+    async def aufruf(name: str, args: dict) -> str | None:
+        ctx = ToolContext(m, hass_admin_user, st, chat, Run(id="r1", user_id=uid, chat_id=chat["id"], kind="code"), None)
+        res = await ctx.execute({"id": "t", "type": "function", "function": {"name": name, "arguments": json.dumps(args)}})
+        assert res["status"] == "ok", res
+        return DL.klasse_von(chat)
+
+    with patch.object(REGISTRY["code_read"], "handler", AsyncMock(return_value="Inhalt")):
+        assert await aufruf("code_read", {"pfad": "a.md"}) == "oeffentlich"
+        chat["env_extra"] = [{"art": "nextcloud", "zugang": "z1", "ordner": "plan", "name": "plan", "quelle": "freigabe",
+                              "recht": "lesen"}]
+        assert await aufruf("code_read", {"pfad": "b.md", "ordner": "plan"}) == "intern"
+    assert await aufruf("code_ordner_zurueckgeben", {"ordner": "plan"}) == "intern"
+    assert chat["env_extra"] == [] and not any(q["art"] == DL.Q_WERKZEUG for q in DL.klasse_quellen(chat))

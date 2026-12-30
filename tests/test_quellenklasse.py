@@ -126,7 +126,7 @@ def test_websuche_und_werkbank_heben_nichts_an(name):
     assert _run(ablauf()) == (None, False)
 
 
-@pytest.mark.parametrize("name", ["dav_read", "mail_list", "code_read", "mcp_wetter_abfrage"])
+@pytest.mark.parametrize("name", ["dav_read", "mail_list", "mcp_wetter_abfrage"])
 def test_dienst_ohne_erkennbaren_zugang_gilt_als_intern(name):
     async def ablauf(args):
         _m, _st, c, ctx = _welt()
@@ -136,6 +136,79 @@ def test_dienst_ohne_erkennbaren_zugang_gilt_als_intern(name):
     assert _run(ablauf({})) == "intern"
     assert _run(ablauf({"zugang": "Ablage"})) == "intern"
     assert _run(ablauf({"zugang": "Wetter"})) == "oeffentlich"
+
+
+def test_werkzeuge_mit_zugang_verlangen_ihn_immer():
+    """Sonst griffe der Rückfall „intern“ auch bei einem öffentlichen Zugang. MCP-Werkzeuge ergänzt ``_execute``."""
+    registry = load_all_tools().REGISTRY
+    ohne = [n for n, r in QK.REGELN.items() if r.art == QK.ZUGANG and "zugang" not in registry[n].parameters.get("required", [])]
+    assert not ohne
+    assert all(QK.regel(n).art == QK.ORDNER for n in registry if n.startswith("code_") and n != "code_ordner_anfragen")
+
+
+CODE = ["code_list", "code_read", "code_write", "code_status"]
+
+
+def _ordner(zid, name="extra"):
+    return {"art": "nextcloud", "zugang": zid, "ordner": name, "name": name, "quelle": "freigabe"}
+
+
+@pytest.mark.parametrize("name", CODE)
+@pytest.mark.parametrize(("haupt", "weitere", "klasse"), [
+    ("z2", (), "oeffentlich"), ("z1", (), "intern"), ("z3", (), "intern"), ("z2", ("z1",), "intern"),
+    ("weg", (), "intern"), ("", (), "intern"), ("weg", ("z2",), "oeffentlich")])
+def test_code_werkzeug_zaehlt_die_ordner_der_session(name, haupt, weitere, klasse):
+    """``weg``: Zugang gelöscht. Aus so einem Ordner kommt nichts, der Aufruf scheitert."""
+    async def ablauf(policy):
+        _m, _st, c, ctx = _welt(policy=policy, kind="code", env=_ordner(haupt), env_extra=[_ordner(z) for z in weitere])
+        await _lauf(ctx, name, {"pfad": "a.md"})
+        return DL.klasse_von(c), await _gesperrt(ctx)
+
+    assert _run(ablauf(True)) == (klasse, klasse != "oeffentlich")
+    assert _run(ablauf(False)) == (None, False)
+
+
+def test_code_werkzeug_ohne_session_gilt_als_intern():
+    async def ablauf():
+        _m, _st, c, ctx = _welt()
+        await _lauf(ctx, "code_read", {})
+        return _quellen(c)
+
+    assert _run(ablauf()) == [(DL.Q_WERKZEUG, "code_read", "intern")]
+
+
+@pytest.mark.parametrize(("zid", "klasse"), [("z2", "oeffentlich"), ("z1", "intern")])
+@pytest.mark.parametrize("geladen", [True, False])
+def test_teilaufgabe_erbt_den_ordner_des_hauptchats(zid, klasse, geladen):
+    async def ablauf():
+        haupt, sub = _chat("c1", kind="code", env=_ordner(zid)), _chat("c2", kind="sub", parent_id="c1", root_id="c1")
+        st = _Store(haupt, sub)
+        if not geladen:  # nur die Zusammenfassung aus dem Index, dort steht der Ordner auch (storage.chat_summary)
+            st.meta["chats"]["c1"]["env"] = haupt["env"]
+            st.cached_chat = lambda cid: sub if cid == "c2" else None
+        ctx = _ctx(_manager(st), st, sub)
+        await _lauf(ctx, "code_read", {"pfad": "a.md"})
+        return DL.klasse_von(sub), DL.klasse_von(haupt), await _gesperrt(ctx)
+
+    assert _run(ablauf()) == (klasse, klasse, klasse == "intern")
+
+
+@pytest.mark.parametrize(("vorher", "klasse"), [("code_read", "intern"), (None, "intern")])
+def test_zurueckgegebener_ordner_zaehlt_weiter(vorher, klasse):
+    """Gelesen und zurückgegeben im selben Schritt, also ohne Modellaufruf dazwischen, der die Ordner festhält."""
+    async def ablauf():
+        _m, _st, c, ctx = _welt(kind="code", env=_ordner("z2"), env_extra=[_ordner("z1")])
+        if vorher:
+            await _lauf(ctx, vorher, {"ordner": "extra", "pfad": "a.md"})
+
+        async def zurueck(ctx, _a):
+            ctx.chat["env_extra"] = []
+            return "ok"
+
+        await _lauf(ctx, "code_ordner_zurueckgeben", {"ordner": "extra"}, zurueck)
+        return DL.klasse_von(c), await _gesperrt(ctx)
+
+    assert _run(ablauf()) == (klasse, True)
 
 
 def test_home_assistant_ist_intern_und_lockerbar():

@@ -6,6 +6,7 @@ gilt der Chat danach als ``intern``. Die Regel je Werkzeug steht nur hier, in ``
 
 - ``FREI``     hebt nichts an (öffentliche Quelle, keine fremden Daten oder eigene Regel an anderer Stelle)
 - ``ZUGANG``   Klasse des benutzten Zugangs; ist keiner zu erkennen: ``intern``
+- ``ORDNER``   Klasse der Ordner einer Code-Session (höchste); ist kein Zugang zu erkennen: ``intern``
 - ``SELBST``   hängt vom Aufruf ab, das Werkzeug meldet es mit ``modellgate.beruehrt``. Meldet es nichts: ``intern``
 - ``INTERN``   immer ``intern``
 
@@ -25,7 +26,7 @@ from . import datenklasse as DK
 from .const import GOVERNANCE_KEY
 
 PAKET = "quellen"
-FREI, ZUGANG, SELBST, INTERN = "frei", "zugang", "selbst", "intern"
+FREI, ZUGANG, ORDNER, SELBST, INTERN = "frei", "zugang", "ordner", "selbst", "intern"
 
 # Quellen, die ein Admin lockern kann, mit ihrem Namen fürs Zugriffsprotokoll
 NETZ, KACHELN, HOME_ASSISTANT = "eigenes_netz", "kacheln", "home_assistant"
@@ -52,13 +53,14 @@ REGELN: dict[str, Regel] = {
     # Werkbank: hebt nichts an. Bekannte Restlücke: Ein Befehl kann selbst etwas aus dem eigenen Netz holen
     **dict.fromkeys(("shell", "werkbank_files", "werkbank_fetch", "werkbank_push"), _FREI),
     **dict.fromkeys(("ha_states", "ha_history", "ha_service", "ha_ws"), _HA),
-    # Dienste, die nur über einen Zugang gehen
+    # Dienste, die nur über einen Zugang gehen: ``zugang`` ist dort Pflichtfeld (getestet)
     **dict.fromkeys(("dav_list", "dav_read", "dav_write", "dav_request", "caldav_events", "caldav_entry", "caldav_changes",
                      "ews_events", "ews_contacts", "ews_save",
                      "mail_folders", "mail_list", "mail_read", "mail_send", "mail_change",
-                     "matrix_rooms", "matrix_read", "matrix_members", "matrix_search", "matrix_send",
-                     "code_list", "code_read", "code_write", "code_edit", "code_move", "code_delete", "code_status",
-                     "code_branch", "code_ordner_zurueckgeben"), _ZUGANG),
+                     "matrix_rooms", "matrix_read", "matrix_members", "matrix_search", "matrix_send"), _ZUGANG),
+    # Code-Werkzeuge nennen nur den Ordner; den Zugang kennt die Session
+    **dict.fromkeys(("code_list", "code_read", "code_write", "code_edit", "code_move", "code_delete", "code_status",
+                     "code_branch", "code_ordner_zurueckgeben"), Regel(ORDNER)),
     # Der neue Ordner zählt als Ordner der Session, sobald er dazugehört (modellgate._live)
     "code_ordner_anfragen": _FREI,
     # Dateien: Klasse des Projekts, ohne Projekt die Nachfrage (dateifrage.py)

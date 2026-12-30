@@ -29,6 +29,7 @@ verlangt viele Entscheidungen, die für alle gleich ausfallen.
 | Seitenabruf, HTTP-Anfrage: öffentliche Adresse | hebt nichts an | – |
 | Seitenabruf, HTTP-Anfrage: eigenes Netz oder Lage unklar | intern | ja |
 | HTTP-Anfrage am Server eines benutzten Zugangs | Klasse des Zugangs | – |
+| Code-Werkzeuge | höchste Klasse der Ordner der Session, ohne erkennbaren Zugang intern | – |
 | Kachel mit Projekt | Klasse des Projekts | – |
 | Kachel ohne Projekt | intern | ja |
 | Werkbank | hebt nichts an | – |

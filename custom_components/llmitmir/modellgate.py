@@ -42,7 +42,7 @@ from .const import KIND_TASK_RUN
 NAME = "datenklasse"      # Name der Prüfung (Zugriffsprotokoll)
 GRENZE = DK.INTERN        # ab dieser Klasse nur lokale Modelle
 
-# Laufender Werkzeugaufruf {"werkzeug", "args", "gemeldet"}: ``nach_werkzeug`` bekommt die Argumente nicht. Parallele
+# Laufender Werkzeugaufruf {"werkzeug", "args", "ordner", "gemeldet"}: ``nach_werkzeug`` bekommt die Argumente nicht. Parallele
 # Aufrufe laufen in eigenen asyncio-Tasks und damit in eigenen Kontexten, sie überschreiben sich also nicht.
 _AUFRUF: ContextVar[dict | None] = ContextVar("llmitmir_modellgate_aufruf", default=None)
 
@@ -78,12 +78,13 @@ def _live(cfg: dict, meta: dict, chat: dict, root: dict | None) -> list[dict]:
         out.append(_quelle(DL.Q_PROJEKT, p.get("name"), DK.projekt_klasse(p)))
     elif chat.get("kind") == KIND_TASK_RUN:
         out.append(_quelle(DL.Q_AUFGABE, chat.get("title"), DK.aufgabe_klasse({}, projekte)))
-    creds = meta.get("credentials") or {}
+    return out + aus_ordnern(cfg, meta, chat, root)
+
+
+def aus_ordnern(cfg: dict, meta: dict, chat: dict, root: dict | None) -> list[dict]:
+    """Klassen der Ordner einer Code-Session; eine Teilaufgabe arbeitet in denen ihres Hauptchats."""
     ordner = [CE.env_of(chat, root), *CE.extras_of(chat, root)]
-    for zid in dict.fromkeys(str((e or {}).get("zugang") or "") for e in ordner):
-        if zid in creds:
-            out.append(_zugang(creds[zid], cfg))
-    return out
+    return aus_zugaengen(cfg, meta, [str((e or {}).get("zugang") or "") for e in ordner])
 
 
 def aus_argumenten(cfg: dict, meta: dict, args: dict | None) -> list[dict]:
@@ -158,11 +159,14 @@ async def datei_ist_intern(m: Any, st: Any, chat: dict) -> None:
 # Eingebaute Quellen (quellenklasse.py)
 
 
-def aus_aufruf(cfg: dict, meta: dict, werkzeug: str, args: dict | None, gemeldet: bool = True) -> list[dict]:
+def aus_aufruf(cfg: dict, meta: dict, werkzeug: str, args: dict | None, gemeldet: bool = True,
+               ordner: list[dict] | None = None) -> list[dict]:
     """Klassen, die ein Aufruf berührt: benutzte Zugänge und die Regel des Werkzeugs. ``gemeldet``: Ein Werkzeug, das seine
-    Quelle selbst nennt, hat das getan (sonst zählt es als ``intern``)."""
+    Quelle selbst nennt, hat das getan (sonst zählt es als ``intern``). ``ordner``: Ordner der Code-Session vor dem Aufruf."""
     zugaenge = aus_argumenten(cfg, meta, args)
     r = QK.regel(werkzeug)
+    if r.art == QK.ORDNER and ordner:
+        return [*zugaenge, *ordner]
     if r.art == QK.FREI or (r.art == QK.ZUGANG and zugaenge) or (r.art == QK.SELBST and gemeldet):
         return zugaenge
     if r.art == QK.INTERN and r.quelle:
@@ -174,7 +178,7 @@ def aus_aufruf(cfg: dict, meta: dict, werkzeug: str, args: dict | None, gemeldet
 def laufender_aufruf(ctx: Any) -> list[dict]:
     """Klassen des gerade laufenden Werkzeugaufrufs – für Modellaufrufe mitten im Werkzeug (Bild lesen)."""
     cfg, a = _cfg(ctx), _AUFRUF.get()
-    return aus_aufruf(cfg, ctx.store.meta, a["werkzeug"], a["args"]) if a and DK.policy_aktiv(cfg) else []
+    return aus_aufruf(cfg, ctx.store.meta, a["werkzeug"], a["args"], ordner=a["ordner"]) if a and DK.policy_aktiv(cfg) else []
 
 
 async def beruehrt(ctx: Any, quellen: list[dict]) -> None:
@@ -259,7 +263,11 @@ async def _vor_modell(lauf, modell: str, nachrichten: list[dict]):
 
 
 def _vor_werkzeug(lauf, werkzeug: str, argumente: dict):
-    _AUFRUF.set({"werkzeug": werkzeug, "args": argumente, "gemeldet": False})
+    ordner: list[dict] = []
+    if QK.regel(werkzeug).art == QK.ORDNER and lauf is not None and DK.policy_aktiv(cfg := _cfg(ctx := lauf.kontext)):
+        # jetzt festhalten: ``code_ordner_zurueckgeben`` nimmt den Ordner aus der Session
+        ordner = aus_ordnern(cfg, ctx.store.meta, ctx.chat, wurzel(ctx.store, ctx.chat))
+    _AUFRUF.set({"werkzeug": werkzeug, "args": argumente, "ordner": ordner, "gemeldet": False})
     return None
 
 
@@ -268,7 +276,7 @@ async def _nach_werkzeug(lauf, werkzeug: str, ergebnis: str):
     cfg = _cfg(ctx)
     if DK.policy_aktiv(cfg):
         a = _AUFRUF.get() or {}
-        if quellen := aus_aufruf(cfg, ctx.store.meta, werkzeug, a.get("args"), bool(a.get("gemeldet"))):
+        if quellen := aus_aufruf(cfg, ctx.store.meta, werkzeug, a.get("args"), bool(a.get("gemeldet")), a.get("ordner")):
             await merken(ctx.manager, ctx.store, ctx.chat, quellen)
     return None
 
