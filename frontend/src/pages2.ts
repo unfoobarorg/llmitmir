@@ -1007,11 +1007,14 @@ export class CredentialPage extends StoreElement {
     return own ? tb(String(own)) : ({ url: "URL", username: t("Benutzername"), password: t("Passwort"), token: "Token", key: t("Schlüssel"), imap_host: t("IMAP-Server") } as Record<string, string>)[k] || k;
   }
   private async check() {
-    if (!this.d?.id) return;
+    const { id, name } = this.d || {};
+    if (!id) return;
     this.checking = true;
-    try { const r = await store.api.ws("credential/check", { credential_id: this.d.id });
-      this.d = { ...this.d, check: r }; await store.load();
-      showCheckResult(this.d.id, this.d.name, null, r); }  // statt einer Meldung, die man leicht übersieht
+    // Die Prüfung kann lange dauern: Ist inzwischen ein anderer Zugang offen, gehört das Ergebnis trotzdem zu diesem
+    try { const r = await store.api.ws("credential/check", { credential_id: id });
+      if (this.d?.id === id) this.d = { ...this.d, check: r };
+      await store.load();
+      void showCheckResult(id, name, null, r); }  // statt einer Meldung, die man leicht übersieht
     catch (e: any) { store.notify(e.message); }
     finally { this.checking = false; }
   }

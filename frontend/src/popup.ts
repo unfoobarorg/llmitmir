@@ -5,9 +5,10 @@
 // entscheidet (z. B. erst nach einer Rückfrage bei ungespeicherten Änderungen).
 import { LitElement, css, html, nothing } from "lit";
 import { property } from "lit/decorators.js";
-import { icon, safeElement } from "./ui";
+import { dialogCss, icon, safeElement } from "./ui";
 import { t } from "./i18n";
 import { registerModal, unregisterModal } from "./undobar";
+import { StayModal, showModal } from "./modal";
 
 @safeElement("lm-popup")
 export class Popup extends LitElement {
@@ -28,6 +29,7 @@ export class Popup extends LitElement {
   private downOnBack = false;
 
   static styles = css`
+    ${dialogCss}
     dialog { padding: 0; border: 1px solid var(--lm-line); border-radius: 16px; background: var(--popup-bg, var(--lm-raise)); color: var(--lm-text);
       width: min(var(--w), calc(100vw - 32px)); height: var(--h); max-height: min(var(--mh), calc(100dvh - 96px)); margin: 10vh auto auto;
       box-shadow: 0 24px 70px rgba(0,0,0,.28); overflow: hidden; }
@@ -66,7 +68,7 @@ export class Popup extends LitElement {
     if (!d) return;
     if (this.open && !d.open) {
       this.back = deepActive();
-      try { d.showModal(); } catch { d.setAttribute("open", ""); }
+      showModal(d);
       registerModal(d);   // die Leiste „Gespeichert · Rückgängig“ (undobar.ts) erscheint dann im obersten Popup
     } else if (!this.open && d.open) {
       d.close();
@@ -75,8 +77,11 @@ export class Popup extends LitElement {
     }
   }
 
-  /** Wird das Popup samt Inhalt entfernt (z. B. Zurück-Taste), bekommt der Auslöser den Fokus zurück. */
-  disconnectedCallback() { super.disconnectedCallback(); const d = this.dialog; if (d) unregisterModal(d); this.restoreFocus(); }
+  /** Wird das Popup samt Inhalt entfernt (z. B. Zurück-Taste), bekommt der Auslöser den Fokus zurück. Er bleibt gemerkt:
+   *  Vielleicht wird das Popup nur umgehängt, dann holt StayModal es zurück und es schließt erst später. */
+  disconnectedCallback() { super.disconnectedCallback(); const d = this.dialog; if (d) unregisterModal(d); const b = this.back; this.restoreFocus(); this.back = b; }
+  private stay = new StayModal(this);
+  connectedCallback() { super.connectedCallback(); const d = this.renderRoot?.querySelector("dialog"); if (this.open && d?.open) registerModal(d); }
 
   /** Ohne vorherige Bedienung (Klick, Taste) darf eine Seite Escape nicht abfangen: „cancel“ ist dann nicht abbrechbar und
    *  der Browser schließt das Modal sofort. Solange der Besitzer es offen hält, kommt es hier wieder hoch und er bekommt
@@ -84,7 +89,7 @@ export class Popup extends LitElement {
   private nativeClose = () => {
     if (!this.open) return;
     const d = this.dialog;
-    if (d && !d.open) { try { d.showModal(); } catch { d.setAttribute("open", ""); } }
+    if (d && !d.open) showModal(d);
     this.close();
   };
 
