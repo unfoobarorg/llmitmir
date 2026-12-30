@@ -210,18 +210,22 @@ def ohne_klasse(cfg: dict | None, metas: Iterable[dict]) -> dict[str, int]:
     return out
 
 
+SPRACHE_FEHLT = "Für die Spracherkennung ist kein Modell eingetragen. Spracheingabe geht danach nicht, auch nicht über den Browser"
+SPRACHE_GESPERRT = "Das Modell für die Spracherkennung ist nicht freigegeben. Spracheingabe geht danach nicht"
+SPRACHE_EXTERN = "Die Spracherkennung läuft extern. In Chats mit internen Daten geht danach keine Spracheingabe"
+
+
 def folgen(cfg: dict | None, personen: Iterable[str], admin: str, bestand: dict[str, int],
-           ohne_lokales: int = 0, gesperrt: int = 0, modelle: int = 0) -> list[str]:
+           ohne_lokales: int = 0, gesperrt: int = 0, modelle: int = 0, sprache: str = "") -> list[str]:
     """Was das Einschalten auslöst – für die Rückfrage. ``personen``: alle mit Zugriff auf LLMitMir. Keine Namen.
     ``ohne_lokales``: wie viele von ihnen kein lokales Modell wählen können (Warnung, steht deshalb weit oben).
-    ``gesperrt`` von ``modelle``: angebotene Modelle ohne Freigabe (modellfreigabe.py)."""
+    ``gesperrt`` von ``modelle``: angebotene Modelle ohne Freigabe (modellfreigabe.py). ``sprache``: einer der Sätze
+    ``SPRACHE_*``. Ganz ohne freigegebenes Chatmodell kommt es nicht bis hierher."""
     alle = list(dict.fromkeys(personen))
     ohne = [p for p in alle if RE.ERWEITERT not in RE.rollen(cfg, p)]
     out = []
     if beschaedigt(cfg):
         out.append("Die gespeicherte Gruppen-Policy ist beschädigt und wird durch eine leere ersetzt")
-    if modelle and gesperrt >= modelle:
-        out.append("Achtung: Kein Modell ist freigegeben. Danach bekommt niemand mehr eine Antwort")
     if alle and ohne_lokales >= len(alle):
         out.append("Achtung: Es gibt kein freigegebenes lokales Modell. Chats mit internen Daten bekommen dann keine Antwort mehr")
     elif ohne_lokales:
@@ -229,6 +233,8 @@ def folgen(cfg: dict | None, personen: Iterable[str], admin: str, bestand: dict[
                    "Daten bekommen dann keine Antwort mehr")
     if gesperrt:
         out.append(f"Nicht freigegeben sind {gesperrt} von {modelle} Modellen. Sie sind danach für alle gesperrt")
+    if sprache:
+        out.append(sprache)
     out.append("Neue Modelle bleiben gesperrt, bis ein Admin sie einstuft und freigibt")
     out.append(f"Ab der Datenklasse „{DK.label(KG.GRENZE)}“ antworten nur noch lokale Modelle, externe werden abgelehnt")
     out.append(f"Projekte, Zugänge und Konnektoren ohne Datenklasse gelten als „{DK.label(DK.OHNE_KLASSE)}“")

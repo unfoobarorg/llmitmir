@@ -17,9 +17,17 @@ async def _ok(client, typ: str, **kw):
     return msg["result"]
 
 
+def _chatmodell(m) -> None:
+    """Ohne freigegebenes Chatmodell lässt sich die Gruppen-Policy nicht einschalten (ADR-0030)."""
+    m.config.data["models"] = {"known": [{"id": "haus", "name": "Haus"}]}
+    m.config.data["governance"] = {"modellzulassung": {"modelle": {
+        "haus": {"klasse": "lokal", "zugelassen": True, "herkunft": "H", "hosting": "O"}}}}
+
+
 async def test_antrag_vom_projekt_bis_zur_genehmigung(hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user,
                                                       hass_read_only_access_token):
     m = llmitmir["manager"]
+    _chatmodell(m)
     m.config.data["allowed_users"] = [hass_admin_user.id, hass_read_only_user.id]
     admin, person = await hass_ws_client(hass), await hass_ws_client(hass, hass_read_only_access_token)
 
@@ -61,6 +69,7 @@ async def test_antrag_vom_projekt_bis_zur_genehmigung(hass, llmitmir, hass_ws_cl
 
 async def test_zugang_und_chat_umwege(hass, llmitmir, hass_ws_client, hass_admin_user, hass_read_only_user, hass_read_only_access_token):
     m = llmitmir["manager"]
+    _chatmodell(m)
     m.config.data["allowed_users"] = [hass_admin_user.id, hass_read_only_user.id]
     admin, person = await hass_ws_client(hass), await hass_ws_client(hass, hass_read_only_access_token)
     await _ok(admin, "governance/gruppenpolicy/schalten", aktiv=True, confirmed=True)

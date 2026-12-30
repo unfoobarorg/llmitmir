@@ -19,6 +19,38 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Wer einer Antwort bis zum Ende zusah und dann den Chat wechselte, bekam ihn als ungelesen angezeigt. Verlassen zählt
   jetzt wie Öffnen als gelesen.
 
+### Nachfrage auch vor Tondateien (nur bei aktiver Gruppen-Policy)
+- Soll in einem Chat ohne Projekt eine Tondatei aus dem Arbeitsbereich an eine externe Spracherkennung gehen, fragt LLMitMir
+  zuerst: „Enthält diese Datei interne Daten?“ Das gilt auch mit lokalem Chatmodell.
+- Bei „Ja“ oder „Unsicher“ gilt der Chat dauerhaft als „intern“, und die Aufnahme wird nicht gesendet. Bei „Nein“ wird sie
+  abgeschrieben. Ohne Antwort geht nichts hinaus.
+- Eine Antwort gilt für die Spracherkennung und für externe Chatmodelle, gefragt wird je Datei nur einmal. Diktat und
+  Sprachgespräch fragen nicht.
+
+### Interne Chats liest nur noch eine Stimme des Geräts vor (nur bei aktiver Gruppen-Policy)
+- Aus Chats mit internen Daten geht kein Text mehr an die eingebaute Stimme, die bei Microsoft läuft. Der Server lehnt das ab.
+- Im Gespräch liest dort eine Stimme vor, die auf dem Gerät selbst läuft. Gibt es keine, steht der Text nur im Bild, und das
+  Gespräch läuft weiter.
+- Wird ein Chat mitten im Gespräch intern, gilt das ab dem nächsten Textstück.
+- Neue Gespräche liegen im Projekt „Gespräche“ und gelten ohne Angabe als intern. Wer dort die eingebaute Stimme möchte, lässt
+  das Projekt als öffentlich einstufen.
+- In anderen Chats und ohne Gruppen-Policy bleibt das Vorlesen, wie es ist.
+
+### Spracherkennung und strengere Regeln für die Modellfreigabe (nur bei aktiver Gruppen-Policy)
+- Das Modell für die Spracherkennung steht jetzt unter *Admin → Modellzulassung* und braucht Einstufung und Freigabe. Trägt
+  ein Admin ein anderes ein, ist es bis zur Freigabe gesperrt, und die Admins bekommen eine Meldung.
+- Läuft die Spracherkennung extern, geht sie nicht in Chats mit internen Daten: weder Diktat noch Sprachgespräch noch
+  Tonaufnahmen als Anhang. Der Hinweis kommt schon vor der Aufnahme, übertragen wird nichts.
+- Auf die Spracherkennung des Browsers weicht LLMitMir dann nicht mehr aus.
+- Die Gruppen-Policy lässt sich erst einschalten, wenn mindestens ein Chatmodell freigegeben ist. Das letzte freigegebene
+  Chatmodell lässt sich danach nicht mehr sperren.
+- Eine Freigabe geht nur noch mit der Klasse „lokal“ oder „extern“, nicht mit „unklar“.
+- **Nach dem Update bei schon eingeschalteter Gruppen-Policy:** Das eingetragene Modell der Spracherkennung und Freigaben mit
+  „unklar“ laufen weiter, bis ein Admin entscheidet. Die Admins bekommen eine Meldung.
+- Liste „Modelle einstufen“: Titel und Knöpfe bleiben beim Scrollen stehen, die Fußzeile zählt alle angebotenen Modelle.
+  Erledigte Meldungen heißen auf Englisch „resolved“.
+- Ohne Gruppen-Policy bleiben Spracheingabe und Freigaben, wie sie sind.
+
 ## 2.10.0 – Gruppen-Policy und Modellfreigabe, Meldestelle, lesbare Werkzeugkarten, Branch-Wechsel in Code, bessere Websuche
 
 ### Behoben: Spracheingabe lässt sich fortsetzen

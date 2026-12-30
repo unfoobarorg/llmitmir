@@ -1,4 +1,5 @@
-// „Enthält diese Datei interne Daten?“ – Karte, bevor eine hochgeladene Datei an ein externes Modell geht (dateifrage.py).
+// „Enthält diese Datei interne Daten?“ – Karte, bevor eine hochgeladene Datei an ein externes Modell oder eine
+// Tondatei an eine externe Spracherkennung geht (`ton`, dateifrage.py).
 // Gefragt und durchgesetzt wird im Lauf auf dem Server; hier stehen nur Darstellung und Antwort, für beide Ansichten.
 import { html, nothing } from "lit";
 import { t } from "./i18n";
@@ -22,7 +23,9 @@ const namen = (p: any): string => {
 
 /** `from`: Herkunft aus einer Teilaufgabe (chat.ts, permFrom). */
 export function dateiFrageCard(p: any, simple: boolean, from: any, answer: (decision: string) => void) {
-  const warum = t("Das Modell dieses Chats läuft nicht lokal. Bei „Ja“ oder „Unsicher“ gilt der Chat dauerhaft als intern, und es geht mit einem lokalen Modell weiter.");
+  const warum = p.ton
+    ? t("Die Spracherkennung läuft nicht lokal. Bei „Ja“ oder „Unsicher“ gilt der Chat dauerhaft als intern, und die Aufnahme wird nicht gesendet.")
+    : t("Das Modell dieses Chats läuft nicht lokal. Bei „Ja“ oder „Unsicher“ gilt der Chat dauerhaft als intern, und es geht mit einem lokalen Modell weiter.");
   const dateien = namen(p) ? html`<div class="hint">${namen(p)}</div>` : nothing;
   return simple
     ? html`<div class="bubble ai ask">${from}<div>${dateiFrageText(p)}</div>${dateien}

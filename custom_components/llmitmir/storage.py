@@ -60,6 +60,11 @@ def safe_name(name: str) -> str:
     return name[:180]
 
 
+def rel_name(name: str) -> str:
+    """Name einer Datei, wie er in ihrem Ordner liegt (auch in Unterordnern)."""
+    return "/".join(safe_name(p) for p in str(name).replace("\\", "/").split("/") if p not in ("", ".", ".."))
+
+
 def _write_unique(directory: str, name: str, data: bytes) -> str:
     """Schreibt die Datei unter einem freien Namen: „bild.png“, „bild (2).png“, „bild (3).png“ …
     Anlegen mit O_EXCL, damit zwei gleichzeitige Uploads nicht denselben Namen bekommen."""
@@ -477,8 +482,7 @@ class UserStore:
 
     def file_path(self, scope: str, owner: str, name: str) -> str:
         d = self.file_dir(scope, owner)
-        rel = "/".join(safe_name(p) for p in str(name).replace("\\", "/").split("/") if p not in ("", ".", ".."))
-        path = os.path.normpath(os.path.join(d, rel))
+        path = os.path.normpath(os.path.join(d, rel_name(name)))
         if not path.startswith(d + os.sep):
             raise ValueError("invalid path")
         return path

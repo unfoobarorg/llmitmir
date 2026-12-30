@@ -133,11 +133,16 @@
   Automatik wählt nur unter freigegebenen. „Modelle einstufen“ zeigt die offenen Modelle mit Vorschlägen und Sammelauswahl.
   Externe Modelle brauchen zusätzlich die Freigabe je Person unter *Modelle*. War die Policy beim Update schon an, laufen
   vorhandene Modelle weiter (Kennzeichen „läuft übergangsweise“), bis ein Admin entscheidet.
+  Einschalten geht erst mit einem freigegebenen Chatmodell, und das letzte lässt sich nicht sperren. „Unklar“ genügt nicht für
+  eine Freigabe. **Spracherkennung:** Das eingetragene Modell steht mit in der Liste und braucht Einstufung und Freigabe. Läuft es
+  extern, geht in Chats mit internen Daten keine Spracheingabe, auch keine Abschrift von Tonaufnahmen; der Hinweis kommt vor der
+  Aufnahme. Die Spracherkennung des Browsers bleibt bei eingeschalteter Gruppen-Policy aus.
 - **Gruppen-Policy** (*Admin → Gruppen-Policy*, `policyadmin.py`): Vorgaben für alle (Standard-Policy) und je Einheit aus
   *Rollen & Teams*, dazu die Rechte-Rollen „Erweitert“, „Freigabe“ und „Datenschutz/Audit“. Standard: aus. Vor dem
   Einschalten kommt die Liste zum Einstufen der Modelle, dann eine Rückfrage mit den Folgen. Eingeschaltet
   antworten ab der Datenklasse „intern“ nur noch lokale Modelle (ohne Angabe gilt „intern“). Bevor in einem Chat ohne
-  Projekt eine hochgeladene Datei an ein externes Modell geht, fragt LLMitMir, ob sie interne Daten enthält. Außerdem brauchen
+  Projekt eine hochgeladene Datei an ein externes Modell geht, fragt LLMitMir, ob sie interne Daten enthält; ebenso
+  bevor eine Tondatei an eine externe Spracherkennung geht, auch mit lokalem Chatmodell. Außerdem brauchen
   Code-Sessions, geplante Aufgaben und die Werkbank die Rolle „Erweitert“, neue Konnektoren eine Datenklasse.
   Die einzelnen Vorgaben (Modelle, Werkzeuge, Domains, Fristen, Mengen) werden gespeichert und angezeigt, aber noch nicht
   durchgesetzt; die Oberfläche kennzeichnet das. Jede Person sieht unter *Einstellungen → Datenschutz & Freigaben*, was für
@@ -294,6 +299,9 @@
   oder die **weibliche Stimme** (natürlich, ohne Klangbearbeitung).
   Gesprochen wird über den Vorlesedienst von Microsoft Edge (Paket `edge-tts`) – der vorgelesene Text geht also dorthin;
   der Admin kann die eigene Stimme unter *Admin → Sprachausgabe* ausschalten.
+  Bei eingeschalteter Gruppen-Policy gilt das nicht für Chats mit internen Daten: Dort liest nur eine Stimme vor, die auf dem
+  Gerät läuft, sonst steht der Text nur im Bild ([ADR-0031](adr/0031-vorlesen-in-internen-chats.md)). Neue Gespräche zählen
+  ohne Angabe am Projekt „Gespräche“ als intern.
   Ist die Stimme nicht erreichbar oder ausgeschaltet, liest die **Sprachausgabe von Home Assistant** (die Stimme des bevorzugten
   Sprachassistenten, z. B. Piper oder Home Assistant Cloud), sonst die Stimme des Browsers oder nur als Untertitel. Es ist ein ganz normaler Chat: Open-Weight-Modelle wie
   kostenpflichtige externe Modelle (Expertenansicht: Modellwahl in den Einstellungen der Ansicht), Werkzeuge und

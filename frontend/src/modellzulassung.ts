@@ -16,7 +16,7 @@ export type Zeile = {
   key: string; name: string; anbieter_extern: boolean; billed: boolean; angeboten: boolean; eingetragen: boolean;
   klasse: Klasse | null; wirksam: Klasse; extern: boolean; zugelassen: boolean; freigegeben: boolean;
   herkunft: string; lizenz: string; hosting: string; modellkarte: string; geaendert: number; von: string; hinweis: string;
-  uebergang: boolean; ausgeschaltet: boolean; vorschlag: Vorschlag;   // modellfreigabe.py: nur mit Gruppen-Policy von Belang
+  sprache: boolean; chatmodell: boolean; uebergang: boolean; ausgeschaltet: boolean; vorschlag: Vorschlag;   // modellfreigabe.py: nur mit Gruppen-Policy von Belang
 };
 export type Ansicht = { aktiv: boolean; policy: boolean; modelle: Zeile[]; klassen: Klasse[]; pflicht: string[] };
 type Entwurf = { klasse: Klasse | ""; zugelassen: boolean; herkunft: string; lizenz: string; hosting: string; modellkarte: string };
@@ -38,10 +38,11 @@ export function aenderungen(z: Zeile, d: Entwurf): Record<string, any> {
   return out;
 }
 
-/** Fehlt etwas für die Zulassung? (Gleiche Regel wie modellzulassung.setzen, damit der Knopf vorher Bescheid sagt.) */
-export function fehltFuerZulassung(d: Entwurf, pflicht: string[]): string[] {
+/** Fehlt etwas für die Zulassung? (Gleiche Regel wie modellzulassung.setzen, damit der Knopf vorher Bescheid sagt.)
+ *  Mit Gruppen-Policy genügt „unklar“ nicht. */
+export function fehltFuerZulassung(d: Entwurf, pflicht: string[], policy = false): string[] {
   const out: string[] = [];
-  if (!d.klasse) out.push("klasse");
+  if (!d.klasse || (policy && d.klasse === "unklar")) out.push("klasse");
   for (const f of pflicht) if (!String((d as any)[f] || "").trim()) out.push(f);
   return out;
 }
@@ -151,6 +152,7 @@ export class ModellzulassungPage extends StoreElement {
   private chips(z: Zeile, aktiv: boolean) {
     const k = z.wirksam;
     return html`<span class="chips">
+      ${z.sprache ? html`<span class="chip">${t("Spracherkennung")}</span>` : nothing}
       <span class="chip ${k === "lokal" ? "ok" : k === "unklar" ? "warn" : "accent"}" title=${t("Wirksame Klasse")}>${klasseText(k)}</span>
       ${!z.eingetragen ? html`<span class="chip">${t("nicht festgelegt")}</span>` : nothing}
       ${z.freigegeben ? html`<span class="chip ok">${icon("check", 13)} ${t("zugelassen")}</span>`
@@ -185,13 +187,13 @@ export class ModellzulassungPage extends StoreElement {
         { desc: t("Klick auf ein Modell legt Klasse, Herkunft und Freigabe fest."),
           aside: html`<button class="btn" @click=${() => void this.laden()}>${icon("retry", 16)} ${t("Neu laden")}</button>` })}
       ${this.popup(v)}
-      <lm-modelleinstufung .zeilen=${this.sammel} .busy=${this.busy} @zu=${() => { this.sammel = []; }}
+      <lm-modelleinstufung .zeilen=${this.sammel} .alle=${v.modelle} .busy=${this.busy} @zu=${() => { this.sammel = []; }}
         @fertig=${(e: CustomEvent<Nutzlast[]>) => void this.sammeln(e.detail)}></lm-modelleinstufung>`;
   }
 
   /** Mit Gruppen-Policy: was ein Admin noch entscheiden muss. Hierher führt die Meldung „Neues Modell verfügbar“. */
   private offeneModelle(v: Ansicht) {
-    const l = v.modelle.filter(z => z.angeboten && !z.klasse), weiter = v.modelle.filter(z => z.uebergang).length;
+    const l = v.modelle.filter(z => z.angeboten && (!z.klasse || z.uebergang)), weiter = v.modelle.filter(z => z.uebergang).length;
     const gesperrt = zuEntscheiden(v.modelle);
     return group(t("Freigabe"), row(l.length === 1 ? t("1 Modell wartet auf eine Einstufung") : l.length ? t("{n} Modelle warten auf eine Einstufung", { n: l.length }) : t("Alle angebotenen Modelle sind eingestuft"),
       html`${t("Neue Modelle sind für alle gesperrt, bis ein Admin sie einstuft und freigibt.")}${weiter
@@ -203,7 +205,7 @@ export class ModellzulassungPage extends StoreElement {
     const z = this.zeile(); const d = this.d;
     if (!z || !d) return html`<lm-popup .open=${false} label="" @close=${() => void this.schliessen()}></lm-popup>`;
     const set = (p: Partial<Entwurf>) => { this.d = { ...d, ...p }; };
-    const fehlt = fehltFuerZulassung(d, v.pflicht);
+    const fehlt = fehltFuerZulassung(d, v.pflicht, v.policy);
     const input = (f: typeof FELDER[number], ph: string) => html`<input .value=${d[f]} placeholder=${ph} maxlength=${f === "modellkarte" ? 500 : 200}
       @input=${(e: any) => set({ [f]: e.target.value } as Partial<Entwurf>)}>`;
     const dirty = this.dirty();
@@ -213,8 +215,9 @@ export class ModellzulassungPage extends StoreElement {
         · ${t("Wirksam: {k}", { k: klasseText(z.wirksam) })}</div>
       ${z.hinweis ? html`<div class="warnline">${icon("alert", 16)}<span>${tb(z.hinweis)}</span></div>` : nothing}
       ${z.uebergang ? html`<div class="warnline">${icon("info", 16)}<span>${t("Dieses Modell läuft übergangsweise weiter. Sobald du Klasse oder Freigabe speicherst, zählt nur noch der Schalter „Zugelassen“.")}</span></div>` : nothing}
-      ${v.policy && d.klasse && d.klasse !== "lokal" ? html`<div class="hint">${t("Externe Modelle brauchen zusätzlich eine Freigabe je Person unter „Modelle“. War das Modell bisher lokal, gilt eine frühere Personenliste nicht weiter.")}</div>` : nothing}
-      ${row(t("Klasse"), t("Wo das Modell läuft. „unklar“ gilt wie extern."), html`<select @change=${(e: any) => set({ klasse: e.target.value })}>
+      ${z.sprache ? html`<div class="hint">${t("Spracherkennung: Schreibt Diktate, Sprachgespräche und Tonaufnahmen ab. Läuft sie extern, geht sie bei eingeschalteter Gruppen-Policy nicht in Chats mit internen Daten. Eine Freigabe je Person braucht sie nicht.")}</div>` : nothing}
+      ${v.policy && !z.sprache && d.klasse && d.klasse !== "lokal" ? html`<div class="hint">${t("Externe Modelle brauchen zusätzlich eine Freigabe je Person unter „Modelle“. War das Modell bisher lokal, gilt eine frühere Personenliste nicht weiter.")}</div>` : nothing}
+      ${row(t("Klasse"), v.policy ? t("Wo das Modell läuft. „unklar“ gilt wie extern und lässt sich nicht freigeben.") : t("Wo das Modell läuft. „unklar“ gilt wie extern."), html`<select @change=${(e: any) => set({ klasse: e.target.value, ...(v.policy && e.target.value === "unklar" ? { zugelassen: false } : {}) })}>
         ${!z.eingetragen || !z.klasse ? html`<option value="" ?selected=${!d.klasse}>${t("nicht festgelegt")}</option>` : nothing}
         ${v.klassen.map(k => html`<option value=${k} ?selected=${d.klasse === k} ?disabled=${k === "lokal" && z.billed}>${klasseText(k)}</option>`)}</select>`)}
       ${row(t("Herkunft"), t("Wer das Modell entwickelt hat."), input("herkunft", t("z. B. Hersteller")), { stack: true })}

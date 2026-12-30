@@ -1,4 +1,5 @@
 // Websocket/HTTP access and the shared client-side state.
+import { ortAnhaengen, sttGrund, type SttOrt } from "./sttort";
 import { builtVersion, isStale } from "./version";
 import { lang, setLang, t, tb } from "./i18n";
 import { replaceInPopup } from "./popuproute";
@@ -13,6 +14,11 @@ export type Hass = any;
 /** Die Spracherkennung ist am Limit des Anbieters; nach `retryAfter` Sekunden geht es wieder. */
 export class SttLimit extends Error {
   constructor(message: string, public retryAfter: number) { super(message); this.name = "SttLimit"; }
+}
+
+/** Die Spracherkennung ist hier gesperrt (Gruppen-Policy, ADR-0030): Es wurde nichts übertragen. */
+export class SttGesperrt extends Error {
+  constructor(message: string) { super(message); this.name = "SttGesperrt"; }
 }
 
 export class Api {
@@ -104,8 +110,8 @@ export class Api {
   /** Aufnahme abschreiben. `kind` „interim“/„check“: Zwischenabschrift bzw. Lauschen im Gespräch – der Server lässt
    *  sie aus, wenn der Schlüssel gerade ausgelastet ist, statt sie anzustellen. Am Limit kommt ein `SttLimit` mit der
    *  Wartezeit. Art und Zeit fürs Aufbereiten gehen für die Zeitmessung mit (Admin → Monitoring). */
-  async transcribe(wav: Blob, kind: SttKind = "final"): Promise<string> {
-    const q = new URLSearchParams({ kind });
+  async transcribe(wav: Blob, kind: SttKind = "final", ort?: SttOrt): Promise<string> {
+    const q = ortAnhaengen(new URLSearchParams({ kind }), ort);
     if (kind === "interim" || kind === "check") q.set("interim", "1");
     const enc = encodeMs.get(wav);
     if (enc !== undefined) q.set("enc_ms", enc.toFixed(1));
@@ -113,18 +119,24 @@ export class Api {
       { method: "POST", body: wav, headers: { "Content-Type": "audio/wav" } });
     const j = await r.json().catch(() => ({}));
     if (r.status === 429) throw new SttLimit(tb(j.message) || t("Die Spracherkennung ist gerade ausgelastet."), Number(j.retry_after) || 5);
+    if (r.status === 403 && j.gesperrt) throw new SttGesperrt(tb(j.message));
     if (r.status === 413) throw new Error(t("Die Aufnahme ist zu lang für einen Durchgang."));
     if (!r.ok) throw new Error(tb(j.message) || `HTTP ${r.status}`);
     return j.text || "";
   }
 
+  /** Vor der Aufnahme: Grund, aus dem hier nicht gesprochen werden kann, sonst leer (sttort.ts). */
+  async sttGrund(ort: SttOrt): Promise<string> {
+    return tb(await sttGrund(store.data?.stt, ort, o => this.ws("transcribe/check", o)));
+  }
+
   /** Lange Aufnahmen in Stücken abschreiben (Home Assistant nimmt höchstens 16 MB je Anfrage an). Zwei Stücke
    *  gleichzeitig statt nacheinander – das Limit des Anbieters (10 je 10 s) lässt dafür reichlich Luft. */
-  async transcribeParts(parts: Blob[], onPart?: (done: number, total: number) => void): Promise<string> {
+  async transcribeParts(parts: Blob[], ort?: SttOrt, onPart?: (done: number, total: number) => void): Promise<string> {
     let done = 0;
     const kind: SttKind = parts.length > 1 ? "part" : "final";
     const out = await inParallel(parts.map(p => async () => {
-      const txt = await this.transcribe(p, kind);
+      const txt = await this.transcribe(p, kind, ort);
       onPart?.(++done, parts.length);
       return txt.trim();
     }), PART_PARALLEL);

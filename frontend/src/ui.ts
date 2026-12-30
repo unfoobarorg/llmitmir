@@ -675,15 +675,7 @@ export const menuItemStyles = css`
 `;
 
 // ------------------------------------------------------------------ voice recorder (16 kHz mono WAV)
-/** Aufnahme (Float-Blöcke in der Abtastrate des Geräts) als WAV mit 16 kHz mono – so erwartet es die Spracherkennung. */
-export function encodeWav(chunks: Float32Array[], rate: number): Blob {
-  const t0 = performance.now();
-  const wav = wavBlob(toPcm16k(chunks, rate));
-  encodeMs.set(wav, performance.now() - t0);
-  return wav;
-}
-
-/** Wie `encodeWav`, aber für ein Diktat: Stille am Anfang und Ende abgeschnitten und lange Aufnahmen in Stücken von
+/** Wie `encodeWav` (sttplan.ts), aber für ein Diktat: Stille am Anfang und Ende abgeschnitten und lange Aufnahmen in Stücken von
  *  höchstens 4 Minuten (Home Assistant nimmt höchstens 16 MB je Anfrage an – vorher endete ein Diktat ab etwa
  *  8,5 Minuten mit „HTTP 413“). */
 export function encodeWavParts(chunks: Float32Array[], rate: number): Blob[] {
