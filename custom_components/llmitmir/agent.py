@@ -2256,6 +2256,7 @@ class Manager:
                 _LOGGER.debug("Code: CLAUDE.md nicht geladen", exc_info=True)
             if is_tile and self.boards:
                 ctx.tile, ctx.tile_record = await self.boards.tile_context(user.id, task)
+            await KG.aus_frueheren_laeufen(ctx)  # Datenklasse dessen, was aus dem letzten Lauf im Auftrag steht
             last_progress = 0  # step of the last progress_update (or reminder)
             guard = LG.LoopGuard()  # gleiche Werkzeugaufrufe immer wieder: erst Hinweis, dann Abbruch (loopguard.py)
 

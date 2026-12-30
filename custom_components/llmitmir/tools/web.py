@@ -11,7 +11,10 @@ from html import unescape
 from html.parser import HTMLParser
 
 import aiohttp
+import yarl
 
+from .. import modellgate as KG
+from .. import netzlage as NL
 from .. import websearch as WS
 from . import Tool, obj, read_body, register
 
@@ -182,15 +185,46 @@ async def blocked(ctx, url: str) -> str | None:
 REDIRECTS = (301, 302, 303, 307, 308)
 
 
+async def _aufloesen(host: str) -> list[str]:
+    infos = await asyncio.wait_for(asyncio.get_running_loop().getaddrinfo(host, None), timeout=5)
+    return [sa[0] for *_x, sa in infos]
+
+
+async def _eigenes_netz(url: str) -> bool:
+    """Steht der Server im eigenen Netz (netzlage.py)? Unklar heißt ja. Der Name zählt in beiden Lesarten: der von
+    urllib (Sperren) und der von yarl (damit verbindet aiohttp)."""
+    try:
+        hosts = {urllib.parse.urlparse(url).hostname, yarl.URL(url).raw_host}
+    except ValueError:
+        return True
+    return await NL.eigenes_netz(hosts, _aufloesen)
+
+
+def _gegenstelle_intern(r) -> bool:
+    """Die Adresse, mit der wirklich verbunden wurde: Zwischen Auflösen und Verbinden kann sich ein Name ändern. Ist die
+    Antwort schon ganz da, kennt aiohttp sie nicht mehr; dann zählt nur die Auflösung."""
+    transport = getattr(getattr(r, "connection", None), "transport", None)
+    peer = transport.get_extra_info("peername") if transport is not None else None
+    ip = NL.adresse(peer[0]) if isinstance(peer, tuple) and peer else None
+    return ip is not None and not NL.oeffentlich(ip)
+
+
 async def fetch(ctx, method: str, url: str, *, limit: int, credentialed: bool = False, max_redirects: int = 8,
-                **kw) -> dict:
+                eigene_klasse: bool = False, **kw) -> dict:
     """Eine Anfrage, Weiterleitungen Schritt für Schritt: jedes Ziel wird geprüft (diese Instanz bleibt gesperrt),
     und mit Zugangsdaten wird keiner Weiterleitung auf einen anderen Server gefolgt – sonst gingen eigene Header
-    (API-Schlüssel) dorthin mit. Ergebnis: status, data, cut, ctype, charset, url – oder error."""
+    (API-Schlüssel) dorthin mit. Ergebnis: status, data, cut, ctype, charset, url – oder error.
+
+    Mit Gruppen-Policy gilt der Chat als intern, sobald ein Server im eigenen Netz antwortet, auch als Station einer
+    Weiterleitung und bevor der Inhalt gelesen ist. ``eigene_klasse``: Es zählt der Zugang, zu dem der Server gehört."""
+    lage = not eigene_klasse and KG.netz_zaehlt(ctx)
     for _hop in range(max_redirects + 1):
         if (b := await blocked(ctx, url)):
             return {"error": b}
+        innen = lage and await _eigenes_netz(url)
         async with ctx.session.request(method, url, allow_redirects=False, **kw) as r:
+            innen = innen or (lage and _gegenstelle_intern(r))
+            await KG.netz_beruehrt(ctx, (urllib.parse.urlparse(url).hostname or "?") if innen else None)
             loc = r.headers.get("Location") or r.headers.get("location")
             if r.status in REDIRECTS and loc:
                 nxt = urllib.parse.urljoin(url, loc)

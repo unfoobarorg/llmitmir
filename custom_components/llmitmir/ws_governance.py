@@ -36,6 +36,7 @@ from . import models as MS
 from . import org as ORG
 from . import policyadmin as PA
 from . import providers as PV
+from . import quellenklasse as QK
 from . import rechte as RE
 from .const import GOVERNANCE_KEY
 from .storage import new_id
@@ -327,6 +328,32 @@ async def ws_governance_gruppenpolicy_schalten(hass, conn, msg, m, user, st):
 async def ws_governance_gruppenpolicy_meine(hass, conn, msg, m, user, st):
     """Welche Vorgaben für die eigene Person gelten und woher sie kommen (nur lesend)."""
     return PA.meine(m.config.data, user.id, GROUPS)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Eingebaute Quellen ohne eigene Datenklasse (quellenklasse.py, ADR-0032). Oberfläche: Admin → Gruppen-Policy
+
+
+@command(_t("governance/quellen/get"), admin=True)
+async def ws_governance_quellen_get(hass, conn, msg, m, user, st):
+    """Welche Quellen ein Admin für alle gelockert hat."""
+    return QK.ansicht(m.config.data)
+
+
+@command(_t("governance/quellen/setzen") | {
+    vol.Required("quelle"): vol.In(list(QK.LOCKERBAR)), vol.Required("gelockert"): bool,
+    vol.Optional("confirmed"): bool}, admin=True)
+async def ws_governance_quellen_setzen(hass, conn, msg, m, user, st):
+    """Eine Quelle für alle lockern (nur mit Bestätigung, ADR-0007) oder wieder als intern zählen."""
+    q, locker = msg["quelle"], msg["gelockert"]
+    if (q in QK.gelockert(m.config.data)) != locker:
+        if locker and not msg.get("confirmed"):
+            raise CR.NeedsConfirm(["Danach dürfen auch externe Modelle diese Daten verarbeiten"])
+        m.config.data[GOVERNANCE_KEY] = QK.setzen(m.config.data, q, locker)
+        await m.config.async_save()
+        m.audit.record(AU.EV_ADMIN, _admin_agent(user), "", tool="quelle_gelockert" if locker else "quelle_intern",
+                       decision="rule", **QK.protokoll(q, locker))
+    return QK.ansicht(m.config.data)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

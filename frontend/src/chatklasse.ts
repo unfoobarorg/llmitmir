@@ -7,7 +7,7 @@ import { t } from "./i18n";
 import { icon } from "./ui";
 import { modelById } from "./modelpick";
 import { klasseChip, klasseLabel } from "./datenklasse";
-import { ausloeser, chatStand, modellOrt, nurLokal, type Ort, type Stand } from "./klassenlogik";
+import { ausloeser, chatStand, modellOrt, nurLokal, type Ort, type Quelle, type Stand } from "./klassenlogik";
 
 const grenze = (): string => store.data?.external?.nur_lokal_ab || "";
 export const klassenAktiv = () => !!grenze();
@@ -15,9 +15,21 @@ export const standVon = (chat: any): Stand => chatStand(chat, store.data || {});
 
 const ICON = { oeffentlich: "web", intern: "home", vertraulich: "mdi:shield-lock-outline" } as const;
 
+function quelleText(q: Quelle): string {
+  switch (q.art) {
+    case "projekt": return t("Projekt „{n}“", { n: q.name });
+    case "zugang": return t("Zugang „{n}“", { n: q.name });
+    case "datei": return t("hochgeladene Datei");
+    case "netz": return t("Seite im eigenen Netz „{n}“", { n: q.name });
+    case "kachel": return t("Kachel „{n}“", { n: q.name });
+    case "homeassistant": return "Home Assistant";
+    case "werkzeug": return t("Werkzeug „{n}“", { n: q.name });
+    default: return t("Aufgabe „{n}“", { n: q.name });
+  }
+}
+
 function quellenText(s: Stand): string {
-  const names = ausloeser(s).map(q => q.art === "projekt" ? t("Projekt „{n}“", { n: q.name })
-    : q.art === "datei" ? t("hochgeladene Datei") : q.art === "zugang" ? t("Zugang „{n}“", { n: q.name }) : t("Aufgabe „{n}“", { n: q.name }));
+  const names = ausloeser(s).map(quelleText);
   return names.slice(0, 3).join(", ") + (names.length > 3 ? `, ${t("{n} weitere", { n: names.length - 3 })}` : "");
 }
 

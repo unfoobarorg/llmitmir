@@ -4,6 +4,7 @@ from __future__ import annotations
 from .. import skillcheck as SK
 from .. import credentials as C
 from .. import inbox as IB
+from .. import modellgate as KG
 from .. import notifydevices as ND
 from .. import selfdoc
 from .. import skilltext as ST
@@ -144,12 +145,16 @@ async def credentials_list(ctx, a: dict):
 async def llmitmir_info(ctx, a: dict):
     meta = ctx.store.meta
     if not a.get("teil"):
+        await KG.eintraege_beruehrt(ctx, meta["projects"].values(),
+                                    [t for t in meta["tasks"].values() if t.get("origin") != "dashboard"])
         return selfdoc.MANUAL + "\n\n" + selfdoc.overview(meta, ctx.allowed_skills, ctx.allowed_creds)
     found = selfdoc.find(meta, a.get("teil"), a.get("name"), ctx.allowed_skills)
     if not found:
+        await KG.eintraege_beruehrt(ctx, meta["projects"].values(), meta["tasks"].values())  # der Bestand steht im Fehlertext
         return (f"Fehler: {a.get('teil')} „{a.get('name') or ''}“ nicht gefunden.\n\n"
                 + selfdoc.overview(meta, ctx.allowed_skills, ctx.allowed_creds))
     section, item = found
+    await KG.eintraege_beruehrt(ctx, [item] if section == "projects" else [], [item] if section == "tasks" else [])
     scope = {"skills": "skill", "projects": "project"}.get(section)
     files = [f["name"] for f in await ctx.store.async_list_files(scope, item["id"])] if scope else None
     return selfdoc.detail(meta, section, item, files)
