@@ -12,6 +12,21 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Auch außerhalb von Code speichert LLMitMir keine abgeschnittenen Nextcloud-Dateien mehr (`dav_read`, Grenze 30 MB).
   Kürzt `dav_request` eine Antwort beim Speichern, steht das jetzt dabei.
 
+### Chat: lange Läufe mitlesen (Expertenansicht)
+- Das Modell sagt vor einem neuen Arbeitsabschnitt in ein, zwei Sätzen, was es gefunden hat und was es als Nächstes tut.
+  Einfache Ansicht, Kachel-Läufe und Sprachgespräche bleiben, wie sie sind.
+- Alle Werkzeugaufrufe zwischen zwei Texten stehen als eine aufklappbare Zeile da („3 Dateien gelesen, 2-mal im Web
+  gesucht“), auch verschiedene; bisher nur gleiche ab dem dritten. Auch Befehle der Werkbank, die ohne Freigabe liefen und
+  mit Exit-Code 0 endeten. Schreibendes, neu entstandene Dateien, Freigaben,
+  Rückfragen, Abgelehntes und Fehler bleiben einzeln sichtbar. Aufgeklappt stehen die bekannten Schrittkarten da.
+- Gedanken klappen während des Laufs nicht mehr von selbst auf; die aus Zwischenrunden stehen im aufgeklappten Abschnitt.
+- Eine Linie „Neu“ zeigt, was seit dem letzten Blick dazukam. Passt das nicht auf den Bildschirm, geht der Chat dort auf
+  statt ganz unten.
+
+### Behoben: Punkt „Neu“ in der Seitenleiste trotz gelesener Antwort
+- Wer einer Antwort bis zum Ende zusah und dann den Chat wechselte, bekam ihn als ungelesen angezeigt. Verlassen zählt
+  jetzt wie Öffnen als gelesen.
+
 ### Behoben: Fenster verrutschen nicht mehr und stehen nicht mehr doppelt da
 - Ein Prüf-Ergebnis, eine Rückfrage oder ein Popup konnte unter die Seite rutschen: Die Seite wurde länger, scrollte weg, und
   beim nächsten Klick stand ein zweites Fenster darüber. Das geschah, wenn der Browser das offene Fenster umhängen musste,
