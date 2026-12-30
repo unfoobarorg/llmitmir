@@ -186,3 +186,22 @@ def test_assigning_a_skill_to_a_connection_changes_nothing_about_the_lock():
     assert DL.hits(_tool("dav_list", {"zugang": "Nextcloud"}), CREDS, skills) == [(DL.KIND_CRED, "Nextcloud")]
     plain = {"s1": {"id": "s1", "name": "Kontext"}}
     assert DL.hits(_tool("dav_list", {"zugang": "Nextcloud"}), CREDS, plain) == [(DL.KIND_CRED, "Nextcloud")]
+
+
+def test_old_chats_with_a_pinned_internal_skill_are_marked_only_with_proof():
+    """Fest geladene Skills (ADR-0022): Den Beleg liefert der gespeicherte Kontext der letzten Anfrage (ctxparts.snapshot)."""
+    def chat(*skills, **kw):
+        return {DL.KEY: {"scanned": 1}, "messages": [], "ctx": {"skills": list(skills)}, **kw}
+
+    pinned = {"name": "Personalakte", "id": "s1", "source": "pinned"}
+    c = chat(pinned)
+    assert DL.scan(c, CREDS, SKILLS, 3.0) and DL.reasons(c) == [{"kind": "skill", "name": "Personalakte", "ts": 3.0}]
+    never = chat(pinned)
+    never.pop(DL.KEY)
+    assert DL.scan(never, CREDS, SKILLS, 3.0) and DL.locked(never)  # auch beim ersten Durchsuchen
+    # ausgewählt, aber kein Beleg, dass er im Prompt stand; nicht intern; aus dem Verlauf geladen (zählt über den Aufruf);
+    # gelöscht; unlesbar
+    for free in (chat(skills_loaded=["s1"]), chat({"name": "Stil", "id": "s2", "source": "pinned"}),
+                 chat({"name": "Personalakte", "id": "s1", "source": "loaded"}),
+                 chat({"name": "Weg", "id": None, "source": "pinned"}), chat("kaputt"), dict(chat(), ctx=None)):
+        assert DL.scan(free, CREDS, SKILLS, 3.0) and not DL.locked(free), free

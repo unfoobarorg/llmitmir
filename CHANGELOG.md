@@ -8,7 +8,13 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Fragte das Modell über das Handbuch von LLMitMir (`llmitmir_info`) nach einem Skill „Nur für interne Modelle“, blieb der
   Chat je nach Schreibweise für externe Modelle offen, zum Beispiel bei einem Teil des Namens. Jetzt ist er danach immer
   gesperrt, wie nach dem Laden des Skills.
-- Ältere Chats werden beim nächsten Öffnen einmal darauf geprüft und bei einem Treffer nachträglich gesperrt.
+- Fest geladene Skills „Nur für interne Modelle“ (Standard-Skills und `/skill`) sperren den Chat jetzt auch, sobald ein
+  internes Modell damit geantwortet hat. Auswählen allein sperrt nicht. Mit einem externen Modell bleibt der Skill wie bisher
+  außen vor, dann wird nichts gesperrt.
+- **Folge:** Ist ein interner Skill Standard-Skill, betrifft die Sperre jeden Chat, in dem ein internes Modell damit antwortet.
+  Wer dort externe Modelle nutzen will, wählt den Skill vor der ersten Nachricht ab.
+- Ältere Chats werden beim nächsten Öffnen einmal darauf geprüft und bei einem Treffer nachträglich gesperrt. Bei fest
+  geladenen Skills lässt sich nur die letzte Antwort beurteilen; ohne sicheren Beleg bleibt der Chat offen.
 
 ### Nachfrage auch vor Tondateien (nur bei aktiver Gruppen-Policy)
 - Soll in einem Chat ohne Projekt eine Tondatei aus dem Arbeitsbereich an eine externe Spracherkennung gehen, fragt LLMitMir

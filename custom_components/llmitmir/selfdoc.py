@@ -108,7 +108,7 @@ und Monatslimits in Euro fest, die Kosten stehen unter Einstellungen. Modelle, d
 kennzeichnet (SAIA leitet sie an kommerzielle Anbieter weiter), gelten genauso als extern: nie automatisch, nur für \
 Personen, die der Admin freigibt, mit Zustimmung, gesperrten Zugängen und Projektsperre – nur ihre Kosten kennt LLMitMir nicht. \
 Ein Chat, in dem ein gesperrter Zugang benutzt, eine Datenregel nur für interne Modelle durchgelassen oder ein Skill „Nur für \
-interne Modelle“ geladen wurde, nimmt danach kein externes Modell mehr an (samt Teilaufgaben; der Admin kann das abschalten) – \
+interne Modelle“ geladen wurde (auch als Standard-Skill oder mit /skill, ab der ersten Antwort), nimmt danach kein externes Modell mehr an (samt Teilaufgaben; der Admin kann das abschalten) – \
 für ein externes Modell einen neuen Chat beginnen.
 - **Zugriffsprotokoll** (Admin → Monitoring): Jeder Chat, jede Code-Session, jede Teilaufgabe ist ein eigener Agent mit \
 fester ID, eine geplante Aufgabe oder Kachel über alle Läufe derselbe Agent. Admins sehen, welcher Agent mit welchem \

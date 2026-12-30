@@ -10,7 +10,8 @@ hineinkommen:
   eines Konnektors),
 - der Wächter einer Datenregel, die nur für externe Modelle gilt, hat nicht geprüft, weil ein internes Modell lief
   (``ext_block``),
-- ein eigener Skill mit „Nur für interne Modelle“ wurde gelesen (``skill_load``, ``skill_file``, ``llmitmir_info``).
+- ein eigener Skill mit „Nur für interne Modelle“ wurde gelesen (``skill_load``, ``skill_file``, ``llmitmir_info``) oder
+  stand fest geladen im Systemprompt, als ein internes Modell geantwortet hat (``ToolContext.mark_prompt_skills``).
 
 Die Markierung bleibt, auch wenn ein Zugang später freigegeben wird. Sie gilt für die ganze Familie eines Chats:
 Hauptchat und Teilaufgaben teilen Arbeitsbereich und Sandbox, und Ergebnisse von Teilaufgaben fließen in den Hauptchat.
@@ -42,7 +43,7 @@ MAX_REASONS = 20
 # Werkzeuge, die den Inhalt eines eigenen Skills liefern
 SKILL_TOOLS = {"skill_load", "skill_file"}
 # Version der Prüfung alter Verläufe: steigt sie, werden Chats ohne Markierung noch einmal durchsucht.
-# 2: ``llmitmir_info`` lieferte Skills auch über „skills“ und Teilnamen, ohne den Chat zu markieren
+# 2: ``llmitmir_info`` lieferte Skills auch über „skills“ und Teilnamen, ohne den Chat zu markieren; fest geladene Skills
 SCAN_VERSION = 2
 
 # Dauerhafte Datenklasse eines Chats: {"klasse", "personenbezogen", "seit", "quellen": [{"art", "name", "klasse"}]}
@@ -186,6 +187,17 @@ def internal_skill(msg: dict, skills: dict[str, dict]) -> dict | None:
     return next((s for s in found if s.get("internal_only")), None)
 
 
+def pinned_skills(chat: dict, skills: dict[str, dict]) -> list[str]:
+    """Namen interner Skills, die bei der letzten Antwort nachweislich fest geladen im Systemprompt standen.
+
+    Beleg ist der gespeicherte Kontext dieser Anfrage (``chat["ctx"]``, ctxparts.snapshot). ``skills_loaded`` allein
+    zählt nicht: Das ist nur die Auswahl. Frühere Antworten lassen sich so nicht beurteilen."""
+    ctx = chat.get("ctx") if isinstance(chat.get("ctx"), dict) else {}
+    found = [skills.get(s.get("id") or "") for s in ctx.get("skills") or []
+             if isinstance(s, dict) and s.get("source") == "pinned"]
+    return [str(s.get("name") or "") for s in found if s and s.get("internal_only")]
+
+
 def hits(msg: dict, creds: dict[str, dict], skills: dict[str, dict]) -> list[tuple[str, str]]:
     """Gründe (Art, Name), aus denen ein erfolgreicher Werkzeug-Aufruf einen Chat markiert."""
     if msg.get("role") != "tool" or msg.get("status") != "ok":
@@ -218,6 +230,8 @@ def scan(chat: dict, creds: dict[str, dict], skills: dict[str, dict], ts: float)
         for kind, name in hits(m, creds, skills):
             if kind == KIND_SKILL or not again:
                 changed = mark(chat, kind, name, ts) or changed
+    for name in pinned_skills(chat, skills):
+        changed = mark(chat, KIND_SKILL, name, ts) or changed
     if not changed:
         chat[KEY] = fresh()
     return True
