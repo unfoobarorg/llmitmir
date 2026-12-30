@@ -80,7 +80,7 @@ async def test_code_werkzeuge_auf_dem_echten_weg(hass, llmitmir, hass_admin_user
     st = await m.user_store(uid)
     for zid, name, klasse in (("z1", "Ablage", "intern"), ("z2", "Wetter", "oeffentlich")):
         st.meta["credentials"][zid] = {"id": zid, "name": name, "type": "webdav", "datenklasse": klasse, "fields": {
-            "url": f"https://{name.lower()}.example.org", "username": "u", "password": "app-pw-123456"}}
+            "url": f"https://{name.lower()}.example.org", "username": "u", "password": "app-pw-123456"}}  # secret-scan:ignore (Platzhalter)
     st.meta["projects"]["p1"] = {"id": "p1", "name": "Offen", "datenklasse": "oeffentlich", "credentials": ["z1", "z2"]}
     chat = await m.create_chat(uid, "code", "p1")
     chat["env"] = {"art": "nextcloud", "zugang": "z2", "ordner": "wetter"}

@@ -2,7 +2,8 @@
 // eigenen Zugang, Antrag mit Begründung und sein Stand. Ohne aktive Gruppen-Policy bleibt es die einfache Auswahl.
 import { LitElement, css, html, nothing } from "lit";
 import { property, state } from "lit/decorators.js";
-import { base, confirmDialog, icon, modalBoxCss, safeElement, showModal, tokens } from "./ui";
+import { base, confirmDialog, icon, modalBoxCss, safeElement, tokens } from "./ui";
+import { StayModal, showModal } from "./modal";
 import { addOverlay, type OverlayHandle } from "./overlays";
 import { store } from "./api";
 import { t, tb } from "./i18n";
@@ -75,6 +76,7 @@ export class KlassenAntrag extends LitElement {
     textarea { width: 100%; box-sizing: border-box; } .err { color: var(--lm-err); }`];
   connectedCallback() { super.connectedCallback(); this.reg = addOverlay(() => this.remove()); }
   disconnectedCallback() { super.disconnectedCallback(); this.reg?.remove(); this.reg = null; }
+  private stay = new StayModal(this);
   firstUpdated() { showModal(this.renderRoot.querySelector("dialog")); this.renderRoot.querySelector("textarea")?.focus(); }
   private async senden() {
     this.busy = true; this.fehler = "";

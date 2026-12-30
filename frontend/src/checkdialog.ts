@@ -6,18 +6,27 @@ import { store } from "./api";
 import { t } from "./i18n";
 import { outcome, type Level } from "./credresult";
 import { addOverlay, type OverlayHandle } from "./overlays";
+import { StayModal, showModal } from "./modal";
 
 /**
  * Öffnet das Popup zu einem Zugang. Ohne ``result`` zeigt es „Prüfe …“, bis das neue Ergebnis da ist (Ergebnis des Servers,
  * dessen Zeit nicht ``prevAt`` ist – so zählt ein altes Ergebnis nicht); mit ``result`` zeigt es dieses sofort.
  * Der Rückgabewert ist die Stufe (ok, warn, err, wait), die beim Schließen zu sehen war.
+ * Je Zugang gibt es nur ein Fenster: Ist es noch offen, zeigt es das neue Ergebnis, statt dass ein zweites darüber aufgeht.
  */
+let shown: { el: CheckResult; done: Promise<Level> }[] = [];
 export function showCheckResult(credId: string, name: string, prevAt?: number | null, result?: any): Promise<Level> {
+  const old = shown.find(x => x.el.credId === credId && x.el.isConnected);
+  if (old) { old.el.prevAt = prevAt ?? null; old.el.result = result ?? null; old.el.requestUpdate(); return old.done; }
   const el = document.createElement("lm-check-result") as CheckResult;
   el.credId = credId; el.credName = name; el.prevAt = prevAt ?? null; el.result = result ?? null;
   el.dark = !!store.data?.__dark;
   document.body.appendChild(el);
-  return new Promise(resolve => el.addEventListener("done", (e: any) => { resolve(e.detail); el.remove(); }));  // Stufe beim Schließen
+  const done = new Promise<Level>(resolve => el.addEventListener("done", (e: any) => {  // Stufe beim Schließen
+    shown = shown.filter(x => x.el !== el); resolve(e.detail); el.remove();
+  }));
+  shown.push({ el, done });
+  return done;
 }
 
 @safeElement("lm-check-result")
@@ -45,10 +54,8 @@ export class CheckResult extends StoreElement {
   private reg: OverlayHandle | null = null;
   connectedCallback() { super.connectedCallback(); this.reg = addOverlay(() => this.close(true)); }  // Adresswechsel schließt es
   disconnectedCallback() { super.disconnectedCallback(); this.reg?.remove(); this.reg = null; }
-  private open() {
-    const d = this.renderRoot.querySelector("dialog");
-    if (d && !d.open) { try { d.showModal(); } catch { d.setAttribute("open", ""); } }  // ohne Unterstützung wenigstens sichtbar
-  }
+  private stay = new StayModal(this);
+  private open() { showModal(this.renderRoot.querySelector("dialog")); }
   firstUpdated() {
     this.open(); this.openedAt = Date.now();
     (this.renderRoot.querySelector("button.primary") as HTMLElement | null)?.focus();
