@@ -2,7 +2,7 @@
 
 Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe Git-Historie.
 
-## Unveröffentlicht
+## 2.11.0 – Lange Läufe mitlesen, Datenklassen für eingebaute Quellen, große Dateien vollständig, Fenster bleiben an ihrem Platz
 
 ### Eingebaute Quellen zählen danach, woher ihre Daten kommen (nur bei aktiver Gruppen-Policy)
 - Daten aus Home Assistant, von Seiten im eigenen Netz und aus Kacheln ohne Projekt gelten als „intern“. Danach antworten in
@@ -54,6 +54,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Wechselt man während einer Prüfung zu einem anderen Zugang, landet das Ergebnis nicht mehr bei diesem.
 - Auswahl-Dialog: Angehakte Einträge bleiben erhalten, wenn das Fenster umgehängt wird.
 
+## 2.10.0 – Gruppen-Policy und Modellfreigabe, Meldestelle, lesbare Werkzeugkarten, Branch-Wechsel in Code, bessere Websuche
+
 ### Nachfrage auch vor Tondateien (nur bei aktiver Gruppen-Policy)
 - Soll in einem Chat ohne Projekt eine Tondatei aus dem Arbeitsbereich an eine externe Spracherkennung gehen, fragt LLMitMir
   zuerst: „Enthält diese Datei interne Daten?“ Das gilt auch mit lokalem Chatmodell.
@@ -85,8 +87,6 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
 - Liste „Modelle einstufen“: Titel und Knöpfe bleiben beim Scrollen stehen, die Fußzeile zählt alle angebotenen Modelle.
   Erledigte Meldungen heißen auf Englisch „resolved“.
 - Ohne Gruppen-Policy bleiben Spracheingabe und Freigaben, wie sie sind.
-
-## 2.10.0 – Gruppen-Policy und Modellfreigabe, Meldestelle, lesbare Werkzeugkarten, Branch-Wechsel in Code, bessere Websuche
 
 ### Behoben: Spracheingabe lässt sich fortsetzen
 - Steht schon Text im Eingabefeld oder hängt eine Datei an, bleibt das Mikrofon neben „Senden“ stehen. Ein weiteres Diktat
