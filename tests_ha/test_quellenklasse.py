@@ -97,3 +97,27 @@ async def test_code_werkzeuge_auf_dem_echten_weg(hass, llmitmir, hass_admin_user
         assert await aufruf("code_read", {"pfad": "b.md", "ordner": "plan"}) == "intern"
     assert await aufruf("code_ordner_zurueckgeben", {"ordner": "plan"}) == "intern"
     assert chat["env_extra"] == [] and not any(q["art"] == DL.Q_WERKZEUG for q in DL.klasse_quellen(chat))
+
+
+async def test_bestandsliste_auf_dem_echten_weg(hass, llmitmir, hass_ws_client, hass_admin_user):
+    """„Welche Projekte habe ich?“ lässt den Chat frei: Internes nur mit Namen, Vertrauliches nur als Anzahl, auch bei Kacheln."""
+    m, uid, admin = llmitmir["manager"], hass_admin_user.id, await hass_ws_client(hass)
+    st = await m.user_store(uid)
+    for pid, name, klasse in (("p1", "Webseite", "oeffentlich"), ("p2", "Planung", "intern"), ("p3", "Personal", "vertraulich")):
+        st.meta["projects"][pid] = {"id": pid, "name": name, "description": f"Text {pid}", "datenklasse": klasse}
+    antwort = await _ws(admin, "tile/save", tile={"name": "Wert", "kind": "stat", "description": "Zahl", "source": {"type": "model"}})
+    assert antwort["success"], antwort
+    chat = await m.create_chat(uid, "chat")
+
+    async def liste() -> str:
+        ctx = ToolContext(m, hass_admin_user, st, chat, Run(id="r1", user_id=uid, chat_id=chat["id"], kind="chat"), None)
+        res = await ctx.execute({"id": "t", "type": "function", "function": {"name": "llmitmir_info", "arguments": "{}"}})
+        assert res["status"] == "ok", res
+        return res["content"].split("# Bestand", 1)[1]
+
+    ohne = await liste()
+    assert "Text p3" in ohne and "Kachel Wert (stat, Modell)" in ohne and "Hier fehlen" not in ohne
+    m.config.data["governance"] = {"gruppenpolicy": {"aktiv": True}}
+    mit = await liste()
+    assert "Text p1" in mit and "- Planung\n" in mit and "- Vertraulich, ohne Namen: 1\n" in mit and "- Kachel Wert\n" in mit
+    assert not any(x in mit for x in ("Text p2", "Text p3", "Personal")) and DL.klasse_von(chat) is None

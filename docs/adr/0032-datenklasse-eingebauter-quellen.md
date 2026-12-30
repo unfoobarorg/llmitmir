@@ -34,7 +34,8 @@ verlangt viele Entscheidungen, die für alle gleich ausfallen.
 | Kachel ohne Projekt | intern | ja |
 | Werkbank | hebt nichts an | – |
 | Home Assistant | intern | ja |
-| Projekte und Aufgaben nachschlagen (`llmitmir_info`) | deren Klasse | – |
+| Einzelheiten eines Projekts oder einer Aufgabe (`llmitmir_info`) | deren Klasse | – |
+| Liste der Projekte, Aufgaben und Kacheln (`llmitmir_info`) | hebt nichts an, zeigt dafür weniger | – |
 | Werkzeug ohne Eintrag | intern | nein |
 
 ## Umsetzung
@@ -49,6 +50,9 @@ verlangt viele Entscheidungen, die für alle gleich ausfallen.
 - **Kacheln**: Schreibt ein interner Chat in eine Kachel, merken sich ihre Daten die Klasse, bis sie gelöscht werden. Sonst
   kämen interne Daten über eine Kachel in einem öffentlichen Projekt wieder heraus. Ebenso behält die Meldung einer Aufgabe
   ihre Klasse für den nächsten Lauf.
+- **Liste** (`quellenklasse.Sicht`, entschieden am 30.12.2026): Sie zeigt alles bis zur Klasse des Chats. Internes darüber
+  steht nur mit Namen da, Vertrauliches nur als Anzahl. Namen interner Einträge dürfen also an externe Modelle gehen. Die Liste
+  sagt, dass etwas fehlt. Ein Dashboard zählt wie seine höchste Kachel, ein Skill „Nur für interne Modelle“ wie intern.
 - **Lockern**: Unter *Admin → Gruppen-Policy*, für alle, mit Rückfrage und Eintrag im Zugriffsprotokoll. Gelockert heißt: Die
   Quelle hebt nichts mehr an. Schon eingestufte Chats bleiben es. Eine Klasse am Projekt oder Zugang lockert das nie.
 
@@ -61,4 +65,5 @@ verlangt viele Entscheidungen, die für alle gleich ausfallen.
 - Schlecht: Interne Dienste mit öffentlicher Adresse erkennt die Prüfung nicht. Für sie hilft ein Zugang mit Datenklasse.
 - Schlecht: Ändert ein Name zwischen Prüfung und Verbindung seine Adresse, fällt das nur auf, solange die Verbindung noch
   offen ist.
-- Schlecht: Wer in einem Chat seine Projekte und Aufgaben auflisten lässt, braucht danach meist ein lokales Modell.
+- Schlecht: Namen interner Projekte und Aufgaben erreichen externe Modelle. Was nicht einmal dem Namen nach hinausgehen soll,
+  muss vertraulich sein.

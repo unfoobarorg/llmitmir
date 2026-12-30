@@ -9,6 +9,8 @@ Versionen nach [Semver](https://semver.org/lang/de/). Ältere Versionen: siehe G
   dem Chat nur noch lokale Modelle, und der Chatkopf nennt die Quelle.
 - Gehört eine Kachel zu einem Projekt, gilt dessen Datenklasse. Schreibt ein interner Chat in eine Kachel, bleiben ihre Daten
   intern, bis sie gelöscht werden.
+- Die Liste der eigenen Projekte, Aufgaben und Kacheln macht einen Chat nicht intern. Interne Einträge stehen darin nur mit
+  Namen, vertrauliche nur als Anzahl. Wer nach einem Eintrag fragt, bekommt die Einzelheiten, und der Chat dessen Datenklasse.
 - Websuche, öffentliche Seiten und Werkbank heben die Datenklasse nicht an. Bekannte Lücke: Ein Befehl in der Werkbank kann
   selbst etwas aus dem eigenen Netz holen.
 - Ein Admin kann die drei internen Quellen unter *Admin → Gruppen-Policy* für alle lockern, mit Rückfrage und Eintrag im

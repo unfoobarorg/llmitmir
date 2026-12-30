@@ -740,7 +740,9 @@
   Regeln der Gruppen-Policy; sie sperrt selbst noch nichts.
 - **Quellen ohne eigene Datenklasse** (`quellenklasse.py`, nur bei aktiver Gruppen-Policy): Es zählt, woher die Daten kommen.
   Seiten und HTTP-Adressen im eigenen Netz, Home Assistant und Kacheln ohne Projekt gelten als „intern“, Kacheln mit Projekt
-  haben dessen Klasse. Websuche, öffentliche Seiten und Werkbank heben nichts an. Der Grund steht wie sonst im Chatkopf. Ein
+  haben dessen Klasse. Websuche, öffentliche Seiten und Werkbank heben nichts an. Der Grund steht wie sonst im Chatkopf.
+  Fragt jemand „Welche Projekte habe ich?“, bleibt der Chat, wie er ist: Interne Einträge stehen in der Liste nur mit Namen,
+  vertrauliche nur als Anzahl. Einzelheiten eines Eintrags bringen dessen Klasse mit. Ein
   Admin kann die drei internen Quellen unter *Admin → Gruppen-Policy* für alle lockern. **Bekannte Lücke:** Ein Befehl in der
   Werkbank kann selbst etwas aus dem eigenen Netz holen, ohne dass der Chat intern wird
   ([ADR-0032](adr/0032-datenklasse-eingebauter-quellen.md)).

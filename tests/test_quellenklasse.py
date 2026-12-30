@@ -543,21 +543,111 @@ def test_code_session_ohne_projekt_zaehlt_den_abruf():
 
 # ------------------------------------------------------------------------------------------------------- Nachschlagen
 
-@pytest.mark.parametrize(("args", "erwartet"), [
-    ({"teil": "projekt", "name": "Webseite"}, "oeffentlich"), ({"teil": "projekt", "name": "Planung"}, "intern"),
-    ({"teil": "projekt", "name": "Personal"}, "vertraulich"), ({}, "vertraulich")])
-def test_nachschlagen_nimmt_die_klasse_des_gezeigten(monkeypatch, args, erwartet):
-    monkeypatch.setattr(MISC.selfdoc, "overview", lambda *_a: "Bestand")
-    monkeypatch.setattr(MISC.selfdoc, "detail", lambda *_a: "Teil")
+BESTAND = {
+    "projects": {k: {**p, "description": f"Beschreibung-{k}", "instructions": f"Anweisung-{k}", "credentials": ["z2", "z8"]}
+                 for k, p in MG.PROJEKTE.items()},
+    "tasks": {f"t-{k}": {"id": f"t-{k}", "name": f"Aufgabe-{k}", "prompt": f"Auftrag-{k}", "project_id": pid,
+                         "schedule": {"type": "daily", "time": "07:30"}, "last_run": {"status": "done", "started": 1_700_000_000}}
+              for k, pid in (("offen", "offen"), ("intern", "intern"), ("geheim", "geheim"), ("ohne", None))},
+    "tiles": {f"k-{k}": {"id": f"k-{k}", "name": f"Kachel-{k}", "kind": "stat", "source": {"type": "model", "task_id": f"t-{k}"}}
+              for k in ("offen", "intern", "geheim")},
+    "dashboards": {f"d-{k}": {"id": f"d-{k}", "name": f"Tafel-{k}", "placements": [
+        {"tile_owner": "u1", "tile_id": f"k-{x}"} for x in teile]}
+        for k, teile in (("offen", ["offen"]), ("gemischt", ["offen", "intern"]), ("geheim", ["intern", "geheim"]), ("leer", []))},
+    "skills": {"s1": {"id": "s1", "name": "Skill-frei", "description": "Text-frei", "credentials": ["z2", "z8"]},
+               "s2": {"id": "s2", "name": "Skill-intern", "description": "Text-intern", "internal_only": True}},
+    "credentials": {**MG.CREDS, "z8": {"id": "z8", "name": "Personalakte", "type": "webdav", "datenklasse": "vertraulich"}},
+}
+GEHEIM = ("Personal", "geheim")   # Projekt „Personal“, Zugang „Personalakte“ und alles mit „geheim“ im Namen
+EINZELHEITEN = ("Beschreibung-intern", "Beschreibung-alt", "Auftrag-intern", "Auftrag-ohne", "Text-intern", "Projekt Planung")
+NAMEN = ("Planung", "Altbestand", "Aufgabe-intern", "Aufgabe-ohne", "Kachel-intern", "Tafel-gemischt", "Tafel-leer", "Skill-intern",
+         "Ablage")
+OFFEN = ("- Webseite (Chats und Code-Sessions: aus): Beschreibung-offen", "Projekt Webseite", "Auftrag-offen",
+         "Kachel-offen (stat, Modell)", "Tafel-offen: 1 Kacheln", "Text-frei", "Wetter")
 
+
+def _info(args, *, policy=True, satz=None, locker=(), **chat):
     async def ablauf():
-        _m, st, c, ctx = _welt()
+        m, st, c, ctx = _welt(policy=policy, **chat)
+        if locker:
+            _locker(m, *locker)
+        st.meta.update({k: {i: dict(x) for i, x in v.items()} for k, v in BESTAND.items()})
+        m.boards = _Boards(st, None, satz)
 
         async def dateien(*_a):
             return []
 
         st.async_list_files = dateien
-        await _lauf(ctx, "llmitmir_info", args, MISC.llmitmir_info)
-        return DL.klasse_von(c)
+        text = await _lauf(ctx, "llmitmir_info", args, MISC.llmitmir_info)
+        gesperrt = await _gesperrt(ctx)  # hält auch die Klasse des Projekts am Chat fest
+        return str(text).replace(MISC.selfdoc.MANUAL, ""), DL.klasse_von(c), gesperrt
 
-    assert _run(ablauf()) == erwartet
+    return _run(ablauf())
+
+
+LISTE = [{}, {"teil": "projekt", "name": "gibt es nicht"}, {"teil": "unsinn", "name": "Personal"}]
+
+
+@pytest.mark.parametrize("args", LISTE)
+@pytest.mark.parametrize("projekt", [None, "offen"])
+def test_liste_im_freien_chat_zeigt_internes_nur_mit_namen(args, projekt):
+    text, klasse, gesperrt = _info(args, project_id=projekt)
+    liste = text.split("# Bestand", 1)[1]
+    assert not gesperrt and klasse == ("oeffentlich" if projekt else None)
+    assert all(x in liste for x in (*OFFEN, *NAMEN)) and not any(x in liste for x in (*EINZELHEITEN, *GEHEIM))
+    assert "- Planung\n" in liste and "- Aufgabe-intern\n" in liste and "- Kachel Kachel-intern\n" in liste
+    assert liste.count("- Vertraulich, ohne Namen: 1") == 5 and "Wetter, 1 vertraulich]" in liste
+    assert "interne Einträge nur mit Namen und vertrauliche nur als Anzahl" in liste
+
+
+@pytest.mark.parametrize("args", LISTE)
+def test_liste_im_internen_chat_ist_voll_bis_auf_vertrauliches(args):
+    text, klasse, gesperrt = _info(args, project_id="intern")
+    liste = text.split("# Bestand", 1)[1]
+    assert gesperrt and klasse == "intern"   # nicht vertraulich: Die Liste hebt die Klasse nie
+    assert all(x in liste for x in (*OFFEN, *NAMEN, *EINZELHEITEN)) and not any(x in liste for x in GEHEIM)
+    assert "nur als Anzahl" in liste and "nur mit Namen" not in liste
+
+
+def test_liste_im_vertraulichen_chat_ist_vollstaendig():
+    text, klasse, _gesperrt_ = _info({}, project_id="geheim")
+    assert klasse == "vertraulich" and "Beschreibung-geheim" in text and "Personalakte" in text and "Hier fehlen" not in text
+
+
+@pytest.mark.parametrize("policy", [False, None])
+@pytest.mark.parametrize("args", LISTE[:2])
+def test_liste_ohne_policy_unveraendert(policy, args):
+    text, klasse, gesperrt = _info(args, policy=policy)
+    meta = {**BESTAND, "chats": {}}
+    assert text.endswith(MISC.selfdoc.overview(meta)) and (klasse, gesperrt) == (None, False)
+    assert "Beschreibung-geheim" in text and "Hier fehlen" not in text and "Vertraulich, ohne" not in text
+
+
+def test_kachel_mit_vertraulichen_daten_oder_gelockert():
+    text = _info({}, satz={"klasse": "vertraulich"})[0]   # Daten aus einem vertraulichen Chat: Der Name kann von dort stammen
+    assert "Kachel-offen" not in text and "Vertraulich, ohne Namen: 3 (Kacheln)" in text
+    sicht = QK.Sicht({}, BESTAND, None, "u1", {("u1", "k"): None})
+    assert sicht.kachel({"id": "k"}) == "voll" and sicht.kachel({"id": "unbekannt"}) == "name"
+
+
+@pytest.mark.parametrize(("name", "klasse"), [("Webseite", "oeffentlich"), ("Planung", "intern"), ("Personal", "vertraulich"),
+                                              ("Pers", "vertraulich")])
+def test_einzelheiten_nehmen_die_klasse_des_eintrags(name, klasse):
+    text, danach, gesperrt = _info({"teil": "projekt", "name": name})
+    assert "Anweisung-" in text and danach == klasse and gesperrt == (klasse != "oeffentlich")
+    # auch ein öffentlicher Eintrag nennt einen vertraulichen Zugang nicht beim Namen
+    assert ("Personalakte" in text) == (klasse == "vertraulich") and "Wetter" in text
+
+
+def test_einzelheiten_einer_aufgabe_und_eines_skills():
+    assert _info({"teil": "aufgabe", "name": "Aufgabe-geheim"})[1:] == ("vertraulich", True)
+    text, klasse, gesperrt = _info({"teil": "skill", "name": "Skill-frei"})
+    assert "Personalakte" not in text and (klasse, gesperrt) == (None, False)
+
+
+def test_teilaufgabe_sieht_die_liste_mit_der_klasse_des_hauptchats():
+    haupt, sub = _chat("c1"), _chat("c2", kind="sub", parent_id="c1", root_id="c1")
+    DL.klasse_merken(haupt, "intern", DL.Q_HA, "", 1.0)
+    st = _Store(haupt, sub)
+    ctx = _ctx(_manager(st), st, sub)
+    assert _run(KG.sicht(ctx)).chat_klasse == "intern"

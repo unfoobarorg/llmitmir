@@ -31,6 +31,8 @@ erreichen den Wächter; alles andere fragt. Ein neues Schreibwerkzeug braucht do
 
 **Datenklasse** (`quellenklasse.py`, ADR 0032): Bei aktiver Gruppen-Policy legt dort eine Regel fest, ob ein Werkzeug den Chat
 intern macht. Jedes neue Werkzeug braucht einen Eintrag (getestet); ohne gilt sein Ergebnis als intern.
+`llmitmir_info` ohne `teil` hebt nichts an: Die Liste zeigt Internes nur mit Namen und Vertrauliches nur als Anzahl, solange der
+Chat nicht so eingestuft ist.
 
 Zugangsdaten setzt LLMitMir serverseitig ein (`zugang` oder `{{cred:Name:feld}}`) und schwärzt sie in jedem Ergebnis.
 Ein Zugang geht nur an seine Server; für einen anderen fragt LLMitMir vorher, geplante Aufgaben lehnen ab.

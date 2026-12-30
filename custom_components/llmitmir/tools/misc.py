@@ -145,19 +145,17 @@ async def credentials_list(ctx, a: dict):
 async def llmitmir_info(ctx, a: dict):
     meta = ctx.store.meta
     if not a.get("teil"):
-        await KG.eintraege_beruehrt(ctx, meta["projects"].values(),
-                                    [t for t in meta["tasks"].values() if t.get("origin") != "dashboard"])
-        return selfdoc.MANUAL + "\n\n" + selfdoc.overview(meta, ctx.allowed_skills, ctx.allowed_creds)
+        await KG.beruehrt(ctx, [])  # die Liste zeigt nur, was zur Klasse des Chats passt (quellenklasse.Sicht)
+        return selfdoc.MANUAL + "\n\n" + selfdoc.overview(meta, ctx.allowed_skills, ctx.allowed_creds, await KG.sicht(ctx))
     found = selfdoc.find(meta, a.get("teil"), a.get("name"), ctx.allowed_skills)
     if not found:
-        await KG.eintraege_beruehrt(ctx, meta["projects"].values(), meta["tasks"].values())  # der Bestand steht im Fehlertext
         return (f"Fehler: {a.get('teil')} „{a.get('name') or ''}“ nicht gefunden.\n\n"
-                + selfdoc.overview(meta, ctx.allowed_skills, ctx.allowed_creds))
+                + selfdoc.overview(meta, ctx.allowed_skills, ctx.allowed_creds, await KG.sicht(ctx)))
     section, item = found
     await KG.eintraege_beruehrt(ctx, [item] if section == "projects" else [], [item] if section == "tasks" else [])
     scope = {"skills": "skill", "projects": "project"}.get(section)
     files = [f["name"] for f in await ctx.store.async_list_files(scope, item["id"])] if scope else None
-    return selfdoc.detail(meta, section, item, files)
+    return selfdoc.detail(meta, section, item, files, await KG.sicht(ctx))
 
 
 register(Tool("llmitmir_info", "llmitmir",

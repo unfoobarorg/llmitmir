@@ -219,6 +219,26 @@ async def eintraege_beruehrt(ctx: Any, projekte: Any, aufgaben: Any) -> None:
                    + [_quelle(DL.Q_AUFGABE, a.get("name"), DK.aufgabe_klasse(a, alle)) for a in aufgaben])
 
 
+async def sicht(ctx: Any) -> QK.Sicht | None:
+    """Was die Bestandsliste in diesem Chat zeigen darf. ``None`` ohne Gruppen-Policy: alles wie immer."""
+    cfg = _cfg(ctx)
+    if not DK.policy_aktiv(cfg):
+        return None
+    meta, b = ctx.store.meta, getattr(ctx.manager, "boards", None)
+    stores = await b.stores() if b else {}
+    orte = {(ctx.user_id, tid) for tid in meta.get("tiles") or {}}
+    orte |= {(p.get("tile_owner") or "", p.get("tile_id") or "")
+             for d in (meta.get("dashboards") or {}).values() for p in d.get("placements") or []}
+    kacheln = {}
+    for wem, tid in orte:
+        m = stores[wem].meta if wem in stores else {}
+        if t := (m.get("tiles") or {}).get(tid):
+            aufgabe = (m.get("tasks") or {}).get((t.get("source") or {}).get("task_id") or "")
+            kacheln[wem, tid] = QK.kachel_klasse(cfg, t, aufgabe, m.get("projects") or {}, await b.record(wem, tid))
+    # zuletzt: Beim Laden der Kacheln kann ein anderer Aufruf den Chat schon eingestuft haben
+    return QK.Sicht(cfg, meta, stand(cfg, ctx.store, ctx.chat).klasse, ctx.user_id, kacheln)
+
+
 def klasse_zum_merken(cfg: dict, st: Any, chat: dict) -> str | None:
     """Klasse, die ein Ergebnis dieses Chats behält, wenn es ihn verlässt (Kachel, Meldung einer Aufgabe). Nur ab der Grenze."""
     if not DK.policy_aktiv(cfg):

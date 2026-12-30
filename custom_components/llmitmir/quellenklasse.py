@@ -24,6 +24,7 @@ from typing import Any, NamedTuple
 
 from . import datenklasse as DK
 from .const import GOVERNANCE_KEY
+from .selfdoc import ANZAHL, NAME, VOLL
 
 PAKET = "quellen"
 FREI, ZUGANG, ORDNER, SELBST, INTERN = "frei", "zugang", "ordner", "selbst", "intern"
@@ -65,7 +66,8 @@ REGELN: dict[str, Regel] = {
     "code_ordner_anfragen": _FREI,
     # Dateien: Klasse des Projekts, ohne Projekt die Nachfrage (dateifrage.py)
     **dict.fromkeys(("file_list", "file_read", "file_write"), _FREI),
-    # LLMitMir selbst: Nachschlagen liefert Anweisungen von Projekten und Aufträge von Aufgaben, es zählt deren Klasse
+    # LLMitMir selbst: Einzelheiten eines Projekts oder einer Aufgabe zählen mit deren Klasse; die Liste zeigt nur, was zur
+    # Klasse des Chats passt, und hebt nichts an (Sicht)
     "llmitmir_info": Regel(SELBST),
     # Skills haben ihre eigene Sperre („Nur für interne Modelle“, datalock.py)
     **dict.fromkeys(("skill_load", "skill_file", "skill_save", "skill_delete", "task_save", "task_delete",
@@ -137,3 +139,46 @@ def kachel_klasse(cfg: dict | None, kachel: dict, aufgabe: dict | None, projekte
         if (kachel.get("source") or {}).get("type") == "ha":
             k = k or klasse(cfg, HOME_ASSISTANT)
     return DK.hoechste([x for x in (k, (satz or {}).get("klasse")) if x])
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Bestandsliste (``llmitmir_info``, selfdoc.overview)
+
+
+class Sicht:
+    """Was die Bestandsliste in einem Chat zeigt, ohne dessen Klasse zu heben (entschieden am 30.12.2026): bis zur Klasse des
+    Chats alles, Internes darüber nur mit Namen, Vertrauliches nur als Anzahl."""
+
+    def __init__(self, cfg: dict, meta: dict, chat_klasse: str | None, nutzer: str = "",
+                 kacheln: dict[tuple[str, str], str | None] | None = None):
+        self.cfg, self.projekte, self.nutzer, self.kacheln = cfg, meta.get("projects") or {}, nutzer, kacheln or {}
+        self.chat_klasse = chat_klasse or DK.OEFFENTLICH
+
+    def stufe(self, klasse: str | None) -> str:
+        k = klasse or DK.OEFFENTLICH  # None: gelockerte Quelle
+        if DK.mindestens(self.chat_klasse, k):
+            return VOLL
+        return ANZAHL if k == DK.VERTRAULICH else NAME
+
+    def projekt(self, p: dict) -> str:
+        return self.stufe(DK.projekt_klasse(p))
+
+    def aufgabe(self, t: dict) -> str:
+        return self.stufe(DK.aufgabe_klasse(t, self.projekte))
+
+    def zugang(self, c: dict) -> str:
+        return self.stufe(DK.zugang_klasse(c, self.cfg))
+
+    def skill(self, s: dict) -> str:
+        """Skills haben keine Klasse. „Nur für interne Modelle“ zählt wie intern, sonst ginge die Beschreibung nach einem
+        Wechsel des Modells mit dem Verlauf hinaus."""
+        return self.stufe(DK.INTERN if s.get("internal_only") else None)
+
+    def kachel(self, t: dict) -> str:
+        return self.stufe(self.kacheln.get((self.nutzer, t.get("id") or ""), DK.INTERN))
+
+    def dashboard(self, d: dict) -> str:
+        """Ein Dashboard hat keine Klasse: Es zählt die höchste seiner Kacheln, ohne Kacheln ``intern``."""
+        klassen = [self.kacheln.get((p.get("tile_owner") or "", p.get("tile_id") or ""), DK.INTERN) or DK.OEFFENTLICH
+                   for p in d.get("placements") or []]
+        return self.stufe(DK.hoechste(klassen) or DK.INTERN)
