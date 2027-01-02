@@ -166,6 +166,38 @@ async def test_skills_for_internal_models_only(hass, llmitmir, hass_ws_client, h
     assert saved["internal_only"]
 
 
+async def test_reading_an_internal_skill_over_llmitmir_info_locks_the_chat(hass, llmitmir, hass_ws_client, hass_admin_user):
+    """„skills“ und ein Teil des Namens liefern den vollen Text – und sperren den Chat genauso wie ``skill_load``."""
+    m, admin, st, intern = await _setup(hass, llmitmir, hass_ws_client, hass_admin_user)
+    uid = hass_admin_user.id
+    skill = await _ok(admin, "skill/save", skill={"name": "Personalakte", "description": "Abläufe", "body": "GEHEIMER ABLAUF",
+                                                  "internal_only": True})
+    for args in ({"teil": "skills", "name": "Personalakte"}, {"teil": "skill", "name": "akte"}):
+        chat = await m.create_chat(uid, "cowork", None)
+        ctx = _ctx(m, hass_admin_user, st, chat)
+        res = await ctx.execute(_call("llmitmir_info", args))
+        assert "GEHEIMER ABLAUF" in res["content"] and res["skill_ids"] == [skill["id"]]
+        assert m.chat_lock(st, chat), args
+        # der nächste Aufruf im selben Lauf erbt nichts
+        res = await ctx.execute(_call("llmitmir_info", {}, "t2"))
+        assert res["status"] == "ok" and "skill_ids" not in res
+
+
+async def test_chats_scanned_before_are_scanned_again_for_skills(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m, admin, st, intern = await _setup(hass, llmitmir, hass_ws_client, hass_admin_user)
+    uid = hass_admin_user.id
+    await _ok(admin, "skill/save", skill={"name": "Personalakte", "description": "Abläufe", "body": "GEHEIMER ABLAUF",
+                                          "internal_only": True})
+    chat = await m.create_chat(uid, "chat", None)
+    chat["internal_only"] = {"scanned": 1}  # angelegt, bevor llmitmir_info mit „skills“ gesperrt hat
+    chat["messages"] = [{"id": "m1", "role": "tool", "name": "llmitmir_info", "status": "ok", "tool_call_id": "t1",
+                         "args": {"teil": "skills", "name": "akte"}, "content": "# Skill: Personalakte (aktiv)"}]
+    await st.async_save_chat(chat)
+    got = await _ok(admin, "chat/get", chat_id=chat["id"])
+    assert got["chat"]["internal_only"]["reasons"][0]["name"] == "Personalakte"
+    assert m.chat_lock(st, chat)
+
+
 async def test_old_chats_are_scanned_when_opened(hass, llmitmir, hass_ws_client, hass_admin_user):
     m, admin, st, intern = await _setup(hass, llmitmir, hass_ws_client, hass_admin_user)
     uid = hass_admin_user.id
@@ -179,3 +211,127 @@ async def test_old_chats_are_scanned_when_opened(hass, llmitmir, hass_ws_client,
     assert got["chat"]["internal_only"]["reasons"][0]["name"] == "Nextcloud"
     assert st.meta["chats"][chat["id"]]["internal_only"]
     assert m.chat_lock(st, chat)
+
+
+async def _pinned(hass, llmitmir, hass_ws_client, hass_admin_user, internal: bool = True):
+    """Ein Skill „Personalakte“ und ein Anbieter, der immer „Antwort“ sagt; ``systems``: die Systemprompts je Anfrage."""
+    m, admin, st, _ = await _setup(hass, llmitmir, hass_ws_client, hass_admin_user)
+    m.config.data["shared_key"] = "sk-test"
+    st.meta["settings"]["view"] = "expert"
+    skill = await _ok(admin, "skill/save", skill={"name": "Personalakte", "description": "Abläufe", "body": "GEHEIMER ABLAUF",
+                                                  "internal_only": internal})
+    systems: list[tuple[str, str]] = []
+
+    async def fake_stream(key, body, **kw):
+        systems.append((body["model"], str(body["messages"][0]["content"])))
+        yield {"choices": [{"delta": {"content": "Antwort"}, "finish_reason": "stop"}]}
+
+    m.provider.chat_stream = fake_stream
+    return m, admin, st, skill, systems
+
+
+async def _answer(m, user, chat, systems) -> str:
+    """Eine Nachricht senden und auf die Antwort warten; gibt den Systemprompt der Anfrage zurück."""
+    systems.clear()
+    run_id = await m.send(user, chat["id"], "Hallo")
+    await m.runs[run_id].task
+    assert chat["messages"][-1]["content"] == "Antwort", chat["messages"][-1]
+    return systems[0][1]
+
+
+@pytest.mark.parametrize("way", ["global", "projekt", "slash", "chat"])
+async def test_an_answer_with_a_pinned_internal_skill_locks_the_chat(hass, llmitmir, hass_ws_client, hass_admin_user, way):
+    """Standard-Skill (global, Projekt) und ``/skill`` (vor und nach dem Anlegen): gesperrt erst mit der Antwort."""
+    from custom_components.llmitmir.agent import QuotaError
+
+    m, admin, st, skill, systems = await _pinned(hass, llmitmir, hass_ws_client, hass_admin_user)
+    uid, sid = hass_admin_user.id, skill["id"]
+    if way == "global":
+        st.meta["settings"]["skills_auto"] = [sid]
+    elif way == "projekt":
+        st.meta["projects"]["p1"]["skills_auto"] = [sid]
+    chat = await m.create_chat(uid, "chat", "p1" if way == "projekt" else None, model="glm-5.3",
+                               skills=[sid] if way == "slash" else None)
+    if way == "chat":
+        await _ok(admin, "chat/skills", chat_id=chat["id"], skill_id=sid, on=True)
+    assert chat["skills_loaded"] == [sid] and not m.chat_lock(st, chat)  # nur ausgewählt: frei
+    assert "GEHEIMER ABLAUF" in await _answer(m, hass_admin_user, chat, systems)
+    assert [(r["kind"], r["name"]) for r in m.chat_lock(st, chat)] == [("skill", "Personalakte")]
+    assert st.meta["chats"][chat["id"]]["internal_only"]["reasons"][0]["name"] == "Personalakte"  # für die Oberfläche
+    with pytest.raises(QuotaError, match="Skill „Personalakte“"):
+        await m.switch_model(uid, chat["id"], EXT)
+    # herausgenommen: die Antworten daraus stehen weiter im Verlauf
+    await _ok(admin, "chat/skills", chat_id=chat["id"], skill_id=sid, on=False)
+    assert m.chat_lock(st, chat)
+
+
+async def test_a_pinned_skill_that_did_not_reach_the_prompt_locks_nothing(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m, admin, st, skill, systems = await _pinned(hass, llmitmir, hass_ws_client, hass_admin_user)
+    uid, sid = hass_admin_user.id, skill["id"]
+    # externes Modell: der Skill fällt aus dem Prompt
+    chat = await m.create_chat(uid, "chat", None, model=EXT, skills=[sid])
+    assert "GEHEIMER" not in await _answer(m, hass_admin_user, chat, systems) and systems[0][0] == EXT
+    assert not m.chat_lock(st, chat)
+    # im Projekt nicht erlaubt: ebenso
+    st.meta["projects"]["p1"].update(skills_only=True, skills=[])
+    chat = await m.create_chat(uid, "chat", "p1", model="glm-5.3", skills=[sid])
+    assert "GEHEIMER" not in await _answer(m, hass_admin_user, chat, systems)
+    assert not m.chat_lock(st, chat)
+    # keine Antwort: der Anbieter fällt aus
+    from custom_components.llmitmir.provider import ProviderError
+
+    async def broken(key, body, **kw):
+        raise ProviderError("weg")
+        yield
+
+    m.provider.chat_stream = broken
+    chat = await m.create_chat(uid, "chat", None, model="glm-5.3", skills=[sid])
+    run_id = await m.send(hass_admin_user, chat["id"], "Hallo")
+    await m.runs[run_id].task
+    assert chat["messages"][-1].get("error") and not m.chat_lock(st, chat)
+
+
+async def test_a_pinned_skill_for_all_models_locks_nothing(hass, llmitmir, hass_ws_client, hass_admin_user):
+    m, admin, st, skill, systems = await _pinned(hass, llmitmir, hass_ws_client, hass_admin_user, internal=False)
+    chat = await m.create_chat(hass_admin_user.id, "chat", None, model="glm-5.3", skills=[skill["id"]])
+    assert "GEHEIMER ABLAUF" in await _answer(m, hass_admin_user, chat, systems)
+    assert not m.chat_lock(st, chat)
+
+
+async def test_a_pinned_skill_in_a_subtask_locks_the_main_chat(hass, llmitmir, hass_ws_client, hass_admin_user):
+    from custom_components.llmitmir.agent import QuotaError
+
+    m, admin, st, skill, systems = await _pinned(hass, llmitmir, hass_ws_client, hass_admin_user)
+    uid = hass_admin_user.id
+    root = await m.create_chat(uid, "chat", None, model="glm-5.3")
+    sub = await m.create_sub(uid, root["id"], "Lesen", title="Lesen")
+    await _ok(admin, "chat/skills", chat_id=sub["id"], skill_id=skill["id"], on=True)
+    assert "GEHEIMER ABLAUF" in await _answer(m, hass_admin_user, sub, systems)
+    root = await st.async_get_chat(root["id"])
+    assert root["internal_only"]["reasons"][0]["name"] == "Personalakte"
+    # umgekehrt: ein markierter Hauptchat sperrt auch eine neue Teilaufgabe
+    other = await m.create_sub(uid, root["id"], "Schreiben", title="Schreiben")
+    with pytest.raises(QuotaError):
+        m._check_chat_external(uid, st, other, EXT)
+
+
+@pytest.mark.parametrize("policy", [False, True])
+async def test_the_inventory_leaves_the_chat_free_but_details_lock_it(hass, llmitmir, hass_ws_client, hass_admin_user, policy):
+    """``llmitmir_info``: Die Bestandsliste sperrt nicht, die Einzelheiten eines internen Skills schon – auch zusammen mit der
+    Einstufung eingebauter Quellen (quellenklasse.py), die interne Skills in der Liste nur mit Namen zeigt."""
+    m, admin, st, intern = await _setup(hass, llmitmir, hass_ws_client, hass_admin_user)
+    if policy:
+        m.config.data["governance"] = {"gruppenpolicy": {"aktiv": True}, "modellzulassung": {"modelle": {  # sonst gilt es als extern
+            "glm-5.3": {"klasse": "lokal", "zugelassen": True, "herkunft": "H", "hosting": "O"}}}}
+    skill = await _ok(admin, "skill/save", skill={"name": "Personalakte", "description": "BESCHREIBUNG", "body": "GEHEIMER ABLAUF",
+                                                  "internal_only": True})
+    chat = await m.create_chat(hass_admin_user.id, "chat", None)
+    ctx = _ctx(m, hass_admin_user, st, chat)
+    for args in ({}, {"teil": "skill", "name": "gibt es nicht"}):
+        res = await ctx.execute(_call("llmitmir_info", args))
+        assert "Personalakte" in res["content"] and "GEHEIMER ABLAUF" not in res["content"]
+        assert ("BESCHREIBUNG" in res["content"]) is not policy
+        assert "skill_ids" not in res and not m.chat_lock(st, chat), args
+    res = await ctx.execute(_call("llmitmir_info", {"teil": "skill", "name": "akte"}, "t2"))
+    assert "GEHEIMER ABLAUF" in res["content"] and res["skill_ids"] == [skill["id"]]
+    assert ("skill", "Personalakte") in [(r["kind"], r["name"]) for r in m.chat_lock(st, chat)]

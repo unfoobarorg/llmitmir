@@ -1109,10 +1109,10 @@ class Manager:
                 self.emit(st.user_id, {"type": "chat", "chat": st.chat_summary(root)})
 
     async def ensure_lock(self, st: UserStore, chat: dict) -> None:
-        """Chats von vor der Sperre tragen keine Markierung: den Verlauf des Chats, seines Hauptchats und der
-        Teilaufgaben einmal nach internen Daten durchsuchen (datalock.scan)."""
+        """Chats von vor der Sperre (oder einer älteren Prüfung) tragen keine Markierung: den Verlauf
+        des Chats, seines Hauptchats und der Teilaufgaben einmal nach internen Daten durchsuchen (datalock.scan)."""
         root = chat if not chat.get("parent_id") else (await st.async_get_chat(SC.root_id(chat)) or chat)
-        if chat.get(DL.KEY) and root.get(DL.KEY):
+        if DL.scanned(chat) and DL.scanned(root):
             return  # schon markiert oder schon durchsucht
         family = [root]
         for cid in SC.descendants(st.meta["chats"], root["id"]):
@@ -2542,6 +2542,8 @@ class Manager:
                         amsg["step_limit"] = True  # das Panel bietet über dem Eingabefeld „Weitermachen“ an
                 if calls:
                     amsg["tool_calls"] = calls
+                if content or think or calls:
+                    await ctx.mark_prompt_skills()  # vor dem Speichern: die Antwort kann Inhalte des Skills enthalten
                 chat["messages"].append(amsg)
                 await st.async_save_chat(chat)
                 self.emit(user.id, {"type": "message", "chat_id": chat["id"], "message": amsg})
@@ -3555,6 +3557,8 @@ class ToolContext:
         # Datenregeln (datarules.py): Entscheidungen des Wächters in diesem Lauf und die Markierung des laufenden Aufrufs
         self._guard_cache: dict[str, tuple[bool, str]] = {}
         self._ext_block = ""
+        self.skills_seen: list[str] = []  # IDs eigener Skills, deren Inhalt der laufende Werkzeugaufruf geliefert hat
+        self.prompt_internal: list[str] = []  # Namen interner Skills, die im letzten Systemprompt standen (fest geladen)
         # Auto-Modus (automode.py): Urteile des Wächters in diesem Lauf, Angaben fürs Protokoll, Grund für die Karte
         self._auto_cache: dict[str, tuple[bool, str]] = {}
         self._auto_info: dict = {}
@@ -3687,6 +3691,19 @@ class ToolContext:
             return [], []
         allowed = self.allowed_skills
         return SA.pick(ids, self.store.meta["skills"], lambda s: SK.usable(s) and (allowed is None or s["id"] in allowed))
+
+    async def mark_prompt_skills(self) -> None:
+        """Eine Antwort ist da, und im Prompt standen fest geladene Skills „nur für interne Modelle“: den Chat markieren
+        wie nach ``skill_load`` (datalock.py). Bei einem externen Modell standen sie nicht darin (``allowed_skills``)."""
+        if not self.prompt_internal:
+            return
+        if not self.has_internal():
+            self._wb_ready = self._wb_synced = False  # die Dateien des Skills dürfen jetzt in die Sandbox
+        try:
+            # der Chat selbst ist danach sicher markiert; scheitern kann nur das Nachziehen des Hauptchats
+            await self.manager.mark_internal(self.store, self.chat, [(DL.KIND_SKILL, n) for n in self.prompt_internal])
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Markierung „interne Daten“ für den Hauptchat fehlgeschlagen")
 
     def has_internal(self) -> bool:
         """Sind interne Daten in diesem Chat oder seinem Hauptchat – unabhängig davon, ob die Sperre an ist?"""
@@ -4075,6 +4092,7 @@ class ToolContext:
                   if SK.for_roles(s, self.roles) or s.get("id") == self.role_skill_id]
         # fest geladene Skills dieses Chats (ADR-0022): global, Projekt, „/skill …“ – nur, was der Lauf nutzen darf
         pinned, over = self.pinned_skills()
+        self.prompt_internal = [str(s.get("name") or "") for s in pinned if s.get("internal_only")]
         pinned_ids = {s["id"] for s in pinned}
         if (skills or shared) and "skills" in self.groups():
             add("skills_index", "## Skills\nLade einen Skill mit `skill_load`, bevor du an seinem Thema arbeitest:\n"
@@ -4401,6 +4419,7 @@ class ToolContext:
         """Einen Werkzeugaufruf ausführen und im Zugriffsprotokoll festhalten (nur Ziel und Ergebnis, nie Inhalte)."""
         self._decision = "auto"
         self._ext_block = ""
+        self.skills_seen = []
         self._auto_info = {}
         self._asks0 = self.run.asks
         self.images_seen = []  # Bilder, die dieser Aufruf gelesen hat (Miniaturen, imagethumbs.py)
@@ -4424,6 +4443,8 @@ class ToolContext:
         ids = [c["id"] for c in (C.find(allc, n) for n in sorted(_creds_in_args(msg.get("args") or {}))) if c]
         if ids:
             msg["cred_ids"] = ids  # übersteht Umbenennen und Löschen des Zugangs (Herausfiltern, Markierung)
+        if self.skills_seen:
+            msg["skill_ids"] = list(self.skills_seen)  # welcher Skill es wirklich war, nicht aus den Argumenten erraten
         try:
             # der Chat selbst ist danach sicher markiert; scheitern kann nur das Nachziehen des Hauptchats
             found = DL.hits(msg, allc, self.store.meta["skills"])

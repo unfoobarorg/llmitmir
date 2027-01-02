@@ -595,7 +595,8 @@
   *Bei jedem neuen Chat geladen*. Geladene Skills merkt sich der Chat (`skills_loaded`); ihr Text steht bei jeder Anfrage
   im Systemprompt unter „Geladene Skills“ – höchstens 5 Skills und 30 000 Zeichen, der Rest bleibt im Verzeichnis
   (`skillsauto.py`). Was der Lauf nicht nutzen darf (Projekt, „Nur für interne Modelle“, gesperrte oder ungeprüfte Skills,
-  Verbindungen), fällt still heraus. Die Session Rail zeigt sie unter *Fest geladen* (entfernen mit ×), das Kontext-Popup
+  Verbindungen), fällt still heraus. Antwortet ein internes Modell mit einem Skill „Nur für interne Modelle“, nimmt der Chat
+  danach kein externes Modell mehr an. Die Session Rail zeigt sie unter *Fest geladen* (entfernen mit ×), das Kontext-Popup
   zählt sie zum Teil „Skills“. Teilaufgaben erben sie nicht. Vor der ersten Nachricht zeigt das Eingabefeld sie als Chips
   (Herkunft im Tooltip); × wählt einen Standard-Skill nur für diesen Chat ab.
 - **Slash-Befehle im Chat** (ADR-0022, `frontend/src/slash.ts`): Ein „/“ am Anfang des Eingabefelds öffnet eine Liste
@@ -1100,7 +1101,8 @@
   Teilaufgaben), lässt sich nicht zuverlässig herauslösen. Deshalb bekommt ein Chat eine **dauerhafte Markierung**, sobald
   darin erfolgreich ein Werkzeug mit einem Zugang ohne Freigabe für externe Modelle lief (auch MCP-Werkzeuge eines
   Konnektors), der Wächter eine Datenregel nur für externe Modelle nicht geprüft hat, weil ein internes Modell lief, oder
-  ein eigener Skill **„Nur für interne Modelle“** gelesen wurde. Die Markierung bleibt, auch wenn der Zugang später
+  ein eigener Skill **„Nur für interne Modelle“** gelesen wurde. Ist so ein Skill fest geladen (Standard-Skill, `/skill`),
+  zählt die erste Antwort eines internen Modells, bei der er im Systemprompt stand. Die Markierung bleibt, auch wenn der Zugang später
   freigegeben wird, und gilt für die ganze Familie: Eine Teilaufgabe markiert ihren Hauptchat mit (gemeinsamer
   Arbeitsbereich, Ergebnisse fließen zurück) und ist gesperrt, solange ihr Hauptchat es ist. Ein markierter Chat nimmt
   **kein externes Modell** mehr an – nicht von Hand (im Modellmenü ausgegraut, mit Schloss und Grund), nicht als
@@ -1109,7 +1111,7 @@
   durchsucht LLMitMir beim Öffnen oder beim nächsten Lauf einmal nach denselben Spuren. Der Admin kann die Sperre unter
   *Admin → Zugänge* abschalten (Standard: an); dann gilt nur das Herausfiltern. Unabhängig davon merkt sich jeder
   Werkzeug-Aufruf die IDs der benutzten Zugänge (`cred_ids`), damit das Herausfiltern auch nach dem Umbenennen oder Löschen
-  eines Zugangs greift. Skills „nur für interne Modelle“ sehen externe Modelle nicht (weder in der Liste noch über
+  eines Zugangs greift, und die IDs gelesener Skills (`skill_ids`), nach denen sich die Markierung richtet. Skills „nur für interne Modelle“ sehen externe Modelle nicht (weder in der Liste noch über
   `skill_load`, `skill_file` oder `llmitmir_info`), können sie nicht ändern, und ihre Dateien kommen erst in die Sandbox,
   wenn der Chat markiert ist. **Nicht abgedeckt:** was die Person selbst in den Chat schreibt oder hochlädt, und
   Home-Assistant-Daten (Zustände, Verlauf), die nicht über Zugänge laufen.
