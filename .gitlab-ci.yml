@@ -166,12 +166,13 @@ homeassistant-py313:
     - !reference [.rules-voll, rules]
 
 # Neueste Home-Assistant-Version (ohne Pin): warnt früh, wenn ein neues HA etwas bricht. Blockiert nichts.
+# Die Grenzen aus constraints_test_ha.txt gelten auch hier, sonst bricht der Harness ab, bevor ein Test läuft.
 homeassistant-latest:
   extends: .ha
   variables:
     PY: "3.14"
   script:
-    - pip install -q --upgrade pytest-homeassistant-custom-component
+    - pip install -q --upgrade -c constraints_test_ha.txt pytest-homeassistant-custom-component
     - python -c "from homeassistant.const import __version__; print('Home Assistant', __version__)"
     - pytest tests_ha -q -rxX -p no:cacheprovider -n auto --junitxml=report.xml
   allow_failure: true
